@@ -1,4 +1,4 @@
-/** Percentiles and seeded random numbers for tests and evals. */
+/** What the evals and the Brain's random and scale runs count with. */
 
 /** The nearest-rank percentile `p` (0–100) of `values`; `null` when empty. */
 export const percentile = (

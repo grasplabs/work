@@ -77,16 +77,12 @@ export interface AppConnection {
   state: AppState;
 }
 
-/** A workflow or an agent that uses the app. */
+/** A workflow that uses the app. */
 export interface AppWorkflow {
+  /** The workflow's id, which its page opens by. */
+  id: string;
   /** Its name ("Weekly pipeline report"). */
   name: string;
-  /** What it is: a workflow, or an agent. @default "workflow" */
-  kind?: "workflow" | "agent";
-  /** Where it opens. */
-  href?: string;
-  /** One quiet line about it ("Runs every Monday"). */
-  description?: string;
 }
 
 /** One app: its mark, name, what it is for, and its tools. */
@@ -99,14 +95,7 @@ export interface App {
   mark?: ReactNode;
   /** What it is for: at most two sentences, with one line break between them, shown whole. */
   description: string;
-  /**
-   * Its own colour, for the dither behind its head, where the host knows it. Without it, the colour
-   * is read from `markSrc`, else the mint stays.
-   */
-  tint?: string;
-  /** Its mark as an image the page may read (same origin, or CORS), for its colour (`useMarkTint`). */
-  markSrc?: string;
-  /** Its tools. Leave them out where the host has not loaded them yet; then `toolCount` says how many. */
+  /** Its tools. Left out where the host has not loaded them yet. */
   tools?: readonly AppTool[];
   /**
    * Whether its tools' choices are known and shown. Where the host doesn't know them (a connection
@@ -120,8 +109,6 @@ export interface App {
    * @default false
    */
   companyDecides?: boolean;
-  /** How many tools it has, where `tools` is not loaded. */
-  toolCount?: number;
   /** Its connection, when it has one: the one its tile, panel and head speak of. */
   connection?: AppConnection;
   /**

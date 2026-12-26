@@ -1,8 +1,9 @@
 /**
- * The AI providers' credentials in connect (src/ai-providers.ts): the
- * organization's own keys, sealed here, Grasp's own as secrets, and the
- * one place a model request leaves with one (`modelFetch`). The providers
- * are the outside system, faked behind fetch.
+ * The AI providers' credentials in connect (src/ai-provider-keys.ts,
+ * src/ai-key-check.ts, src/model-transport.ts): the organization's own
+ * keys, sealed here, Grasp's own as secrets, and the one place a model
+ * request leaves with one (`modelFetch`). The providers are the outside
+ * system, faked behind fetch.
  *
  * The ways it can fail come first, deliberate attacks among them: a
  * request without core's grant, or with one for another host; a key sent
@@ -21,7 +22,7 @@ import {
   aiRefusedHeader,
   compatibleOutputTokensMax,
 } from "@grasp-os/shared/ai-providers";
-import type { AiProviderKeySave } from "@grasp-os/shared/ai-providers";
+import type { AiProviderAdd } from "@grasp-os/shared/ai-providers";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { signModelGrant } from "@grasp-os/shared/capability";
 import type { ModelGrantScope } from "@grasp-os/shared/capability";
@@ -40,7 +41,7 @@ import { ZodError } from "zod";
 
 import { checkEndpoint } from "../src/ai-endpoint-guard.ts";
 import type { EndpointPolicy } from "../src/ai-endpoint-guard.ts";
-import { resealAiProviderKeys } from "../src/ai-providers.ts";
+import { resealAiProviderKeys } from "../src/ai-provider-keys.ts";
 import { appFor, capabilityFor, connectWith } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -1298,7 +1299,7 @@ describe("AI providers in connect", () => {
 
     /** A check of a new key at `provider`: whether it was proven, or why it was refused. */
     const checked = async (
-      provider: AiProviderKeySave["provider"],
+      provider: AiProviderAdd["provider"],
       key: string = newKey()
     ): Promise<boolean | string> => {
       try {
@@ -1318,7 +1319,7 @@ describe("AI providers in connect", () => {
     /** A check while the provider answers `answer`. */
     const answering = async (
       answer: () => Response,
-      provider: AiProviderKeySave["provider"] = "openai"
+      provider: AiProviderAdd["provider"] = "openai"
     ) => {
       nextAnswer = answer;
       return await checked(provider);

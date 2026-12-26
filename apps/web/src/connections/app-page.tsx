@@ -61,7 +61,6 @@ import {
 import { useConnectionTools } from "./connection-tools.tsx";
 import { ConnectorHero } from "./connector-hero.tsx";
 import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
-import { FollowLinks } from "./follow-links.tsx";
 import { isTurnedOff } from "./integration-facts.ts";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
@@ -521,7 +520,7 @@ export const IntegrationAppPage = ({
       )
   );
   return (
-    <FollowLinks>
+    <>
       <AppPage
         about={
           <>
@@ -610,6 +609,6 @@ export const IntegrationAppPage = ({
         {children}
       </AppPage>
       {dialogs}
-    </FollowLinks>
+    </>
   );
 };

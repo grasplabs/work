@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { identifierSchema } from "./ids.ts";
+import { sha256Schema, identifierSchema } from "./ids.ts";
 import {
   cursorMaxLength,
   filterMaxNodes,
@@ -28,7 +28,7 @@ import type {
   WriteFields,
   WriteRequest,
 } from "./store-reads.ts";
-import { callerTeamsSchema } from "./stores.ts";
+import { writerRolesSchema } from "./stores.ts";
 
 // The host's schema of a read (store-reads.ts has the shapes and what
 // they mean): how a store checks a descriptor App code built, trusting
@@ -247,19 +247,9 @@ export const readRequestSchema = z.discriminatedUnion("kind", [
  * tables require), and that App and version, which a cursor is bound to.
  */
 export const readScopeSchema = z.strictObject({
-  schemaHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  schemaHash: sha256Schema,
   principal: identifierSchema,
-  appMember: z.boolean(),
-  appBuilder: z.boolean(),
-  /** The teams the reader is in, for `team` row rules (`writerRolesSchema`). */
-  teams: callerTeamsSchema,
-  /**
-   * Set only for a test's own transaction (`t.run`, app-tests.ts): the
-   * App's access modes and row rules don't hold it back. Core sets it on
-   * no other call, and the store takes it only on a store core recorded
-   * as a test's fixture and no inventory lists (data-store.ts).
-   */
-  unrestricted: z.literal(true).optional(),
+  ...writerRolesSchema.shape,
   consumer: z.strictObject({
     resourceId: identifierSchema,
     resourceVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),

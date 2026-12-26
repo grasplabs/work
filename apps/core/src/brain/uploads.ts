@@ -54,6 +54,7 @@ import { inList } from "../db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { landed } from "./audited.ts";
 import {
   addSource,
@@ -896,12 +897,12 @@ const removeUpload = async (
 /**
  * Completes every removal still owed (`completeRemoval`), oldest first,
  * each on its own: one that fails is logged with its upload's id and its
- * error's name, and the run goes on to the rest, so it never holds up a
- * newer one; it is tried again at the clock's next run. The clock runs it
- * each minute. Unbounded, as `retryErasures` beside it: what is owed is
- * only a removal whose completion failed, and a run that overlaps the next
- * (or starts over after an interruption) repeats nothing, as a completion
- * is safe to repeat and stores its one event once.
+ * error's name (`logErasureOwed`), and the run goes on to the rest, so it never
+ * holds up a newer one; it is tried again at the clock's next run. The clock
+ * runs it each minute. Unbounded, as `retryErasures` beside it: what is owed is
+ * only a removal whose completion failed, and a run that overlaps the next (or
+ * starts over after an interruption) repeats nothing, as a completion is safe
+ * to repeat and stores its one event once.
  */
 export const completeOwedRemovals = async (env: Env): Promise<void> => {
   const owed = await drizzle(env.DB)
@@ -918,7 +919,7 @@ export const completeOwedRemovals = async (env: Env): Promise<void> => {
       // oxlint-disable-next-line no-await-in-loop -- one removal at a time
       await completeRemoval(env, { ...row, removedAt: row.removedAt });
     } catch (error) {
-      log.warn("brain.upload.removal_owed", {
+      logErasureOwed("brain.upload.removal_owed", row.removedAt, {
         uploadId: row.id,
         errorName: errorName(error),
       });

@@ -3,7 +3,10 @@ import {
   brainItem,
   contentBytes,
   eventAbout,
+  isPathSegment,
+  restart,
   sync,
+  syncPageLimits,
   ToolError,
   v,
 } from "@grasp-os/sdk/connector";
@@ -19,10 +22,9 @@ import { apisHost } from "./google.ts";
 
 // A person's own calendar as the Brain's items (GRA-2311), on the declared
 // sync: every event in it, then what changed and what was cancelled, each
-// event's text read by its ID when the Brain asks for it. It replaced the
-// native sync of the same name, whose items core kept under the same IDs:
-// connect's tests hold it to the items and text that sync gave
-// (google-calendar-declared-sync.test.ts).
+// event's text read by its ID when the Brain asks for it. The Brain keeps
+// an event under its ID and version, so another way to write either would
+// bring every event again (google-calendar-declared-sync.test.ts pins them).
 //
 // Which calendar: the signed-in person's primary one, which Google names
 // by its `primary` keyword ("the primary calendar of the currently logged
@@ -31,7 +33,7 @@ import { apisHost } from "./google.ts";
 // calendar, so connect runs it on the person's own connection whole, as
 // Microsoft's. Its one reader is its owner, the primary calendar's ID in
 // lower case, which every page reads from the person's calendar list
-// (`calendarList/primary`), as the native sync did: attendees aren't
+// (`calendarList/primary`): attendees aren't
 // readers, as core keeps the events in the owner's own store. A
 // checkpoint carries the owner it was read for, and a page that finds
 // the primary calendar under another ID (an address changed) lists again
@@ -40,11 +42,12 @@ import { apisHost } from "./google.ts";
 // How it reads (Calendar's "Synchronize resources efficiently",
 // https://developers.google.com/workspace/calendar/api/guides/sync): a
 // listing, page by page, whose last page gives a sync token; from then on,
-// only what changed since that token, cancelled events included, which
-// are the page's deleted IDs. A listing names none: a cancelled occurrence
-// of a repeating event it lists is left out. A token Google no longer
-// takes is a restart (`isTokenGone`). A repeating event is one item, its
-// rule in its text; an exception to it is an item of its own.
+// only what changed since that token, cancelled events included, which are the
+// page's deleted IDs. A listing names none: a cancelled occurrence of a
+// repeating event it lists is left out. A token Google no longer takes is a
+// restart (`isTokenGone`). A repeating event is one item, its rule in its
+// text; an exception to it is an item of its own. The text says the rule
+// alone, so it still counts a day whose occurrence was cancelled.
 
 const event = `${primaryEvents}/{item}`;
 
@@ -76,24 +79,11 @@ const listedFields =
   "items(id,status,etag,updated,summary),nextPageToken,nextSyncToken";
 
 /**
- * Events whose content one call reads: one request each, within the
- * isolate's 50 requests a call. The rest are the Brain's to ask for again.
- */
-const contentIds = 50;
-
-/**
  * What an event's read asks of it: the fields `EventSchema` reads.
  * https://developers.google.com/workspace/calendar/api/guides/performance
  */
 const eventFields =
   "id,status,etag,updated,summary,eventType,guestsCanModify,attendeesOmitted,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
-
-/**
- * The content one read answers together, as JSON (`syncPageLimits
- * .contentBytes`): an event that would take it past this is left for the
- * Brain to ask for again.
- */
-const maxReadBytes = 8 * 1024 * 1024;
 
 const CalendarEntry = v.object({
   id: v.string(),
@@ -203,7 +193,7 @@ const positionOf = (checkpoint: string): Position => {
   }
   const checked = PositionSchema["~standard"].validate(parsed);
   if (checked instanceof Promise || checked.issues !== undefined) {
-    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
+    throw restart("Not a checkpoint of this sync");
   }
   return checked.value;
 };
@@ -229,8 +219,7 @@ const isTokenGone = (error: unknown, sentToken: boolean): boolean =>
   error.details?.code === "gone" &&
   reasonOf(error) === "fullsyncrequired";
 
-// The event's text, as the native sync it replaced wrote it (`whenOf`,
-// `personOf`, `line`, `textOf`).
+// The event's text (`whenOf`, `personOf`, `line`, `textOf`).
 
 /** When an event is, as its text says it, in its zone when Google names one. */
 const whenOf = (time: Infer<typeof Time>): string => {
@@ -374,9 +363,7 @@ const eventsPage = async (
 ): Promise<SyncPage<typeof brainItem>> => {
   const owner = await ownerOf(api);
   if (readFor !== null && readFor !== owner) {
-    throw new ToolError("The person's primary calendar is another now", {
-      code: "restart",
-    });
+    throw restart("The person's primary calendar is another now");
   }
   let read: Infer<typeof EventsPage>;
   try {
@@ -391,9 +378,7 @@ const eventsPage = async (
     });
   } catch (error) {
     if (isTokenGone(error, since !== null || page !== null)) {
-      throw new ToolError("Calendar no longer has the changes from there", {
-        code: "restart",
-      });
+      throw restart("Calendar no longer has the changes from there");
     }
     throw error;
   }
@@ -441,18 +426,6 @@ const eventsPage = async (
     checkpoint: JSON.stringify({ changes: { owner, sync: token } }),
     hasMore: false,
   };
-};
-
-/**
- * A value connect's egress sends as one segment of a path: no `/`, `\`,
- * `?`, `#`, `%`, `;` or `:`, not `.`, `..` or a batch endpoint's name.
- */
-const PathSegment = v.string().segment();
-
-/** Whether `id` can be read on its own path (`PathSegment`). */
-const isPathSegment = (id: string): boolean => {
-  const checked = PathSegment["~standard"].validate(id);
-  return !(checked instanceof Promise) && checked.issues === undefined;
 };
 
 const isPending = (read: CalendarEvent): boolean =>
@@ -623,9 +596,9 @@ export const calendarItems = sync({
     // By `primary`, as the pages read: the person's own calendar, and no
     // one else's, without a request of its own to say so.
     read: async ({ ids, deadline }, api) =>
-      await contentsOf(api, ids.slice(0, contentIds), {
+      await contentsOf(api, ids, {
         deadline,
-        room: maxReadBytes,
+        room: syncPageLimits.contentBytes,
         first: true,
       }),
   },

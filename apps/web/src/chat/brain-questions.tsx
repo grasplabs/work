@@ -16,9 +16,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { PauseNote, useAnswersPause } from "../answer-pause.tsx";
-import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { useCore } from "../use-core.ts";
+import { useCoreAction } from "../use-core-action.ts";
 import { FailureLine } from "./failure-line.tsx";
 
 // The brain's open questions in the brain's chat (GRA-531, GRA-936), as
@@ -198,10 +197,8 @@ export const BrainQuestions = ({
   identity: Pick<Identity, "role">;
   onChanged: () => void;
 }) => {
-  const core = useCore();
   const { t } = useLingui();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useCoreAction();
   // Once one is asked about or closed, the questions under it move up:
   // Ask and Close hold a moment, so the second press of a double click
   // never deals with the question that took its place (answer-pause.tsx).
@@ -215,16 +212,13 @@ export const BrainQuestions = ({
   const change = async (
     action: (session: Session) => Promise<unknown>
   ): Promise<boolean> => {
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await core.withSession(action);
-    } catch (error) {
-      setFailure(changeFailureText(error));
-      setBusy(false);
+    const done = await run(async (session) => {
+      await action(session);
+      return true;
+    });
+    if (done !== true) {
       return false;
     }
-    setBusy(false);
     pause.hold();
     onChanged();
     return true;

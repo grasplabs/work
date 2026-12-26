@@ -32,8 +32,8 @@ const SectionPage = () => {
     (candidate) => candidate.slug === sectionId
   );
   // Typing and choosing replace the address in place: Back leaves the list, as it came.
-  const onSearch = (next: ListSearch) => {
-    void navigate({ search: next, replace: true });
+  const onSearch = async (next: ListSearch) => {
+    await navigate({ search: next, replace: true });
   };
   const props = { search, onSearch };
   const group = section?.group;

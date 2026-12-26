@@ -74,10 +74,11 @@ export const staticFileSizeBudget = 700_000;
  * against 5,209,086 when a connection loaded every route and every area
  * of a session with it. About 90 KB above that: room for ordinary changes
  * to the session check and the starters, while importing a session's
- * area or a route, each hundreds of kilobytes, fails. Change it here,
- * saying why in the pull request.
+ * area or a route, each hundreds of kilobytes, fails. And 20 KB more since
+ * Better Auth 1.7.31, whose session check is 17 KB larger than 1.7.14's.
+ * Change it here, saying why in the pull request.
  */
-export const connectionSizeBudget = 1_800_000;
+export const connectionSizeBudget = 1_820_000;
 
 /**
  * The most JavaScript core may import for a signed-in connection's first
@@ -85,17 +86,17 @@ export const connectionSizeBudget = 1_800_000;
  * the onboarding (`onboarding.behind`), what every page signed in waits
  * for before it shows. 1,736,019 bytes (December 2026), against 4,872,920
  * when a session loaded every area as it opened. About 94 KB above that,
- * as the connection's budget leaves: room for ordinary changes to the
- * session and the onboarding's own code, while a static import of an area
- * that reaches the platform's own work (most of them, each 800 KB and
- * more beyond this) fails; a small area imported so is refused by
+ * as the connection's budget leaves, and the same 20 KB more: room for ordinary
+ * changes to the session and the onboarding's own code, while a static import
+ * of an area that reaches the platform's own work (most of them, each 800 KB
+ * and more beyond this) fails; a small area imported so is refused by
  * `eagerlyImported` instead. Not counted: Better Auth's SSO plugin, which
- * reading a session loads by `await import()` on every connection that
- * carries a cookie (apps/core/src/auth/auth.ts `loadSso`, 953,599 bytes):
- * with it a signed-in first round loads about 2.69 MB. Change it here,
- * saying why in the pull request.
+ * reading a session loads by `await import()` on every connection that carries
+ * a cookie (apps/core/src/auth/auth.ts `loadSso`, 953,599 bytes): with it a
+ * signed-in first round loads about 2.69 MB. Change it here, saying why in the
+ * pull request.
  */
-export const firstSessionSizeBudget = 1_830_000;
+export const firstSessionSizeBudget = 1_850_000;
 
 /**
  * The most JavaScript the app's page may load as it starts, in bytes: it
