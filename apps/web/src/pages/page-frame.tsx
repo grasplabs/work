@@ -45,14 +45,12 @@ import type { FrameStatus } from "./frame-status.tsx";
 import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
-import { runPreview, runPage, runs } from "./page-host.ts";
-import type {
-  DraftTellings,
-  FailureReason,
-  FrameLocation,
-  PageState,
-  PreviewListeners,
-} from "./page-host.ts";
+import { runPage } from "./page-host.ts";
+import type { FrameLocation } from "./page-host.ts";
+import { runs } from "./page-state.ts";
+import type { FailureReason, PageState } from "./page-state.ts";
+import { runPreview } from "./preview-host.ts";
+import type { DraftTellings, PreviewListeners } from "./preview-host.ts";
 
 /**
  * What a frame's page asks the person to confirm: a decision's answer,
@@ -278,7 +276,7 @@ interface FrameProps extends FrameSource {
    * With `preview`: what the page heard of the App's draft, its newest
    * revision and its preview's newest build (`DraftHeard`), which the
    * preview open in the frame takes as it changes, without starting
-   * again (page-host.ts `runPreview`).
+   * again (preview-host.ts `runPreview`).
    */
   told?: DraftHeard | undefined;
   /** Why it starts (`PreviewStartReason`): what a preview's start logs. */

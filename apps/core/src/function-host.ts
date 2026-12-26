@@ -95,7 +95,12 @@ import { z } from "zod";
 import type { PeopleNotifications } from "./app-notifications.ts";
 import { answerPeople } from "./app-people.ts";
 import type { PeopleAccess } from "./app-people.ts";
-import { callMaxNested, queryMaxReruns } from "./call-limits.ts";
+import {
+  callMaxDepth,
+  callMaxNested,
+  callMaxResourceRequests,
+  queryMaxReruns,
+} from "./call-limits.ts";
 import { CallTree } from "./call-tree.ts";
 import type { RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
@@ -2596,12 +2601,6 @@ const scopeOf = async (
 });
 
 /**
- * How deep functions may call each other within one call: the caller's
- * own function and three nested in it.
- */
-export const callMaxDepth = 3;
-
-/**
  * What a draft's code threw in the current attempt of the function the
  * caller named (`tellerOf`): its own failure, and its nested functions'
  * by the token App code was handed for each (`forCaller`).
@@ -2660,9 +2659,6 @@ interface Run {
    */
   readonly filesAdmitted?: () => Promise<void>;
 }
-
-/** The most resource requests one call may make, at any depth. */
-export const callMaxResourceRequests = 32;
 
 /**
  * What one call, with everything nested in it, may still do: its nested

@@ -110,8 +110,6 @@ const planOf = (snapshot: AdminSnapshot): Plan | null => {
 /** One person's link, without its code: core never sends one, for a link is a credential. */
 const linkOf = (link: AdminLink): StaffLink => ({
   person: link.person,
-  secret: "",
-  code: "",
   sent: link.sentAt,
   opened: link.openedAt,
   reminded: link.remindedAt,
@@ -163,7 +161,6 @@ const membersOf = (snapshot: AdminSnapshot): Member[] =>
     email: member.email,
     title: "",
     role: roleOf(member.role),
-    invited: member.joinedAt.slice(0, 10),
     joined: member.joinedAt.slice(0, 10),
   }));
 
@@ -265,7 +262,6 @@ export const staffSnapshotOf = (
       created: createdOf(snapshot, client),
       test: false,
     },
-    clientCode: "",
     client: clientOf(snapshot),
     roster:
       snapshot.roster === null
@@ -299,7 +295,6 @@ export const staffSnapshotOf = (
     ),
     works: snapshot.works.works,
     mapped: [...snapshot.mapped],
-    events: [],
     // Already as the Worker counted it: by day, then purpose, then model.
     usage: snapshot.usage.map((day) => ({ day: day.day, use: { ...day.use } })),
     now: snapshot.now,

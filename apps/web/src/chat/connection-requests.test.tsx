@@ -14,10 +14,18 @@ import {
 import { act, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { useAnswersPause } from "../answer-pause.tsx";
 import { withSessionOn } from "../test-core.ts";
+import { press, settled } from "../test-dom.ts";
 import { ConnectionRequests } from "./connection-requests.tsx";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 
@@ -27,8 +35,6 @@ import { useWaitingForYou } from "./waiting-for-you.tsx";
 // connection, naming only the request, each press named for the
 // connection it decides; a refusal is said on the card. A card that moves up
 // into the place of one decided holds its answers a moment.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const own: ChatConnectionRequest = {
   id: "request-1",
@@ -182,16 +188,6 @@ const Requests = () => {
   );
 };
 
-const settled = async (): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 0);
-    await promise;
-  });
-};
-
 /**
  * The chat's connection requests, `asked` (or core's refusal of them), as
  * core sends them, against a core that refuses decisions when `refuse`
@@ -283,31 +279,10 @@ const shown = async (
   return { decided, calls };
 };
 
-/** Presses the button named `label`. */
-const press = async (label: string): Promise<void> => {
-  const button = [...document.querySelectorAll("button")].find(
-    (each) =>
-      (each.getAttribute("aria-label") ?? each.textContent.trim()) === label
-  );
-  if (button === undefined) {
-    throw new TypeError(`No button ${label}`);
-  }
-  await act(async () => {
-    button.click();
-    await Promise.resolve();
-  });
-  await settled();
-};
-
-/** Waits out the moment the answers hold after a decision moved the cards. */
+/** Waits out the moment the answers hold after a decision moved the cards (answer-pause.tsx). */
 const pastThePause = async (): Promise<void> => {
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    // Longer than the pause (answer-pause.tsx).
-    setTimeout(() => {
-      resolve(true);
-    }, 1100);
-    await promise;
+    await vi.advanceTimersByTimeAsync(1100);
   });
 };
 
@@ -315,6 +290,10 @@ const pastThePause = async (): Promise<void> => {
 const pauseSaid = "You can answer this in a moment.";
 
 describe("the chat's connection requests", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -323,6 +302,7 @@ describe("the chat's connection requests", () => {
     sent.requests = undefined;
     commits.length = 0;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("shows what core sent, reading nothing of the chat itself", async () => {
