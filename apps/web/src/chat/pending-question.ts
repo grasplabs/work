@@ -11,6 +11,7 @@ import { chatAboutSchema, chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 
+import { storeOverStills } from "../souls/kept-stills.ts";
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import { startOf, startRefused, startTried, starting } from "./chat-starts.ts";
@@ -183,15 +184,14 @@ const store = (question: UnsentQuestion): void => {
   if (!writesTyped() || words.trim() === "") {
     return;
   }
-  try {
-    const kept = storedSchema.parse({
-      ...question,
-      text: files.length === 0 ? question.text : words,
-      state: { ...state, mayPass: state.mayPass && files.length === 0 },
-    });
-    localStorage.setItem(storedKeyOf(question), JSON.stringify(kept));
-  } catch {
-    // Storage refused, or full: kept only while the page is open.
+  const kept = storedSchema.safeParse({
+    ...question,
+    text: files.length === 0 ? question.text : words,
+    state: { ...state, mayPass: state.mayPass && files.length === 0 },
+  });
+  // Storage refused, or full: kept only while the page is open.
+  if (kept.success) {
+    storeOverStills(storedKeyOf(question), JSON.stringify(kept.data));
   }
 };
 

@@ -55,7 +55,8 @@ const googleWorkspaceSchema = z.object({
  *
  * Every release names the shape its core reads (its manifest's
  * `coreConfigShape`), and the admin sends a config only to a release that
- * reads exactly the shape it writes (apps/deployer/src/hosting/operation.ts):
+ * reads exactly the shape it writes
+ * (apps/deployer/src/hosting/operation/start.ts):
  * an older release waits for a deploy of one at the admin's shape, a newer
  * one for the admin to be updated to its shape. So an admin that bumps it
  * goes out when no operation is in flight and a release at the new shape

@@ -34,8 +34,8 @@ import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { nativeTenants } from "../native-tool-classes.gen.ts";
 import { promptJsonOf } from "../prompt-text.ts";
-import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -180,7 +180,6 @@ const quoteMinLength = 4;
 /** The most teams kept from one kickoff. */
 const teamsMax = 30;
 
-/** A team as the company named it: with a capital, however it came up in a sentence. */
 /**
  * A team as the company named it, kept only when the transcript (`said`,
  * as `plain` made it) names it: with a capital, however it came up in a

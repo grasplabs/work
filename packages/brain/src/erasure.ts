@@ -1177,28 +1177,29 @@ export const sourcesWithoutCurrent = (sql: SqlStorage): number =>
     .one().count;
 
 /**
- * The erasures of sources and of writers the store applied, as its record
- * of the ledger keeps them: counts only, by kind, written to the ledger or
- * not yet, and by reason; never which, when, or the SHA-256 the ledger
- * names one by. One pass over the record, a row an erasure.
+ * The erasures of sources, writers and people the store applied, as its
+ * record of the ledger keeps them: counts only, by kind, written to the
+ * ledger or not yet, and by reason; never which, when, or the SHA-256 the
+ * ledger names one by. One pass over the record, a row an erasure.
  */
 export const erasuresOverview = (sql: SqlStorage): ErasuresOverview => {
   const overview: ErasuresOverview = {
     source: { written: 0, unwritten: 0 },
     writer: { written: 0, unwritten: 0 },
+    person: { written: 0, unwritten: 0 },
     byReason: { deleted: 0, retention: 0, person_erased: 0, withdrawn: 0 },
   };
   const counts = sql.exec<{
-    kind: string;
+    kind: ErasureKind;
     reason: string;
     confirmed: number;
     count: number;
   }>(
     `SELECT kind, reason, confirmed, count(*) AS count FROM erasures
-    WHERE kind IN ('source', 'writer') GROUP BY kind, reason, confirmed`
+    GROUP BY kind, reason, confirmed`
   );
   for (const { kind, reason, confirmed, count } of counts) {
-    const of = kind === "writer" ? overview.writer : overview.source;
+    const of = overview[kind];
     if (confirmed === 1) {
       of.written += count;
     } else {
@@ -1359,14 +1360,25 @@ export const confirmPending = async (store: ErasureStore): Promise<void> => {
 };
 
 /**
+ * The key of the last erasure this copy of the store recorded. A replay
+ * reads the ledger from there: it is exactly what this copy has applied. On
+ * an ordinary start the listing finds nothing new; after a restore the mark
+ * is as old as the copy, and the listing finds everything erased since.
+ * Keys only grow (`nextAt`), so every entry a copy lacks sorts after all of
+ * its own.
+ */
+const lastKey = (sql: SqlStorage): string | undefined =>
+  sql.exec<{ key: string | null }>("SELECT max(key) AS key FROM erasures").one()
+    .key ?? undefined;
+
+/**
  * The next erasure's time: now, or just after the last one recorded, so
  * the ledger's keys only grow whatever the clock does.
  */
 const nextAt = (sql: SqlStorage): number => {
-  const last = sql
-    .exec<{ at: number | null }>("SELECT max(erased_at) AS at FROM erasures")
-    .one().at;
-  return Math.max(Date.now(), (last ?? 0) + 1);
+  const last = lastKey(sql);
+  const at = last === undefined ? undefined : entryOf(last)?.at;
+  return Math.max(Date.now(), (at ?? 0) + 1);
 };
 
 /**
@@ -1658,18 +1670,6 @@ export const erasePersonShared = async (
   }
 };
 
-/**
- * Where a replay reads the ledger from: after the last entry this copy of
- * the store holds. That is part of the store, so it is exactly what this
- * copy has applied: on an ordinary start the listing finds nothing new;
- * after a restore the copy's mark is as old as the copy, and the listing
- * finds everything erased since. Keys only grow (`nextAt`), so every
- * entry a copy lacks sorts after all of its own.
- */
-const replayStart = (sql: SqlStorage): string | undefined =>
-  sql.exec<{ key: string | null }>("SELECT max(key) AS key FROM erasures").one()
-    .key ?? undefined;
-
 /** What one step of a replay did, and whether the ledger holds more. */
 export interface Replayed {
   /** The sources whose current version it hid. */
@@ -1839,7 +1839,7 @@ export const replayStep = async ({
   const page = await inTime(
     bucket.list({
       prefix: ledgerPrefix,
-      startAfter: replayStart(sql),
+      startAfter: lastKey(sql),
       limit: ledgerPageSize,
     })
   );

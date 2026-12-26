@@ -1,5 +1,5 @@
 import type { ModelAnswer } from "../models.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 /**
  * What a model call took, as the onboarding counts it: under the model that

@@ -6,6 +6,6 @@ export default defineConnector({
   // none is named as such.
   id: "you-com",
   name: "You.com",
-  catalog: { category: "Data and analytics", tags: ["Web search"] },
+  catalog: { category: "AI", tags: ["Web search"] },
   mcp: { url: "https://api.you.com/mcp", registration: "dcr", paid: true },
 });

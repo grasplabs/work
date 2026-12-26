@@ -16,6 +16,7 @@ import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
 import type { ListBilling } from "../billing/billing.ts";
 import type { ClientAdmin, ListedAdmin } from "../clients/admin.ts";
+import { coreRefusalWords } from "./words.ts";
 
 /**
  * One organization: the client as the admin reads it, on a list or its own
@@ -133,7 +134,7 @@ export const unreadWhy = (
       : "Workspace data will be available after deployment.";
   }
   if (admin.error === "staff_access_off") {
-    return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
+    return coreRefusalWords.shut_out;
   }
   return `Workspace data unavailable · ${whyWords[admin.error]}.`;
 };

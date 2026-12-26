@@ -25,11 +25,11 @@ import {
 } from "../src/db/schema.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
 import {
-  runClientProvision,
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
 import { claimRun, startingMs } from "../src/runners.ts";
 import type { HeldClient } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
@@ -100,7 +100,7 @@ export const clientDispatchNamespace = clientsNamespace("production");
 
 /**
  * The binding kinds a Workers for Platforms user Worker takes, as the
- * operation qualifies them (src/hosting/operation.ts, `wfpBindings`).
+ * operation qualifies them (src/hosting/operation/render.ts, `wfpBindings`).
  */
 export const documented = new Set([
   "d1",
@@ -353,6 +353,50 @@ export const failing = async (
   } finally {
     errors.mockRestore();
   }
+};
+
+const markWaitMs = 60_000;
+
+/**
+ * `context` whose runs wait a minute between reads of another attempt's mark
+ * (`othersSettled`) and between reads back of what they wrote (`observed`):
+ * waits `holdMarkWaits` tells from any other.
+ */
+export const markWaitContext = {
+  ...context,
+  observe: { retryDelayMs: markWaitMs },
+};
+
+/**
+ * Those waits under the test's control: until `sent` says the run's upload
+ * went out, one is the run holding on to a mark, kept until `letGo`. After,
+ * they pass at once. `waiting` resolves at the first one held.
+ */
+export const holdMarkWaits = (sent: () => boolean) => {
+  const waiting = Promise.withResolvers<"waiting">();
+  const letGo = Promise.withResolvers<null>();
+  const wait = scheduler.wait.bind(scheduler);
+  const spy = vi
+    .spyOn(scheduler, "wait")
+    .mockImplementation(async (ms, options) => {
+      if (ms % markWaitMs !== 0) {
+        await wait(ms, options);
+      } else if (sent()) {
+        await wait(0, options);
+      } else {
+        waiting.resolve("waiting");
+        await letGo.promise;
+      }
+    });
+  return {
+    waiting: waiting.promise,
+    letGo: () => {
+      letGo.resolve(null);
+    },
+    restore: () => {
+      spy.mockRestore();
+    },
+  };
 };
 
 /** A script's upload, wherever it's put. */
