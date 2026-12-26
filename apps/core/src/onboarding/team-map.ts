@@ -16,7 +16,7 @@ import { tookOf } from "./took.ts";
 // takes care of, the recurring pieces of work it does, and who does which.
 // Then everyone in the team is asked about one piece of work
 // (`assignWork`), so every piece is heard from several people. The
-// careful model draws it, because nobody waits for it, and only sorts what
+// model draws it, because nobody waits for it, and only sorts what
 // the lead said. Ported from the prototype (grasplabs/prototype,
 // packages/grasp: mapTeam in worker/org-drawing.ts, assignWork in
 // src/lib/org-record.ts).
@@ -186,7 +186,7 @@ export const companyName = async (env: Env): Promise<string> => {
 };
 
 /**
- * Draws a team's map through the model gateway: the deployment's careful
+ * Draws a team's map through the model gateway: the deployment's
  * model, by the system, for `onboarding.drawing`. `count` is told what it
  * took, as the onboarding counts it.
  */

@@ -159,7 +159,7 @@ const totalWeight = placements.reduce((sum, { weight }) => sum + weight, 0);
 /**
  * The reference every section of `collection`'s distractors ends with, like the frozen
  * corpus's canaries: it must reach no model for a person who may not read
- * that collection (brain-scale.ts checks every request).
+ * that collection.
  */
 export const distractorCanary = (collection: DistractorCollection): string =>
   `SCALE-${collection.toUpperCase()}-REF`;

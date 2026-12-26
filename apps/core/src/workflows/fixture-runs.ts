@@ -49,12 +49,11 @@ import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 // - It reaches what a test may not: the run acts for the fixture's
 //   principal, no member of anything, and its host refuses every call that
 //   leaves its own sealed modules (sealed-run.ts, `fixtureCalls`):
-//   connections, Knowledge, files, actions and events. It holds no binding, approval or
-//   grant, and none is read or written. Its decisions ask its fixture's
-//   principals alone (fixture-decisions.ts; on the run host too,
-//   `openFixtureDecision`); its model calls are answered by its fixture,
-//   and its store calls run on its test's own fixture store, never a real
-//   model or store (fixture-calls.ts).
+//   connections, the Brain, files, actions and events. It holds no binding,
+//   approval or grant, and none is read or written. Its decisions ask its
+//   fixture's principals alone (fixture-decisions.ts; on the run host too,
+//   `openFixtureDecision`); its model calls are answered by its fixture, never
+//   a real model (fixture-calls.ts).
 // - It takes the organization's quotas or shares: nothing of it is
 //   admitted against a lineage or the slots (`unadmitted`); its
 //   isolate takes a share of the sandbox of the App's test runs' own

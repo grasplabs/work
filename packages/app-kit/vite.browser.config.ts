@@ -9,8 +9,7 @@ import { playwright } from "vite-plus/test/browser-playwright";
 // Chromium's headless shell as the journeys use: what is accessible needs
 // real rendering, focus, layout and the theme's styles. Every component's
 // demo and every example, once each, apart from the stack the journeys
-// start: they read nothing from core. Core's Content Security Policy over
-// the kit's pages is held on the stack (e2e/catalog.e2e.ts).
+// start: they read nothing from core.
 /**
  * Markdown's entity decoder as an App page gets it: its build that decodes
  * from a table, not its browser build, which decodes with innerHTML

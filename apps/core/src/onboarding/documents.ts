@@ -112,7 +112,7 @@ The document is the company's. It comes as JSON between <document> tags: its nam
 - Write nothing about a single person: no names, no personal details, nothing from a personnel file.`;
 };
 
-/** The model a document is read with: the deployment's careful one. */
+/** The model a document is read with: the deployment's default. */
 const readingModel = async (env: Env): Promise<string> =>
   defaultModelOf(await modelSettings(env));
 

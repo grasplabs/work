@@ -32,14 +32,14 @@ import { tookOf } from "./took.ts";
 // time (the store's `#opinionsRun`), so whatever tips an opinion to
 // standing hides among five people's changes:
 //
-// 1. `teamCandidates`: a team's lines, put together by the careful
+// 1. `teamCandidates`: a team's lines, put together by the
 //    model into candidates, then one backing call for all of them
 //    (team-claims.ts `backingOf`): each rests on every person one of
-//    whose own cited lines the quick model says says it. A candidate may
-//    rest on one person, so it is kept in the onboarding's own store alone
-//    and read by nothing but step 2.
+//    whose own cited lines the model, asked again at low effort, says say it. A
+//    candidate may rest on one person, so it is kept in the onboarding's own
+//    store alone and read by nothing but step 2.
 // 2. `companyOpinions`: every team's candidates, as sentences alone (no
-//    person, no team), merged by the careful model into opinions, then one
+//    person, no team), merged by the model into opinions, then one
 //    backing call for all of them against their own cited candidates, and
 //    one judgment call holding the opinions' words alone (`pointsAtNoOne`).
 //    An opinion rests on everyone behind its backed candidates, so one
@@ -273,8 +273,8 @@ const askCareful = async <T>(
 
 /**
  * A team's candidates for the company's opinions, put together by the
- * careful model from the lines its people left only counted anonymously,
- * each resting on every person whose cited lines the quick model checks
+ * model from the lines its people left only counted anonymously,
+ * each resting on every person whose cited lines it then checks
  * say it, one at a time. None, and no call, without a line. Throws when no
  * model may do it, so the run is tried again.
  */
@@ -463,11 +463,10 @@ const saysOnlyWhatFiveSaid = (
 };
 
 /**
- * The checks putting the company's opinions together makes: the quick
- * model, what it took counted as the opinions' (`opinions`). Two calls a
- * step at most, whatever the number of people or lines (team-claims.ts
- * `backingOf`, `verdictsOf`), split only where the model's window is
- * passed.
+ * The checks putting the company's opinions together makes: the
+ * model at low effort, what it took counted as the opinions' (`opinions`). Two
+ * calls a step at most, whatever the number of people or lines (team-claims.ts
+ * `backingOf`, `verdictsOf`), split only where the model's window is passed.
  */
 export const opinionChecks = (env: Env, count: Checks["count"]): Checks =>
   checksFor(env, (took) => {
@@ -528,7 +527,7 @@ const mergeDataOf = (run: readonly MergeView[]) =>
   run.map(({ label, text }) => ({ id: label, text }));
 
 /**
- * The opinions the careful model writes from `views`, each with the
+ * The opinions the model writes from `views`, each with the
  * original candidates it cites: one call while they fit the model's
  * window. Past it, they are split into as few calls as fit, and the
  * opinions those write are merged again as views of their own, each
@@ -593,7 +592,7 @@ const mergedOpinions = async (
 };
 
 /**
- * The company's opinions, merged by the careful model from every team's
+ * The company's opinions, merged by the model from every team's
  * candidates as sentences alone, each resting on every person behind the
  * candidates checked to say it: only those five or more back. Checking an
  * opinion stops as soon as the candidates left to check can't bring it to

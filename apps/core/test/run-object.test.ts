@@ -43,8 +43,8 @@ import {
 //   the stop): its receipt stays admitted, never shown as done, and is
 //   finished by the cancel asked again or by the clock's repair, the stop
 //   audited once whichever finishes it, the run terminated in the engine.
-// - A cancelled run's calls refused from the cancel on, even when the
-//   engine fails to terminate it: covered by GRA-1460's tests.
+// - A cancelled run going on, even when the engine fails to terminate
+//   it: workflow-resource-run-bounds.test.ts.
 
 const idp = mockIdp();
 const { signedIn, boundApp } = jsonWorkflowAppsOf(idp);

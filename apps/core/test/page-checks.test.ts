@@ -762,7 +762,7 @@ export const Route = createFileRoute("/lookalikes")({ component: Lookalikes });
 
 // The pages' own lint rules (packages/compiler/src/page-rules.ts), part of
 // Ultracite's lint: what they find blocks a proposal, never a build or a
-// preview (agent-builds.test.ts, draft-proposals.test.ts).
+// preview (agent-builds.test.ts, agent-builds-proposals.test.ts).
 describe("the pages' lint", { timeout: 60_000 }, () => {
   it("reads disable comments as oxlint does, as an exported App's lint does", async () => {
     const linted = await designLint(app(designCases));

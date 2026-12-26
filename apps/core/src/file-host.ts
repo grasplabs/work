@@ -176,9 +176,8 @@ export const sweepPage = 50;
 const eventsPage = 50;
 
 /**
- * Holders read to decide a reader may read a file through a record. It
- * fails closed: a reader who could read only a record past these is
- * refused, never let through.
+ * Holders read at a time to decide a reader may read a file through a
+ * record (`#readable`): page after page, until one lets them.
  */
 const holdersRead = 50;
 

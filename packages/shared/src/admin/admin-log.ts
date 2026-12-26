@@ -9,9 +9,6 @@ import type { TrailEntry } from "./trail.ts";
  * at Grasp did by hand, and, where it is onboarded for real, everything the Worker noted with its
  * time. Each entry says what it is about and who did it, so the list can be narrowed; what two of
  * the three sources both tell is told once. Pure.
- *
- * The web app's onboarding area shows the log core keeps itself, day by day and as CSV
- * (apps/web/src/onboarding/staff-log.ts), adapted from this.
  */
 
 /** What an entry is about. */

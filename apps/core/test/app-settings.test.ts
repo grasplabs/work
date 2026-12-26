@@ -114,8 +114,7 @@ describe("an App's name and description", slow, () => {
     const seen = await user.api.apps.get(app);
 
     expect({
-      // The App's own events; indexing it into the Apps collection records
-      // its entry's (apps-collection.test.ts).
+      // The App's own events.
       audited: said(audited.filter(({ target }) => target?.id === app)),
       unchanged: unchanged.length,
       refused,

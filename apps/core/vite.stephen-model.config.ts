@@ -5,8 +5,7 @@ import { coreProject } from "./vite.config.ts";
 // Stephen's eval against a real model (GRA-720), and the mails Souls are
 // tried on (test/fixtures/soul-cases.ts), on request only: it costs
 // money, so no project the root runs has it; it runs by hand or weekly in
-// CI (.github/workflows/stephen-eval.yml, stephen-weekly.yml). It runs as
-// vite.brain-model.config.ts runs the Brain baseline (GRA-676): the model
+// CI (.github/workflows/stephen-eval.yml, stephen-weekly.yml). The model
 // is `STEPHEN_MODEL`, as the gateway names it, such as
 // `anthropic/claude-sonnet-5` or `mistral/mistral-large-latest` (the
 // latter while unset), the one the run's organization chooses, reached

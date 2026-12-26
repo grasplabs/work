@@ -16,18 +16,18 @@ import type { CheckItem, Checks } from "./team-claims.ts";
 // GRA-1987). The drawing's model says who told what (`told`, `heard`), and
 // a fact someone approved may steer it into naming everyone. So the host
 // never takes its word. One call for the whole piece of work
-// (`backingOf`) shows the quick model each part, the numbers people are
-// said to have given, and the lines the people named for each shared as
-// how their team works, each line by a neutral label and never by whose
-// it is, and asks which lines say each part. A part rests on the people
-// whose lines the answer cites, among those named for it (at most
-// `checkedEnough`); a label it wasn't shown counts for nothing. A part
-// nobody is cited for, or that the answer leaves out, rests on nobody, and
-// the brain doesn't show it (brain-intake.ts `versionOf`). A second call
-// (`howItRunsOf`) holds only the backed parts' own words, never a line, and
-// keeps each only when it says nothing but how the work runs: no line can
-// steer that verdict. Two calls a piece of work, whatever the number of
-// its people, split only where one passes the model's window.
+// (`backingOf`) shows the model, at low effort, each part, the numbers people
+// are said to have given, and the lines the people named for each shared as how
+// their team works, each line by a neutral label and never by whose it is, and
+// asks which lines say each part. A part rests on the people whose lines the
+// answer cites, among those named for it (at most `checkedEnough`); a label it
+// wasn't shown counts for nothing. A part nobody is cited for, or that the
+// answer leaves out, rests on nobody, and the brain doesn't show it
+// (brain-intake.ts `versionOf`). A second call (`howItRunsOf`) holds only the
+// backed parts' own words, never a line, and keeps each only when it says
+// nothing but how the work runs: no line can steer that verdict. Two calls a
+// piece of work, whatever the number of its people, split only where one passes
+// the model's window.
 //
 // The check names the piece of work the part is of and what kind of part
 // it is (a step, what starts one, what they decide by…): a line backs it

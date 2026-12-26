@@ -48,8 +48,7 @@ const errorsIn = async (file: string): Promise<string[]> => {
 };
 
 // A whole program type-checked from cold: past the default 5 s on a
-// busy runner, so the time other type-check tests have
-// (apps/core/test/workflow-type-check.test.ts).
+// busy runner, so the time other type-check tests have.
 describe("the generated references", { timeout: 120_000 }, () => {
   beforeAll(() => {
     scratch = mkdtempSync(path.join(tmpdir(), "grasp-references-"));

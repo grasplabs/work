@@ -28,11 +28,6 @@ interface __BaseEnv_Env {
   /** On-prem, the secret of the install's own Google app (src/auth/config.ts). */
   GOOGLE_CLIENT_SECRET?: string;
   /**
-   * The change that made this version (src/platform-updates.ts): JSON,
-   * `{by, what, release, at}`, set by the admin on every version it
-   * deploys.
-   */
-  /**
    * For testing only, on a staging deployment: the providers whose
    * platform features go to their usual host, not their EU data residency
    * host, comma-separated (`usualHostProviders`, @grasp-os/shared/
@@ -40,6 +35,11 @@ interface __BaseEnv_Env {
    * production.
    */
   PLATFORM_AI_USUAL_HOSTS?: unknown;
+  /**
+   * The change that made this version (src/platform-updates.ts): JSON,
+   * `{by, what, release, at}`, set by the admin on every version it
+   * deploys.
+   */
   PLATFORM_CHANGE?: unknown;
   /**
    * The flow the company's onboarding starts with (src/onboarding/store.ts):

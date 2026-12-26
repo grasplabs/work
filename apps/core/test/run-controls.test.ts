@@ -60,8 +60,10 @@ import { descriptorOf } from "./workflow-calls.ts";
 // fence; a receipt of a run that has ended sent to the engine anyway; a
 // control verb the host doesn't know admitted; and receipts that never
 // settle crowding a live run's out of the repair. Runs are real, on the
-// engine. Moved elsewhere, not dropped: a cancelled run's calls refused
-// from the cancel on, and never coming back: covered by GRA-1460's tests.
+// engine. Moved elsewhere, not dropped: a cancelled run going on
+// or coming back
+// (workflow-resource-run-bounds.test.ts,
+// page-typed-workflows-failures.test.ts).
 
 const idp = mockIdp();
 

@@ -6,8 +6,8 @@
  * a test holds them to; plain workerd ignores `cpuMs`, which is why the
  * supervisor bounds the time. Written out rather than imported: the
  * sandbox host loads this module as it is, its types stripped, beside
- * only its own (scripts/workerd-sandbox.ts), so it can't import the
- * platform's limits or runtime modules.
+ * only the few it lists (scripts/workerd-sandbox.ts), and the platform's
+ * limits and runtime modules aren't among them.
  */
 export const isolateSettings = {
   compatibilityDate: "2026-09-15",

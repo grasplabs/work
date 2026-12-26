@@ -158,11 +158,6 @@ interface ChannelState {
 }
 
 /**
- * The channel App code holds: its methods and nothing else, so over
- * RPC nothing but them can be called (ending it and reading what it raised
- * are the host's, on `OpenChannel`).
- */
-/**
  * What a channel's methods take, bounded as each call arrives, before any
  * of its own code runs: as deep as any value, and no larger than one
  * commit, more than any request App code has reason to send.
@@ -172,6 +167,11 @@ const ChannelTarget = boundedRpcTarget({
   size: commitMaxInputBytes,
 });
 
+/**
+ * The channel App code holds: its methods and nothing else, so over
+ * RPC nothing but them can be called (ending it and reading what it raised
+ * are the host's, on `OpenChannel`).
+ */
 class Channel extends ChannelTarget implements FunctionChannel {
   readonly #capabilities: ChannelCapabilities;
   readonly #state: ChannelState;

@@ -73,8 +73,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // workflow-resource-run-quotas.test.ts (attempt receipts removed, one
 // still held settled), workflow-resource-run-clock.test.ts (reads past
 // retention, swept or not) and workflow-bindings.test.ts (a swept start sent again is the
-// same start). The sweep found by an index with nothing read whole:
-// covered by GRA-1460's tests.
+// same start).
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

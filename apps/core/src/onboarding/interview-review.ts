@@ -22,7 +22,7 @@ import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
 
 // How one interview did its job (GRA-2604): once someone agreed to theirs,
-// the store asks the careful model to read the conversation and grade it
+// the store asks the model to read the conversation and grade it
 // (the store's `reviewNext`), and keeps the review. Grasp's staff read
 // only what a company's reviews come to (`reviewTotalsOf`), in the admin.
 // Everyone who talks agreed, under the participation notice from version
@@ -147,7 +147,7 @@ const promptOf = (input: ReviewInput): string =>
   ].join("\n");
 
 /**
- * The review of one interview, from the careful model, as the store keeps
+ * The review of one interview, from the model, as the store keeps
  * it: only what the review's schema names (`interviewReviewSchema`).
  * Throws when no model answers or its answer doesn't fit.
  */

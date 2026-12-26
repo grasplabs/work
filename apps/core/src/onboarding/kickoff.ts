@@ -526,7 +526,7 @@ export const transcriptOf = async (
   return { text: trimmed, fileName };
 };
 
-/** The model the kickoff is read with: the deployment's careful one. */
+/** The model the kickoff is read with: the deployment's default. */
 const readingModel = async (env: Env): Promise<string> =>
   defaultModelOf(await modelSettings(env));
 

@@ -21,7 +21,7 @@ import { tookOf } from "./took.ts";
 
 // A piece of work, drawn from the facts everyone who told it agreed to
 // (GRA-366): how it runs today, each person's own numbers, and what the
-// next interviews still need to ask. The careful model draws it, because
+// next interviews still need to ask. The model draws it, because
 // nobody waits for it, and only sorts what was said: every line rests on
 // named people, and what nobody said stays open. Numbers are never
 // averaged: each person's are kept, so the record can show the range and
@@ -473,7 +473,7 @@ const peopleOf = (
 
 /**
  * Draws a piece of work through the model gateway: the deployment's
- * careful model, by the system, for `onboarding.drawing`. `count` is told
+ * model, by the system, for `onboarding.drawing`. `count` is told
  * what it took, as the onboarding counts it. Drawn `at` (ISO 8601), when
  * its drawing began, before `brief` was read: nothing approved after it
  * can be in it, however long the model takes.
