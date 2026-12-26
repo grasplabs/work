@@ -403,6 +403,10 @@ export const ownDescriptions: Readonly<
       msg`Answer and assign online store support tickets`,
       "Answer and assign online store support tickets"
     ),
+    salesforce: tagline(
+      msg`Look up accounts, contacts, and opportunities`,
+      "Look up accounts, contacts, and opportunities"
+    ),
     semrush: tagline(
       msg`Research keywords, backlinks, and competitors`,
       "Research keywords, backlinks, and competitors"

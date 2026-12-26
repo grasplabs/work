@@ -16060,6 +16060,10 @@ msgid "Look into bug reports and website feedback"
 msgstr "Fehlerberichten und Website-Feedback nachgehen"
 
 #: src/connections/descriptions.ts
+msgid "Look up accounts, contacts, and opportunities"
+msgstr "Accounts, Kontakte und Verkaufschancen nachschlagen"
+
+#: src/connections/descriptions.ts
 msgid "Look up and update accounts and opportunities"
 msgstr "Accounts und Verkaufschancen nachschlagen und aktualisieren"
 

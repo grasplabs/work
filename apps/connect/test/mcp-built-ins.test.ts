@@ -3,6 +3,7 @@ import {
   connectErrors,
   connectionCallbackPath,
 } from "@grasp-os/shared/connect";
+import { toBase64Url } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -1185,6 +1186,8 @@ const forgetChat = async (): Promise<void> => {
   ]);
 };
 
+const notFound = (): Response => new Response("Not Found", { status: 404 });
+
 /** The client the company registered at the vendor for its deployment. */
 const registered = (server: LinearMcpFake) => {
   const client = { id: "acme-grasp", secret: "acme-grasp-secret" };
@@ -1389,6 +1392,127 @@ describe("a built-in serving its vendor's MCP server with a client each company 
           },
         },
       ],
+    });
+  });
+
+  it("signs in at an issuer on another host that publishes OpenID Connect's metadata alone, where the server's 401 says nothing of how", async () => {
+    await forgetChat();
+    const issuer = "https://login.sample-chat.test";
+    const server = chatServer();
+    const bearer = "adas-access";
+    server.tokens.set(bearer, {
+      clientId: "acme-grasp",
+      resource: server.url,
+      scope: "read",
+      revoked: false,
+      expiresAt: Date.UTC(9999, 11, 31),
+      grant: "adas-grant",
+    });
+    dns.set(new URL(issuer).hostname, ["34.120.10.4"]);
+    servers.set(server.origin, async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/mcp") {
+        return request.headers.has("authorization")
+          ? await server.handle(request)
+          : new Response("A token is required", { status: 401 });
+      }
+      return pathname === "/.well-known/oauth-protected-resource/mcp"
+        ? Response.json({
+            resource: server.url,
+            authorization_servers: [issuer],
+            scopes_supported: ["chat_api", "refresh_token"],
+          })
+        : notFound();
+    });
+    servers.set(issuer, (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/.well-known/openid-configuration") {
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${issuer}/oauth2/authorize`,
+          token_endpoint: `${issuer}/oauth2/token`,
+          revocation_endpoint: `${issuer}/oauth2/revoke`,
+          // It registers clients too: the company's own is used all the same.
+          registration_endpoint: `${issuer}/oauth2/register`,
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: [
+            "client_secret_post",
+            "client_secret_basic",
+          ],
+        });
+      }
+      return pathname === "/oauth2/token"
+        ? Response.json({
+            access_token: bearer,
+            refresh_token: "adas-refresh",
+            token_type: "Bearer",
+          })
+        : notFound();
+    });
+    const ada = someone("admin");
+    const url = new URL(
+      await startChat(ada, { id: "acme-grasp", secret: "acme-grasp-secret" })
+    );
+    const asked = Object.fromEntries(url.searchParams);
+    // The metadata promises no `iss` on the way back, and none comes.
+    const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
+      person: ada,
+      state: asked.state ?? "",
+      code: "a-code",
+    });
+    const read = await callAs(chatAgent(ada), {
+      connectionId,
+      action: "list_issues",
+      input: {},
+    });
+    const posted = sent
+      .filter((each) => each.url.startsWith(issuer) && each.body !== "")
+      .map(({ url: to, headers, body }) => ({
+        to,
+        authorization: headers.authorization,
+        form: Object.fromEntries(new URLSearchParams(body)),
+      }));
+    const challenged = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(posted[0]?.form.code_verifier)
+    );
+    expect({
+      page: `${url.origin}${url.pathname}`,
+      asked,
+      posted,
+      connection: await stateOf(connectionId),
+      read: read.output.includes("ENG-1"),
+      bearerSentTo: [
+        ...new Set(
+          sent
+            .filter((each) => JSON.stringify(each).includes(bearer))
+            .map((each) => each.url)
+        ),
+      ],
+    }).toMatchObject({
+      page: `${issuer}/oauth2/authorize`,
+      asked: {
+        client_id: "acme-grasp",
+        scope: "chat_api refresh_token",
+        resource: server.url,
+        code_challenge: toBase64Url(new Uint8Array(challenged)),
+        code_challenge_method: "S256",
+      },
+      posted: [
+        {
+          to: `${issuer}/oauth2/token`,
+          authorization: `Basic ${btoa("acme-grasp:acme-grasp-secret")}`,
+          form: {
+            grant_type: "authorization_code",
+            code: "a-code",
+            resource: server.url,
+          },
+        },
+      ],
+      connection: { status: "active", tokens: 1 },
+      read: true,
+      bearerSentTo: [server.url],
     });
   });
 
@@ -2057,6 +2181,167 @@ describe("a company's client at the sign-in its vendor's server names", () => {
       shown: "entered",
       annas: { status: "needs_reauth", tokens: 0 },
       tokenEndpoint: `${server.origin}/token`,
+    });
+  });
+});
+
+// Salesforce (packages/connectors/salesforce) pins its login host. Its
+// server answers a request without a token with a bare 401, its resource
+// metadata names that host, and the host publishes OpenID Connect's
+// metadata alone, as both served them when the entry was written.
+const salesforceApi = "https://api.salesforce.com";
+const salesforcePath = "/platform/mcp/v1/platform/sobject-reads";
+const salesforceLogin = "https://login.salesforce.com";
+const salesforceSignIn = {
+  issuer: salesforceLogin,
+  authorization_endpoint: `${salesforceLogin}/services/oauth2/authorize`,
+  token_endpoint: `${salesforceLogin}/services/oauth2/token`,
+  revocation_endpoint: `${salesforceLogin}/services/oauth2/revoke`,
+  registration_endpoint: `${salesforceLogin}/services/oauth2/register`,
+  code_challenge_methods_supported: ["S256"],
+  token_endpoint_auth_methods_supported: [
+    "client_secret_post",
+    "client_secret_basic",
+  ],
+  grant_types_supported: ["authorization_code", "refresh_token"],
+};
+
+/**
+ * Stands up Salesforce's server, whose metadata names `login` as its
+ * authorization server, and that host with `signIn` as its metadata.
+ */
+const standSalesforce = (
+  signIn: Record<string, unknown>,
+  login = salesforceLogin
+): void => {
+  servers.set(salesforceApi, (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === salesforcePath) {
+      return new Response('{"errors":[{"message":"JWT Token is required"}]}', {
+        status: 401,
+      });
+    }
+    return pathname === `/.well-known/oauth-protected-resource${salesforcePath}`
+      ? Response.json({
+          resource: `${salesforceApi}${salesforcePath}`,
+          authorization_servers: [login],
+          scopes_supported: ["mcp_api", "refresh_token"],
+        })
+      : notFound();
+  });
+  servers.set(login, (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/.well-known/openid-configuration") {
+      return Response.json(signIn);
+    }
+    if (pathname === "/services/oauth2/revoke") {
+      return Response.json({});
+    }
+    return pathname === "/services/oauth2/token"
+      ? Response.json({
+          access_token: "adas-access",
+          refresh_token: "adas-refresh",
+          token_type: "Bearer",
+        })
+      : notFound();
+  });
+  dns.set(new URL(salesforceApi).hostname, ["34.120.10.11"]);
+  dns.set(new URL(login).hostname, ["34.120.10.12"]);
+};
+
+/** `signIn` with every address on Salesforce's login host moved to `host`. */
+const movedTo = (host: string): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(salesforceSignIn).map(([key, value]) => [
+      key,
+      typeof value === "string" ? value.replace(salesforceLogin, host) : value,
+    ])
+  );
+
+describe("Salesforce, signing in with each company's client at its login host", () => {
+  const client = { id: "acme-grasp", secret: "acme-grasp-secret" };
+
+  it.each([
+    // Its server's metadata names another login host, consistent in itself.
+    ["authorization server", elsewhere, movedTo(elsewhere)],
+    [
+      "authorization endpoint",
+      salesforceLogin,
+      {
+        ...salesforceSignIn,
+        authorization_endpoint: `${elsewhere}/services/oauth2/authorize`,
+      },
+    ],
+    [
+      "token endpoint",
+      salesforceLogin,
+      {
+        ...salesforceSignIn,
+        token_endpoint: `${elsewhere}/services/oauth2/token`,
+      },
+    ],
+    [
+      "revocation endpoint",
+      salesforceLogin,
+      {
+        ...salesforceSignIn,
+        revocation_endpoint: `${elsewhere}/services/oauth2/revoke`,
+      },
+    ],
+  ])(
+    "sends the company's client nowhere and keeps nothing where the metadata names another %s",
+    async (_, login, signIn) => {
+      standElsewhere();
+      standSalesforce(signIn, login);
+      expect({
+        entered: await outcome(
+          startChat(someone("admin"), client, "salesforce")
+        ),
+        rows: await rowsOf("salesforce"),
+        secretSentTo: secretSentTo(client),
+      }).toStrictEqual({
+        entered: "connection.sign_in_unsupported",
+        rows: [],
+        secretSentTo: [],
+      });
+    }
+  );
+
+  it("signs in and out where the metadata names what the entry pins, the secret sent to its token and revocation endpoints alone, and registers nothing", async () => {
+    standSalesforce(salesforceSignIn);
+    const ada = someone("admin");
+    const url = new URL(await startChat(ada, client, "salesforce"));
+    const { state = "" } = Object.fromEntries(url.searchParams);
+    const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
+      person: ada,
+      state,
+      code: "a-code",
+    });
+    const connected = await stateOf(connectionId);
+    expect({
+      page: `${url.origin}${url.pathname}`,
+      connected,
+      disconnected: await exports.default.disconnect({
+        person: ada,
+        connectionId,
+      }),
+      secretSentTo: secretSentTo(client),
+      // Its metadata names a registration endpoint, which is never used.
+      registrations: sent
+        .map(({ url: to }) => new URL(to))
+        .filter(({ pathname }) => pathname === "/services/oauth2/register")
+        .map(({ href }) => href),
+    }).toStrictEqual({
+      page: `${salesforceLogin}/services/oauth2/authorize`,
+      connected: { status: "active", tokens: 1 },
+      disconnected: { revoked: true },
+      // The code, and Ada's revoke.
+      secretSentTo: [
+        `${salesforceLogin}/services/oauth2/token`,
+        `${salesforceLogin}/services/oauth2/revoke`,
+      ],
+      registrations: [],
     });
   });
 });
