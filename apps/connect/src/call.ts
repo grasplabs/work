@@ -1182,7 +1182,7 @@ const carryOutCall = async (
   held?: HeldAction,
   taken?: Store
 ): Promise<CallDone> => {
-  const { authority, resource, idempotencyKey } = claims;
+  const { resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
   progress.provider = connection.provider;
   const input = inputOf(call.input);
@@ -1249,12 +1249,6 @@ const carryOutCall = async (
     });
   }
   if (sideEffect && mustHold(claims, held)) {
-    // A call no person is there for (`unattended`) brings its own key,
-    // never one connect makes: without one its side effect is refused,
-    // not held.
-    if (idempotencyKey === null && authority.mode !== "interactive") {
-      throw connectErrors.create("connect.idempotency_key_required");
-    }
     const pending = await hold(env, claims, connection, {
       input,
       inputHash,

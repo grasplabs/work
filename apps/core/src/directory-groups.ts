@@ -27,6 +27,7 @@ import {
   teams,
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
+import { everyPage } from "./directory-people.ts";
 import { unneededGroupRows } from "./directory-reader-groups.ts";
 import { connectionOf } from "./onboarding/directory.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
@@ -160,28 +161,26 @@ const preview = async (
   const id = groupIdOf(groupId);
   const connection = await entraDirectory(env);
   const first = await firstPage(env, connection, id);
-  const users = new Set(first.users);
-  let { nestedGroups } = first;
-  const followed = new Set<string>();
-  let cursor = first.next;
-  while (cursor !== null) {
-    // A next link handed back before is Graph failing: never read again.
-    if (followed.has(cursor)) {
-      throw directoryErrors.create("directory.provider_failed");
+  const users = new Set<string>();
+  let nestedGroups = 0;
+  await everyPage(
+    // No deadline: the admin waits for it, and nothing else does.
+    Number.POSITIVE_INFINITY,
+    async (cursor) =>
+      cursor === null
+        ? first
+        : await env.CONNECT.readDirectoryGroup({
+            connectionId: connection.id,
+            groupId: id,
+            cursor,
+          }),
+    (page) => {
+      for (const user of page.users) {
+        users.add(user);
+      }
+      nestedGroups += page.nestedGroups;
     }
-    followed.add(cursor);
-    // oxlint-disable-next-line no-await-in-loop -- each page goes on from the last
-    const page = await env.CONNECT.readDirectoryGroup({
-      connectionId: connection.id,
-      groupId: id,
-      cursor,
-    });
-    for (const user of page.users) {
-      users.add(user);
-    }
-    nestedGroups += page.nestedGroups;
-    cursor = page.next;
-  }
+  );
   const mapped = await mappedTeams(env);
   return {
     group: first.group,

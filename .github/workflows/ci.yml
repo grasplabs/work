@@ -110,15 +110,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Saves what its setup missed (a changed lockfile, a new Vite+, a new
-      # oxc.wasm or tsrs.wasm pin), for this branch's next run: static runs
-      # on every event but a push, where release saves. One part saves, so
-      # two don't pack the same files. No part runs the compiler: only the
-      # part that saves restores its WebAssembly, to save a pin it missed.
+      # No part runs the compiler.
       - uses: ./.github/actions/setup
         with:
-          save: ${{ matrix.part == 'main' }}
-          wasm: ${{ matrix.part == 'main' }}
+          wasm: false
       - if: matrix.part == 'main'
         run: vp fmt --check
       - if: matrix.part == 'main'
@@ -634,8 +629,6 @@ jobs:
   # release ships (e2e/build.ts says what of connect doesn't). Each part
   # built the stack for itself, about 80 s of its 3 to 6 minutes (November
   # 2026); now it only starts it (GRASP_E2E_PREBUILT, playwright.config.ts).
-  # Chromium's headless shell is cached here too, by Playwright's version,
-  # for the parts to restore.
   #
   # In the merge queue it keeps what that release ships: its manifest
   # without the id and time the build gave itself (`release-tested`,
@@ -663,9 +656,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache: ${{ github.event_name != 'merge_group' }}
-      - uses: ./.github/actions/playwright-browser
-        with:
-          save: true
       # The parts wait for it: the release and the migrations at once
       # (e2e/build.ts). Then the parallel parts' tests, listed once for all
       # five (scripts/e2e-parts.ts). The same count as e2e's matrix, below:
@@ -790,11 +780,12 @@ jobs:
   # `--all` (above). Part of the required `check` (above) in the merge
   # queue, the run that tests the tree that lands.
   #
-  # On the runner itself, with Chromium's headless shell from e2e-build's
-  # cache: the runner's image has the system packages Chromium needs.
-  # Playwright's image took 28 s to start, and its own install 31 s, as the
-  # install cache lives elsewhere in it (November 2026). Firefox needs
-  # packages the runner lacks: its part caches them (e2e-browsers, below).
+  # On the runner itself, with Chromium's headless shell from the cache
+  # main keeps (test-caches, below): the runner's image has the system
+  # packages Chromium needs. Playwright's image took 28 s to start, and its
+  # own install 31 s, as the install cache lives elsewhere in it (November
+  # 2026). Firefox needs packages the runner lacks: its part restores them
+  # from the cache (e2e-browsers, below).
   e2e:
     name: e2e (${{ matrix.part }})
     needs: e2e-build
@@ -903,10 +894,11 @@ jobs:
   # run and by hand alone, so no merge waits for a Mac. Each browser's
   # build is cached by Playwright's version, and the system packages
   # Firefox needs beyond the runner's image as the .deb files apt fetched,
-  # by the image's version: installing them from the Ubuntu mirror took up
-  # to 12 minutes when it was slow (October 2026, GRA-1016), and
-  # Playwright's image, which has them, took 55 s to start and install in
-  # (November 2026). When and why otherwise as e2e, above.
+  # by the image's version, both saved by the nightly run on main:
+  # installing them from the Ubuntu mirror took up to 12 minutes when it
+  # was slow (October 2026, GRA-1016), and Playwright's image, which has
+  # them, took 55 s to start and install in (November 2026). When and why
+  # otherwise as e2e, above.
   e2e-browsers:
     name: e2e (${{ matrix.browser }})
     needs: e2e-build
@@ -931,7 +923,7 @@ jobs:
         uses: ./.github/actions/playwright-browser
         with:
           browser: ${{ matrix.browser }}
-          save: true
+          save: ${{ github.ref == 'refs/heads/main' }}
       - id: image
         if: runner.os == 'Linux'
         run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
@@ -978,7 +970,7 @@ jobs:
           done
         env:
           EXACT_CACHE: ${{ steps.debs.outputs.cache-hit }}
-      - if: runner.os == 'Linux' && steps.debs.outputs.cache-hit != 'true'
+      - if: runner.os == 'Linux' && steps.debs.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/playwright-debs
@@ -1103,8 +1095,8 @@ jobs:
           # The commits the release names (MAX_RELEASE_COMMITS in
           # @grasp-os/shared/release): its own and the merges before it.
           fetch-depth: 50
-      # Saves node_modules when its cache missed, for every pull request
-      # after.
+      # Saves what its setup missed (a changed lockfile, a new oxc.wasm or
+      # tsrs.wasm pin), for every run after.
       - uses: ./.github/actions/setup
         with:
           save: true
@@ -1220,13 +1212,14 @@ jobs:
           (cd apps/schemas && wrangler deploy --dry-run && wrangler deploy --dry-run --env staging)
           (cd apps/gateway && wrangler deploy --dry-run --containers-rollout none)
 
-  # Core's tests' global-setup builds on main, where every run can read
-  # them (the merge queue's, a run by hand, the nightly), built without a test
-  # run (scripts/build-core-test-prebuilt.ts). One job saves, so the shards
-  # never race to pack the same files. Nothing waits for it. Vitest's
-  # pre-bundled dependencies aren't cached: restored warm, they started
-  # core's shards no sooner (50 s to the first file either way, November
-  # 2026).
+  # Core's tests' global-setup builds and the journeys' Chromium on main,
+  # where every run can read them (the merge queue's, a run by hand, the
+  # nightly), the builds made without a test run
+  # (scripts/build-core-test-prebuilt.ts). One job saves, so the shards and
+  # the e2e parts never race to pack the same files. Nothing waits for it.
+  # Vitest's pre-bundled dependencies aren't cached: restored warm, they
+  # started core's shards no sooner (50 s to the first file either way,
+  # November 2026).
   test-caches:
     name: test-caches
     if: github.event_name == 'push'
@@ -1238,6 +1231,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/core-test-prebuilt
+        with:
+          save: true
+      - uses: ./.github/actions/playwright-browser
         with:
           save: true
 

@@ -414,11 +414,21 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
     row("generate", {
       label: t({ message: "Ask AI", context: "a workflow step" }),
       description: t`Reads, writes or decides for you.`,
-      words: ["extract", "summarize", "classify"],
+      words: [
+        t({
+          message: "extract summarize classify",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
     }),
     row("decide", {
       label: t({ message: "Ask a person", context: "a workflow step" }),
-      words: ["approve", "approval", "decide"],
+      words: [
+        t({
+          message: "approve approval decide",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Someone approves or answers first.`,
     }),
     row("recall", {
@@ -429,11 +439,9 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
       label: t({ message: "Prepare data", context: "a workflow step" }),
       words: [
         t({
-          message: "calculate add total combine text value",
+          message: "calculate add total combine text value formula variable",
           context: "words a workflow step is searched by, apart by spaces",
         }),
-        "formula",
-        "variable",
       ],
       description: t`Calculates or combines text for later steps.`,
     }),
@@ -442,37 +450,72 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
         message: "Branch",
         context: "a workflow step that goes one way or another",
       }),
-      words: ["if", "else", "condition", "rule", "path"],
+      words: [
+        t({
+          message: "if else condition rule path",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Takes one path or another, by a rule.`,
     }),
     row("forEach", {
       label: t({ message: "Loop", context: "a workflow step that repeats" }),
-      words: ["for each", "repeat", "list", "every"],
+      words: [
+        t({
+          message: "for each repeat list every",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Repeats its steps for every item.`,
     }),
     row("try", {
       label: t`Handle a failure`,
-      words: ["try", "catch", "fail", "error", "retry"],
+      words: [
+        t({
+          message: "try catch fail error retry",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Says what happens when steps fail.`,
     }),
     row("wait", {
       label: t({ message: "Wait", context: "a workflow step" }),
-      words: ["delay", "pause"],
+      words: [
+        t({
+          message: "delay pause",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Waits for a set time.`,
     }),
     row("waitForEvent", {
       label: needsReply ? t`Wait for an email reply` : t`Wait for an event`,
-      words: ["webhook", "event"],
+      words: [
+        t({
+          message: "webhook event",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Goes on once it happens.`,
     }),
     row("end", {
       label: t`Finish successfully`,
-      words: ["end", "finish", "return", "done", "complete"],
+      words: [
+        t({
+          message: "end finish return done complete",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Ends the run here as completed.`,
     }),
     row("raise", {
       label: t`Stop with an error`,
-      words: ["raise", "error", "fail", "end"],
+      words: [
+        t({
+          message: "raise error fail end",
+          context: "words a workflow step is searched by, apart by spaces",
+        }),
+      ],
       description: t`Ends the run as failed and says why.`,
     }),
   ];
@@ -510,7 +553,13 @@ const useFileRows = (onPick: OnPick): Row[] => {
     ...shown[action],
     icon: kindIconOf("files"),
     tone: toneOf("files"),
-    words: ["attachment", "document", "pdf", "csv", group],
+    words: [
+      t({
+        message: "attachment document pdf csv",
+        context: "words a workflow step is searched by, apart by spaces",
+      }),
+      group,
+    ],
     group,
     add: () => {
       onPick({ kind: "files", action, called: shown[action].label });
@@ -564,7 +613,14 @@ const useSoulRows = (
         icon: kindIconOf("teammate"),
         app,
         tone: toneOf("teammate", app),
-        words: [soul.role, group, "soul", "teammate"],
+        words: [
+          soul.role,
+          group,
+          t({
+            message: "soul teammate",
+            context: "words a workflow step is searched by, apart by spaces",
+          }),
+        ],
         group,
         add: () => {
           onPick({ kind: "teammate", teammate: soul, called: group });
@@ -829,7 +885,13 @@ const useRows = ({
             label: t`Describe a step…`,
             icon: MessageCircleIcon,
             tone: "start",
-            words: ["chat", "grasp"],
+            words: [
+              t({
+                message: "chat grasp",
+                context:
+                  "words a workflow step is searched by, apart by spaces",
+              }),
+            ],
             description: t`Tell Grasp in chat what it should do.`,
             group: t`With Grasp`,
             add: onAsk,
@@ -931,7 +993,7 @@ const useRows = ({
       ...ask,
     ],
     /** Everything a search goes through: each app's actions rather than the app. */
-    searched: [
+    searched: (): Row[] => [
       ...own,
       ...connected.flatMap((app) =>
         rowsOf(app).map((row): Row => ({
@@ -1095,52 +1157,15 @@ const Surface = ({
   );
 };
 
-/**
- * A picker of what to add, opened by `children` (given whether it is
- * open, so a `+` that shows on hover stays while it is): `onPick` makes
- * the chosen step.
- */
-export const ActionPicker = ({
-  members,
-  lackOf,
-  catalog,
-  onPick,
-  onAsk,
-  children,
-  side = "bottom",
-  locked = false,
-}: {
-  members: readonly CallableMember[];
-  lackOf: LackOf;
-  /** The apps' names and logos, as the canvas shows them. */
-  catalog: StepCatalog;
-  /** The draft is being changed elsewhere: it closes, and stays closed. */
-  locked?: boolean;
-  onPick: (choice: ActionChoice) => void;
-  /** Starts a question to Grasp for a step here, in its chat; none where its chat isn't there. */
-  onAsk?: (() => void) | undefined;
-  children: (open: boolean) => ReactElement;
-  side?: Side;
-}) => {
-  const { t } = useLingui();
+/** What the list shows of the catalog, and what reads it: kept while the list is closed, for the next time it opens. */
+const useReading = () => {
   const actions = useActions();
-  const [wanted, setWanted] = useState(false);
-  // Whether it opened as a sheet: it stays one until it is closed.
-  const [sheet, setSheet] = useState(false);
-  const [query, setQuery] = useState("");
-  const [shown, setShown] = useState<Shown>();
-  // The one group the list shows while nothing is searched or opened.
-  const [only, setOnly] = useState<StepGroup>();
-  const scroller = useRef<HTMLDivElement>(null);
-  // Why the last choice added nothing.
-  const [failure, setFailure] = useState<string>();
   const [reading, setReading] = useState<Reading>({
     list: undefined,
     failed: false,
     souls: undefined,
     functions: {},
   });
-  const open = wanted && !locked;
   /** Reads the catalog again: an app connected since is there. */
   const read = async (): Promise<void> => {
     if (actions === undefined) {
@@ -1190,6 +1215,38 @@ export const ActionPicker = ({
       }
     }
   };
+  return { reading, read, readSouls, readFunctions, searchApps };
+};
+
+/** The list itself, there only while it is open: its rows are worked out for nobody else. */
+const Chooser = ({
+  members,
+  lackOf,
+  catalog,
+  sheet,
+  reads: { reading, read, readSouls, readFunctions, searchApps },
+  onPick,
+  onAsk,
+  onDone,
+}: {
+  members: readonly CallableMember[];
+  lackOf: LackOf;
+  catalog: StepCatalog;
+  sheet: boolean;
+  reads: ReturnType<typeof useReading>;
+  onPick: OnPick;
+  onAsk: (() => void) | undefined;
+  /** Its choice is made: it closes. */
+  onDone: () => void;
+}) => {
+  const { t } = useLingui();
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState<Shown>();
+  // The one group the list shows while nothing is searched or opened.
+  const [only, setOnly] = useState<StepGroup>();
+  const scroller = useRef<HTMLDivElement>(null);
+  // Why the last choice added nothing.
+  const [failure, setFailure] = useState<string>();
   const searching = query.trim() !== "";
   const { list } = reading;
   const onSearching = useEffectEvent(searchApps);
@@ -1207,18 +1264,6 @@ export const ActionPicker = ({
       left = true;
     };
   }, [searching, list]);
-  /**
-   * Closes the sheet before what was chosen is done: the page under it takes
-   * no focus while it is open, and closing gives focus back to the `+`, which
-   * would take it from the new step's panel, or the chat.
-   */
-  const leaveSheet = () => {
-    if (sheet) {
-      flushSync(() => {
-        setWanted(false);
-      });
-    }
-  };
   const show = (next?: Shown) => {
     setShown(next);
     setQuery("");
@@ -1234,17 +1279,8 @@ export const ActionPicker = ({
     lackOf,
     catalog,
     reading,
-    onPick: (choice) => {
-      leaveSheet();
-      onPick(choice);
-    },
-    onAsk:
-      onAsk === undefined
-        ? undefined
-        : () => {
-            leaveSheet();
-            onAsk();
-          },
+    onPick,
+    onAsk,
     onShow: show,
     onRead: () => {
       void read();
@@ -1275,7 +1311,7 @@ export const ActionPicker = ({
     // Within an app, a search is of that app.
     rows = searching ? found(all.of(shown), query) : all.of(shown);
   } else if (searching) {
-    rows = [...found(all.searched, query), ...all.searching];
+    rows = [...found(all.searched(), query), ...all.searching];
   }
   const pick = async (value: string): Promise<void> => {
     const row = [back, ...rows].find((each) => each.value === value);
@@ -1288,7 +1324,7 @@ export const ActionPicker = ({
       setFailure(failureText(added.error));
       return;
     }
-    setWanted(false);
+    onDone();
   };
   const items = [
     ...(shown === undefined
@@ -1297,7 +1333,7 @@ export const ActionPicker = ({
     // Found, the best stands first, whatever group it is in.
     ...(searching ? rows.map(itemOf) : grouped(rows)),
   ];
-  const chooser = (
+  return (
     <>
       <Command
         // Ranked here (`found`): by whole words, an app's description too.
@@ -1350,13 +1386,60 @@ export const ActionPicker = ({
       )}
     </>
   );
+};
+
+/**
+ * A picker of what to add, opened by `children` (given whether it is
+ * open, so a `+` that shows on hover stays while it is): `onPick` makes
+ * the chosen step.
+ */
+export const ActionPicker = ({
+  members,
+  lackOf,
+  catalog,
+  onPick,
+  onAsk,
+  children,
+  side = "bottom",
+  locked = false,
+}: {
+  members: readonly CallableMember[];
+  lackOf: LackOf;
+  /** The apps' names and logos, as the canvas shows them. */
+  catalog: StepCatalog;
+  /** The draft is being changed elsewhere: it closes, and stays closed. */
+  locked?: boolean;
+  onPick: (choice: ActionChoice) => void;
+  /** Starts a question to Grasp for a step here, in its chat; none where its chat isn't there. */
+  onAsk?: (() => void) | undefined;
+  children: (open: boolean) => ReactElement;
+  side?: Side;
+}) => {
+  const reads = useReading();
+  const [wanted, setWanted] = useState(false);
+  // Whether it opened as a sheet: it stays one until it is closed.
+  const [sheet, setSheet] = useState(false);
+  // How often it was opened: each time, the list starts afresh.
+  const [turn, setTurn] = useState(0);
+  const open = wanted && !locked;
+  /**
+   * Closes the sheet before what was chosen is done: the page under it takes
+   * no focus while it is open, and closing gives focus back to the `+`, which
+   * would take it from the new step's panel, or the chat.
+   */
+  const leaveSheet = () => {
+    if (sheet) {
+      flushSync(() => {
+        setWanted(false);
+      });
+    }
+  };
   const change = (next: boolean) => {
     setWanted(next);
     if (next) {
       setSheet(matchMedia(belowPhone).matches);
-      show();
-      setOnly(undefined);
-      void read();
+      setTurn(turn + 1);
+      void reads.read();
     }
   };
   return (
@@ -1367,7 +1450,29 @@ export const ActionPicker = ({
       side={side}
       trigger={children(open)}
     >
-      {chooser}
+      <Chooser
+        catalog={catalog}
+        key={turn}
+        lackOf={lackOf}
+        members={members}
+        onAsk={
+          onAsk === undefined
+            ? undefined
+            : () => {
+                leaveSheet();
+                onAsk();
+              }
+        }
+        onDone={() => {
+          setWanted(false);
+        }}
+        onPick={(choice) => {
+          leaveSheet();
+          onPick(choice);
+        }}
+        reads={reads}
+        sheet={sheet}
+      />
     </Surface>
   );
 };

@@ -1053,17 +1053,11 @@ const NoteContent = ({
   hash: string;
 }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
   const canForget = useCanForget();
-  // Once a source is gone its page is too: back to the brain. One thing said goes and the page stays.
-  const forget = useForget((target) => {
-    if ("source" in target) {
-      void navigate({ to: "/brain" });
-    }
-  });
+  const forget = useForget();
   const onRemove = canForget
     ? (statement: Statement) => {
-        forget.ask({ statements: [statement.id] }, t`what was said`);
+        forget({ statements: [statement.id] }, t`what was said`);
       }
     : undefined;
   const statements = note.statementIds.flatMap((id) => {
@@ -1085,15 +1079,10 @@ const NoteContent = ({
       : undefined,
     onRemove,
   };
-  return (
-    <>
-      {onArticle(note) ? (
-        <ArticleNote {...parts} />
-      ) : (
-        <BrainPageNote {...parts} />
-      )}
-      {forget.element}
-    </>
+  return onArticle(note) ? (
+    <ArticleNote {...parts} />
+  ) : (
+    <BrainPageNote {...parts} />
   );
 };
 
