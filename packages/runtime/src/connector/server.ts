@@ -468,7 +468,7 @@ interface ConnectorBase {
   provider: AppProvider;
   /** An app's provider record (sign-in.ts), a suite's among them. */
   signIn?: SignInInput;
-  /** The vendor's MCP server it serves (manifest.ts `mcpManifestSchema`). */
+  /** The vendor's MCP server it serves (mcp-manifest.ts `mcpManifestSchema`). */
   mcp?: McpManifestInput;
   scopes: readonly string[];
   hosts: readonly string[];

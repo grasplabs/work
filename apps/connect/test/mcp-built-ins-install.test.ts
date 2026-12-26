@@ -44,7 +44,7 @@ import { appClients } from "./provider-config.ts";
 //      the return carries.
 // IN4  The person's token sent where the release doesn't pin: the count is
 //      a GET to the one URL the built-in's manifest names, on its issuer's
-//      host or a name under it (runtime's manifest.ts, define.test.ts),
+//      host or a name under it (runtime's mcp-manifest.ts, define.test.ts),
 //      following no redirect, and nothing of its answer is kept but the
 //      count.
 // IN5  A connector that isn't the release's declaring a count: a URL-made
