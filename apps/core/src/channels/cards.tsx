@@ -495,12 +495,6 @@ export interface HeldWriteView {
 }
 
 /**
- * What the turn read that other people wrote, which the card warns about:
- * mail, or a company record named by where it is.
- */
-export type ReadCheck = { read: "mail" } | { read: "record"; where: string };
-
-/**
  * A press refused at a write before anything of it was taken, as a
  * connection's pause refused it: that write and every one after it on the
  * card (`waiting`) still wait, to confirm again in `minutes`, the pause's
@@ -541,7 +535,7 @@ export interface HeldWritesCard {
   platform: string;
   /** In the order they run. */
   writes: readonly HeldWriteView[];
-  check?: ReadCheck;
+  check?: Press["check"];
   /**
    * Set once the press has ended; the card is edited in place. None on a
    * card whose writes ended in more than one way (press.ts `goneAs`): each
@@ -621,14 +615,6 @@ const fieldWhole = (platform: string, label: string, value: string) =>
   convertEmojiPlaceholders(label, "slack").length +
     convertEmojiPlaceholders(value, "slack").length <=
     slackFieldChars;
-
-/** The card's warning about what the turn read, in the person's language. */
-const checkLine = (check: ReadCheck, locale: ChannelLocale, room: Room) =>
-  check.read === "mail"
-    ? say("checkMail", locale)
-    : say("checkRecord", locale, {
-        where: fit(check.where, maxTitleChars, room).text,
-      });
 
 /**
  * What a press on a card of `writes` carries (`Press`): each write's id
@@ -726,14 +712,11 @@ const laidOut = ({
 }: Pick<HeldWritesCard, "locale" | "platform" | "writes" | "check">) => {
   const room: Room = { left: outsideBytes };
   const shown = writes.slice(0, maxWritesOnCard);
-  const press = pressOfWrites(
-    shown,
-    check?.read === "mail" ? check : undefined
-  );
+  const press = pressOfWrites(shown, check);
   // A press that names more than a button carries can't be on the card.
   const pressFits = press.length <= buttonValueChars;
   room.left -= sizeOf(press);
-  const warning = check === undefined ? null : checkLine(check, locale, room);
+  const warning = check === undefined ? null : say("checkMail", locale);
   let whole = shown.length === writes.length && pressFits;
   const steps = shown.map((write, index) => {
     const title = fit(write.title, maxTitleChars, room);
@@ -759,7 +742,7 @@ const laidOut = ({
  * because a turn had no warning, and a press measures it the same,
  * whatever its card warned of.
  */
-const measuredCheck: ReadCheck = { read: "mail" };
+const measuredCheck: Press["check"] = { read: "mail" };
 
 /**
  * Whether `writes` lay out whole on one card to confirm on `platform`:
@@ -1145,7 +1128,7 @@ const rememberedKind = {
 
 /**
  * A memory the agent saved of what the person said in their direct
- * message (remembered.ts), as the notice in Grasp's own chat shows it:
+ * message (undo.ts), as the notice in Grasp's own chat shows it:
  * what the Brain kept, whole, in as many sections as it takes, cut as
  * written and each piece made inert after the cut (`piecesOf`, inert.ts),
  * as the model wrote some of it; whether it says how he should act for
