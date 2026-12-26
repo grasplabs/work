@@ -72,7 +72,7 @@ const kindIcons: Readonly<Record<StepKind, IconData>> = {
 };
 
 /** Whether a step is at work: its input still written, or running. */
-export const stepWorking = (status: StepStatus): boolean =>
+const stepWorking = (status: StepStatus): boolean =>
   status === "writing" || status === "running";
 
 /** Whether a step failed, at its end or before a later step recovered: its result is why. */

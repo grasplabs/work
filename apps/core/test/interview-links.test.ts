@@ -29,7 +29,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -636,62 +635,6 @@ describe("someone's own interview", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.correctAddress(ids.oli, right, { type: "system" });
-      const wrong = await openOutcome(me);
-      const theirs = await opened(await signedInAs(right));
-      expect({ wrong, theirs: theirs.state }).toStrictEqual({
-        wrong: "interview.not_found",
-        theirs: "open",
-      });
-    } finally {
-      await setStoreEnv(store, was);
-    }
-  });
-
-  it("opens, after the migration that takes away the mails never tried for want of a sender, for the address the list has now (L3)", async () => {
-    const store = onboardingStore(env);
-    const was = await setStoreEnv(store, { EMAIL: undefined });
-    try {
-      const { ids, roster, me } = await running();
-      // As a deployment kept it before: Oli's invitation bound his
-      // interview to the address it went to, then ended failed for want of
-      // a sender.
-      await runInDurableObject(store, (_instance, state) => {
-        const [link] = state.storage.sql
-          .exec<{ sentAt: string }>(
-            "SELECT sent_at AS sentAt FROM links WHERE person = ?",
-            ids.oli
-          )
-          .toArray();
-        state.storage.sql.exec(
-          "UPDATE links SET sent_to_email = ? WHERE person = ?",
-          emailOf(ids.oli),
-          ids.oli
-        );
-        state.storage.sql.exec(
-          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, ?, ?, '{}', ?, 'failed', 1, 0, ?, ?, 'mail.no_sender')",
-          `link/${ids.oli}/${link?.sentAt ?? ""}`,
-          ids.oli,
-          emailOf(ids.oli),
-          ids.oli,
-          link?.sentAt ?? "",
-          link?.sentAt ?? ""
-        );
-        for (const statement of noSenderDropped.split(
-          "--> statement-breakpoint"
-        )) {
-          state.storage.sql.exec(statement);
-        }
-      });
-      const right = `right-${unique()}@acme.test`;
-      await store.saveRoster(
-        {
-          ...roster,
-          people: roster.people.map((person) =>
-            person.id === ids.oli ? { ...person, email: right } : person
-          ),
-        },
-        { type: "system" }
-      );
       const wrong = await openOutcome(me);
       const theirs = await opened(await signedInAs(right));
       expect({ wrong, theirs: theirs.state }).toStrictEqual({

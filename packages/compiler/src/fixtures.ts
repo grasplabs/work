@@ -2,7 +2,7 @@ import type {
   Exchange,
   FixtureCase,
   Fixtures,
-} from "@grasp-os/runtime/connector";
+} from "@grasp-os/runtime/connector/fixtures";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 

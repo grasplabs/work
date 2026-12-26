@@ -499,7 +499,6 @@ const settingsCodes: [string, string][] = [
     "place.no_item": false,
     "place.not_a_file": false,
     "place.too_large": false,
-    "place.cursor_invalid": false,
     "place.throttled": false,
     "place.provider_failed": false,
     "place.invalid": false,

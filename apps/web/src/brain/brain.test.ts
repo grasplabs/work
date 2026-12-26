@@ -121,10 +121,7 @@ describe(buildBrain, () => {
     ]);
   });
 
-  it("keeps statements out of the notes: each is a highlight in the source it was said in", () => {
-    expect(
-      brain.notes.some((candidate) => candidate.kind === "statement")
-    ).toBeFalsy();
+  it("names in a source the statements said in it", () => {
     expect(note("src-mortgage").statementIds).toStrictEqual(
       expect.arrayContaining(["st-lenders", "st-complete"])
     );
@@ -307,6 +304,12 @@ describe("the inventory", () => {
     }).toStrictEqual({ points: [], open: [] });
     expect(conversations.timeline.map((entry) => entry.to)).toContain(
       "src-vision"
+    );
+  });
+
+  it("says what the brain holds as one list, joined as the language does", () => {
+    expect(words(noteIn(ws, "company"), "In the brain")).toMatch(
+      /^\d+ teams?, \d+ statements?,? and \d+ pieces? of work$/u
     );
   });
 

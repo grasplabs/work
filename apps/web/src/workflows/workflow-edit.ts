@@ -105,6 +105,19 @@ export const documentOf = (source: string): JsonRecord => {
   return document;
 };
 
+/** The document `source` holds, or an empty one while it isn't a workflow, as while Grasp's chat writes it. */
+export const documentOrEmpty = (source: string): JsonRecord => {
+  try {
+    return documentOf(source);
+  } catch {
+    return {};
+  }
+};
+
+/** The words of an expression (`{"$expr": "…"}`), or none where `value` isn't one. */
+export const expressionOf = (value: unknown): string | undefined =>
+  isRecord(value) && typeof value.$expr === "string" ? value.$expr : undefined;
+
 /** The text of `document`, as core writes it. */
 export const sourceOf = (document: JsonRecord): string =>
   JSON.stringify(document, null, 2);

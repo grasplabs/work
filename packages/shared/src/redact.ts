@@ -12,33 +12,6 @@ declare global {
 // reaches a chat, a model or a log.
 
 /**
- * Credentials as text that could only leak through output, each with what
- * it becomes. Covered: bearer and basic authorization values; Stripe keys
- * (`sk_`, `pk_`, `rk_` live and test); `sk-`, `pk-` and `rk-` style
- * provider keys; GitHub tokens (`ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`,
- * `github_pat_`); Slack tokens (`xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`);
- * Google API keys (`AIza`); JSON Web Tokens; PEM private keys, an
- * unfinished block to the end of the text; AWS access key IDs; and the
- * whole value of an `api_key`, `apikey`, `token`, `secret`, `password`,
- * `passwd`, `authorization`, `session` (`sessionId`, `JSESSIONID`) or
- * `cookie`, or of a name ending in one (`access_token`, `client_secret`), written as `name=value` or
- * `name: value`: quoted, to its closing quote (or the end of the line),
- * spaces included; unquoted, to the next whitespace or quote (a `&`, `,`
- * or `;` taken with it: what follows in a query string, a cookie or a list
- * is lost, the value never kept in part), with a
- * `Bearer` or `Basic` scheme of any length taken with it. JSON quoted
- * once more, as a string inside JSON (`{\"password\":\"…\"}`), is
- * caught the same way, to the escaped closing quote (a text that is JSON
- * is read by its values instead, below). And in every link,
- * its parameters that sign or grant it (`redactLinks`, below). Anything else
- * shaped like a secret is not caught: this is a net for what an outside
- * system's data may carry, not a guarantee (a run holds no secret of its
- * own). Applied to what streams to the chat, to what the model reads, to
- * what the Brain keeps of a connection's reads and to a tool's error
- * connect logs, over the whole text, so a credential
- * split across lines is caught.
- */
-/**
  * An assignment's value as {@link credentials} redacts it: the name and
  * separator kept, the value replaced, and its quotes kept where it had
  * them.
@@ -93,6 +66,33 @@ const credentialName = new RegExp(
   "iu"
 );
 
+/**
+ * Credentials as text that could only leak through output, each with what
+ * it becomes. Covered: bearer and basic authorization values; Stripe keys
+ * (`sk_`, `pk_`, `rk_` live and test); `sk-`, `pk-` and `rk-` style
+ * provider keys; GitHub tokens (`ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`,
+ * `github_pat_`); Slack tokens (`xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`);
+ * Google API keys (`AIza`); JSON Web Tokens; PEM private keys, an
+ * unfinished block to the end of the text; AWS access key IDs; and the
+ * whole value of an `api_key`, `apikey`, `token`, `secret`, `password`,
+ * `passwd`, `authorization`, `session` (`sessionId`, `JSESSIONID`) or
+ * `cookie`, or of a name ending in one (`access_token`, `client_secret`), written as `name=value` or
+ * `name: value`: quoted, to its closing quote (or the end of the line),
+ * spaces included; unquoted, to the next whitespace or quote (a `&`, `,`
+ * or `;` taken with it: what follows in a query string, a cookie or a list
+ * is lost, the value never kept in part), with a
+ * `Bearer` or `Basic` scheme of any length taken with it. JSON quoted
+ * once more, as a string inside JSON (`{\"password\":\"…\"}`), is
+ * caught the same way, to the escaped closing quote (a text that is JSON
+ * is read by its values instead, below). And in every link,
+ * its parameters that sign or grant it (`redactLinks`, below). Anything else
+ * shaped like a secret is not caught: this is a net for what an outside
+ * system's data may carry, not a guarantee (a run holds no secret of its
+ * own). Applied to what streams to the chat, to what the model reads, to
+ * what the Brain keeps of a connection's reads and to a tool's error
+ * connect logs, over the whole text, so a credential
+ * split across lines is caught.
+ */
 const credentials: readonly (readonly [
   RegExp,
   string | ((...args: unknown[]) => string),

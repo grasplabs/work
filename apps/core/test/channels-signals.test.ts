@@ -4,15 +4,18 @@ import {
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
 import type { AdminStephenSignals } from "@grasp-os/shared/admin-snapshot";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { signerFor } from "./admin-signing.ts";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { routed } from "./sign-in.ts";
-import { post as postToSlack } from "./slack-door.ts";
+import { routed, unique } from "./sign-in.ts";
+import {
+  linkedTo,
+  messageFrom as slackMessageFrom,
+  post as postToSlack,
+} from "./slack-door.ts";
 import {
   member,
   messageFrom,
@@ -21,7 +24,6 @@ import {
   uninstalledFor,
   watched,
 } from "./teams-door.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // How Stephen fares in the chat apps, as Grasp's admin reads it in the
 // admin snapshot (src/channels/signals.ts, src/admin-snapshot.ts): each
@@ -44,14 +46,7 @@ const snapshotNow = async () => {
     sentAt: new Date().toISOString(),
     staff: { email: "watch@grasp.test" },
   });
-  const key = await hkdfHmacKey(adminCallSecret(), adminSnapshotPurpose, [
-    "sign",
-  ]);
-  const signature = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
+  const signature = await signerFor(adminSnapshotPurpose)(body);
   const response = await routed(adminSnapshotPath, {
     method: "POST",
     headers: {
@@ -139,6 +134,33 @@ describe("Stephen's counts in the admin snapshot", setUpTime, () => {
       sendFailed: 1,
       uninstalled: 1,
     });
+  });
+
+  it("count an answer Slack refused as the app was uninstalled", async () => {
+    const before = await stephenNow();
+    const { userId } = await member(idp, says("You won't see this."));
+
+    // A conversation Slack's fake refuses the bot's token in.
+    await postToSlack(
+      slackMessageFrom(await linkedTo(userId), {
+        channel: `DUNINSTALLED${unique().toUpperCase()}`,
+      }),
+      { caught: false }
+    );
+
+    // Counted once the refusal came back, which nobody waits for.
+    await vi.waitFor(
+      async () => {
+        expect(rose(before, await stephenNow())).toStrictEqual({
+          refused: 0,
+          answered: 0,
+          failed: 0,
+          sendFailed: 1,
+          uninstalled: 1,
+        });
+      },
+      { timeout: 20_000, interval: 200 }
+    );
   });
 
   it("carry nothing anyone wrote, nor who wrote it or where", async () => {

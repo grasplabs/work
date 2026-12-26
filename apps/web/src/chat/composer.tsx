@@ -63,8 +63,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { makerMark } from "../frame/brands.ts";
-import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
+import { useNarrow } from "../use-narrow.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
@@ -1071,7 +1071,7 @@ const modelPicker = ({
  * else at its end ("+N").
  */
 export interface SubjectBar {
-  /** Whether it says what the chat is about or is told of: shown without the box too (`ScopeLine`). */
+  /** Whether it says what the chat is about or is told of: shown without the box too. */
   scoped: boolean;
   icon: IconData | false;
   line: ReactNode;

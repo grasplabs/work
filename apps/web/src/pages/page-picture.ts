@@ -12,7 +12,7 @@ import { refuseLinks } from "./page-links.ts";
 // Takes an App's card picture (threat model in core's app-pictures.ts): the
 // published version's own build in a frame of its own whose calls run on
 // no build, its reads answered here with samples core has the small model
-// write (`PageBridge.sample`), everything else refused. A problem the page
+// write (`PageBridge.sample`), everything else refused. An error the page
 // reports means no picture.
 //
 // The frame sits in the viewport, see-through and behind the page: a frame
@@ -158,8 +158,11 @@ export const pictureTarget = (
     }
     return { ok: true, value: await reads.answerOf(reference.name) };
   },
-  reported: () => {
-    problem();
+  reported: (kind) => {
+    // What a page logs or warns of, it handled itself, as the preview has it.
+    if (kind === "error" || kind === "rejection") {
+      problem();
+    }
     return { appVersion: version };
   },
   decide: refused,

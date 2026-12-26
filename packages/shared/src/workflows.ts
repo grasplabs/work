@@ -26,9 +26,6 @@ export type { RunFilterStatus } from "./run-filter.ts";
 // it: shown with it and told when a run a trigger started fails. Its App's
 // owner unless someone set another; it never changes whom a run acts for.
 
-/** A workflow parameter's value: a number, or text. */
-export type ParamValue = string | number;
-
 /**
  * Why a call of a run's code was refused for the execution it came from,
  * named as the engine's contract names them (`execution.*`), whatever
@@ -62,8 +59,6 @@ export const expressionErrors = defineErrorFamily({
 /** Why a workflow call was refused. */
 export const workflowErrors = defineErrorFamily({
   "workflow.invalid": "That isn't a valid request for a workflow.",
-  "workflow.run_details_removed":
-    "This run ended too long ago, so its details are no longer kept.",
   "workflow.outside_step":
     "A workflow calls its connections only inside a step: code between steps runs again on every replay.",
   "workflow.control_conflict":
@@ -193,11 +188,6 @@ export const nextScheduledRun = (
  * outage stops nothing.
  */
 export const maxFailedStarts = 8;
-
-/** Whether `cron` is five cron fields that name a time to come. */
-export const isCronExpression = (cron: string): boolean =>
-  nextScheduledRun({ cron, timeZone: defaultTimeZone }, new Date()) !==
-  undefined;
 
 /**
  * Where a message an email trigger received is kept while its attachments
@@ -593,17 +583,6 @@ export type RunHistoryEntry = {
       kind: "unreadable";
     }
 );
-
-/**
- * The receipt of a pause, resume or cancel of a run the host admitted:
- * `admitted` until the engine confirms it, then `applied`; `superseded`
- * when a cancel overtook it first.
- */
-export interface RunControl {
-  id: string;
-  kind: "pause" | "resume" | "cancel";
-  state: "admitted" | "applied" | "superseded";
-}
 
 /**
  * What a `queued` run waits for when a model call of it failed on the

@@ -3,6 +3,7 @@ import {
   actionShowsSchema,
   appProviderSchema,
   catalogGroups,
+  catalogRegions,
   clientConnectorIdSchema,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
@@ -78,7 +79,7 @@ export const readAsSchema = z.enum(readAs);
  * effect up by the key first (`findMetaKey`). A read-only action is
  * always `none`: it has no effect to recover.
  */
-export const recoveryModes = ["none", "repeat", "find"] as const;
+const recoveryModes = ["none", "repeat", "find"] as const;
 export type RecoveryMode = (typeof recoveryModes)[number];
 
 /** The IDs of the resources a call read, as a tool reports them. */
@@ -212,7 +213,6 @@ const actionDescribeSchema = z.strictObject({
    */
   shows: actionShowsSchema.optional(),
 });
-export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
 
 /**
  * Whether `path` reaches a text in what the JSON Schema `node` allows,
@@ -384,7 +384,7 @@ export const connectorNameSchema = z.union([
  * name every object has (`constructor`), which a lookup in a plain object
  * would find where no event is.
  */
-export const eventNameSchema = z
+const eventNameSchema = z
   .string()
   .max(64)
   .regex(/^[a-z][a-z\d]*(?:[._-][a-z\d]+)*$/u)
@@ -482,7 +482,7 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  * sync with a place may say how its places are found (`places`), each then read as a
  * source of its own.
  */
-export const eventManifestSchema = z
+const eventManifestSchema = z
   .strictObject({
     description: z.string().min(1).max(descriptionMaxLength),
     action: permissionActionSchema,
@@ -1035,13 +1035,15 @@ export type McpManifestInput = z.input<typeof mcpManifestSchema>;
 
 /**
  * How the catalog shows a release's connector: its group among Grasp's kinds
- * of app, its categories, and the products it reaches, by their own names,
- * which a routine naming one of them is in.
+ * of app, its categories, the products it reaches, by their own names,
+ * which a routine naming one of them is in, and the one region whose
+ * accounts it takes.
  */
 const connectorCatalogSchema = z.strictObject({
   group: z.enum(catalogGroups),
   categories: z.array(z.string().min(1).max(128)).max(8).default([]),
   products: z.array(z.string().min(1).max(64)).max(16).default([]),
+  region: z.enum(catalogRegions).optional(),
 });
 export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
 
@@ -1754,7 +1756,7 @@ export interface ContractAction {
  * an action's shape is drift on the bindings that use it, never a new
  * major.
  */
-export const generatedContractMajor = 1;
+const generatedContractMajor = 1;
 
 /** An action's name in a contract: what an App's declaration may list. */
 const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;

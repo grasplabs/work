@@ -6,6 +6,7 @@ import type {
   DirectoryReadFailure,
 } from "./directory.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { oneLineText } from "./one-line-text.ts";
 import type { Role } from "./roles.ts";
 
 /** A person in the organization, as admins see them. */
@@ -308,7 +309,7 @@ export interface MembersApi {
    * company's own admins, never Grasp's staff: each area the preview names
    * (`ErasurePreview.areas`) goes; their name and ID stay on the company's
    * records, so what they did stays traceable. `name` must be their name
-   * exactly as the preview showed it; a guest's, who has none, their
+   * as the preview showed it (`isNameTyped`); a guest's, who has none, their
    * address. Asking again while it runs, or after, answers where it stands.
    */
   erase: (userId: string, name: string) => Promise<Erasure>;
@@ -343,18 +344,6 @@ export interface MembersApi {
    */
   directoryPlacement: () => Promise<DirectoryPlacement>;
 }
-
-/**
- * Text shown as one line beside what others write, as a pattern: no
- * control characters, no line or paragraph separators, and no bidi
- * controls, which could turn the text around it (a name that reads as
- * someone else's). No tag characters, which hide text beside a letter (an
- * emoji flag that uses them goes too), and no half of a surrogate pair
- * alone (`Cs`): only a well-formed string, checked so because
- * `isWellFormed` is newer than some browsers the web build targets.
- */
-export const oneLineText =
-  /^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]*$/u;
 
 /**
  * A person's name as they give it themselves (`SessionApi.setName`): what
@@ -414,3 +403,15 @@ export const memberErrors = defineErrorFamily({
   "member.release_erasing":
     "Their data is still being erased. Try again in a minute.",
 });
+
+/** `name` as a page shows it: a run of spaces as one, each accented letter as one character. */
+const asShown = (name: string): string =>
+  name.normalize("NFC").replaceAll(/\s+/gu, " ").trim();
+
+/**
+ * Whether `typed` is `name` as a page shows it, letter for letter: a
+ * directory's name may hold two spaces, or an accent of its own, that
+ * nobody can see to type. A name that shows as nothing is never typed.
+ */
+export const isNameTyped = (typed: string, name: string): boolean =>
+  asShown(name) !== "" && asShown(typed) === asShown(name);

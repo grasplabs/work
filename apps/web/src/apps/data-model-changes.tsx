@@ -51,8 +51,9 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 
-import { valueText } from "../format.ts";
+import { formatUtcDay, valueText } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { typedNumber } from "../workflows/typed-number.ts";
 
 // A change of an App's data model from its Data view: what publishing it
 // would do to the records the App holds is asked of core first (a preview,
@@ -104,12 +105,25 @@ const needsValue = ({ table, field, absent, nulls }: PlanCheck) => {
     : msg`Records in ${table} that lack ${field} need a value before this can be published.`;
 };
 
+/** A date's answer as its day; as it is where it says none, such as null. */
+const dayText = (answer: unknown): string =>
+  typeof answer === "number" && !Number.isNaN(new Date(answer).getTime())
+    ? formatUtcDay(answer)
+    : valueText(answer);
+
 /**
  * The value the records of a check's field get: those that lack it, hold
  * null in it, or either.
  */
-const getsValue = ({ table, field, answer, absent, nulls }: PlanCheck) => {
-  const value = valueText(answer);
+const getsValue = ({
+  table,
+  field,
+  date,
+  answer,
+  absent,
+  nulls,
+}: PlanCheck) => {
+  const value = date ? dayText(answer) : valueText(answer);
   if (absent && nulls) {
     return msg`Records in ${table} that lack ${field} or hold null in it get “${value}”.`;
   }
@@ -273,12 +287,15 @@ type Answer = NonNullable<
   Extract<ModelOperation, { op: "addField" }>["answer"]
 >;
 
-/** The value an answer's text stands for, as `field` holds it; undefined while it reads as none. */
-const answerOf = (field: DataModelField, text: string): Answer | undefined => {
+/** The value an answer's text, typed in `locale`, stands for, as `field` holds it; undefined while it reads as none. */
+const answerOf = (
+  field: DataModelField,
+  text: string,
+  locale: string
+): Answer | undefined => {
   const { kind } = field.type;
   if (kind === "number") {
-    const number = Number(text);
-    return text.trim() === "" || !Number.isFinite(number) ? undefined : number;
+    return typedNumber(text, locale);
   }
   if (kind === "boolean") {
     return text === "true";
@@ -368,6 +385,10 @@ interface Review {
   plan: DefinitionPlan;
   /** The field it would leave unanswered, as the model after it has it. */
   asks: DataModelField | undefined;
+  /** The draft's revision it was previewed over. */
+  revision: number;
+  /** Whether the draft moved on while it was open: its plan is a new one. */
+  moved: boolean;
   /** Whether it removes something, which can't be put back here. */
   removes: boolean;
   /** Hears whether it was made, or the review closed without it. */
@@ -417,6 +438,32 @@ const reviewed: ReadonlySet<string> = new Set([
   "setAccess",
 ]);
 
+/** Why a reviewed change wasn't made: core's problem, or the draft moved on first. */
+const ReviewNotice = ({
+  failure,
+  moved,
+}: {
+  failure: string | undefined;
+  moved: boolean;
+}) => {
+  if (failure !== undefined) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>{failure}</AlertTitle>
+      </Alert>
+    );
+  }
+  return moved ? (
+    <Alert variant="warning">
+      <AlertTitle>
+        <Trans>
+          The App changed in the meantime. Check again what this does.
+        </Trans>
+      </AlertTitle>
+    </Alert>
+  ) : null;
+};
+
 /** A change's review: what it does, the value it needs, and making it. */
 const ReviewDialog = ({
   review,
@@ -428,7 +475,7 @@ const ReviewDialog = ({
   review: Review | undefined;
   busy: boolean;
   failure: string | undefined;
-  onApply: (change: ModelChange) => Promise<boolean>;
+  onApply: (change: ModelChange) => Promise<void>;
   onClose: () => void;
 }) => {
   const { i18n } = useLingui();
@@ -436,7 +483,8 @@ const ReviewDialog = ({
   const [text, setText] = useState("");
   const asks = review?.asks;
   const missing = asks?.name ?? "";
-  const answer = asks === undefined ? undefined : answerOf(asks, text);
+  const answer =
+    asks === undefined ? undefined : answerOf(asks, text, i18n.locale);
   const waiting = asks !== undefined && answer === undefined;
   const lines =
     review === undefined
@@ -507,11 +555,7 @@ const ReviewDialog = ({
                 )}
               </Field>
             )}
-            {failure === undefined ? null : (
-              <Alert variant="destructive">
-                <AlertTitle>{failure}</AlertTitle>
-              </Alert>
-            )}
+            <ReviewNotice failure={failure} moved={review?.moved ?? false} />
           </Form>
         </DialogBody>
         <DialogFooter>
@@ -536,13 +580,16 @@ const ReviewDialog = ({
   );
 };
 
+/** The model a change left, and the draft's revision with it. */
+type MadeModel = Omit<DraftDataModel, "uses"> & { revision: number };
+
 /**
  * Making changes of the model of the App's draft of `app`, over
  * `revision`, the one the page read, or the one its own last change left
  * if the page hasn't read that yet (core refuses one the draft moved
  * past): previewed first, reviewed in a dialog where they remove, retype,
- * change access or need a value (`dialog`), and once made, `onMade` with
- * the model after.
+ * change access or need a value (`dialog`), again if the draft moved on
+ * meanwhile, and once made, `onMade` with the model after.
  */
 export const useModelChanges = ({
   app,
@@ -551,7 +598,7 @@ export const useModelChanges = ({
 }: {
   app: string;
   revision: number;
-  onMade: (made: Omit<DraftDataModel, "uses">) => void;
+  onMade: (made: MadeModel) => void;
 }) => {
   const action = useCoreAction();
   const [problem, setProblem] = useState<string>();
@@ -581,23 +628,21 @@ export const useModelChanges = ({
     setProblem(undefined);
     review?.settle(true);
     setReview(undefined);
-    onMade({ model: made.model, plan: made.plan });
+    onMade({ model: made.model, plan: made.plan, revision: made.revision });
     return true;
   };
-  /**
-   * Makes `change`, or opens its review first: answers once it's made
-   * (true), or once it can't be, or its review closes without it (false),
-   * so a form that asked for it finishes only when it's made.
-   */
-  const make = async (change: ModelChange): Promise<boolean> => {
+  /** What `change` would do now; undefined when it can't be made, core's problem said. */
+  const previewOf = async (
+    change: ModelChange
+  ): Promise<Omit<Review, "moved" | "settle"> | undefined> => {
     setProblem(undefined);
     const previewed = await define(change, true);
     if (previewed === undefined) {
-      return false;
+      return undefined;
     }
     if (!previewed.ok) {
       setProblem(previewed.problem);
-      return false;
+      return undefined;
     }
     const operations = operationsOf(change);
     const target = targetOf(change);
@@ -613,26 +658,54 @@ export const useModelChanges = ({
       unanswered && target !== undefined
         ? fieldIn(previewed.model, target)
         : undefined;
-    const asks = field?.required === true ? field : undefined;
-    if (asks === undefined && !operations.some(({ op }) => reviewed.has(op))) {
+    return {
+      change,
+      plan: previewed.change,
+      asks: field?.required === true ? field : undefined,
+      revision: previewed.revision,
+      removes: operations.some(({ op }) => removals.has(op)),
+    };
+  };
+  /**
+   * Makes `change`, or opens its review first: answers once it's made
+   * (true), or once it can't be, or its review closes without it (false),
+   * so a form that asked for it finishes only when it's made.
+   */
+  const make = async (change: ModelChange): Promise<boolean> => {
+    const preview = await previewOf(change);
+    if (preview === undefined) {
+      return false;
+    }
+    if (
+      preview.asks === undefined &&
+      !operationsOf(change).some(({ op }) => reviewed.has(op))
+    ) {
       return await apply(change);
     }
     const { promise, resolve } = Promise.withResolvers<boolean>();
-    setReview({
-      change,
-      plan: previewed.change,
-      asks,
-      removes: operations.some(({ op }) => removals.has(op)),
-      settle: resolve,
-    });
+    setReview({ ...preview, moved: false, settle: resolve });
     return await promise;
+  };
+  /**
+   * Makes the reviewed change as `change` has it, its value given; once
+   * the draft has moved on, what it does now is shown instead.
+   */
+  const confirm = async (change: ModelChange): Promise<void> => {
+    if (review === undefined || review.revision === over) {
+      await apply(change);
+      return;
+    }
+    const preview = await previewOf(review.change);
+    if (preview !== undefined) {
+      setReview({ ...preview, moved: true, settle: review.settle });
+    }
   };
   const dialog = (
     <ReviewDialog
       busy={action.busy}
       failure={problem ?? action.failure}
       key={review === undefined ? "none" : JSON.stringify(review.change)}
-      onApply={apply}
+      onApply={confirm}
       onClose={() => {
         review?.settle(false);
         setReview(undefined);

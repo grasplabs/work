@@ -1,5 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { definitionToolNames } from "@grasp-os/shared/chat";
+import { dedicatedToolNames } from "@grasp-os/shared/chat";
+import type { DedicatedToolName } from "@grasp-os/shared/chat";
 
 // Kept out of agent.ts so reading stored messages doesn't load the agent
 // loop (Pi and TypeBox), which a chat loads at its first turn.
@@ -15,33 +16,34 @@ export const showThinkingName = "show_thinking";
  * (agent-remember.ts), as its stored calls and results name it: the chat
  * shows each call as a line, with a notice of what was saved.
  */
-export const rememberName = "remember";
+export const rememberName = "remember" satisfies DedicatedToolName;
 
 /**
  * The admin-only tool that proposes adding a custom MCP server by URL
  * (agent-propose-connector.ts), showing an inline confirmation card.
  */
-export const proposeAddMcpName = "proposeAddMcp";
+export const proposeAddMcpName = "proposeAddMcp" satisfies DedicatedToolName;
 
 /**
  * The web-chat tool that resolves a catalog app to connect
  * (agent-propose-connector.ts), showing an inline card linking to its page.
  */
-export const proposeConnectAppName = "proposeConnectApp";
+export const proposeConnectAppName =
+  "proposeConnectApp" satisfies DedicatedToolName;
 
 /** The tool that reads several of the chat's files, each by itself (agent-read-alone.ts). */
-export const readAloneName = "readAlone";
+export const readAloneName = "readAlone" satisfies DedicatedToolName;
 
 /** The tools of a Soul's chat for its person's routines with it (chat-routines.ts). */
-export const listRoutinesName = "listRoutines";
-export const proposeRoutineName = "proposeRoutine";
+export const listRoutinesName = "listRoutines" satisfies DedicatedToolName;
+export const proposeRoutineName = "proposeRoutine" satisfies DedicatedToolName;
 /** And the tool of a routine's own turn, for what it answered the time before. */
-export const answerBeforeName = "answerBefore";
+export const answerBeforeName = "answerBefore" satisfies DedicatedToolName;
 
 /** The tool that asks another Soul of the person's for a part of the work (chat-ask-soul.ts). */
-export const askSoulName = "askSoul";
+export const askSoulName = "askSoul" satisfies DedicatedToolName;
 /** The tool by which a Soul proposes what to keep for its replies (chat-teammate-notes.ts). */
-export const proposeNoteName = "proposeNote";
+export const proposeNoteName = "proposeNote" satisfies DedicatedToolName;
 
 /**
  * The tool by which a turn in Plan mode writes its plan of a change to an
@@ -64,46 +66,7 @@ export const writeDocumentName = "writeDocument";
 export const proposeSoulName = "proposeSoul";
 
 /** Has a Soul answer a mail pasted in its chat (chat-teammate-tools.ts). */
-export const teammateWriteName = "teammateWrite";
-
-/**
- * The agent's tools for what it does most (agent-tools.ts) and its docs
- * tools (agent-docs.ts), as their stored calls name them: the chat shows
- * each call as one line.
- */
-export const dedicatedToolNames = [
-  "readFile",
-  "writeFile",
-  "editFile",
-  ...definitionToolNames,
-  "searchFiles",
-  "searchBrain",
-  "webSearch",
-  "openPage",
-  "connectionsList",
-  "connectionsSearch",
-  "connectionsDescribe",
-  "skillsSelect",
-  "skillsRead",
-  "requestConnection",
-  "editWorkflow",
-  "searchDocs",
-  "readDocs",
-  readAloneName,
-  "teammateDesk",
-  "teammateDraft",
-  teammateWriteName,
-  listRoutinesName,
-  proposeRoutineName,
-  answerBeforeName,
-  askSoulName,
-  proposeNoteName,
-  rememberName,
-  proposeAddMcpName,
-  proposeConnectAppName,
-] as const;
-
-export type DedicatedToolName = (typeof dedicatedToolNames)[number];
+export const teammateWriteName = "teammateWrite" satisfies DedicatedToolName;
 
 const dedicatedNames: ReadonlySet<string> = new Set(dedicatedToolNames);
 

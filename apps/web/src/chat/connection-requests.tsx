@@ -3,9 +3,7 @@ import type {
   ChatWaitsPart,
 } from "@grasp-os/shared/chat";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -19,8 +17,8 @@ import { Facts } from "./approval-parts.tsx";
 import { DraftFoot } from "./call-foot.tsx";
 import { DraftMark } from "./call-head.tsx";
 import { DecisionButton } from "./decision-button.tsx";
-import { FailureLine, unreadText } from "./failure-line.tsx";
-import { RequestCard, useRequestNames } from "./request-card.tsx";
+import { FailureLine } from "./failure-line.tsx";
+import { RequestCard, RequestList } from "./request-card.tsx";
 import type { SourceName } from "./sources.tsx";
 
 // The connections the chat's agent asked to use in this chat (core's
@@ -29,10 +27,6 @@ import type { SourceName } from "./sources.tsx";
 // asked for in a chat: its audience decides who may use it
 // (connection-audience.tsx). The card shows the request exactly as stored,
 // and granting names only its ID: what is granted is what it shows.
-
-const styles = stylex.create({
-  list: { display: "grid", gap: space["2"] },
-});
 
 /** The connection a request names: what it reaches and its account, else its ID. */
 const nameOf = (request: ChatConnectionRequest): string => {
@@ -196,40 +190,27 @@ export const ConnectionRequests = ({
   chatId: string;
   sourceNames: ReadonlyMap<string, SourceName>;
   requests: ChatWaitsPart<ChatConnectionRequest[]> | undefined;
-  /** The pause the chat's answers share (`WaitingForYou`): each decision here holds them all. */
+  /** The pause the chat's answers share (`useAnswersPause`): each decision here holds them all. */
   pause: AnswersPause;
 }) => {
   const { t } = useLingui();
-  const named = useRequestNames();
-  // Decided here: gone at once, whether or not core sends so.
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  if (requests !== undefined && "refused" in requests) {
-    // The chat's own requests, read by its person alone.
-    return <FailureLine>{unreadText(requests.refused)}</FailureLine>;
-  }
-  const shown = requests?.found.filter(({ id }) => !gone.has(id)) ?? [];
-  if (shown.length === 0) {
-    return null;
-  }
   return (
-    <section aria-label={t`Connection requests`} {...stylex.props(styles.list)}>
-      {named(shown, nameOf).map(({ request, name }) => (
+    <RequestList
+      label={t`Connection requests`}
+      nameOf={nameOf}
+      pause={pause}
+      requests={requests}
+    >
+      {(request, name, onDecided) => (
         <ConnectionRequest
           chatId={chatId}
-          key={request.id}
           name={name}
-          onDecided={(taken) => {
-            pause.hold();
-            if (taken) {
-              // To the set as it is then: another may have gone meanwhile.
-              setGone((before) => new Set([...before, request.id]));
-            }
-          }}
+          onDecided={onDecided}
           pause={pause}
           request={request}
           source={sourceNames.get(request.connectionId)}
         />
-      ))}
-    </section>
+      )}
+    </RequestList>
   );
 };

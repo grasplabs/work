@@ -822,6 +822,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Declined sharing a skill with the company`,
   },
   {
+    action: "skill.share.withdrawn",
+    text: msg`Withdrew a skill's share by deleting the skill`,
+  },
+  {
     action: "skill.share.added",
     text: msg`Added a shared skill to the company's skills`,
   },

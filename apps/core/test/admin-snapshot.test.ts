@@ -6,14 +6,16 @@ import { appRequestsListed } from "@grasp-os/shared/connect";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
-import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
-import { createExecutionContext } from "cloudflare:test";
+import { clockPeriods } from "@grasp-os/workerflow/clock";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { adminSummaryOf } from "../src/admin-summary.ts";
+import { clock } from "../src/clock-start.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
@@ -47,16 +49,15 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
-import { adminCallSecret, connectDb } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 // Grasp's admin's read of a client (src/admin-snapshot.ts): only Grasp's
 // staff, through the admin, read it, and what they read has no word
 // anyone said in it. The ways it can fail, tried first:
 //
-// - Anyone but the admin reading it: unsigned, signed with a made-up
-//   signature, with the admin's key for another client or for another
-//   purpose, sent long ago, too large, malformed, or not through the
-//   router.
+// - Anyone but the admin reading it: unsigned, sent long ago, too large,
+//   malformed, or not through the router (a wrong signature:
+//   admin-signed.test.ts).
 // - Someone who holds a credential of this client but not the admin's
 //   key: a member's session, the company's admin's, a Grasp staff
 //   session, or one signed in for their interview.
@@ -168,8 +169,33 @@ const running = async () => {
 const snapshotReads = <T extends { action: string }>(events: T[]): T[] =>
   events.filter(({ action }) => action === "admin.snapshot.read");
 
+/** A task of connect's clock that failed `failures` times in a row. */
+const failedTask = (name: string, failures: number): ClockTaskState => ({
+  name,
+  dueAt: Date.now() + clockPeriods.day,
+  runs: failures,
+  outcome: "failed",
+  failures,
+  runningSince: null,
+});
+
+/** The test's environment, connect's clock answering with `clockTasks`. */
+const connectWith = (clockTasks: () => Promise<ClockTaskState[]>): Env => ({
+  ...env,
+  CONNECT: new Proxy(env.CONNECT, {
+    get: (target, name): unknown =>
+      name === "clockTasks" ? clockTasks : Reflect.get(target, name),
+  }),
+});
+
+/** The background jobs `asked` says don't do their work. */
+const failingJobsIn = async (asked: Env) => {
+  const response = await askAsConsole(asked);
+  return adminSnapshotSchema.parse(await response.json()).failingJobs;
+};
+
 describe("who reads the admin snapshot", () => {
-  it("refuses anyone but the console: unsigned, signed otherwise, sent long ago, too large, malformed, or no request at all", async () => {
+  it("refuses a request unsigned, sent long ago, too large, malformed, or none at all", async () => {
     await running();
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
@@ -183,16 +209,12 @@ describe("who reads the admin snapshot", () => {
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
       const [
-        otherCompanySignature,
-        onboardingSummarySignature,
         oldSignature,
         largeSignature,
         noStaffSignature,
         notEmailSignature,
         freshSignature,
       ] = await Promise.all([
-        signatureOf(fresh, "another-client-auth-secret"),
-        signatureOf(fresh, adminCallSecret(), onboardingSummaryPurpose),
         signatureOf(old),
         signatureOf(large),
         signatureOf(noStaff),
@@ -201,16 +223,6 @@ describe("who reads the admin snapshot", () => {
       ]);
       const responses = await Promise.all([
         ask(fresh),
-        ask(fresh, { signature: "0".repeat(64) }),
-        ask(fresh, { signature: "not hex" }),
-        // The admin's key for another client: another auth secret.
-        ask(fresh, {
-          signature: otherCompanySignature,
-        }),
-        // The admin's key for the onboarding summary signs nothing here.
-        ask(fresh, {
-          signature: onboardingSummarySignature,
-        }),
         ask(old, { signature: oldSignature }),
         ask(large, { signature: largeSignature }),
         ask(noStaff, { signature: noStaffSignature }),
@@ -221,7 +233,7 @@ describe("who reads the admin snapshot", () => {
       await Promise.all(responses.map(async (each) => await each.text()));
     });
     expect({ statuses, reads: snapshotReads(events) }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 403, 403, 403, 403, 404],
+      statuses: [401, 403, 403, 403, 403, 404],
       reads: [],
     });
   });
@@ -866,6 +878,50 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       suggested: snapshot.suggested,
       members: snapshot.members.length > 0,
     }).toStrictEqual({ status: 200, suggested: null, members: true });
+  });
+
+  it("names the background jobs that keep failing, core's and connect's, a clock that doesn't answer, and none that work or had a bad minute", async () => {
+    await runInDurableObject(clock(env), (_, state) => {
+      for (const [name, failures] of [
+        ["members.erasures", 6],
+        ["brain.sync", 1],
+      ] as const) {
+        state.storage.sql.exec(
+          `INSERT INTO clock_schedule (name, due_at, failures, running_since) VALUES (?, ?, ?, ?)
+           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, failures = excluded.failures, running_since = excluded.running_since`,
+          name,
+          Date.now() + clockPeriods.day,
+          failures,
+          // Claimed, so an alarm meanwhile leaves them as they are.
+          Date.now()
+        );
+      }
+    });
+    const both = await failingJobsIn(
+      connectWith(
+        async () =>
+          await Promise.resolve([
+            failedTask("oauth.revocations", 9),
+            failedTask("oauth.flows", 2),
+          ])
+      )
+    );
+    const connectDown = await failingJobsIn(
+      connectWith(
+        async () => await Promise.reject(new Error("Connect unavailable"))
+      )
+    );
+
+    expect({ both, connectDown }).toStrictEqual({
+      both: [
+        { name: "members.erasures", failures: 6 },
+        { name: "oauth.revocations", failures: 9 },
+      ],
+      connectDown: [
+        { name: "members.erasures", failures: 6 },
+        { name: "connect.clock", failures: 0 },
+      ],
+    });
   });
 
   it("carries nothing of a suggested server while the company keeps Grasp's staff out", async () => {

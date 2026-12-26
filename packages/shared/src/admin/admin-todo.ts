@@ -1,12 +1,10 @@
-import { VISION_FIELDS } from "./interviews.ts";
 import { mayInvite } from "./onboarding-admin.ts";
 import type { Need, OrgView, Stage } from "./onboarding-admin.ts";
-import { present } from "./present.ts";
 
 /**
  * What the stage an organization is at asks of Grasp, as a list to tick off: everything that has
  * to be in place before the next stage, done or not, with how far it is. What needs Grasp from
- * outside that stage (the contract, AI use, a sign-in that stopped) is kept apart. Pure.
+ * outside that stage (an overdue invoice) is kept apart. Pure.
  */
 
 export type Todo =
@@ -14,15 +12,12 @@ export type Todo =
       kind:
         | "transcriptIn"
         | "transcriptRead"
-        | "research"
         | "people"
         | "leadsNamed"
         | "told"
         | "go";
       done: boolean;
     }
-  | { kind: "askSponsor"; done: boolean; fields: number }
-  | { kind: "conflicts"; done: boolean; count: number }
   | {
       kind: "agreement";
       done: boolean;
@@ -48,7 +43,6 @@ export type Todo =
     }
   | { kind: "workflowsKnown"; done: boolean; known: number; of: number }
   | { kind: "blocked"; done: boolean; work: string; name: string }
-  | { kind: "read"; done: boolean; count: number }
   | { kind: "known"; done: boolean; percent: number; threshold: number };
 
 export interface StageTodo {
@@ -65,56 +59,30 @@ export interface StageTodo {
 const NEED_STAGE: Record<Need["kind"], Stage | null> = {
   paused: "interviews",
   transcript: "conversation",
-  ask: "conversation",
-  conflict: "research",
   agreement: "agreed",
   lead: "leads",
   quiet: "interviews",
   blocked: "interviews",
   split: "interviews",
   few: "interviews",
-  read: "interviews",
   go: "open",
   short: "open",
-  contract: null,
-  ending: null,
-  signin: null,
-  budget: null,
+  jobs: null,
   overdue: null,
 };
 
 /** What one stage asks for. */
 export const todosAt = (view: OrgView, stage: Stage): Todo[] => {
-  const { state, org } = view;
+  const { state } = view;
   if (stage === "conversation") {
-    const { vision } = view;
-    const missing = vision
-      ? VISION_FIELDS.filter((field) => vision.fields[field] === undefined)
-          .length
-      : 0;
     return [
       { kind: "transcriptIn", done: state.conversation !== "none" },
       { kind: "transcriptRead", done: state.conversation === "read" },
-      {
-        kind: "askSponsor",
-        done: state.conversation === "read" && missing === 0,
-        fields: missing,
-      },
     ];
   }
+  // No research is run: nothing to tick off.
   if (stage === "research") {
-    const conflicts = org.research.filter(
-      (finding) =>
-        present(finding.conflict) && !state.passed.includes(finding.source)
-    ).length;
-    return [
-      { kind: "research", done: state.research === "done" },
-      {
-        kind: "conflicts",
-        done: state.research === "done" && conflicts === 0,
-        count: conflicts,
-      },
-    ];
+    return [];
   }
   if (stage === "agreed") {
     return [
@@ -163,7 +131,6 @@ export const todosAt = (view: OrgView, stage: Stage): Todo[] => {
     const known = view.works.filter(
       (work) => work.state === "complete" || work.state === "variants"
     ).length;
-    const toRead = view.needs.find((need) => need.kind === "read");
     return [
       {
         kind: "linksOut",
@@ -194,11 +161,6 @@ export const todosAt = (view: OrgView, stage: Stage): Todo[] => {
           work: work.id,
           name: work.work.name,
         })),
-      {
-        kind: "read",
-        done: !toRead,
-        count: toRead?.kind === "read" ? toRead.count : 0,
-      },
     ];
   }
   return [

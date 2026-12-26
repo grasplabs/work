@@ -18,8 +18,8 @@ import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
 import { defaultModelOf, modelSettings, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
-import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // How one interview did its job (GRA-2604): once someone agreed to theirs,
 // the store asks the careful model to read the conversation and grade it

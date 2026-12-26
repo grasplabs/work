@@ -1,4 +1,3 @@
-import { isAdmin } from "@grasp-os/shared/roles";
 import type {
   TodayLane,
   TodayRun,
@@ -14,7 +13,6 @@ import {
   exists,
   gte,
   isNull,
-  or,
   sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -35,9 +33,9 @@ import {
   withheldAskText,
   publishedDecision,
 } from "../decisions/decisions.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
 import { runsEvidence } from "./resource-reads.ts";
 import type { EvidenceState } from "./resource-reads.ts";
+import { seenBy, visibleToMember } from "./run-view.ts";
 
 // The company's day at work (GRA-1255), for Runs › Today: every run
 // started since midnight in the organization's time zone, across the
@@ -245,25 +243,10 @@ export const workflowsToday = async (
   const { start, timeZone } = await startOfCompanyDay(env, now.getTime());
   const since = new Date(start);
   const db = drizzle(env.DB);
-  const resources = await listWorkflowResources(env, by);
-  // A workflow's runs, as its Runs tab lists them: every run for its
-  // builders and admins, a user's own otherwise.
-  const everyRun = resources
-    .filter(({ role }) => role === "builder" || isAdmin(by.role))
-    .map(({ id }) => id);
-  const ownRuns = resources
-    .filter(({ role }) => role !== "builder" && !isAdmin(by.role))
-    .map(({ id }) => id);
-  const seenToday = and(
-    or(
-      inList(workflowResourceRuns.workflowResourceId, everyRun),
-      and(
-        inList(workflowResourceRuns.workflowResourceId, ownRuns),
-        eq(workflowResourceRuns.principalId, by.userId)
-      )
-    ),
-    gte(workflowResourceRuns.createdAt, since)
-  );
+  const { workflows: resources, scope } = await visibleToMember(env, by);
+  // A workflow's runs, as its Runs tab lists them.
+  const visible = seenBy(scope);
+  const seenToday = and(visible, gte(workflowResourceRuns.createdAt, since));
   const columns = {
     id: workflowResourceRuns.id,
     workflowId: workflowResourceRuns.workflowResourceId,
@@ -273,7 +256,7 @@ export const workflowsToday = async (
     principalId: workflowResourceRuns.principalId,
   };
   const [newestRuns, waiting, seenCount, totalCount] = await Promise.all([
-    resources.length === 0
+    visible === undefined
       ? []
       : db
           .select(columns)
@@ -281,7 +264,7 @@ export const workflowsToday = async (
           .where(seenToday)
           .orderBy(desc(workflowResourceRuns.createdAt))
           .limit(maxRuns),
-    resources.length === 0
+    visible === undefined
       ? []
       : db
           .select(columns)
@@ -294,7 +277,7 @@ export const workflowsToday = async (
             )
           )
           .limit(maxRuns),
-    resources.length === 0
+    visible === undefined
       ? []
       : db
           .select({ count: count() })

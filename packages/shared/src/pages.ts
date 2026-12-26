@@ -8,6 +8,7 @@ import type {
   DecisionView,
 } from "./decisions.ts";
 import { defineErrorFamily, expectedMessageOf } from "./errors.ts";
+import { sha256Schema } from "./ids.ts";
 import type { AppId } from "./ids.ts";
 import { loweredLimit } from "./lowered-limit.ts";
 import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
@@ -19,9 +20,6 @@ import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 // (@grasp-os/runtime's frame-link.ts). Core checks the person's session
 // and role on every call; the frame asks Grasp's page only for what is
 // the page's alone (its bridge).
-
-/** A page's code as core built it: the SHA-256, in hex, of what a frame is handed. */
-export const artifactSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * Whether code gets an App's data now: `open`; `revoked` once an admin
@@ -171,7 +169,7 @@ export interface PageBuild {
 
 /** A `PageBuild`, as the page sends one. */
 export const pageBuildSchema = z.strictObject({
-  artifact: artifactSchema,
+  artifact: sha256Schema,
   version: z.int().min(1),
 }) satisfies z.ZodType<PageBuild>;
 
@@ -636,7 +634,6 @@ export const pageErrors = defineErrorFamily({
     "This App tried to show more data than fits on one page. Tell the person who built it.",
   "page.unreviewed": "Grasp couldn't check this page. Try again.",
   "page.revoked": "An admin turned off this version of the App.",
-  "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",
   "page.no_address":

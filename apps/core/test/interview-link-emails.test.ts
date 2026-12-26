@@ -4,7 +4,14 @@ import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import {
   linkMail,
@@ -12,11 +19,14 @@ import {
   updateMail,
 } from "../src/onboarding/mail-text.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm, interviewOf, participate } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import { captureMail, deliverUntil, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
+import { interviewed } from "./onboarding-state.ts";
 import { openLink } from "./onboarding-team.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -164,23 +174,13 @@ describe("the interview link emails", () => {
     const afterLead = mail.sent.length;
     // Lea talks on Tuesday; nobody has drawn her team's map, so Sales
     // waits out the lead's three working days.
-    await store.noteInterview({
-      person: "lea",
-      kind: "lead",
-      startedAt: morning(start, 1),
-      completedAt: morning(start, 1),
-    });
+    await interviewed(store, "lea", morning(start, 1));
     const later = {
       thursday: await on(morning(start, 3)),
       nextMonday: await on(morning(start, 7)),
     };
     // Sid finishes; Sam doesn't.
-    await store.noteInterview({
-      person: "sid",
-      kind: "own",
-      startedAt: morning(start, 7),
-      completedAt: morning(start, 7),
-    });
+    await interviewed(store, "sid", morning(start, 7));
     const last = {
       nextTuesday: await on(morning(start, 8)),
       nextWednesday: await on(morning(start, 9)),
@@ -253,12 +253,7 @@ describe("the interview link emails", () => {
     const store = await plannedStore(start);
     const mail = await captureMail(store);
     await store.releaseDue(morning(start));
-    await store.noteInterview({
-      person: "lea",
-      kind: "lead",
-      startedAt: morning(start, 1),
-      completedAt: morning(start, 1),
-    });
+    await interviewed(store, "lea", morning(start, 1));
     const sends = [];
     // From the start day to the next Monday's, twice on Thursday, each
     // day's mail going that day.
@@ -419,12 +414,7 @@ describe("the interview link emails", () => {
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
     const afterLinks = await told();
-    await store.noteInterview({
-      person: "uli",
-      kind: "own",
-      startedAt: morning(start, 1),
-      completedAt: morning(start, 1),
-    });
+    await interviewed(store, "uli", morning(start, 1));
     const reminded = await store.remindDue(morning(start, 3));
     await store.deliverMail(Date.parse(morning(start, 3)));
     const afterReminder = await told();
@@ -578,12 +568,7 @@ describe("the interview link emails", () => {
     )?.remindedAt;
 
     const now = new Date().toISOString();
-    await store.noteInterview({
-      person: pam,
-      kind: "own",
-      startedAt: now,
-      completedAt: now,
-    });
+    await interviewed(store, pam, now);
     await interviewOf(patLink).withdraw();
     await interviewOf(piaLink).delete();
     const notOwed = [
@@ -594,12 +579,7 @@ describe("the interview link emails", () => {
     // Peg's goes back in the outbox, is tried once, and waits.
     const pegAgain = await outcome(adminCommands().sendMailAgain(peg));
     await store.deliverMail();
-    await store.noteInterview({
-      person: peg,
-      kind: "own",
-      startedAt: now,
-      completedAt: now,
-    });
+    await interviewed(store, peg, now);
     await store.deliverMail(Date.now() + 2 * dayMs);
     const polAgain = await outcome(adminCommands().sendMailAgain(pol));
     await store.deliverMail(Date.now() + 2 * dayMs);
@@ -704,12 +684,7 @@ describe("the interview link emails", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       const lead = await store.releaseDue(morning(start));
-      await store.noteInterview({
-        person: "lea",
-        kind: "lead",
-        startedAt: morning(start, 1),
-        completedAt: morning(start, 1),
-      });
+      await interviewed(store, "lea", morning(start, 1));
       const team = await store.releaseDue(morning(start, 3));
       // Thursday: an update day.
       const update = await store.sendUpdate(morning(start, 3));
@@ -753,12 +728,7 @@ describe("the interview link emails", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.releaseDue(morning(start));
-      await store.noteInterview({
-        person: "lea",
-        kind: "lead",
-        startedAt: morning(start, 1),
-        completedAt: morning(start, 1),
-      });
+      await interviewed(store, "lea", morning(start, 1));
       await store.releaseDue(morning(start, 3));
       // The admin sent Sam's themselves; then the deployment gets a sender.
       await store.linksTaken(["sam"], by);
@@ -865,6 +835,52 @@ describe("the interview link emails", () => {
     });
   });
 
+  it("go out at the alarm though releasing the links fails on its way, and the alarm is set again", async () => {
+    const start = startMonday();
+    const store = await plannedStore(start);
+    const mail = await captureMail(store);
+    // Lea's link mail waits for its day: nothing sends it before the alarm.
+    await store.releaseDue(morning(start));
+    await store.deliverMail();
+    const before = mail.sent.length;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse(morning(start)));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const ran = await runInDurableObject(store, async (held, state) => {
+      // Its Brain's regions, which the alarm would ask a model for.
+      state.storage.sql.exec(
+        "DELETE FROM draw_failures WHERE item = 'regions'"
+      );
+      await state.storage.deleteAlarm();
+      // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      const instance = objectIn(held) as Onboarding;
+      vi.spyOn(instance, "releaseDue").mockRejectedValue(
+        new Error("Releasing failed.")
+      );
+      let failed = "";
+      try {
+        await instance.alarm();
+      } catch (error) {
+        failed = String(error);
+      }
+      return { failed, armed: (await state.storage.getAlarm()) !== null };
+    });
+
+    expect({
+      before,
+      ...ran,
+      sent: mail.sent.map(whichTo).filter(([to]) => to === "lea@acme.test"),
+    }).toStrictEqual({
+      before: 0,
+      failed: "Error: Releasing failed.",
+      armed: true,
+      sent: [["lea@acme.test", "link"]],
+    });
+  });
+
   it("remind by themselves only those whose link reached them, by Grasp's mail or the admin's hand, once a sender came after the links went out", async () => {
     const start = startMonday();
     const store = await plannedStore(start);
@@ -872,12 +888,7 @@ describe("the interview link emails", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.releaseDue(morning(start));
-      await store.noteInterview({
-        person: "lea",
-        kind: "lead",
-        startedAt: morning(start, 1),
-        completedAt: morning(start, 1),
-      });
+      await interviewed(store, "lea", morning(start, 1));
       await store.releaseDue(morning(start, 3));
       // The admin sent Sam's themselves; Sid's they never did.
       await store.linksTaken(["sam"], by);

@@ -28,7 +28,7 @@ import {
   ChatFooter,
   preloadThread,
 } from "./chat-body.tsx";
-import { useChatList } from "./chat-list.ts";
+import { useListedChat } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { soulTint, tintOf, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
@@ -240,12 +240,12 @@ export const ChatPage = ({
   }, [greets]);
   const summary = ours ? chat.summary : undefined;
   // As the person's list has it until the page's own read answers.
-  const listed = useChatList().chats.find(({ id }) => id === chatId);
+  const listed = useListedChat(chatId);
   // Opened by Chat's start as it started the chat: its title comes in
   // (chat-title.tsx), never its first question shown and then swapped.
   // Its names newest first: renamed since or named once a turn ended, as
-  // the page loaded it, and as the person's list has it.
-  const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
+  // the person's list has it, and as the page loaded it.
+  const titled = useTitleStage(chatId, [summary?.title, listed?.title, title]);
   const name = soul?.name ?? titled.name ?? words.title;
   // What wasn't sent in it can still be taken back, into a new chat.
   if (gone === true && !unsent) {

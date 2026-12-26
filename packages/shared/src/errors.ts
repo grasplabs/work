@@ -67,6 +67,18 @@ const expect = (messages: Readonly<Record<string, string>>): void => {
 };
 
 /**
+ * The code `error` carries, if it has one, whatever its family: told by its
+ * shape alone, so also of a family whose module isn't loaded here.
+ */
+export const errorCodeOf = (error: unknown): string | undefined =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  typeof error.code === "string"
+    ? error.code
+    : undefined;
+
+/**
  * A family of expected errors (`defineErrorFamily`). Named, so a package
  * that defines one names its type by this module, which it imports, never
  * by zod's, which it may not depend on: a declaration of it is portable.
@@ -117,10 +129,8 @@ export const defineErrorFamily = <Code extends string>(
       return parsed.data;
     },
     codeOf: (error: unknown): Code | undefined => {
-      if (typeof error !== "object" || error === null || !("code" in error)) {
-        return undefined;
-      }
-      return isCode(error.code) ? error.code : undefined;
+      const code = errorCodeOf(error);
+      return isCode(code) ? code : undefined;
     },
   };
 };
@@ -149,13 +159,6 @@ export const requestIdOf = (error: unknown): string | undefined => {
 /** `message`, and the reference to quote for it when there is one. */
 export const withReference = (message: string, requestId?: string): string =>
   requestId === undefined ? message : `${message} Reference: ${requestId}`;
-
-/**
- * What a person reads of a failure: its message, and the request ID core
- * gave it, if any, to quote.
- */
-export const failureText = (error: unknown): string =>
-  withReference(messageOf(error), requestIdOf(error));
 
 /** Why core refused a request before it reached any feature. */
 export const requestErrors = defineErrorFamily({
@@ -203,10 +206,7 @@ export const isExpectedCode = (code: unknown): code is string =>
 
 /** Whether `error` is an expected error, of any family. */
 export const isExpectedError = (error: unknown): error is CodedError =>
-  error instanceof Error &&
-  "code" in error &&
-  typeof error.code === "string" &&
-  expectedCodes.has(error.code);
+  error instanceof Error && isExpectedCode(errorCodeOf(error));
 
 /**
  * What a caller outside core may see of `error`: an expected error as it is,

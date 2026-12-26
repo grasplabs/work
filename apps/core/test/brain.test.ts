@@ -22,6 +22,7 @@ import { holdAlarm } from "./interview-link.ts";
 import { appConnection } from "./mail-connection.ts";
 import { teamsMade } from "./members-teams.ts";
 import { fakeProvider } from "./model-provider.ts";
+import { interviewed } from "./onboarding-state.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -135,19 +136,55 @@ const twoLeads: RosterInput = {
     { id: "sales", name: "Sales", lead: null },
   ],
   people: [
-    { id: "ann", name: "Ann", team: "finance", title: "Head of finance" },
-    { id: "ben", name: "Ben", team: "finance", title: "Accountant" },
-    { id: "lea", name: "Lea", team: "legal", title: "" },
-    { id: "olu", name: "Olu", team: "ops", title: "Ops lead" },
-    { id: "hal", name: "Hal", team: "hr", title: "HR lead" },
-    { id: "sam", name: "Sam", team: "sales", title: "Seller" },
+    {
+      id: "ann",
+      name: "Ann",
+      email: "ann@acme.test",
+      team: "finance",
+      title: "Head of finance",
+    },
+    {
+      id: "ben",
+      name: "Ben",
+      email: "ben@acme.test",
+      team: "finance",
+      title: "Accountant",
+    },
+    {
+      id: "lea",
+      name: "Lea",
+      email: "lea@acme.test",
+      team: "legal",
+      title: "",
+    },
+    {
+      id: "olu",
+      name: "Olu",
+      email: "olu@acme.test",
+      team: "ops",
+      title: "Ops lead",
+    },
+    {
+      id: "hal",
+      name: "Hal",
+      email: "hal@acme.test",
+      team: "hr",
+      title: "HR lead",
+    },
+    {
+      id: "sam",
+      name: "Sam",
+      email: "sam@acme.test",
+      team: "sales",
+      title: "Seller",
+    },
   ],
 };
 
-/** The roster after the links went out: Hal moved to lead Sales, HR left without a lead. */
+/** The roster after the links went out: Hal moved to lead Sales, HR and Ops left without a lead. */
 const halMoved: RosterInput = {
   teams: twoLeads.teams.map((team) => {
-    if (team.id === "hr") {
+    if (team.id === "hr" || team.id === "ops") {
       return { ...team, lead: null };
     }
     return team.id === "sales" ? { ...team, lead: "hal" } : team;
@@ -509,28 +546,28 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     // Legal's lead today, in this week; Ben, an employee, two weeks ago;
     // Olu, Ops's lead when the links went out, two weeks ago, but as an
     // employee, as he was no longer its lead when he talked.
-    const finished = [
-      ["ann", daysAgo(14), "lead"],
-      ["lea", new Date().toISOString(), "lead"],
-      ["ben", daysAgo(14), "own"],
-      ["olu", daysAgo(14), "own"],
-      ["hal", daysAgo(14), "lead"],
-    ] as const;
-    for (const [person, at, kind] of finished) {
+    const finished: [person: string, at: string][] = [
+      ["ann", daysAgo(14)],
+      ["lea", new Date().toISOString()],
+      ["ben", daysAgo(14)],
+      ["olu", daysAgo(14)],
+      ["hal", daysAgo(14)],
+    ];
+    for (const [person, at] of finished) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
-      await store.noteInterview({
-        person,
-        kind,
-        startedAt: at,
-        completedAt: at,
-      });
+      await interviewed(store, person, at);
     }
-    // Then the admin makes Ben the only member and lead of a team of his
-    // own: it tells them nothing about his interview.
+    // Then Olu leads Ops again, and the admin makes Ben the only member and
+    // lead of a team of his own: it tells them nothing about his interview.
     await admin.api.onboarding.saveRoster(
       await teamsMade({
         ...halMoved,
-        teams: [...halMoved.teams, { id: "solo", name: "Solo", lead: "ben" }],
+        teams: [
+          ...halMoved.teams.map((team) =>
+            team.id === "ops" ? { ...team, lead: "olu" } : team
+          ),
+          { id: "solo", name: "Solo", lead: "ben" },
+        ],
         people: halMoved.people.map((one) =>
           one.id === "ben" ? { ...one, team: "solo" } : one
         ),

@@ -50,6 +50,26 @@ describe("overlapping syncs of picked places", setUpTime, () => {
     await expect(heldOf(connectionId)).resolves.toStrictEqual([]);
   });
 
+  it("answers a place's erase that fails as failed, until a run finishes it", async () => {
+    const { admin, connectionId } = await pickedLibrary();
+    await settle(connectionId);
+    await pick(admin, connectionId, []);
+    const failing = interleaving(
+      { pattern: takeKeysStatement, bound: connectionId },
+      async () => {
+        await Promise.reject(new Error("held by the test"));
+      }
+    );
+    const failed = [
+      await runOnce(connectionId, failing),
+      await runOnce(connectionId),
+    ];
+    expect({ failed, held: await heldOf(connectionId) }).toStrictEqual({
+      failed: [1, 0],
+      held: [],
+    });
+  });
+
   it.each([
     { step: "claiming keys", pattern: takeKeysStatement },
     { step: "deleting rows", pattern: deleteItemsStatement },

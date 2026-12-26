@@ -20,11 +20,9 @@ import {
   rollouts as rolloutRows,
 } from "../src/db/schema.ts";
 import { deployContext } from "../src/deploy/context.ts";
-import {
-  operationErrorCode,
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
+import { operationErrorCode } from "../src/hosting/operation/state.ts";
 import { recordRunEnded } from "../src/rollout/deploy.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { claimRun, currentRun, hasEnded, takeAttempt } from "../src/runners.ts";

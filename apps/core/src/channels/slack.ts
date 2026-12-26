@@ -34,6 +34,7 @@ import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 import { z } from "zod";
 
+import { SlackWords } from "./slack-words.ts";
 import { connectSend, throughConnect } from "./through-connect.ts";
 
 /** How far a request's timestamp may be from core's clock. */
@@ -180,6 +181,10 @@ const adapterSendOf = (env: Env): Send => {
   return adapterSend;
 };
 
+class ReadingSlackAdapter extends SlackAdapter {
+  protected override readonly formatConverter = new SlackWords();
+}
+
 /**
  * Slack's adapter for this client's app, every request it is handed checked
  * by {@link verifiedSlackRequest}. Slack's Web API client sends through
@@ -192,7 +197,7 @@ const adapterSendOf = (env: Env): Send => {
  */
 export const slackAdapter = (env: Env): SlackAdapter => {
   const send = adapterSendOf(env);
-  return new SlackAdapter({
+  return new ReadingSlackAdapter({
     webhookVerifier: async (request, body) =>
       await verifiedSlackRequest(env, request, body),
     botToken: channelCredentialPlaceholder,
@@ -272,9 +277,19 @@ const nameOf = (
       user.profile?.display_name,
       user.name,
     ]
-      .map((each) => (each ?? "").replaceAll(/\p{Cc}+/gu, " ").trim())
+      .map((each) =>
+        (each ?? "")
+          .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+          // What turns the text around it, or hides in it (`oneLineText`).
+          .replaceAll(/[\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]/gu, "")
+          .trim()
+          .slice(0, nameMaxLength)
+          // The half left of a character cut in two.
+          .replaceAll(/\p{Cs}/gu, "")
+          .trim()
+      )
       .find((each) => each !== "") ?? userId;
-  return platformNameSchema.parse(name.slice(0, nameMaxLength));
+  return platformNameSchema.parse(name);
 };
 
 /** Who Slack says `userId` is, read with `users.info` through connect, as the bot. */

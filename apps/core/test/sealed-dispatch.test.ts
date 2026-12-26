@@ -21,12 +21,8 @@ import {
 import { fixtureDecisionLookMs } from "../src/workflows/fixture-decisions.ts";
 import { fixtureActivation } from "../src/workflows/fixture-runs.ts";
 import type { HostHooks, RunStep } from "../src/workflows/host.ts";
-import {
-  sealedActivation,
-  sealedActivationOf,
-} from "../src/workflows/resource-runs.ts";
+import { runActivation } from "../src/workflows/resource-runs.ts";
 import type { HostedActivation } from "../src/workflows/resource-runs.ts";
-import { sealedRunModules } from "../src/workflows/sealed-run.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
@@ -232,22 +228,19 @@ const journalingEngine = (
 };
 
 /**
- * Runs `activation` as `runActivation` runs it (`sealedActivationOf`,
- * `sealedActivation`), its build's own modules, on `engine` with
- * `memory`: its output, or the code it failed with.
+ * Runs `activation` (`runActivation`) on `engine` with `memory`: its
+ * output, or the code it failed with.
  */
 const ranOnRunHost = async (
   activation: HostedActivation,
   { engine = newerEngine(), memory = memoryOfTest() } = {}
 ): Promise<unknown> => {
-  const sealed = sealedActivationOf(activation);
   try {
-    return await sealedActivation(
+    return await runActivation(
       env,
       engine.step,
       { leaseOf: engine.leaseOf, ...memory },
-      sealed,
-      () => sealedRunModules(sealed.run)
+      activation
     );
   } catch (error) {
     const code: unknown =

@@ -125,7 +125,7 @@ export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
     WHERE in_force.app_id = ${app} AND in_force.version = ${version}
       AND ${releaseRevocationSql(sql.raw("in_force"))} IS NULL)`;
 
-/** Where a file a frame loads stands now (`readFileStatus`). */
+/** Where a file a frame loads stands now (`fileStatusOf`). */
 export type FileStatus = "revoked" | "unheld" | "moved" | "served";
 
 /**
@@ -286,14 +286,6 @@ export const fileStatusOf = ([row]: readonly {
   }
   return row.current === 1 ? "served" : "moved";
 };
-
-/** Where a file of App `app` served as of `from` stands now (`fileStatusRead`), read alone. */
-export const readFileStatus = async (
-  env: Pick<Env, "DB">,
-  app: string,
-  from: ServedFrom
-): Promise<FileStatus> =>
-  fileStatusOf(await fileStatusRead(drizzle(env.DB), app, from));
 
 /**
  * Whether any of `graphs`, the approved package graphs a build of a draft

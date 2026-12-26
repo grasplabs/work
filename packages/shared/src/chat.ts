@@ -12,6 +12,7 @@ import type {
 import type { DependencyRequest } from "./dependencies.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { sha256Schema } from "./ids.ts";
 import { lazy } from "./lazy.ts";
 import type {
   ChatQuestionCredential,
@@ -752,6 +753,45 @@ export const definitionToolNames = [
 ] as const;
 
 /**
+ * The agent's tools for what it does most and its docs tools (core's
+ * agent-tools.ts and agent-docs.ts), as their stored calls name them: the
+ * chat shows each call as one line.
+ */
+export const dedicatedToolNames = [
+  "readFile",
+  "writeFile",
+  "editFile",
+  ...definitionToolNames,
+  "searchFiles",
+  "searchBrain",
+  "webSearch",
+  "openPage",
+  "connectionsList",
+  "connectionsSearch",
+  "connectionsDescribe",
+  "skillsSelect",
+  "skillsRead",
+  "requestConnection",
+  "editWorkflow",
+  "searchDocs",
+  "readDocs",
+  "readAlone",
+  "teammateDesk",
+  "teammateDraft",
+  "teammateWrite",
+  "listRoutines",
+  "proposeRoutine",
+  "answerBefore",
+  "askSoul",
+  "proposeNote",
+  "remember",
+  "proposeAddMcp",
+  "proposeConnectApp",
+] as const;
+
+export type DedicatedToolName = (typeof dedicatedToolNames)[number];
+
+/**
  * A call of one of the agent's tools made for what it does most (core's
  * agent-tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
  * one line saying what it did, where a code step shows its code. Its
@@ -1200,20 +1240,14 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * the chat is out of the person's ordinary list (`ChatsApi.list`) from the
  * start, also one a file starts: only its first question
  * (`ChatQuestion.about`) settles whom the chat is with. Like all a start
- * says, kept as the chat is made: a repeat changes none of it. Legacy
- * browser records and in-flight tabs from PR #4081 may still carry
- * `companyBrain`; accept and strip it on parse while keeping `ChatStart`
- * free of the retired field.
+ * says, kept as the chat is made: a repeat changes none of it.
  */
-export const chatStartSchema = z
-  .strictObject({
-    key: z.uuid(),
-    title: chatTitleSchema,
-    make: chatMakeSchema.optional(),
-    about: chatTeammateSchema.optional(),
-    companyBrain: z.boolean().optional(),
-  })
-  .transform(({ companyBrain: _legacy, ...start }) => start);
+export const chatStartSchema = z.strictObject({
+  key: z.uuid(),
+  title: chatTitleSchema,
+  make: chatMakeSchema.optional(),
+  about: chatTeammateSchema.optional(),
+});
 export type ChatStart = z.infer<typeof chatStartSchema>;
 
 /**
@@ -1286,23 +1320,17 @@ export const chatPlanSchema = z
         { message: "A plan makes at most one App and one workflow" }
       ),
     who: askLine(chatMakeLimits.whoLength),
-    // An App's plan may lack it only because transcripts from before plans had it are never rewritten.
     markdown: planMarkdownSchema.optional(),
   })
   .refine(({ parts, markdown }) => markdown === undefined || makesApp(parts), {
     message: "A plan of a workflow alone has no `markdown`",
     path: ["markdown"],
-  });
-export type ChatPlan = z.infer<typeof chatPlanSchema>;
-
-/** A plan as `proposePlan` takes it now: one that makes an App has its `markdown`. */
-export const chatProposedPlanSchema = chatPlanSchema.refine(
-  ({ parts, markdown }) => markdown !== undefined || !makesApp(parts),
-  {
+  })
+  .refine(({ parts, markdown }) => markdown !== undefined || !makesApp(parts), {
     message: "A plan with an App has the whole plan in `markdown`",
     path: ["markdown"],
-  }
-);
+  });
+export type ChatPlan = z.infer<typeof chatPlanSchema>;
 
 /** A plan the agent proposed: data, never commands, made only on Build it. */
 export interface ChatPlanned extends ChatPlan {
@@ -2235,7 +2263,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     id: z.uuid(),
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
-    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    inputHash: sha256Schema,
     /** The fields they changed on its card, which run in its place. */
     edits: heldEditsSchema.optional(),
   }),

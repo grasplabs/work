@@ -1,5 +1,5 @@
 // Where an organization's OpenAI-compatible endpoint may point
-// (ai-providers.ts). Its base URL is an admin's to set, so it is the one
+// (ai-provider-keys.ts). Its base URL is an admin's to set, so it is the one
 // place a mistake, or someone who got to the setting, could aim connect's
 // fetch, with a key, at something other than a model: server-side request
 // forgery. Threat model, and how each is closed:

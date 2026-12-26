@@ -199,7 +199,7 @@ const own: readonly Open[] = [
   },
 ];
 
-/** A lead's interview, in the order of its parts (`leadPartsOf`). */
+/** A lead's interview, in the order of its parts. */
 const lead: readonly Open[] = [
   {
     ask: "which work the team does that comes back",

@@ -240,7 +240,7 @@ export const buildHomeDraftPrompt = ({
   /** The person it writes as. */
   you: { name: string };
   /** The tools a follow-up may go through, with what each takes. */
-  followUpTools: readonly { tool: string; input: unknown }[];
+  followUpTools: readonly { skill: string; tool: string; input: unknown }[];
   isExternalRecipient: boolean;
   card: unknown;
   calendarFreeSlots: unknown;
@@ -277,14 +277,13 @@ export const buildHomeDraftPrompt = ({
   ].join("\n\n"),
 });
 
-/** Whether `accepts` takes `input` for `tool`: a check that throws drops that action alone. */
+/** Whether `accepts` takes `action`: a check that throws drops that action alone. */
 const acceptedBy = (
-  accepts: (tool: string, input: Readonly<Record<string, unknown>>) => boolean,
-  tool: string,
-  input: Readonly<Record<string, unknown>>
+  accepts: (action: HomeFollowUpAction) => boolean,
+  action: HomeFollowUpAction
 ): boolean => {
   try {
-    return accepts(tool, input);
+    return accepts(action);
   } catch {
     return false;
   }
@@ -305,19 +304,17 @@ export const filterFollowUpActions = (
     accepts,
   }: {
     routedSkills: readonly HomeSkillCard[];
-    accepts: (
-      tool: string,
-      input: Readonly<Record<string, unknown>>
-    ) => boolean;
+    accepts: (action: HomeFollowUpAction) => boolean;
   }
 ): HomeFollowUpAction[] =>
   actions
-    .filter(({ skill, tool, input }) => {
+    .filter((action) => {
+      const { skill, tool } = action;
       const spoke = routedSkills.find(({ card }) => card.name === skill);
       return (
         spoke !== undefined &&
         spoke.home.writeTools.includes(tool) &&
-        acceptedBy(accepts, tool, input)
+        acceptedBy(accepts, action)
       );
     })
     .slice(0, homeSkillLimits.followUpActions);
@@ -326,8 +323,8 @@ export const filterFollowUpActions = (
 export interface SpokeRead<T> {
   skill: string;
   tool: string;
-  /** The lookup itself, as the person; given up when `signal` aborts. */
-  run: (signal: AbortSignal) => Promise<T>;
+  /** The lookup itself, as the person. */
+  run: () => Promise<T>;
 }
 
 /** What came of one lookup. */
@@ -359,8 +356,9 @@ const waitFor = async (ms: number, signal: AbortSignal): Promise<void> => {
  * The lookups of one card, all of them at once (one call per card): only
  * those through a read tool of one of `spokes`, the first
  * `homeCardReadBudget` of those, each given `homeCardReadTimeoutMs`. One
- * that fails or takes too long is reported as such and aborted, and the
- * card is prepared without it. `wait` is the clock (a test's own).
+ * that fails or takes too long is reported as such, and the card is
+ * prepared without it: the call itself runs on, its late answer ignored.
+ * `wait` is the clock (a test's own).
  */
 export const runBoundedSpokeReads = async <T>(
   reads: readonly SpokeRead<T>[],
@@ -386,7 +384,7 @@ export const runBoundedSpokeReads = async <T>(
       const controller = new AbortController();
       try {
         return await Promise.race([
-          run(controller.signal).then((value) => ({
+          run().then((value) => ({
             skill,
             tool,
             status: "ok" as const,

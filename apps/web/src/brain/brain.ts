@@ -60,8 +60,6 @@ export type NoteKind =
   | "channel"
   | "team"
   | "tool"
-  | "app"
-  | "statement"
   | "candidate"
   | "gap"
   | "source";
@@ -72,7 +70,6 @@ export type Group =
   | "vision"
   | "teams"
   | "tools"
-  | "statements"
   | "candidates"
   | "gaps"
   | "sources";
@@ -133,7 +130,7 @@ export interface Note {
   kind: NoteKind;
   title: string;
   /**
-   * Folders from the vault root down, as English ids, e.g. ["2 Inventory", "Statements", "Blockers"].
+   * Folders from the vault root down, as English ids, e.g. ["2 Inventory", "Tools", "Mentioned"].
    * `folderName` gives each its name in the reader's language.
    */
   path: string[];
@@ -186,8 +183,6 @@ export const kindLabel: Record<NoteKind, MessageDescriptor> = {
   }),
   team: msg`Team`,
   tool: msg`Tool`,
-  app: msg`Application`,
-  statement: msg`Statement`,
   candidate: msg({
     message: "Piece of work",
     context: "a kind of note in the brain: work worth turning into a workflow",
@@ -206,8 +201,6 @@ export const groupOf: Record<NoteKind, Group> = {
   channel: "sources",
   team: "teams",
   tool: "tools",
-  app: "tools",
-  statement: "statements",
   candidate: "candidates",
   gap: "gaps",
   source: "sources",
@@ -219,7 +212,6 @@ export const groupLabel: Record<Group, MessageDescriptor> = {
   vision: msg`Vision`,
   teams: msg`Teams`,
   tools: msg`Tools`,
-  statements: msg`Statements`,
   candidates: msg({
     message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
@@ -383,20 +375,6 @@ const folderLabel: Record<string, MessageDescriptor> = {
     message: "Mentioned",
     context: "folder of the tools named in interviews",
   }),
-  "Seen, never mentioned": msg({
-    message: "Seen, never mentioned",
-    comment: "Folder of the applications seen in use that no team named",
-  }),
-  Statements: msg`Statements`,
-  Blockers: msg`Blockers`,
-  "Time sinks": msg`Time wasters`,
-  Handovers: msg`Handovers`,
-  "About tools": msg({
-    message: "About tools",
-    comment: "Folder of the statements about tools",
-  }),
-  Rules: msg`Rules`,
-  Wishes: msg`Wishes`,
   Candidates: msg({
     message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
@@ -521,13 +499,17 @@ const howTheBrainWorks = (company: string): string[] => [
   t`Vision holds the board’s goals, Teams how each team works, Pieces of work the time-consuming work that could be automated, Tools the apps in use, Questions what is still unknown, and Sources every conversation and document, word for word.`,
 ];
 
-/** What the brain holds: "5 teams, 40 statements, 6 workflows". */
+/** What the brain holds: "5 teams, 40 statements and 6 pieces of work", as the language joins them. */
 const inTheBrain = (
   teams: number,
   statements: number,
   candidates: number
 ): string =>
-  t`${plural(teams, { one: "# team", other: "# teams" })}, ${plural(statements, { one: "# statement", other: "# statements" })}, ${plural(candidates, { one: "# piece of work", other: "# pieces of work" })}`;
+  formatList([
+    plural(teams, { one: "# team", other: "# teams" }),
+    plural(statements, { one: "# statement", other: "# statements" }),
+    plural(candidates, { one: "# piece of work", other: "# pieces of work" }),
+  ]);
 
 /** "4 of 5 invited teams". */
 const interviewedOf = (done: number, invited: number): string => {
@@ -601,7 +583,6 @@ const linkedTitle: [NoteKind, MessageDescriptor][] = [
     }),
   ],
   ["tool", msg`Tools`],
-  ["app", msg`Applications`],
   [
     "gap",
     msg({
@@ -1951,9 +1932,7 @@ const isAbout = (
     case "company":
     case "vision":
     case "goal":
-    case "channel":
-    case "app":
-    case "statement": {
+    case "channel": {
       return false;
     }
     default: {

@@ -38,8 +38,8 @@ const boxNear = (log: HTMLElement): HTMLElement | null => {
   return null;
 };
 
-/** Flies a copy of row `id`'s bubble from the box to where the bubble stands; gives what ends it. */
-const fly = (log: HTMLElement, id: string): (() => void) | undefined => {
+/** Flies a copy of row `id`'s bubble from the box to where the bubble stands. */
+const fly = (log: HTMLElement, id: string): void => {
   const bubbleOf = (): HTMLElement | null =>
     log.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(id)}"] [data-slot="bubble-content"]`
@@ -47,13 +47,13 @@ const fly = (log: HTMLElement, id: string): (() => void) | undefined => {
   const bubble = bubbleOf();
   const box = boxNear(log);
   if (bubble === null || box === null) {
-    return undefined;
+    return;
   }
   const start = box.getBoundingClientRect();
   const { width, height } = bubble.getBoundingClientRect();
   const copy = bubble.cloneNode(true);
   if (!(copy instanceof HTMLElement)) {
-    return undefined;
+    return;
   }
   // The words keep their lines as the bubble around them draws in.
   const look = getComputedStyle(bubble);
@@ -124,7 +124,6 @@ const fly = (log: HTMLElement, id: string): (() => void) | undefined => {
     frame = requestAnimationFrame(step);
   };
   step(began);
-  return end;
 };
 
 /**

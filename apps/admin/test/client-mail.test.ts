@@ -10,7 +10,7 @@
  */
 import { env } from "cloudflare:workers";
 import { asc, eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { auditEvents, clients } from "../../deployer/src/db/schema.ts";
@@ -174,41 +174,34 @@ describe("a client's mail", () => {
         signIn: null,
       });
       core.admin = emptyAdminSnapshot("Noordkade");
-      const sentAfter = async (work: () => Promise<unknown>) => {
-        await work();
-        return core.commands.map(({ type }) => type);
+      // Sent once the change is answered, so each act is by a staff
+      // member of its own, whom its command names.
+      const cap = async (email: string) =>
+        await callServerFn(setMailCapFn, { clientId, cap: 2500 }, { email });
+      const stop = async (stopped: boolean, email: string) =>
+        await callServerFn(setMailStoppedFn, { clientId, stopped }, { email });
+      // Its core answers no command until every act is answered.
+      const answered = Promise.withResolvers<null>();
+      core.held = async () => {
+        await answered.promise;
       };
+      await cap("raises@grasp.test");
+      await cap("repeats@grasp.test");
+      await stop(true, "stops@grasp.test");
+      await stop(false, "starts@grasp.test");
+      answered.resolve(null);
 
-      expect({
-        raised: await sentAfter(
-          async () =>
-            await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff)
-        ),
-        unchanged: await sentAfter(
-          async () =>
-            await callServerFn(setMailCapFn, { clientId, cap: 2500 }, staff)
-        ),
-        stopped: await sentAfter(
-          async () =>
-            await callServerFn(
-              setMailStoppedFn,
-              { clientId, stopped: true },
-              staff
-            )
-        ),
-        started: await sentAfter(
-          async () =>
-            await callServerFn(
-              setMailStoppedFn,
-              { clientId, stopped: false },
-              staff
-            )
-        ),
-      }).toStrictEqual({
-        raised: ["onboarding.deliver_mail"],
-        unchanged: ["onboarding.deliver_mail"],
-        stopped: ["onboarding.deliver_mail"],
-        started: ["onboarding.deliver_mail", "onboarding.deliver_mail"],
+      await vi.waitFor(() => {
+        expect(
+          new Set(
+            core.commands.map(({ type, staff: by }) => `${type} by ${by.email}`)
+          )
+        ).toStrictEqual(
+          new Set([
+            "onboarding.deliver_mail by raises@grasp.test",
+            "onboarding.deliver_mail by starts@grasp.test",
+          ])
+        );
       });
     });
   });

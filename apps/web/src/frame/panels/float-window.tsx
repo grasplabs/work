@@ -37,6 +37,7 @@ import {
 } from "./floating.ts";
 import type { FloatRoom, PanelPosition } from "./floating.ts";
 import { FOCUSABLE } from "./focus-place.ts";
+import { afterMove, afterPaint } from "./move-time.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
 // A phone: the window is the panels over the page, under the bar's row.
@@ -61,7 +62,8 @@ export interface PanelPlaceValue {
   placement: PanelPlacement;
   /** Floating now: not on a phone, not full screen. */
   floating: boolean;
-  /** Switches the placement; undefined when the host gives no `onPanelPlacementChange`. */
+  /** Switches the placement; undefined on a phone, where both are the same panels, or when the host
+   * gives no `onPlacementChange`. */
   setPlacement?: (placement: PanelPlacement) => void;
   /** A press on the head: a drag that moves the window, when it floats. */
   handleMovePress?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -251,7 +253,7 @@ const watchRoom = (column: HTMLElement, setRoom: (room: FloatRoom) => void) => {
   };
 };
 
-/** The window's room, watched: `UNMEASURED` before the column is measured (and on a server). */
+/** The window's room, watched: `UNMEASURED` before the column is measured. */
 const useRoom = (column: RefObject<HTMLDivElement | null>) => {
   const [room, setRoom] = useState(UNMEASURED);
   useEffect(() => {
@@ -316,42 +318,6 @@ interface Morph {
   step: "from" | "to";
 }
 
-/** How long the card's move takes, in milliseconds, read from its own transition: 0 with reduced motion. */
-const moveTime = (column: HTMLElement | null) => {
-  const card = column?.querySelector("[data-slot=app-shell-panels]");
-  if (card === null || card === undefined) {
-    return 0;
-  }
-  const time = (
-    getComputedStyle(card).transitionDuration.split(",")[0] ?? ""
-  ).trim();
-  const value = Number(time.replace(/m?s$/u, ""));
-  if (Number.isNaN(value)) {
-    return 0;
-  }
-  return time.endsWith("ms") ? value : value * 1000;
-};
-
-/** Runs `done` once the start of the move has been drawn: two frames on. Returns the clean-up. */
-const afterFrames = (done: () => void) => {
-  let second = 0;
-  const first = requestAnimationFrame(() => {
-    second = requestAnimationFrame(done);
-  });
-  return () => {
-    cancelAnimationFrame(first);
-    cancelAnimationFrame(second);
-  };
-};
-
-/** Runs `done` once the move has run its time. Returns the clean-up. */
-const afterTime = (time: number, done: () => void) => {
-  const timer = setTimeout(done, time + 20);
-  return () => {
-    clearTimeout(timer);
-  };
-};
-
 /** The next step of a move under way: from its first frame to the move, from the move to rest. */
 const stepMorph = (
   morph: Morph,
@@ -359,13 +325,16 @@ const stepMorph = (
   setMorph: (morph: Morph | null) => void
 ) => {
   if (morph.step === "from") {
-    return afterFrames(() => {
+    return afterPaint(() => {
       setMorph({ from: morph.from, step: "to" });
     });
   }
-  return afterTime(moveTime(column), () => {
-    setMorph(null);
-  });
+  return afterMove(
+    column?.querySelector("[data-slot=app-shell-panels]"),
+    () => {
+      setMorph(null);
+    }
+  );
 };
 
 /** The move from one shape to another, started each time the shape changes. */
@@ -461,7 +430,7 @@ const lookOf = (
 export const useFloat = (options: FloatOptions) => {
   const { column, placement = "docked", min, max } = options;
   const { t } = useLingui();
-  // Before the column is measured (on a server, the first frame) the window takes its given or first
+  // Before the column is measured (the first frame) the window takes its given or first
   // size and place; the CSS keeps it inside the shell (`window`'s most).
   const room = useRoom(column);
   const measured = Number.isFinite(room.height);
@@ -504,6 +473,7 @@ export const useFloat = (options: FloatOptions) => {
     const start = place;
     const wall = createWall();
     let showing = false;
+    let last: PanelPosition | undefined;
     followPointer(
       event,
       (dx, dy, pointer) => {
@@ -527,12 +497,16 @@ export const useFloat = (options: FloatOptions) => {
           (against ||
             (shell !== null && nearEnd(pointer.clientX, shell, backward())));
         setHint(showing);
-        options.onPositionChange?.(next);
+        last = next;
       },
-      () => {
+      (_moved, letGo) => {
         setLive(null);
         setHint(false);
-        if (showing) {
+        if (last !== undefined) {
+          options.onPositionChange?.(last);
+        }
+        // Taken away by the browser, the pointer let go of nothing: it stays a window.
+        if (showing && letGo !== undefined) {
           dock();
         }
       }
@@ -553,6 +527,7 @@ export const useFloat = (options: FloatOptions) => {
       y: event.clientY - card.top,
     };
     let lifted: { place: PanelPosition; dx: number; dy: number } | null = null;
+    let last: PanelPosition | undefined;
     followPointer(
       event,
       (dx, dy, pointer) => {
@@ -580,10 +555,13 @@ export const useFloat = (options: FloatOptions) => {
           room
         );
         setLive({ position: next });
-        options.onPositionChange?.(next);
+        last = next;
       },
       () => {
         setLive(null);
+        if (last !== undefined) {
+          options.onPositionChange?.(last);
+        }
       }
     );
   };
@@ -627,6 +605,7 @@ export const useFloat = (options: FloatOptions) => {
       }
       event.preventDefault();
       const start = { width, height };
+      let last: Live = {};
       followPointer(
         event,
         (dx, dy) => {
@@ -644,15 +623,16 @@ export const useFloat = (options: FloatOptions) => {
               : undefined,
           };
           setLive(next);
-          if (next.width !== undefined) {
-            options.onWidthChange?.(next.width);
-          }
-          if (next.height !== undefined) {
-            options.onHeightChange?.(next.height);
-          }
+          last = next;
         },
         () => {
           setLive(null);
+          if (last.width !== undefined) {
+            options.onWidthChange?.(last.width);
+          }
+          if (last.height !== undefined) {
+            options.onHeightChange?.(last.height);
+          }
         }
       );
     };
@@ -679,7 +659,7 @@ export const useFloat = (options: FloatOptions) => {
   const value: PanelPlaceValue = {
     placement,
     floating: on,
-    setPlacement: options.onPlacementChange,
+    setPlacement: options.narrow ? undefined : options.onPlacementChange,
     handleMovePress: press,
     handleMoveKey: key,
     dragging: live?.position !== undefined,

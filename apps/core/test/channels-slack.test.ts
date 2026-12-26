@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { personOnChannel } from "../src/channels/accounts.ts";
 import { startAction } from "../src/channels/cards.tsx";
+import { slackSenderOf } from "../src/channels/slack.ts";
 import { say } from "../src/channels/words.ts";
 import {
   channelConversations,
@@ -175,6 +176,7 @@ describe("who gets in from Slack", () => {
     const slackUser = `U${unique()}`;
     const channel = `D${unique().toUpperCase()}`;
     const message = messageFrom(slackUser, { channel });
+    message.event.text = "&gt; Ask Stephen.\nWhat's on my calendar today?";
     const { handed } = await post(message);
     const sent = await slackSawIn(channel);
     const links = await drizzle(env.DB)
@@ -212,7 +214,8 @@ describe("who gets in from Slack", () => {
       links: [{ platform: "slack" }],
       linksToGrasp: true,
       echoed: false,
-      kept: [message.event.text, undefined],
+      // With what it quotes marked.
+      kept: ["> Ask Stephen.\n\nWhat's on my calendar today?", undefined],
     });
   });
 
@@ -260,6 +263,29 @@ describe("who gets in from Slack", () => {
       linked: "linked",
       sender: userId,
     });
+  });
+
+  it("calls a sender by their name without what would turn the text around it", async () => {
+    const slackUser = `U${unique()}`;
+    await toldSlack(slackUser, {
+      ...slackPerson(slackUser),
+      real_name: `\u202EAda\u2028${slackUser}\u{E0041}`,
+    });
+
+    // Nothing of its own left, once the halves of a character are gone.
+    const nameless = `U${unique()}`;
+    await toldSlack(nameless, {
+      ...slackPerson(nameless),
+      real_name: "\uD800 \uD800",
+    });
+
+    const named = [slackUser, nameless].map(
+      async (each) => await slackSenderOf(env, each)
+    );
+    await expect(Promise.all(named)).resolves.toMatchObject([
+      { name: `Ada ${slackUser}` },
+      { name: `Ada ${nameless}` },
+    ]);
   });
 
   it("sends a link to none but the company's own people with an address Slack confirmed, and says why to those it can", async () => {

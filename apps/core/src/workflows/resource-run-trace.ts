@@ -20,13 +20,12 @@ import { workflowStartReceipts } from "../db/core/schema.ts";
 import type { LoadedBuild } from "../workflow-builds.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { checkedDocument } from "../workflow-diagram.ts";
-import {
-  requireWorkflowRole,
-  workflowDefinition,
-} from "../workflow-resources.ts";
+import { requireWorkflowRole } from "../workflow-resources.ts";
+import { workflowDefinition } from "../workflow-versions.ts";
+import { aiWaitsOf } from "./ai-waits.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepPrefix } from "./host.ts";
-import { resourceRunFor } from "./resource-runs.ts";
+import { waitKeyOf, waitStepOf } from "./host.ts";
+import { readableRun } from "./resource-runs.ts";
 import { detailsRemoved } from "./retention.ts";
 import { sealedStepOf, sealedStepsOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
@@ -69,31 +68,6 @@ const maxRecords = 2000;
 
 /** Records per history read, the engine's own most. */
 const pageRecords = 500;
-
-/**
- * One of core's waits of a round of a step (host.ts, `waitStep`), by the
- * round's key: for its turn (`busy`), its
- * AI provider (`key`) or the wait its call named (`throttled`), a record of waiting (`:waiting`), the round's run
- * again (`:run`), and a wait for its AI provider that ran out
- * (`:timed_out`), failed with the step's error; a catch's retry of the
- * step (`retry`) too: its decision (`:decide`), its
- * backoff (`:wait`) and its run again (`:run`), whose own waits go by its
- * name's key.
- */
-const coreWait = new RegExp(
-  `^${waitStepPrefix.replaceAll("$", "\\$")}(?<key>[0-9a-f]{16}):(?:(?:busy|key|throttled):\\d+(?<rest>:waiting|:run|:timed_out)?|retry:[1-9]\\d*:(?<retry>decide|wait|run))$`,
-  "u"
-);
-
-/**
- * One of core's steps of a decision's wait on the run host, by the wait's
- * key (host.ts, `waitForDecision`): its looks and its waits again, then
- * the outcome it records.
- */
-const decisionWait = new RegExp(
-  `^${waitStepPrefix.replaceAll("$", "\\$")}(?<key>[0-9a-f]{16}):(?:reached|woken:\\d+|again:[1-9]\\d*|(?<outcome>outcome))$`,
-  "u"
-);
 
 /** A decision's own steps past its task step on the run host (the SDK's). */
 const sealedDecisionPart = /^#(?:ask|asked|answer)$/u;
@@ -182,19 +156,9 @@ type Place =
 
 /**
  * Where engine step `name` of a run on the run host stands, if it is part
- * of a task's step: one its build's table places (`steps`), or one of
- * core's steps of its decision's wait.
+ * of a task's step, as its build's table places it (`steps`).
  */
 const sealedPlaceOf = (name: string, steps: SealedSteps): Place | undefined => {
-  const decided = decisionWait.exec(name)?.groups;
-  if (decided?.key !== undefined) {
-    return {
-      kind: "wait",
-      key: decided.key,
-      role: decided.outcome === undefined ? "decision" : "outcome",
-      keyed: false,
-    };
-  }
   const step = sealedStepOf(name, steps);
   if (step === undefined) {
     return undefined;
@@ -217,38 +181,46 @@ const sealedPlaceOf = (name: string, steps: SealedSteps): Place | undefined => {
   };
 };
 
+/** The steps of a round's wait (`waitStepOf`) in which its step waits. */
+const waitingParts: ReadonlySet<string | undefined> = new Set([
+  undefined,
+  "waiting",
+  "timed_out",
+]);
+
 /**
  * Where engine step `name` stands, if it is part of a task's step: as its
  * run's build's table places it (`steps`), or one of core's waits of it.
  */
 const placeOf = (name: string, steps: SealedSteps): Place | undefined => {
-  const waited = coreWait.exec(name)?.groups;
-  if (waited?.key === undefined) {
+  const waited = waitStepOf(name);
+  if (waited === undefined) {
     return sealedPlaceOf(name, steps);
   }
-  const { key, retry } = waited;
-  if (retry !== undefined) {
-    // A retry's run again is a round of the step, its backoff its own;
-    // its decision tells nothing.
-    if (retry === "decide") {
-      return undefined;
-    }
-    const round = retry === "run";
-    return {
-      kind: "wait",
-      key,
-      role: round ? "round" : "backoff",
-      keyed: round,
-    };
+  const { key, kind, part } = waited;
+  const wait = { kind: "wait", key, keyed: false } as const;
+  // A decision's wait: its looks and its waits again, then the outcome it
+  // records.
+  if (kind === "reached" || kind === "woken" || kind === "again") {
+    return { ...wait, role: "decision" };
   }
-  // Its waits and a timed-out wait's failure tell the step's state; its
-  // runs again are its attempts.
-  return {
-    kind: "wait",
-    key,
-    role: waited.rest === ":run" ? "round" : "waiting",
-    keyed: false,
-  };
+  if (kind === "outcome") {
+    return { ...wait, role: "outcome" };
+  }
+  // A step run again is a round of it; a retry's goes by its name's key.
+  if (part === "run") {
+    return { ...wait, role: "round", keyed: kind === "retry" };
+  }
+  if (kind === "retry") {
+    // Its backoff is its own; its decision tells nothing.
+    return part === "wait" ? { ...wait, role: "backoff" } : undefined;
+  }
+  // The waits for its turn, its AI provider or the time its call named,
+  // and one that timed out, tell the step's state. An event's wait entered
+  // tells nothing, nor does the record of a wait's end.
+  return kind !== "entered" && waitingParts.has(part)
+    ? { ...wait, role: "waiting" }
+    : undefined;
 };
 
 /**
@@ -558,7 +530,8 @@ export const resourceRunTrace = async (
   runId: unknown
 ): Promise<WorkflowRunTrace> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
-  const run = await resourceRunFor(env, by, workflow.id, runId);
+  // Its row alone: what it returned, which the trace doesn't show, isn't read.
+  const run = await readableRun(env, by, workflow.id, runId);
   const definition = await workflowDefinition(
     env,
     by,
@@ -581,7 +554,7 @@ export const resourceRunTrace = async (
     .where(eq(workflowStartReceipts.id, run.id))
     .get();
   const removed = detailsRemoved({
-    endedAt: run.endedAt === null ? null : new Date(run.endedAt),
+    endedAt: run.endedAt,
     detailsRemovedAt: receipt?.detailsRemovedAt ?? null,
   });
   if (removed) {
@@ -631,6 +604,12 @@ export const resourceRunTrace = async (
     tasks.set(raise, { task: raise, state: "failed", attempts: 0 });
   }
   reachedAround(diagram.tasks, tasks);
+  // A running run may wait for its AI provider (ai-waits.ts).
+  const waits = await aiWaitsOf(
+    drizzle(env.DB),
+    run.status === "running" ? [run.id] : []
+  );
+  const aiProvider = waits.get(run.id);
   return {
     runId: run.id,
     version: run.version,
@@ -640,6 +619,6 @@ export const resourceRunTrace = async (
     steps,
     truncated,
     detailsRemoved: false,
-    ...(run.aiProvider === undefined ? {} : { aiProvider: run.aiProvider }),
+    ...(aiProvider === undefined ? {} : { aiProvider }),
   };
 };

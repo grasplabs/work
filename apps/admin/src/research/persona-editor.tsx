@@ -105,7 +105,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Choice } from "./choice.tsx";
+import { Choice } from "../admin/choice.tsx";
 import { requestLab } from "./manage.ts";
 import {
   depthHints,

@@ -11,13 +11,12 @@ import { peopleIn } from "./people.ts";
 
 // Dictating into the chat's box: the microphone at its foot listens through
 // core's live line (`/api/transcription`, core's
-// src/onboarding/transcription.ts), which a member opens with no link. The
-// line is answered in the browser as core relays the upstream: `ready`
-// once started, what is heard so far as the sound comes, and the settled
-// words once the page commits. The browser's fake microphone gives sound
-// without asking. Where dictating stops without the person asking, and
-// that the microphone is let go of, is the component's test
-// (apps/web/src/chat/dictation.test.tsx).
+// src/onboarding/transcription.ts). The line is answered in the browser as
+// core relays the upstream: `ready` once started, what is heard so far as
+// the sound comes, and the settled words once the page commits. The
+// browser's fake microphone gives sound without asking. Where dictating
+// stops without the person asking, and that the microphone is let go of, is
+// the component's test (apps/web/src/chat/dictation.test.tsx).
 
 test.use({
   launchOptions: {
@@ -64,7 +63,6 @@ const liveLine =
         socket.send(
           JSON.stringify({
             type: "ready",
-            session: crypto.randomUUID(),
             maxSeconds: 900,
           })
         );
@@ -91,8 +89,7 @@ test("a person dictates into the box, sees what is heard as it is, and sends it 
   await expect(box).toHaveText("For finance:");
   await page.getByRole("button", { name: "Done" }).click();
   await expect(box).toHaveText(`For finance: ${said}`);
-  // A member's own line, opened for no interview.
-  expect(starts.map(({ interview }) => interview)).toStrictEqual([undefined]);
+  expect(starts).toHaveLength(1);
 
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(

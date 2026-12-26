@@ -9,7 +9,8 @@ import { AppFrame } from "../frame/app-frame.tsx";
 import { frameReadsIn } from "../frame/frame-entered.ts";
 import { readUnlessFresh } from "../frame/frame-read.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
-import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import { fullPageOf } from "../pages/app-address.ts";
+import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
 // headed by its own site header (frame/site-header.tsx). Everyone else goes
@@ -75,16 +76,20 @@ export const Route = createFileRoute("/_shell")({
         search: {
           // Its search too, a deep link's input among it, but not a
           // refused sign-in's error, which is the sign-in page's own.
-          returnTo: returnPathOf(location.pathname, location.searchStr),
+          returnTo: returnPathFrom(location.pathname, location.searchStr),
           // A refused sign-in comes back here, as `error=<code>`.
           ...signInErrorSearch(location.search),
         },
       });
     }
-    // A guest reaches the Apps shared with them alone (routes/guest.tsx).
+    // A guest reaches the Apps shared with them alone (routes/guest.tsx):
+    // a link to one opens it full page, and any other page their list.
     if (identity.guest === true) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/guest", replace: true });
+      throw redirect({
+        href: fullPageOf(location.href) ?? "/guest",
+        replace: true,
+      });
     }
     // Before any of the shell's links: whether they read ahead.
     readAhead?.(identity);

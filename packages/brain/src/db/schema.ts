@@ -595,10 +595,10 @@ export const erasures = sqliteTable(
     /** Its key in the ledger (erasure.ts `ledgerKeyOf`). */
     key: text().primaryKey(),
     /**
-     * `source`, or `writer` (a writer's memories, erasure.ts
-     * `eraseWriter`). `person`: a person's erasure the shared store
-     * recorded until it refused what only one person may read (GRA-1903);
-     * nothing reads one, and none was ever released.
+     * `source`; `writer`, a writer's memories (erasure.ts `eraseWriter`);
+     * or `person`, a person's erasure in the shared store (erasure.ts
+     * `erasePersonShared`), which keeps them closed to what is added later
+     * (people.ts `isErasedPerson`).
      */
     kind: text({ enum: ["source", "person", "writer"] }).notNull(),
     /**

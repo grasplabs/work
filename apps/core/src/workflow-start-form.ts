@@ -1,5 +1,5 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { descriptorFromText, jsonSchemaOf } from "@grasp-os/runtime/host";
+import { jsonSchemaOf, readValueSchema } from "@grasp-os/runtime/host";
 import type { JsonSchema } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
@@ -26,11 +26,11 @@ import { stateOfObject } from "./object-drafts.ts";
 import { organizationPeopleAndTeams } from "./sharing.ts";
 import { isOutdated, storedInput } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import {
-  requireWorkflowRole,
   versionContract,
   workflowDraftDefinition,
-} from "./workflow-resources.ts";
+} from "./workflow-versions.ts";
 
 // What a person needs to start an independent workflow by hand from its
 // page (GRA-1305): the version a start would run, and the JSON Schema its
@@ -209,9 +209,7 @@ const inputOf = async (
     workflowId: workflow.id,
     version,
     descriptor:
-      contract === undefined
-        ? null
-        : descriptorFromText(JSON.stringify(contract.args)),
+      contract === undefined ? null : readValueSchema(contract.args).descriptor,
   };
 };
 

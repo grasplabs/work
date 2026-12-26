@@ -375,7 +375,7 @@ describe("a person's Google groups", () => {
 
   it.each([
     {
-      shape: "one stored before reads kept their wait",
+      shape: "one that keeps no wait",
       reading: (read: StoredRead) => JSON.stringify(read),
       soon: 4,
       later: 0,
@@ -415,7 +415,7 @@ describe("a person's Google groups", () => {
             .bind(id)
             .first()
         );
-      // Its first page read, as a turn before this release left it: the
+      // Its first page read, as an earlier turn left it: the
       // group found waits to be asked about too.
       const read: StoredRead = {
         startedAt: start,

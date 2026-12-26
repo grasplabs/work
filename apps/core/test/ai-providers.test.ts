@@ -7,12 +7,12 @@
  * the audit log are real.
  *
  * The ways it can fail come first (threat model in src/ai-providers.ts,
- * src/model-transport-connect.ts and connect's src/ai-providers.ts): a key
- * that lands in core's database, its logs, the audit log or an answer; a
- * key sent to any host but its provider's, or in more than one header; a
- * custom endpoint on a private, metadata or plain-HTTP address; a call
- * with no provider connected. Then the conformance every provider's route
- * passes, and what the organization's admins do with their keys.
+ * src/model-transport-connect.ts and connect's src/ai-provider-keys.ts and
+ * src/model-transport.ts): a key that lands in core's database, its logs,
+ * the audit log or an answer; a key sent to any host but its provider's,
+ * or in more than one header; a custom endpoint on a private, metadata
+ * or plain-HTTP address; a call with no provider connected. Then the
+ * conformance every provider's route passes, and what the organization's admins do with their keys.
  */
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
@@ -75,12 +75,12 @@ import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   adminCommands,
   adminSnapshot,
-  commandSignature,
   commandStaff,
   deliver,
   envelopeOf,
   postCommand,
 } from "./admin-command.ts";
+import { signerFor } from "./admin-signing.ts";
 import { askIn, codeStep, toolStep } from "./agent-chat.ts";
 import {
   aiProvidersControlUrl,
@@ -98,6 +98,7 @@ import {
   platformAnthropicKey,
   platformOpenAiKey,
 } from "./connect-providers.ts";
+import { consoleLines } from "./console-lines.ts";
 import { afterHold } from "./grasp-ai-holds.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
@@ -118,7 +119,7 @@ import {
   unique,
 } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { adminCallSecret, connectDb, testBinding } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
 
@@ -132,10 +133,8 @@ const aiStatusReport = async () => {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [platformUpdateSignatureHeader]: await commandSignature(
-        body,
-        adminCallSecret(),
-        aiStatusReportPurpose
+      [platformUpdateSignatureHeader]: await signerFor(aiStatusReportPurpose)(
+        body
       ),
     },
     body,
@@ -1471,11 +1470,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
   describe("an organization's own keys", () => {
     it("keeps a key only in connect, sealed, and never logs, stores or answers it in core", async () => {
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-      ];
+      const lines = consoleLines();
       const key = newKey();
       const { admin: by } = await admin();
 
@@ -1500,17 +1495,13 @@ describe("AI providers", { timeout: 60_000 }, () => {
         sealed.results,
         await coreDatabaseText(),
         await allEvents(),
-        spies.map((spy) => spy.mock.calls),
+        lines,
       ]);
       expect(everywhere).not.toContain(key);
     });
 
     it("checks a key with its provider before keeping it: a refused one is kept nowhere, and its refusal quotes nothing", async () => {
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-      ];
+      const lines = consoleLines();
       const { admin: by } = await admin();
       const kept = newKey();
       await by.api.aiProviders.add({ provider: "openai", key: kept });
@@ -1565,7 +1556,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         sealed.results,
         await coreDatabaseText(),
         await allEvents(),
-        spies.map((spy) => spy.mock.calls),
+        lines,
       ]);
       expect(everywhere).not.toContain(wrong);
       expect(everywhere).not.toContain(forbidden);
@@ -2401,11 +2392,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("answers a save the database refuses as a failure that quotes nothing of what was written", async () => {
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-      ];
+      const lines = consoleLines();
       const key = newKey();
       const marker = "QUOTED:";
       const { admin: by } = await admin();
@@ -2429,7 +2416,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const everywhere = JSON.stringify([
         String(failure),
         failure instanceof Error ? failure.message : null,
-        spies.map((spy) => spy.mock.calls),
+        lines,
         await coreDatabaseText(),
       ]);
       // The key, or its mask as written (`…` and its last four): four hex
@@ -3743,11 +3730,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const unsigned = await commandRefusal(await postCommand(body));
         const otherKey = await commandRefusal(
           await postCommand(body, {
-            signature: await commandSignature(
-              body,
-              adminCallSecret(),
-              adminSnapshotPurpose
-            ),
+            signature: await signerFor(adminSnapshotPurpose)(body),
           })
         );
         // Its own admin, signed in, posting it with their session.
@@ -4149,13 +4132,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
         });
       });
 
-      it("tells the organization's admins that a chat can't start, and whether the limit, what is spent or other requests' reservations keep it from it", async () => {
+      it("tells the organization's admins and Grasp's staff that a chat can't start, and whether the limit, what is spent or other requests' reservations keep it from it", async () => {
         const { admin: by } = await admin();
         await by.api.aiProviders.setSource("grasp");
         const blocked = async () => {
           const { grasp } = await by.api.aiProviders.list();
+          const report = await aiStatusReport();
           return {
             why: grasp.chatsBlocked,
+            staffRead: report.graspAi?.chatsBlocked,
             reached: grasp.month.reached,
           };
         };
@@ -4190,10 +4175,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const spent = await blocked();
 
         expect({ underOneChat, fits, held, spent }).toStrictEqual({
-          underOneChat: { why: "limit", reached: false },
-          fits: { why: null, reached: false },
-          held: { why: "held", reached: false },
-          spent: { why: "spent", reached: false },
+          underOneChat: { why: "limit", staffRead: "limit", reached: false },
+          fits: { why: null, staffRead: undefined, reached: false },
+          held: { why: "held", staffRead: "held", reached: false },
+          spent: { why: "spent", staffRead: "spent", reached: false },
         });
       });
 

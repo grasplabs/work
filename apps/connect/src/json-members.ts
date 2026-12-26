@@ -483,12 +483,9 @@ export class JsonMembers {
       return;
     }
     const text = this.#taken(taking, piece, end);
-    // A string already checked as JSON's: without a backslash, its content
-    // is the inner slice directly without calling JSON.parse.
-    let parsed: unknown;
-    if (text !== undefined) {
-      parsed = text.includes("\\") ? JSON.parse(text) : text.slice(1, -1);
-    }
+    // Parsed, never sliced: a slice is kept by V8 as a view of the piece it
+    // was cut from, so a key kept would keep that whole piece.
+    const parsed: unknown = text === undefined ? undefined : JSON.parse(text);
     const name = typeof parsed === "string" ? parsed : undefined;
     if (this.#open.length === 1) {
       this.#topKeys += 1;

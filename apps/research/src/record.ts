@@ -6,6 +6,7 @@ import type {
   AnonymousBenchmark,
   LabDetail,
   LabInvite,
+  LabResult,
   LabRow,
   LabTerms,
   PersonaVersion,
@@ -360,4 +361,10 @@ export const benchmarkOf = (
     metrics: row.metrics,
     month: new Date(record.createdAt).toISOString().slice(0, 7),
   });
+};
+
+/** What staff see for an interview that is gone, or can't do this. */
+export const unavailable: LabResult = {
+  type: "error",
+  message: "This interview is no longer available.",
 };
