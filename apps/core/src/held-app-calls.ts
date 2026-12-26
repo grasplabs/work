@@ -286,22 +286,16 @@ const runConfirmed = async (
   // The App's current version runs, as for any call: a hold names the App
   // and its request, never a version, so one published since takes it,
   // checking its arguments again.
-  return await callAppFunction(
-    env,
-    person,
-    app,
-    row.request,
-    "agent",
-    Date.now() + functionCallMs,
+  return await callAppFunction(env, person, app, row.request, "agent", {
+    deadline: Date.now() + functionCallMs,
     stillAllowed,
-    undefined,
-    {
+    agent: {
       agentId: row.agentId,
       heldAppCallId: row.id,
       workspaceId: scope.workspaceId,
       chatId: scope.chatId,
-    }
-  );
+    },
+  });
 };
 
 /**

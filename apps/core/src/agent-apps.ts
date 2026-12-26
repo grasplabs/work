@@ -265,31 +265,33 @@ export class AppsApi extends RunApi {
               appId,
               text,
               "code_mode",
-              deadline,
-              async () => {
-                // The grant for the call's kind still held, and, last, the
-                // code run still open (not ended, cancelled or closed by a
-                // revocation) and its turn's approval not paused.
-                const now = await grantedPermissions(
-                  this.env,
-                  chatAuthority(scope)
-                );
-                if (!grantsAppAction(appId, action)(now)) {
-                  throw readDenied(action);
-                }
-                await admitEffect(this.env, scope, {
-                  reads: action === "read",
-                });
-              },
-              // On-prem, a child of the calling run's sandbox session: never
-              // waiting for a process the run holds while it waits for it.
-              parentSession,
-              // Named on the workflows it starts, whose staged starts need
-              // the agent's permission again as they are dispatched.
               {
-                agentId: scope.agentId,
-                workspaceId: scope.workspaceId,
-                chatId: scope.chatId,
+                deadline,
+                stillAllowed: async () => {
+                  // The grant for the call's kind still held, and, last, the
+                  // code run still open (not ended, cancelled or closed by a
+                  // revocation) and its turn's approval not paused.
+                  const now = await grantedPermissions(
+                    this.env,
+                    chatAuthority(scope)
+                  );
+                  if (!grantsAppAction(appId, action)(now)) {
+                    throw readDenied(action);
+                  }
+                  await admitEffect(this.env, scope, {
+                    reads: action === "read",
+                  });
+                },
+                // On-prem, a child of the calling run's sandbox session: never
+                // waiting for a process the run holds while it waits for it.
+                ...(parentSession === undefined ? {} : { parentSession }),
+                // Named on the workflows it starts, whose staged starts need
+                // the agent's permission again as they are dispatched.
+                agent: {
+                  agentId: scope.agentId,
+                  workspaceId: scope.workspaceId,
+                  chatId: scope.chatId,
+                },
               }
             );
             // A refusal of the platform's own (no such App, no role, no

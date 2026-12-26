@@ -1141,19 +1141,17 @@ export const callAppFunction = async (
   request: unknown,
   /** Where the call comes from, as its entry point names it. */
   origin: InvocationOrigin,
-  deadline = Date.now() + platformLimits.serverInvocationWallMs,
-  stillAllowed?: () => Promise<void>,
-  /** The sandbox session (its call ID) of the Code Mode run that calls. */
-  parentSession?: string,
-  /** The agent whose call this is (`FunctionCaller.agent`). */
-  agent?: CallingAgent
+  options: Partial<
+    Pick<
+      FunctionCallOptions,
+      "deadline" | "stillAllowed" | "parentSession" | "agent"
+    >
+  > = {}
 ): Promise<FunctionAnswer> =>
   await callFunction(env, by, { app }, readCall(request), {
-    deadline,
+    deadline: Date.now() + platformLimits.serverInvocationWallMs,
+    ...options,
     origin,
-    ...(stillAllowed === undefined ? {} : { stillAllowed }),
-    ...(parentSession === undefined ? {} : { parentSession }),
-    ...(agent === undefined ? {} : { agent }),
   });
 
 /**

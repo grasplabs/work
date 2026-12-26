@@ -1092,8 +1092,7 @@ describe("approving a chat's plan", slow, () => {
       id,
       call("raced"),
       "code_mode",
-      Date.now() + 30_000,
-      admitted
+      { deadline: Date.now() + 30_000, stillAllowed: admitted }
     );
     const { result: titles } = await callAppFunction(
       env,

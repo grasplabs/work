@@ -314,9 +314,11 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       app,
       JSON.stringify({ reference: references.runs, args: { pagination: {} } }),
       "workflow",
-      Date.now() + 30_000,
-      async () => {
-        await Promise.reject(roleErrors.create("role.forbidden"));
+      {
+        deadline: Date.now() + 30_000,
+        stillAllowed: async () => {
+          await Promise.reject(roleErrors.create("role.forbidden"));
+        },
       }
     );
     expect(codeOf(withdrawn.result)).toBe("role.forbidden");
@@ -490,7 +492,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       first.app,
       JSON.stringify({ reference: runs, args: { pagination: {} } }),
       "workflow",
-      Date.now() - 1
+      { deadline: Date.now() - 1 }
     );
     expect(codeOf(lateAnswer.result)).toBe("function.deadline_exceeded");
     // Revoked, or the person's role taken away, while the call runs:
@@ -508,9 +510,11 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
           args: { pagination: {} },
         }),
         "workflow",
-        Date.now() + 30_000,
-        async () => {
-          await change();
+        {
+          deadline: Date.now() + 30_000,
+          stillAllowed: async () => {
+            await change();
+          },
         }
       );
       return codeOf(answer.result);
