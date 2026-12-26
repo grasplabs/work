@@ -13,8 +13,12 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { QuestionMention } from "./agent.ts";
 import { appFor } from "./apps.ts";
-import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
+import {
+  currentMembership,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { catalogListing } from "./connections.ts";
 import { members, users } from "./db/core/schema.ts";
 import { entryKey } from "./hidden-connectors.ts";

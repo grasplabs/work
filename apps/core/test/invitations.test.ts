@@ -2,8 +2,8 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { adoptDirectoryMember } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import { adoptDirectoryMember } from "../src/auth/joining.ts";
 import { mockIdp } from "./idp.ts";
 import { membershipWritten, racingDb, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";

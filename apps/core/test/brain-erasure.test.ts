@@ -24,7 +24,7 @@ import { z } from "zod";
 
 import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   brainWorkOverview,

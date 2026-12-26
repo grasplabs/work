@@ -13,9 +13,14 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { readerOf } from "./app-provenance.ts";
 import type { Reader } from "./app-provenance.ts";
-import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { nameableRole } from "./auth/identity.ts";
+import {
+  activeMember,
+  guestNow,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { members, teams, teamMembers, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 

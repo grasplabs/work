@@ -23,7 +23,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { adminAsked } from "../console-signed.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
 import { brainErasureAreas } from "../person-erasure-inventory.ts";

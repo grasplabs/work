@@ -42,7 +42,7 @@ import { waitingErrors } from "@grasp-os/shared/waiting";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
-import { activeMember as activeMemberCondition } from "./auth/auth.ts";
+import { activeMember as activeMemberCondition } from "./auth/membership-sql.ts";
 import { syncPersonalHomeDelta } from "./brain/sync.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";

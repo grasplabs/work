@@ -27,7 +27,7 @@ import { z } from "zod";
 import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   handOverNotes,
   loneNotesPerDrain,
