@@ -2340,6 +2340,12 @@ describe(ChatThread, () => {
             input: { question: "expense policy" },
           },
           {
+            callId: "skill",
+            tool: "skillsSelect",
+            codeBefore: 0,
+            input: { task: "Summarise the board pack" },
+          },
+          {
             callId: "other",
             tool: "someNewTool",
             codeBefore: 0,
@@ -2373,6 +2379,7 @@ describe(ChatThread, () => {
       lines: [
         "Wrote src/routes/index.tsx",
         "Searching the brain for expense policy",
+        "Looking for a skill",
         "Taking a step",
       ],
       stopped: true,

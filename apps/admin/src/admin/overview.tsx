@@ -167,7 +167,12 @@ const useUse = (clientId: string): Use => {
 /** AI budget used (USD) against its limit, in dollars, from the AI status its core reported. */
 const graspAiOf = (
   report: AiStatusReport | null
-): { spent: number; limit: number; reached: boolean } | null => {
+): {
+  spent: number;
+  limit: number;
+  reached: boolean;
+  chatsBlocked: boolean;
+} | null => {
   const grasp = report?.graspAi;
   if (grasp === undefined) {
     return null;
@@ -176,6 +181,7 @@ const graspAiOf = (
     spent: grasp.spentMicros / 1_000_000,
     limit: grasp.limitMicros / 1_000_000,
     reached: grasp.reached,
+    chatsBlocked: grasp.chatsBlocked !== undefined,
   };
 };
 
@@ -344,18 +350,19 @@ const GraspAiStat = ({
   }
   const share = ai.limit === 0 ? 0 : ai.spent / ai.limit;
   let variant: StatVariant = "default";
+  let change = `${Math.round(share * 100)}% of ${dollars(ai.limit)} limit`;
   if (ai.reached) {
     variant = "destructive";
+    change = "Limit reached";
+  } else if (ai.chatsBlocked) {
+    variant = "warning";
+    change = `${change}. New chats can’t start`;
   } else if (nearLimit(ai)) {
     variant = "warning";
   }
   return (
     <Stat
-      change={
-        ai.reached
-          ? "Limit reached"
-          : `${Math.round(share * 100)}% of ${dollars(ai.limit)} limit`
-      }
+      change={change}
       label="AI budget used (USD)"
       value={dollars(ai.spent)}
       variant={variant}

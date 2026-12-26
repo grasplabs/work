@@ -38,12 +38,13 @@ import { useState } from "react";
 import type { ListedAdmin } from "../clients/admin.ts";
 import { AdminsLoading, WithAdmins } from "./admins.tsx";
 import { Choice } from "./choice.tsx";
-import { findFrom, FindBar, matches, NoneFound } from "./connector-find.tsx";
+import { findFrom, FindBar, NoneFound } from "./connector-find.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { askedApps } from "./integrations-asked.ts";
 import type { AskedApp } from "./integrations-asked.ts";
 import { AdminPage } from "./page.tsx";
+import { matches } from "./search-words.ts";
 import type { Deferred } from "./settled.tsx";
 import { formatDate, formatList } from "./words.ts";
 

@@ -70,7 +70,7 @@ export interface KitModules {
 
 /**
  * The kit as pages load it, shared by every App of a release: few files,
- * each holding many of its modules (build.ts `kitChunks`), each named by
+ * each holding many of its modules (build-kit.ts `kitChunks`), each named by
  * its bytes, so a name never holds other bytes, and the same for every
  * App and organisation. A page's import map names the file of each
  * module it imports, and of each file those import.

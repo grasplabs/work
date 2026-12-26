@@ -1,6 +1,11 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
-import { describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { inTurn, sharedRun } from "../src/shared-runs.ts";
 import type { SharedRun, Turns } from "../src/shared-runs.ts";
@@ -14,22 +19,38 @@ import type { SharedRun, Turns } from "../src/shared-runs.ts";
 /** How long the work here may take before it is taken for abandoned. */
 const abandonAfterMs = 50;
 
+const sleep = async (ms: number): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<null>();
+  setTimeout(resolve, ms, null);
+  await promise;
+};
+
+/** What `work` answers, every timer it waits on run in turn. */
+const run = async <T>(work: Promise<T>): Promise<T> => {
+  const [answer] = await Promise.all([work, vi.runAllTimersAsync()]);
+  return answer;
+};
+
 /**
  * Holds the isolate for `ms`, as a busy machine may: no timer runs
  * meanwhile, and every one due runs only after it.
  */
 const holdIsolate = (ms: number): void => {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    // Held: nothing else runs.
-  }
+  vi.setSystemTime(Date.now() + ms);
 };
 
 describe("work shared across requests", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("starts one replacement for an abandoned run, however many wait on it", async () => {
     // Another request's build, abandoned: it never notes an end, and its
-    // time is up already. The replacement's time is long next to its own
-    // wait, so the waiters share it however late their timers run.
+    // time is up already.
     const longMs = 1000;
     const runs = new Map<string, SharedRun<string>>([
       ["build", { started: Date.now() - longMs, abandonAfterMs: longMs }],
@@ -41,10 +62,12 @@ describe("work shared across requests", () => {
       return "rebuilt";
     };
 
-    const answers = await Promise.all(
-      Array.from(
-        { length: 10 },
-        async () => await sharedRun(runs, "build", longMs, start)
+    const answers = await run(
+      Promise.all(
+        Array.from(
+          { length: 10 },
+          async () => await sharedRun(runs, "build", longMs, start)
+        )
       )
     );
 
@@ -66,19 +89,21 @@ describe("work shared across requests", () => {
     // one before: theirs run out one after the other, after the first one's
     // replacement finished. One that asked only once that replacement had
     // finished and gone would be a new request, and start its own.
-    const answers = await Promise.all(
-      Array.from(
-        { length: 10 },
-        async (_, index) =>
-          await sharedRun(
-            runs,
-            "build",
-            abandonAfterMs + index * 5,
-            async () => {
-              starts += 1;
-              return await Promise.resolve("rebuilt");
-            }
-          )
+    const answers = await run(
+      Promise.all(
+        Array.from(
+          { length: 10 },
+          async (_, index) =>
+            await sharedRun(
+              runs,
+              "build",
+              abandonAfterMs + index * 5,
+              async () => {
+                starts += 1;
+                return await Promise.resolve("rebuilt");
+              }
+            )
+        )
       )
     );
 
@@ -104,9 +129,11 @@ describe("work shared across requests", () => {
       return await Promise.resolve("rebuilt");
     };
 
-    const answers = await Promise.all(
-      [1, 2].map(
-        async () => await sharedRun(runs, "build", abandonAfterMs, start)
+    const answers = await run(
+      Promise.all(
+        [1, 2].map(
+          async () => await sharedRun(runs, "build", abandonAfterMs, start)
+        )
       )
     );
 
@@ -129,12 +156,14 @@ describe("work shared across requests", () => {
       return await Promise.reject(new Error("The build failed."));
     };
 
-    const answers = await Promise.all(
-      [1, 2].map(
-        async () =>
-          await sharedRun(runs, "build", abandonAfterMs, start).catch(
-            (error: unknown) => (error instanceof Error ? error.message : "?")
-          )
+    const answers = await run(
+      Promise.all(
+        [1, 2].map(
+          async () =>
+            await sharedRun(runs, "build", abandonAfterMs, start).catch(
+              (error: unknown) => (error instanceof Error ? error.message : "?")
+            )
+        )
       )
     );
 
@@ -162,7 +191,7 @@ describe("work shared across requests", () => {
     );
     running.outcome = { error: new Error("The build failed.") };
 
-    await expect(Promise.all(waiting)).resolves.toStrictEqual([
+    await expect(run(Promise.all(waiting))).resolves.toStrictEqual([
       "The build failed.",
       "The build failed.",
       "The build failed.",
@@ -188,12 +217,11 @@ describe("work shared across requests", () => {
       start,
       giveUp.signal
     );
-    // Its lease lost while it waits on the abandoned build: at once, as a
-    // pause here could, on a busy machine, outlast the build's time.
+    // Its lease lost while it waits on the abandoned build.
     giveUp.abort(new Error("lost its lease"));
     let first: string;
     try {
-      first = await givenUp;
+      first = await run(givenUp);
     } catch (error) {
       first = error instanceof Error ? error.message : String(error);
     }
@@ -202,9 +230,9 @@ describe("work shared across requests", () => {
     // once, as the build is past its time, with nothing left behind by the
     // one given up on for it to wait on first.
     const asked = sharedRun(runs, "build", abandonAfterMs, start);
-    await sleep(0);
+    await vi.advanceTimersByTimeAsync(0);
     const startsAtOnce = starts;
-    const other = await asked;
+    const other = await run(asked);
     expect({ first, startsThen, startsAtOnce, other, starts }).toStrictEqual({
       first: "lost its lease",
       startsThen: 0,
@@ -222,8 +250,7 @@ describe("work shared across requests", () => {
       started: now - 2 * abandonAfterMs - 1,
       abandonAfterMs,
     });
-    // Abandoned, but a waiter may still be about to follow its link: for a
-    // minute yet, however long the call below takes to look.
+    // Abandoned, but a waiter may still be about to follow its link.
     runs.set("just abandoned", {
       started: now - 60_000 - 1,
       abandonAfterMs: 60_000,
@@ -234,10 +261,12 @@ describe("work shared across requests", () => {
       abandonAfterMs: 60_000,
     });
 
-    const answer = await sharedRun(runs, "other", 1, async () => {
-      await Promise.resolve();
-      return "own";
-    });
+    const answer = await run(
+      sharedRun(runs, "other", 1, async () => {
+        await Promise.resolve();
+        return "own";
+      })
+    );
 
     expect({ answer, left: [...runs.keys()] }).toStrictEqual({
       answer: "own",
@@ -246,13 +275,15 @@ describe("work shared across requests", () => {
   });
 });
 
-/** A read that takes a moment. */
-const reading = async (): Promise<string> => {
-  await sleep(1);
-  return "read";
-};
-
 describe("work run in turn", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("never runs two turns at once, and runs each, in order", async () => {
     const turns: Turns = {};
     let running = 0;
@@ -267,14 +298,16 @@ describe("work run in turn", () => {
       return index;
     };
 
-    const answers = await Promise.all(
-      [1, 2, 3].map(
-        async (index) =>
-          await inTurn(
-            turns,
-            abandonAfterMs * 10,
-            async () => await read(index)
-          )
+    const answers = await run(
+      Promise.all(
+        [1, 2, 3].map(
+          async (index) =>
+            await inTurn(
+              turns,
+              abandonAfterMs * 10,
+              async () => await read(index)
+            )
+        )
       )
     );
 
@@ -294,12 +327,15 @@ describe("work run in turn", () => {
       },
     };
 
-    const answer = await inTurn(turns, abandonAfterMs, reading);
+    const waited = await run(
+      inTurn(
+        turns,
+        abandonAfterMs,
+        async () => await Promise.resolve(Date.now() - started)
+      )
+    );
 
-    expect({
-      answer,
-      waited: Date.now() - started >= abandonAfterMs,
-    }).toStrictEqual({ answer: "read", waited: true });
+    expect(waited).toBe(abandonAfterMs);
   });
 
   it("starts the next turn once one fails", async () => {
@@ -308,9 +344,22 @@ describe("work run in turn", () => {
       await sleep(5);
       throw new Error("The read failed");
     });
-    const next = inTurn(turns, abandonAfterMs * 10, reading);
+    const started = Date.now();
+    const next = inTurn(
+      turns,
+      abandonAfterMs * 10,
+      async () => await Promise.resolve(Date.now() - started)
+    );
 
-    await expect(failing).rejects.toThrow("The read failed");
-    await expect(next).resolves.toBe("read");
+    const [failed, waited] = await run(Promise.allSettled([failing, next]));
+    expect(failed).toStrictEqual({
+      status: "rejected",
+      reason: new Error("The read failed"),
+    });
+    // Told of the failure, not waiting until its time is up.
+    expect(waited).toMatchObject({ status: "fulfilled" });
+    expect("value" in waited ? waited.value : Infinity).toBeLessThan(
+      abandonAfterMs
+    );
   });
 });

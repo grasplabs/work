@@ -6,6 +6,6 @@ export default defineConnector({
   // that region's server.
   id: "pagerduty",
   name: "PagerDuty",
-  catalog: { category: "Developer tools" },
+  catalog: { category: "Developer tools", region: "EU" },
   mcp: { url: "https://mcp.eu.pagerduty.com/mcp", registration: "dcr" },
 });

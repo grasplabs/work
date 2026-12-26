@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -17,6 +16,7 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -27,20 +27,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // its results aren't shown to; a user seeing others' runs in the
 // activity. What the workflow's runs, bindings and permissions
 // are is set up as core keeps them, as their own tests make them.
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 /** A workflow Ada builds, published once, which Uma uses. */
 const greeting = async () => {

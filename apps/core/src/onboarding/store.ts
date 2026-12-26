@@ -150,7 +150,6 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
 import { companyNameIn } from "../company-name.ts";
@@ -163,7 +162,6 @@ import {
   approvals,
   askedAbout,
   moreVoices,
-  auditOutbox,
   brainClaims,
   brainDrawings,
   brainInterviews,
@@ -219,6 +217,7 @@ import {
 } from "../mail-outbox.ts";
 import type { MailState } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
+import { ObjectOutbox } from "../object-outbox.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
   checkedOwnCounts,
@@ -865,8 +864,6 @@ const opinionsItem = "opinions";
 const regionsItem = "regions";
 /** And how soon the alarm goes on drawing the next thing. */
 const drawNextMs = 500;
-/** And how long before it retries delivering audit events, first and at most. */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** The most words transcription is asked to listen out for. */
 export const listeningTermsMax = 30;
@@ -1610,7 +1607,8 @@ const goesOnFromKept = (
 export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
   readonly #usage = new OnboardingUsage(this.ctx.storage, this.#db);
-  #auditRetryMs = auditRetryMs.first;
+  /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
+  readonly #outbox: ObjectOutbox;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
   /** The delivery of mail running now: the next waits for it. */
@@ -1684,6 +1682,12 @@ export class Onboarding extends CoreObject {
     this.#makeDeck = hooks?.makeDeck;
     this.#settleConversation = hooks?.settleConversation;
     migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      const at = this.#outbox.nextWake();
+      if (at !== null) {
+        ctx.waitUntil(this.#alarmBy(at));
+      }
+    });
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
     // company (`ONBOARDING_START`), so that is in place before anyone
@@ -1953,7 +1957,6 @@ export class Onboarding extends CoreObject {
       }
       const before = this.#roster();
       const { removed, erased, forgetting } = this.#writeRoster(roster, {
-        late: false,
         minted,
         hashes,
       });
@@ -1979,7 +1982,7 @@ export class Onboarding extends CoreObject {
     if (said === null) {
       return await this.#saveRosterOnce(roster, by, { confirmed, minted });
     }
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     // Arranging the Brain's teams waits for the alarm (`arrangeNext`).
     await this.#armDrawing();
@@ -2085,25 +2088,20 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
-   * list keeps nothing; with `late`, as staff put the list right, a team
-   * that takes part only now, once the team is told and its moment has
-   * passed, starts now, its lead first (`#lateTeams`). The company's admin
-   * replaces the whole list, so for them no team is new that way;
-   * whoever moved, or is new, in a team with a map is asked about its work
+   * list keeps nothing, and a team taken off it loses its own moment in the
+   * plan (`#lateTeams`): a new team starts as a late one only once the list
+   * is confirmed (`#confirmed`). Whoever moved, or is new, in a team with a map is asked about its work
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
    * (`#keptOff`, GRA-2189).
    */
-
   #writeRoster(
     roster: Roster,
     {
-      late,
       minted,
       hashes,
     }: {
-      late: boolean;
       minted: ReadonlySet<string>;
       /** The keyed hash of each address on `roster`, made before the transaction (`#hashesOf`). */
       hashes: ReadonlyMap<string, string>;
@@ -2201,7 +2199,7 @@ export class Onboarding extends CoreObject {
       this.#db.delete(links).where(eq(links.person, person)).run();
       dropMailAbout(this.ctx.storage.sql, person);
     }
-    this.#lateTeams(late ? before : roster, roster, now);
+    this.#lateTeams(roster, roster, now);
     this.#askNewcomers(before, roster);
     // Someone in a team switched off no longer counts for the company's
     // opinions: nothing of theirs is kept for them, before the recount.
@@ -2467,7 +2465,7 @@ export class Onboarding extends CoreObject {
         days: plan.days,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     return this.view();
   }
@@ -2488,7 +2486,7 @@ export class Onboarding extends CoreObject {
           {}
         );
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.ctx.waitUntil(this.#armLinks());
     }
     return this.view();
@@ -2526,7 +2524,7 @@ export class Onboarding extends CoreObject {
       return true;
     });
     if (saved) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.ctx.waitUntil(this.#armLinks());
     }
     return saved;
@@ -4746,7 +4744,7 @@ export class Onboarding extends CoreObject {
         rules === null ? {} : { ...rules }
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -4754,7 +4752,7 @@ export class Onboarding extends CoreObject {
    * again. False when there is no such piece of work.
    */
   countAsKnown(work: string, known: boolean, by: AuditActor): boolean {
-    return this.ctx.storage.transactionSync(() => {
+    const found = this.ctx.storage.transactionSync(() => {
       const [row] = this.#db
         .select({ id: works.id })
         .from(works)
@@ -4779,6 +4777,10 @@ export class Onboarding extends CoreObject {
       );
       return true;
     });
+    if (found) {
+      this.#outbox.deliverSoon();
+    }
+    return found;
   }
 
   /**
@@ -4836,7 +4838,7 @@ export class Onboarding extends CoreObject {
       return "drawing";
     });
     if (due === "drawing") {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#armDrawing();
     }
     return due;
@@ -4932,7 +4934,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.interview.restarted", {});
       return queued;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // The new start is made: failing it now would have the same command,
     // given again, start anew a second time and take what was said since.
     try {
@@ -4984,7 +4986,7 @@ export class Onboarding extends CoreObject {
       this.#queueFailedAgain(person, again, to, by);
       this.#changed(by, "onboarding.mail.resent", {});
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     // A send-again to a second address ended a link: owed at once.
     this.#decideInterviews();
@@ -5100,7 +5102,7 @@ export class Onboarding extends CoreObject {
       return "sent";
     });
     if (done === "sent") {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.#deliverMailSoon();
       // A mail to a second address ended a link: owed at once.
       this.#decideInterviews();
@@ -5177,7 +5179,7 @@ export class Onboarding extends CoreObject {
         count: due.length,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     // A reminder to a second address ended a link: owed at once.
     this.#decideInterviews();
@@ -5462,7 +5464,7 @@ export class Onboarding extends CoreObject {
       return count;
     });
     if (taken > 0) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return taken;
   }
@@ -5840,7 +5842,7 @@ export class Onboarding extends CoreObject {
       return { ...finishing, changed: true };
     });
     if (changed) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return { place, opens };
   }
@@ -5925,7 +5927,7 @@ export class Onboarding extends CoreObject {
       return { saved: true, opens: opensAsSet(next, this.place().done) };
     });
     if (saved) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       // A flow that has the interviews again sets the alarm for links of a
       // plan still to come: the one that ran while it had none set none.
       await this.#armLinks();
@@ -5962,7 +5964,7 @@ export class Onboarding extends CoreObject {
             }
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.stephen();
   }
 
@@ -6005,7 +6007,7 @@ export class Onboarding extends CoreObject {
         hr: choices.hr?.kind ?? "",
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.choices();
   }
 
@@ -6037,7 +6039,7 @@ export class Onboarding extends CoreObject {
         document: kept.id,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return documentOf(row);
   }
 
@@ -6144,7 +6146,7 @@ export class Onboarding extends CoreObject {
           });
         });
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#armDrawing();
       return rows.length;
     });
@@ -6388,7 +6390,7 @@ export class Onboarding extends CoreObject {
         held.teams.map((team) => (team.id === id ? { ...team, name } : team))
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -6551,7 +6553,7 @@ export class Onboarding extends CoreObject {
       this.ctx.storage.kv.delete(rosterConfirmedKey);
       this.#changed(by, "onboarding.roster.brain_erased", {});
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return true;
   }
 
@@ -6681,7 +6683,7 @@ export class Onboarding extends CoreObject {
         this.ctx.storage.kv.put(deckAsksKey, { day, count: count + 1 });
         this.#changed(by, "onboarding.opportunity_deck.asked", {});
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#alarmBy(Date.now());
     }
     return this.deckView();
@@ -6794,7 +6796,7 @@ export class Onboarding extends CoreObject {
       });
       this.#kickoffChanged();
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.kickoff();
   }
 
@@ -6831,7 +6833,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.kickoff.deleted", {});
       return queued;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // Whatever the cache doesn't take now waits for the alarm.
     await this.forgetLinesNow(forgetting);
     return true;
@@ -6870,7 +6872,7 @@ export class Onboarding extends CoreObject {
         this.#kickoffChanged();
       }
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return true;
   }
 
@@ -7022,7 +7024,7 @@ export class Onboarding extends CoreObject {
       }
       this.#changed(by, "onboarding.reminded", { count: due.length });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return due;
   }
 
@@ -7056,7 +7058,7 @@ export class Onboarding extends CoreObject {
         this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return true;
   }
@@ -7243,7 +7245,7 @@ export class Onboarding extends CoreObject {
       return await this.#eraseEntriesOnce(account, hash);
     }
     if (done.closed > 0) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#afterForget(done.forgetting);
     }
     return done.found;
@@ -7485,7 +7487,7 @@ export class Onboarding extends CoreObject {
       return released;
     });
     if (held && by !== null) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return held;
   }
@@ -7781,7 +7783,8 @@ export class Onboarding extends CoreObject {
         await this.#alarmBy(Date.now() + purgeRetryMs);
       }
       await step("audit", async () => {
-        await this.#drainAudit();
+        // Its events note nothing for the Brain: no note to try alone.
+        await this.#outbox.drain();
       });
       await step("release", async () => {
         await this.releaseDue();
@@ -7936,7 +7939,7 @@ export class Onboarding extends CoreObject {
         count: due.length,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     return due;
   }
@@ -8477,7 +8480,7 @@ export class Onboarding extends CoreObject {
       });
       return due;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     return sent;
   }
@@ -8839,7 +8842,6 @@ export class Onboarding extends CoreObject {
         .map(({ id, name }) => [id, name])
     );
     const tellers = telling.map(({ person, facts }) => {
-      const who = roster.people.find(({ id }) => id === person);
       const of = asked.get(person);
       let about;
       if (leading.includes(person)) {
@@ -8849,7 +8851,6 @@ export class Onboarding extends CoreObject {
       }
       return {
         person,
-        title: who?.title ?? "",
         facts,
         // A file's name is said in the conversation, never read back or
         // approved (GRA-329): only approved facts leave the store.
@@ -9592,7 +9593,7 @@ export class Onboarding extends CoreObject {
       })
     );
     // The claims it noted reach the hand-over with their events.
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // Someone it rests on deleted their interview while it ran, or a claim
     // or drawing it noted before isn't the team's now: whom it rested on
     // is forgotten at once.
@@ -9798,14 +9799,7 @@ export class Onboarding extends CoreObject {
       },
       "core"
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
+    this.#outbox.add(event);
   }
 
   /**
@@ -10540,7 +10534,7 @@ export class Onboarding extends CoreObject {
       });
     });
     // The opinions it noted reach the hand-over with their events.
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -11443,7 +11437,7 @@ export class Onboarding extends CoreObject {
         }
         kv.delete(key);
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
   }
 
@@ -12266,11 +12260,16 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
@@ -13492,7 +13491,7 @@ export class Onboarding extends CoreObject {
   /**
    * Records a change in the log and stores its audit event in the outbox:
    * call it in the change's transaction, so both are kept or neither, then
-   * `#deliverAudit`.
+   * deliver it (`ObjectOutbox.deliverSoon`).
    */
   #changed(
     by: AuditActor,
@@ -13510,30 +13509,6 @@ export class Onboarding extends CoreObject {
       { actor: by, action, target, detail },
       "core"
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
-  }
-
-  /** Delivers the outbox's events now, in the background; the alarm retries what is left. */
-  #deliverAudit(): void {
-    this.ctx.waitUntil(this.#drainAudit());
-  }
-
-  async #drainAudit(): Promise<void> {
-    // Its events note nothing for the Brain: no note to try alone.
-    const left = await drainObjectOutbox(this.env, this.ctx.storage.sql, 0);
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    await this.#alarmBy(Date.now() + retryMs);
+    this.#outbox.add(event);
   }
 }
