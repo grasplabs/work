@@ -3,7 +3,7 @@ import { playwright } from "vite-plus/test/browser-playwright";
 
 // The runtime's tests that need a real browser (test/*.browser.test.ts),
 // in Chromium: the preview frame's update reveal
-// (src/app/preview-reveal.ts), which needs a page's own layout and DOM,
+// (src/app/page/preview-reveal.ts), which needs a page's own layout and DOM,
 // and the SDK's value cases, which must give a browser's answers as they
 // give workerd's.
 export default defineProject({

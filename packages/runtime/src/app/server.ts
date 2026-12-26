@@ -1,22 +1,19 @@
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer, ObjectSchema, ValueShape } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
-import type { Binding } from "./ctx-workflows.ts";
-import { defineFunction, refuse } from "./define-function.ts";
+import { defineFunction, refuse } from "./functions/define-function.ts";
 import type {
   ActionDefinition,
   MutationDefinition,
   QueryDefinition,
   StreamActionDefinition,
-} from "./define-function.ts";
-import { tablesOf } from "./define-schema.ts";
-import type { SchemaDefinition } from "./schema-types.ts";
+} from "./functions/define-function.ts";
 import type {
   ActionCtx,
   MutationCtx,
   QueryCtx,
   StreamActionCtx,
-} from "./server-ctx.ts";
+} from "./functions/server-ctx.ts";
 import type {
   AnyTables,
   Declared,
@@ -24,13 +21,20 @@ import type {
   ResultFor,
   ServerFunction,
   Visibility,
-} from "./server-function.ts";
+} from "./functions/server-function.ts";
+import { tablesOf } from "./schema/define-schema.ts";
+import type { SchemaDefinition } from "./schema/schema-types.ts";
+import type { Binding } from "./workflows/ctx-workflows.ts";
 
-export type { Binding, RunHandle, Workflows } from "./ctx-workflows.ts";
-export type { DatabaseReader } from "./database-reader.ts";
-export type { DatabaseWriter } from "./database-writer.ts";
-export { QueryDefinitionError } from "./query-error.ts";
-export type { QueryDefinitionCode } from "./query-error.ts";
+export type {
+  Binding,
+  RunHandle,
+  Workflows,
+} from "./workflows/ctx-workflows.ts";
+export type { DatabaseReader } from "./queries/database-reader.ts";
+export type { DatabaseWriter } from "./queries/database-writer.ts";
+export { QueryDefinitionError } from "./queries/query-error.ts";
+export type { QueryDefinitionCode } from "./queries/query-error.ts";
 export type {
   Group,
   PaginationResult,
@@ -38,15 +42,15 @@ export type {
   Related,
   SearchQuery,
   Withheld,
-} from "./query-reads.ts";
-export type { Doc } from "./query-types.ts";
-export type { ActionDefinition } from "./define-function.ts";
+} from "./queries/query-reads.ts";
+export type { Doc } from "./queries/query-types.ts";
+export type { ActionDefinition } from "./functions/define-function.ts";
 export type {
   AnyFunctionReference,
   FunctionArgs,
   FunctionReference,
   FunctionReturn,
-} from "./function-references.ts";
+} from "./functions/function-references.ts";
 export type {
   ActionCtx,
   Auth,
@@ -55,12 +59,12 @@ export type {
   NotifyReceipt,
   PeopleNotification,
   QueryCtx,
-} from "./server-ctx.ts";
+} from "./functions/server-ctx.ts";
 export type {
   AnyFunction,
   FunctionKind,
   Visibility,
-} from "./server-function.ts";
+} from "./functions/server-function.ts";
 
 // An App's server functions: queries, mutations and
 // actions, public or internal, each declared with its arguments, its

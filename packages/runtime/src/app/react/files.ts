@@ -2,19 +2,19 @@ import { isFileType, isPreviewable } from "@grasp-os/shared/app-file-limits";
 import type { FileDescription } from "@grasp-os/shared/app-file-limits";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { clientInternals } from "../client-core.ts";
-import type { GraspClient } from "../client-core.ts";
-import { clientError } from "../client-error.ts";
-import type { GraspError } from "../client-error.ts";
-import { fileFailure } from "../client-files.ts";
-import type { FileView, UploadOptions } from "../client-files.ts";
-import type { FilesReference } from "../file-link-references.ts";
-import { readFileRef } from "../file-references.ts";
-import type { Declaring, FileRef } from "../file-references.ts";
-import { UploadTransfer } from "../upload-transfer.ts";
-import type { UploadView } from "../upload-transfer.ts";
+import { clientInternals } from "../client/client-core.ts";
+import type { GraspClient } from "../client/client-core.ts";
+import { clientError } from "../client/client-error.ts";
+import type { GraspError } from "../client/client-error.ts";
+import { fileFailure } from "../client/client-files.ts";
+import type { FileView, UploadOptions } from "../client/client-files.ts";
+import type { FilesReference } from "../client/file-link-references.ts";
+import { readFileRef } from "../client/file-references.ts";
+import type { Declaring, FileRef } from "../client/file-references.ts";
 import { useClient } from "./provider.ts";
 import { noSubscription } from "./queries.ts";
+import { UploadTransfer } from "./upload-transfer.ts";
+import type { UploadView } from "./upload-transfer.ts";
 
 /**
  * A local URL of `preview`, when the file it previews may be previewed

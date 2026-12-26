@@ -1,7 +1,7 @@
 import { appPathSegmentPattern } from "@grasp-os/shared/app-limits";
 
-import { isUnderGeneratedServerFolder } from "./codegen-contracts.ts";
-import type { FunctionKind, Visibility } from "./server-function.ts";
+import type { FunctionKind, Visibility } from "./functions/server-function.ts";
+import { isUnderGeneratedServerFolder } from "./generate/codegen-contracts.ts";
 
 // An App's server modules and the functions their syntax declares, read
 // from a syntax tree alone (ESTree, as oxc's parser gives it), never by

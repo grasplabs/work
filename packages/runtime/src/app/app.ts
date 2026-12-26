@@ -3,7 +3,6 @@ import { deepFreeze, isPlainObject } from "@grasp-os/shared/json";
 import { refuser } from "../common/declaration.ts";
 import { bindingsOf } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
-import { exportedFunctions, registeredFunctions } from "./app-functions.ts";
 import { migrationsOf } from "./app-migrations.ts";
 import type {
   App,
@@ -14,9 +13,13 @@ import type {
   BindingsOf,
   FunctionManifest,
 } from "./app-types.ts";
-import type { AppBinding } from "./binding-types.ts";
-import { readSchemaAnswers } from "./schema-answer.ts";
-import { schemaManifest } from "./schema-manifest.ts";
+import type { AppBinding } from "./bindings/binding-types.ts";
+import {
+  exportedFunctions,
+  registeredFunctions,
+} from "./functions/app-functions.ts";
+import { readSchemaAnswers } from "./schema/schema-answer.ts";
+import { schemaManifest } from "./schema/schema-manifest.ts";
 
 // How an App registers itself, Convex's way: each part
 // is a file of its own, and the host's entry (`.grasp/app.ts`) hands them

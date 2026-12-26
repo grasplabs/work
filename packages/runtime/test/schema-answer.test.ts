@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import { schemaManifest } from "../src/app/host.ts";
-import { readSchemaAnswers } from "../src/app/schema-answer.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
+import { readSchemaAnswers } from "../src/app/schema/schema-answer.ts";
 import { v } from "../src/common/values.ts";
 
 // An App's answers, as `defineApp({ answers })` and a manifest read back check
