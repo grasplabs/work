@@ -229,6 +229,11 @@ let prefill: StartPrefill | undefined;
 /** Each time the page heard whether one is being set up. */
 let setsUp: boolean[] = [];
 
+/** Whether the list of what starts the workflow can't be read. */
+let listUnread = false;
+/** What a read of the triggers waits for before it answers. */
+let listHeld: Promise<unknown> = Promise.resolve();
+
 /** How often whom a person's field may name is read, and whether that fails. */
 let peopleReads = 0;
 let peopleUnread = false;
@@ -270,6 +275,10 @@ const shown = async (
   const triggers = {
     list: async () => {
       listReads += 1;
+      await listHeld;
+      if (listUnread) {
+        throw new Error("Core isn't answering.");
+      }
       return await Promise.resolve(listed);
     },
     connectionEvents: async (_workflow: string, connectionId: string) => {
@@ -306,6 +315,9 @@ const shown = async (
     update: async (id: string, config: unknown) => {
       await Promise.resolve();
       asked.push({ update: id, config });
+      if (changeFails) {
+        throw new Error("The trigger couldn't be read back.");
+      }
       return stoppedSchedule;
     },
     setEnabled: async (id: string, enabled: boolean) => {
@@ -742,6 +754,10 @@ const standsWhen = async (waiting: number | null) => {
   };
 };
 
+/** Whether a trigger says something it starts isn't filled in. */
+const lacks = (): boolean =>
+  document.body.textContent.includes("so it can't start a run");
+
 describe("when a workflow runs, in its Settings", () => {
   afterEach(() => {
     act(() => {
@@ -763,6 +779,7 @@ describe("when a workflow runs, in its Settings", () => {
     prefill = undefined;
     setsUp = [];
     unapproved = 0;
+    listUnread = false;
     peopleReads = 0;
     peopleUnread = false;
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -1927,6 +1944,152 @@ describe("when a workflow runs, in its Settings", () => {
     });
   });
 
+  it("keeps a trigger being changed as typed while what starts the workflow, or what it asks for, can't be read again", async () => {
+    startArgs = {
+      type: "object",
+      properties: { subject: { type: "string" } },
+    };
+    const asked = await shown(true, false, true, [
+      {
+        ...ownMail,
+        config: {
+          input: { fields: {}, defaults: { subject: "Kept words" } },
+          name: "Bills",
+        },
+      },
+    ]);
+    await chooseFor("Bills", "Edit");
+    await fill("Name (optional)", "Invoices");
+    // Saving fails, and so does the read after it.
+    listUnread = true;
+    const held = Promise.withResolvers<boolean>();
+    listHeld = held.promise;
+    await submit();
+    await submit();
+    await act(async () => {
+      held.resolve(true);
+      await settled();
+    });
+    // Not again before it is read: the first may have been made.
+    await submit();
+    const unread = {
+      asked: asked.length,
+      typed: field("Name (optional)")?.value,
+      says: document.body.textContent.includes("Core isn't answering."),
+    };
+    listUnread = false;
+    const args = startArgs;
+    startArgs = undefined;
+    await press("Try again");
+    const asks = document.querySelector("form")?.textContent;
+    startArgs = args;
+    await press("Try again");
+
+    expect({
+      unread,
+      asks: asks?.includes("Subject"),
+      typed: field("Name (optional)")?.value,
+      says: document.body.textContent.includes("Core isn't answering."),
+      tryAgain: buttons("Try again").length,
+    }).toStrictEqual({
+      unread: { asked: 1, typed: "Invoices", says: true },
+      asks: true,
+      typed: "Invoices",
+      says: false,
+      tryAgain: 0,
+    });
+  });
+
+  it("offers no change of a trigger until what the workflow asks for was read once", async () => {
+    startArgs = undefined;
+    await shown(true, false, false, [ownMail]);
+    const [mail = ""] = changeable();
+    await chooseFor(mail, "Edit");
+    const unread = {
+      fields: document.querySelectorAll("form").length,
+      back: buttons("Back").length,
+      tryAgain: buttons("Try again").length,
+    };
+    startArgs = { type: "object", properties: {} };
+    await press("Try again");
+
+    expect({
+      unread,
+      fields: document.querySelectorAll("form").length,
+    }).toStrictEqual({
+      unread: { fields: 0, back: 1, tryAgain: 1 },
+      fields: 1,
+    });
+  });
+
+  it("still says what a trigger can't fill in while what the workflow asks for can't be read again, and reads it again when asked", async () => {
+    startArgs = {
+      type: "object",
+      properties: { reference: { type: "string" } },
+      required: ["reference"],
+    };
+    await shown(true, false, false, [ownMail]);
+    const before = lacks();
+    const args = startArgs;
+    startArgs = undefined;
+    const [mail = ""] = changeable();
+    await chooseFor(mail, "Turn off");
+    const unread = { lacks: lacks(), tryAgain: buttons("Try again").length };
+    startArgs = args;
+    const [again] = buttons("Try again");
+    act(() => {
+      again?.focus();
+    });
+    await press("Try again");
+
+    expect({
+      before,
+      unread,
+      tryAgain: buttons("Try again").length,
+      focused: document.activeElement !== document.body,
+    }).toStrictEqual({
+      before: true,
+      unread: { lacks: true, tryAgain: 1 },
+      tryAgain: 0,
+      focused: true,
+    });
+  });
+
+  it("changes a trigger from what it keeps, though what it asks for couldn't be read again as the change began", async () => {
+    startArgs = {
+      type: "object",
+      properties: { subject: { type: "string" } },
+    };
+    const asked = await shown(true, false, false, [
+      {
+        ...ownMail,
+        config: {
+          input: { fields: {}, defaults: { subject: "Kept words" } },
+          name: "Bills",
+        },
+      },
+    ]);
+    await chooseFor("Bills", "Edit");
+    const args = startArgs;
+    startArgs = undefined;
+    // Saved, so all is read again, but not what it asks for.
+    await submit();
+    await chooseFor("Bills", "Edit");
+    startArgs = args;
+    const [again] = buttons("Try again");
+    act(() => {
+      again?.focus();
+    });
+    await press("Try again");
+    const focused = document.activeElement !== document.body;
+    await submit();
+
+    expect({ focused, saved: asked.at(-1) }).toStrictEqual({
+      focused: true,
+      saved: asked[0],
+    });
+  });
+
   it("changes a schedule's input and a connection's mapping, never the connection or its event, and offers no change of a webhook", async () => {
     startArgs = {
       type: "object",
@@ -2016,6 +2179,10 @@ describe("when a workflow runs, in its Settings", () => {
     };
     draftArgs = more;
     await shown(true, false, false, [mapped]);
+    // Still said while neither can be read again.
+    startArgs = undefined;
+    draftArgs = undefined;
+    await chooseFor("Invoices", "Turn off");
     const before = document.body.textContent;
     act(() => {
       root?.unmount();
@@ -2046,6 +2213,18 @@ describe("when a workflow runs, in its Settings", () => {
     });
   });
 
+  it("leaves what a builder began themselves as it is, though a link's could be filled in since", async () => {
+    startArgs = undefined;
+    prefill = { kind: "schedule", cron: "0 9 * * 1", timeZone: "UTC" };
+    await shown(true);
+    await openAdd("email");
+    await fill("Name (optional)", "Bills");
+    startArgs = { type: "object", properties: {} };
+    await press("Try again");
+
+    expect(field("Name (optional)")?.value).toBe("Bills");
+  });
+
   it("fills in what a link says for its builder to check, adding nothing until they do, and only once", async () => {
     startArgs = {
       type: "object",
@@ -2057,7 +2236,12 @@ describe("when a workflow runs, in its Settings", () => {
       name: "Invoices",
       fields: { topic: "/text" },
     };
+    // Not before what it fills in is known.
+    const args = startArgs;
+    startArgs = undefined;
     const asked = await shown(true);
+    startArgs = args;
+    await press("Try again");
     const filled = {
       told: document.body.textContent.includes(
         "This was filled in for you. Check it before you set it up."

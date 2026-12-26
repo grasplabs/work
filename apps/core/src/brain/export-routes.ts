@@ -26,6 +26,7 @@ import {
   startBrainRestore,
   startOwnBrainExport,
 } from "./index.ts";
+import { answer, notFound } from "./responses.ts";
 import { installShippedSkills } from "./skill-selection.ts";
 
 // Exports of the Brain and their restore, over core's own site (GRA-1755):
@@ -71,9 +72,6 @@ const restoreReadSchema = z.strictObject({ id: z.uuid() });
 
 const organization = { type: "organization", id: organizationId } as const;
 
-const notFound = (requestId: string): Response =>
-  errorResponse(404, requestErrors.create("request.not_found"), requestId);
-
 /**
  * `respond`, a store whose storage Grasp must repair first
  * (`brain.store_unsupported`) answered as a conflict: the state the Brain
@@ -97,9 +95,6 @@ const unlessUnsupported = async (
     throw error;
   }
 };
-
-const answer = (body: unknown): Response =>
-  Response.json(body, { headers: { "cache-control": "no-store" } });
 
 /**
  * Whether `request` comes from core's own site. The session cookie is
@@ -178,7 +173,7 @@ const entryOf = (
  * (a log that can't take it applies nothing), its outcome after, a failure
  * among them, which goes on as any other error.
  */
-const audited = async <T>(
+const askedAndAnswered = async <T>(
   env: Env,
   entry: (
     action: string,
@@ -215,7 +210,7 @@ const startExport = async (
 ): Promise<Response> => {
   let started: Awaited<ReturnType<typeof startBrainExport>>;
   try {
-    started = await audited(
+    started = await askedAndAnswered(
       env,
       (step, outcome, answered) =>
         entryOf(person, `brain.export.${step}`, requestId, {
@@ -309,7 +304,7 @@ const ownExportAnswer = async (
   const { userId } = person;
   const self = { type: "person", id: userId };
   if (request.method === "POST") {
-    const started = await audited(
+    const started = await askedAndAnswered(
       env,
       (step, outcome, answered) =>
         entryOf(
@@ -402,7 +397,7 @@ const startRestore = async (
   }
   const asked = parsed.data;
   try {
-    const status = await audited(
+    const status = await askedAndAnswered(
       env,
       (step, outcome) =>
         entryOf(person, `brain.restore.${step}`, requestId, {

@@ -308,6 +308,45 @@ describe("an organization's billing, with Stripe's key", () => {
     });
   });
 
+  it("counts an open invoice older than the latest it shows", async () => {
+    const clientId = await liveClient();
+    const customerId = "cus_NoordkadeOldOpen1";
+    const { held, due } = late(customerId);
+    const [open, paidOne] = held.invoices;
+    stripe.customers.set(customerId, {
+      ...held,
+      invoices: [
+        ...Array.from({ length: 24 }, (_, at) => ({
+          ...paidOne,
+          id: `in_paid_${at}`,
+          number: `NK-1${at}`,
+        })),
+        { ...open, created: daysFrom(now, -400) },
+      ],
+    });
+
+    await link(clientId, customerId);
+    const billing = await billingOf(clientId);
+
+    expect(
+      billing?.state === "read"
+        ? {
+            shown: billing.account.invoices.length,
+            paid: billing.account.invoices.every(
+              ({ status }) => status === "paid"
+            ),
+            open: billing.account.open,
+            overdue: billing.account.overdue,
+          }
+        : billing
+    ).toStrictEqual({
+      shown: 24,
+      paid: true,
+      open: { count: 1, amount: [euros(1815)] },
+      overdue: { count: 1, amount: [euros(1815)], since: dayOf(due) },
+    });
+  });
+
   it("never shows another customer's invoices, whatever Stripe's server answers", async () => {
     const clientId = await liveClient();
     const customerId = "cus_NoordkadeOwn1";
@@ -348,6 +387,7 @@ describe("an organization's billing, with Stripe's key", () => {
       asked: [
         `/customers/${customerId}?expand[]=subscriptions`,
         `/invoices?customer=${customerId}&limit=24`,
+        `/invoices?status=open&limit=100&customer=${customerId}`,
       ],
     });
   });

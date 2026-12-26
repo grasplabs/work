@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useState } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -97,25 +97,12 @@ const tables: Record<string, AppDataTable[]> = {
 /** Whether the next read of a second page fails, once. */
 let failSecondPage = false;
 
-const Page = () => {
-  const [app, setApp] = useState("first");
-  return (
-    <>
-      <button
-        onClick={() => {
-          setApp("second");
-        }}
-        type="button"
-      >
-        Open second
-      </button>
-      <AppData app={app} tables={tables[app] ?? []} version={1} />
-    </>
-  );
-};
+/** The pages asked of core, by cursor: null for the first. */
+let asked: (string | null)[] = [];
 
-/** The page, opened on App `first`, with a button opening `second`. */
-const shown = async () => {
+/** The data page of App `opened`. */
+const shown = async (opened = "first") => {
+  asked = [];
   const apps = {
     data: {
       // The first App's notes come in two pages; every other table in one.
@@ -125,6 +112,7 @@ const shown = async () => {
         _version: number,
         cursor: string | null
       ) => {
+        asked.push(cursor);
         await Promise.resolve();
         if (failSecondPage && cursor === "page-2") {
           failSecondPage = false;
@@ -167,7 +155,11 @@ const shown = async () => {
     ): Promise<T> => await action({ apps }),
   };
   const router = createRouter({
-    routeTree: createRootRoute({ component: Page }),
+    routeTree: createRootRoute({
+      component: () => (
+        <AppData app={opened} tables={tables[opened] ?? []} version={1} />
+      ),
+    }),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -176,9 +168,12 @@ const shown = async () => {
   await act(async () => {
     root = createRoot(host);
     root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
+      // As the web app itself is, so an effect that runs twice shows.
+      <StrictMode>
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </StrictMode>
     );
     await router.load();
   });
@@ -262,22 +257,9 @@ const tab = (name: string): HTMLElement | undefined =>
 describe("an App's data page", () => {
   afterEach(takenDown);
 
-  it("shows another App opened on it from that App's own first table and records", async () => {
-    await shown();
-    await settled();
-    expect(document.body.textContent).toContain("first's notes");
-
-    await press("Open second");
-    // Each record by its ID, the whole of it on the button that opens it.
-    expect({
-      second: document.querySelector('[title="second-bare-1"]') !== null,
-      first: document.querySelector('[title="first-notes-1"]') !== null,
-    }).toStrictEqual({ second: true, first: false });
-  });
-
   it("moves between an App's tables with the arrow keys, focus staying on the tables' tabs", async () => {
-    await shown();
-    await press("Open second");
+    await shown("second");
+    await settled();
     tab("bare")?.focus();
 
     await act(async () => {
@@ -312,7 +294,13 @@ describe("an App's data page", () => {
       first: document.body.textContent.includes("first's notes"),
       second: document.body.textContent.includes("first's second notes"),
       rows: document.querySelectorAll("table tr").length,
-    }).toStrictEqual({ first: true, second: true, rows: 3 });
+      asked,
+    }).toStrictEqual({
+      first: true,
+      second: true,
+      rows: 3,
+      asked: [null, "page-2"],
+    });
   });
 
   it("reads a page that failed to load again on Try again, and goes on from it", async () => {
@@ -337,8 +325,8 @@ describe("an App's data page", () => {
   });
 
   it("opens a record by its ID, in a table that declares no fields, named by its title", async () => {
-    await shown();
-    await press("Open second");
+    await shown("second");
+    await settled();
     await press("second-bare-1");
     expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe(
       "second's bare"

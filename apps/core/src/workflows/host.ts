@@ -1,7 +1,7 @@
 import { providerTroubles } from "@grasp-os/shared/ai-providers";
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { RunId } from "@grasp-os/shared/ids";
@@ -803,11 +803,8 @@ const uncountedWaitStep =
  * step names take it: a step's name can be as long as a step name may be.
  */
 export const waitKeyOf = async (name: unknown): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(String(name))
-  );
-  return toHex(new Uint8Array(digest)).slice(0, 16);
+  const hash = await sha256Hex(String(name));
+  return hash.slice(0, 16);
 };
 
 /** The first wait between checks for this deployment; tests shorten it. */
