@@ -24,7 +24,7 @@ import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { packageBuilderService } from "@grasp-os/shared/gateway";
 import {
   assetKey,
-  bindingNameSchema as bindingName,
+  workerBindingNameSchema as bindingName,
   blobsOf,
   d1IdPlaceholder,
   MANIFEST_VERSION,
