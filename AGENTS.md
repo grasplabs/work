@@ -37,7 +37,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
 | `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |
-| `scripts` | Repo tooling, run by Node directly (TypeScript, no build step): a folder per kind of work (`checks`, `deploy`, `dev`, `evals`, `release`, `seed`, `test-runs`, `workerd` and so on), and what they share beside them |
+| `scripts` | Repo tooling, run by Node directly (TypeScript, no build step): a folder per kind of work (`checks`, `deploy`, `dev`, `evals`, `release`, `seed`, `test-runs`, `workerd` and so on), with what they share and the few that fit none beside them |
 
 Workspace packages export TypeScript source; there is no library build step. Each Worker keeps its Drizzle schemas and migrations in `src/db`; core has one folder per database (D1 and each Durable Object class's SQLite).
 
