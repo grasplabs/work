@@ -53,10 +53,11 @@ import type { SourceOrigin } from "./source-card/source-mark.tsx";
 import { SourcePanel } from "./source-inspector.tsx";
 import { SearchBox, SearchPart, useSearch } from "./source-search.tsx";
 import { UploadDialog } from "./source-upload.tsx";
-import type { Importing, Team } from "./source-upload.tsx";
+import type { Importing } from "./source-upload.tsx";
 import { onShelf } from "./sources-view.ts";
 import type { Shelf, SourcesView } from "./sources-view.ts";
 import { droppedFiles } from "./upload-files-dialog.tsx";
+import type { UploadTeam } from "./upload-files-dialog.tsx";
 
 // The Brain's sources, on a shelf per who the Brain may answer with each
 // for (All, Only you), each source a miniature-sheet card: the interviews,
@@ -604,7 +605,7 @@ export const SourcesPage = ({
   /** The person's connections, each one they have connected. */
   connections: Connection[];
   /** The teams the person is in, whom they may upload for. */
-  teams: Team[];
+  teams: UploadTeam[];
   /** Whether they are an admin, who erases shared uploads. */
   admin: boolean;
   /** What the address shows. */

@@ -7,8 +7,8 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 
-// How the Brain's sources page asks core: every read and change of a kept
-// source goes through here, its refusal said in the person's language.
+// How the Sources page's parts ask core for the person's sources: a read or
+// a change, its refusal said in the person's language.
 
 type CoreSources = Session["brainSources"];
 

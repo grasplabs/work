@@ -39,6 +39,7 @@ import {
   UploadFilesDialog,
   uploadAccept,
 } from "./upload-files-dialog.tsx";
+import type { UploadTeam } from "./upload-files-dialog.tsx";
 
 // Files into the Brain: Import files, and what an upload's uploader may do
 // to it. What each may do, and what their Delete does, is core's to say
@@ -58,12 +59,6 @@ const styles = stylex.create({
     paddingInline: space.sidePanelPadding,
   },
 });
-
-/** A team the person is in. */
-export interface Team {
-  id: string;
-  name: string;
-}
 
 /**
  * A file as core takes it: its name and its bytes. Refused here, as core
@@ -98,7 +93,7 @@ export const UploadDialog = ({
   onUploaded,
 }: {
   importing: Importing;
-  teams: Team[];
+  teams: UploadTeam[];
   onImportingChange: (importing: Importing) => void;
   onUploaded: (source: BrainSourceRef, done: boolean) => void;
 }) => {
@@ -140,7 +135,7 @@ const ReadersLine = ({
   teams,
 }: {
   readers: BrainUploadReaders;
-  teams: Team[];
+  teams: UploadTeam[];
 }) => {
   if (readers.kind === "me") {
     return <Trans>Only you can read this upload.</Trans>;
@@ -170,7 +165,7 @@ export const UploadActions = ({
   source: BrainSourceRef;
   /** What core says the person may do to it. */
   upload: BrainUpload;
-  teams: Team[];
+  teams: UploadTeam[];
   onChanged: (source: BrainSourceRef) => void;
   onDeleted: (source: BrainSourceRef) => void;
 }) => {

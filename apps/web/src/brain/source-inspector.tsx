@@ -34,7 +34,7 @@ import type { PanelPart } from "./shelf-parts.tsx";
 import { keyOf, readFrom } from "./source-calls.ts";
 import type { Read } from "./source-calls.ts";
 import { UploadActions } from "./source-upload.tsx";
-import type { Team } from "./source-upload.tsx";
+import type { UploadTeam } from "./upload-files-dialog.tsx";
 
 // One kept source open beside the shelf: its text, its versions, what the
 // Brain learned from it, and what the person may do to it. Texts are shown
@@ -219,7 +219,7 @@ const useUploadSection = (
     onChanged,
     onDeleted,
   }: {
-    teams: Team[];
+    teams: UploadTeam[];
     onChanged: (source: BrainSourceRef) => void;
     onDeleted: (source: BrainSourceRef) => void;
   }
@@ -334,7 +334,7 @@ export const SourcePanel = ({
   onChoose: (version: number) => void;
   /** None of its versions is theirs to read, or core has no such source. */
   onGone: () => void;
-  teams: Team[];
+  teams: UploadTeam[];
   /** The names of the shared connections whose kept reads they may read, by ID. */
   connectedNames: ReadonlyMap<string, string>;
   /** A new version of it was added. */
