@@ -223,7 +223,6 @@ export const receiptScopeSchema = z.strictObject({
   contractVersion: z.number().int().min(1),
   functionKind: z.literal("mutation"),
 });
-export type ReceiptScope = z.infer<typeof receiptScopeSchema>;
 
 /**
  * A receipt's key, as core makes it from the caller's idempotency key
@@ -463,8 +462,6 @@ export const dataErrors = defineErrorFamily({
   "data.invalid": "That change isn't valid for this store.",
   "data.invalid_schema": "That schema isn't one a store can hold.",
   "data.unknown_table": "This store has no such table.",
-  "data.table_conflict":
-    "Two tables can't have names that differ only in case.",
   "data.too_many_tables": `A store holds at most ${storeMaxTables} tables.`,
   "data.too_many_indexes": `A store holds at most ${storeMaxIndexes} indexes, those kept for older versions included.`,
   "data.conflict":

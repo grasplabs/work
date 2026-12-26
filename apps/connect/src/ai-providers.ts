@@ -8,9 +8,9 @@ import {
   aiKeyErrors,
   aiKeyIdSchema,
   aiKeyRevisionSchema,
+  aiProviderAddSchema,
   aiProviderHost,
   aiProviderIds,
-  aiProviderAddSchema,
   aiProviders,
   aiProviderScopeSchema,
   aiProviderUpdateSchema,
@@ -456,18 +456,18 @@ const currentRevisionCondition = (id: string, revision: string): SQL =>
  * Seals and keeps a key for `scope` (organization or personal), replacing the
  * matching first-party provider or matching custom endpoint `id` (or inserting
  * a new custom endpoint when `id` is omitted). Audited in `by`'s name in the
- * same batch. With `replaces`, writes only over that revision (or over none
- * when null); otherwise fails with `ai_key.changed`.
+ * same batch. Writes only over the revision `replaces` names (over none when
+ * null); otherwise fails with `ai_key.changed`.
  */
 export const saveAiProviderKey = async (
   env: Env,
   rawScope: unknown,
   request: unknown,
   by: unknown,
-  replaces?: unknown
+  replaces: unknown
 ): Promise<AiProviderKey> => {
   const scope = parseScope(rawScope);
-  const found = aiKeyRevisionSchema.nullable().optional().safeParse(replaces);
+  const found = aiKeyRevisionSchema.nullable().safeParse(replaces);
   if (!found.success) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
@@ -475,18 +475,10 @@ export const saveAiProviderKey = async (
   const candidate = candidateOf(env, request);
   const { provider, label, key, baseUrl, maxOutputTokens } = candidate;
   const ownerUserId = scope.scope === "personal" ? scope.userId : null;
+  // An endpoint is replaced by its ID, and a new one replaces none.
   if (
     provider === "openai-compatible" &&
-    candidate.id === undefined &&
-    found.data !== undefined &&
-    found.data !== null
-  ) {
-    throw aiKeyErrors.create("ai_key.invalid");
-  }
-  if (
-    provider === "openai-compatible" &&
-    candidate.id !== undefined &&
-    found.data === null
+    (candidate.id === undefined) !== (found.data === null)
   ) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
@@ -553,7 +545,7 @@ export const saveAiProviderKey = async (
 
   const replaceExisting = async (
     id: string,
-    expectedRevision: string | undefined
+    expectedRevision: string
   ): Promise<KeyRow | undefined> => {
     const sealed = await vault.seal(
       key,
@@ -567,19 +559,6 @@ export const saveAiProviderKey = async (
         maxOutputTokens,
       })
     );
-    const where =
-      expectedRevision === undefined
-        ? and(
-            inScope(scope),
-            eq(aiProviderKeys.id, id),
-            eq(aiProviderKeys.provider, provider)
-          )
-        : and(
-            inScope(scope),
-            eq(aiProviderKeys.id, id),
-            eq(aiProviderKeys.provider, provider),
-            eq(aiProviderKeys.revision, expectedRevision)
-          );
     const [[written]] = await db.batch([
       db
         .update(aiProviderKeys)
@@ -592,7 +571,14 @@ export const saveAiProviderKey = async (
           maxOutputTokens,
           updatedAt: now,
         })
-        .where(where)
+        .where(
+          and(
+            inScope(scope),
+            eq(aiProviderKeys.id, id),
+            eq(aiProviderKeys.provider, provider),
+            eq(aiProviderKeys.revision, expectedRevision)
+          )
+        )
         .returning(),
       outboxedWhere(
         db,
@@ -604,77 +590,45 @@ export const saveAiProviderKey = async (
   };
 
   const row = await writing(provider, async () => {
-    // New OpenAI-compatible endpoint: always inserts a distinct row.
-    if (provider === "openai-compatible" && candidate.id === undefined) {
+    const { data: revision } = found;
+    if (revision === null) {
       const written = await insertNew(crypto.randomUUID());
-      if (written === undefined) {
-        throw aiKeyErrors.create("ai_key.failed");
+      if (written !== undefined) {
+        return written;
       }
-      return written;
-    }
-    // Replacing a specific OpenAI-compatible endpoint by ID.
-    if (provider === "openai-compatible" && candidate.id !== undefined) {
-      const written = await replaceExisting(
-        candidate.id,
-        found.data ?? undefined
-      );
-      if (written === undefined) {
-        throw aiKeyErrors.create("ai_key.changed");
-      }
-      return written;
-    }
-    // First-party provider: at most one per scope/owner.
-    if (found.data === null) {
-      const written = await insertNew(crypto.randomUUID());
-      if (written === undefined) {
-        const exists = await db
-          .select({ id: aiProviderKeys.id })
-          .from(aiProviderKeys)
-          .where(and(inScope(scope), eq(aiProviderKeys.provider, provider)))
-          .get();
-        throw aiKeyErrors.create(
-          exists === undefined ? "ai_key.failed" : "ai_key.changed"
-        );
-      }
-      return written;
-    }
-    if (found.data !== undefined) {
-      const current = await db
+      // First-party provider: at most one per scope/owner.
+      const exists = await db
         .select({ id: aiProviderKeys.id })
         .from(aiProviderKeys)
-        .where(
-          and(
-            inScope(scope),
-            eq(aiProviderKeys.provider, provider),
-            eq(aiProviderKeys.revision, found.data)
-          )
-        )
+        .where(and(inScope(scope), eq(aiProviderKeys.provider, provider)))
         .get();
-      if (current === undefined) {
-        throw aiKeyErrors.create("ai_key.changed");
-      }
-      const written = await replaceExisting(current.id, found.data);
-      if (written === undefined) {
-        throw aiKeyErrors.create("ai_key.changed");
-      }
-      return written;
+      throw aiKeyErrors.create(
+        exists === undefined || provider === "openai-compatible"
+          ? "ai_key.failed"
+          : "ai_key.changed"
+      );
     }
-    // Unconditional save for a first-party provider: replace if present, else insert.
+    // Found by its revision, which is its own: an endpoint only by its ID too.
     const current = await db
-      .select({ id: aiProviderKeys.id, revision: aiProviderKeys.revision })
+      .select({ id: aiProviderKeys.id })
       .from(aiProviderKeys)
-      .where(and(inScope(scope), eq(aiProviderKeys.provider, provider)))
+      .where(
+        and(
+          inScope(scope),
+          eq(aiProviderKeys.provider, provider),
+          eq(aiProviderKeys.revision, revision),
+          candidate.id === undefined
+            ? undefined
+            : eq(aiProviderKeys.id, candidate.id)
+        )
+      )
       .get();
-    if (current !== undefined) {
-      const written = await replaceExisting(current.id, current.revision);
-      if (written === undefined) {
-        throw aiKeyErrors.create("ai_key.changed");
-      }
-      return written;
-    }
-    const written = await insertNew(crypto.randomUUID());
+    const written =
+      current === undefined
+        ? undefined
+        : await replaceExisting(current.id, revision);
     if (written === undefined) {
-      throw aiKeyErrors.create("ai_key.failed");
+      throw aiKeyErrors.create("ai_key.changed");
     }
     return written;
   });

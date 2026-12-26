@@ -706,13 +706,3 @@ export const verifyReleaseBlobs = async (
     await checkBlob(blob, await read(blob.key, blobSize(blob)));
   });
 };
-
-/**
- * Every blob key the manifest names, its model files' included. Blobs are
- * content-addressed, so releases share them: one may leave the bucket
- * only once no kept release names it.
- */
-export const blobKeys = (manifest: ReleaseManifest): string[] => [
-  ...expectationsOf(manifest).keys(),
-  ...manifest.modelFiles.map((file) => file.r2Key),
-];

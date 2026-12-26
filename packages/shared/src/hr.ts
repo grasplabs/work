@@ -35,11 +35,6 @@ export const hrPlatformOf: Readonly<Record<HrProvider, HrPlatform>> = {
   "hibob-hr": "hibob",
 };
 
-/** Each platform's name, as people know it: not translated. */
-export const hrPlatformNames: Readonly<Record<HrPlatform, string>> = {
-  hibob: "HiBob",
-};
-
 /**
  * What a platform's API credentials hold: an ID and a secret, such as
  * HiBob's service user and its token. Printable ASCII, as they go into a
@@ -89,7 +84,6 @@ export interface HrConnection {
 export const hrReadRequestSchema = z.strictObject({
   connectionId: connectionIdSchema,
 });
-export type HrReadRequest = z.input<typeof hrReadRequestSchema>;
 
 /** The HR platform the onboarding is connected to, as its admin sees it. */
 export interface OnboardingHr {

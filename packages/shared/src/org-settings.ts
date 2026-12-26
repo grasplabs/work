@@ -116,9 +116,9 @@ export interface SignInSettings {
 }
 
 /** Whether members may create teammates. */
-export interface MemberTeammatesSettings {
-  on: boolean;
-}
+export const memberTeammatesSettingsSchema = z.strictObject({
+  on: z.boolean(),
+});
 
 /**
  * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
