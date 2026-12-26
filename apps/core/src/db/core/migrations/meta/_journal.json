@@ -2654,6 +2654,13 @@
       "when": 1798264467498,
       "tag": "0378_indexes_for_the_wait_sweep",
       "breakpoints": true
+    },
+    {
+      "idx": 379,
+      "version": "6",
+      "when": 1798267056237,
+      "tag": "0379_indexes_for_the_artifact_sweep",
+      "breakpoints": true
     }
   ]
 }

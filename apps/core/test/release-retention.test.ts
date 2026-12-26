@@ -29,6 +29,7 @@ import {
   collectBatch,
   storeArtifacts,
   strayCursorKey,
+  sweepArtifacts,
   sweepStrayKeys,
   unnamedSealMs,
 } from "../src/sealed-artifacts.ts";
@@ -37,6 +38,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, lostAnswerDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import {
   appWith,
   artifactKey,
@@ -560,6 +562,24 @@ describe("shared bytes", { timeout: 120_000 }, () => {
         .first(),
       bytes: await env.FILES.head(key),
     }).toStrictEqual({ early: true, row: null, bytes: null });
+  });
+
+  it("are checked for a row naming their seal by index, not by reading every release and version", async () => {
+    const recorded = await recordedQueries(async () => {
+      await sweepArtifacts(env, new Date());
+    });
+    const deletes = recorded.filter(({ query }) =>
+      query.toLowerCase().startsWith('delete from "sdk_artifact_refs"')
+    );
+    const plans = await Promise.all(deletes.map(planOf));
+    expect({
+      deletes: deletes.length,
+      scans: plans
+        .flat()
+        .filter(
+          (step) => fullScan.test(step) && step !== "SCAN sdk_artifact_refs"
+        ),
+    }).toStrictEqual({ deletes: 1, scans: [] });
   });
 
   it("nothing references are collected in batches past one statement's, keys and all", async () => {
