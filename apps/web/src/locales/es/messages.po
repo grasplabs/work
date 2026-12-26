@@ -20493,6 +20493,10 @@ msgstr "Se inicia a mano. También puede iniciarse solo."
 msgid "People to tick"
 msgstr "Personas para marcar"
 
+#: src/people/people-teams-picker.tsx
+msgid "People, first {first} of {total}"
+msgstr "Personas, las primeras {first} de {total}"
+
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"
 msgid "people’s decisions"

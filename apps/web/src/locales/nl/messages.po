@@ -20493,6 +20493,10 @@ msgstr "Mensen starten hem met de hand. Hij kan ook vanzelf starten."
 msgid "People to tick"
 msgstr "Mensen om aan te vinken"
 
+#: src/people/people-teams-picker.tsx
+msgid "People, first {first} of {total}"
+msgstr "Mensen, eerste {first} van {total}"
+
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"
 msgid "people’s decisions"
