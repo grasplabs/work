@@ -13,7 +13,7 @@ import type { CodeRunAdmission, CodeRunCall } from "./agent-scope.ts";
 import { toolCallSchema, toolEventOf } from "./chat-tool-events.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { codeLimits } from "./code-mode.ts";
-import type { OutsideRead, codeRuntime } from "./code-mode.ts";
+import type { codeRuntime } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import {
   codeRuns,
@@ -26,6 +26,7 @@ import { inList } from "./db/d1.ts";
 import { outsideReadOf } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
+import type { OutsideRead } from "./run-result.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted

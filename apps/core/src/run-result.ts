@@ -1,0 +1,397 @@
+import { agentErrors } from "@grasp-os/shared/agent";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
+import { redact } from "@grasp-os/shared/redact";
+import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
+
+import { codeLimits } from "./code-mode.ts";
+import type { CodeRunStatus } from "./code-run-statuses.ts";
+import type { OutsideTextNote } from "./outside-text.ts";
+
+// What the model reads of a run, and of a tool's call told as one: what
+// came back is data, redacted, with the outside systems it was read from,
+// within one budget (code-mode.ts `codeLimits`).
+//
+// The rule: a result that carries what a run read, from outside systems
+// above all, reaches the model as one JSON object (`describeRun`); only a
+// tool's text that read nothing from outside, such as a file's lines the
+// agent edits by, reaches it as that text (`describeText`).
+
+const encoder = new TextEncoder();
+
+/** `text` cut to at most `bytes` UTF-8 bytes, never inside a character. */
+export const cutToBytes = (text: string, bytes: number): string => {
+  if (bytes <= 0) {
+    return "";
+  }
+  // Text no longer than this in characters can't be longer in bytes:
+  // only longer text is measured, at most four bytes a character.
+  if (text.length * 3 <= bytes) {
+    return text;
+  }
+  const { read } = encoder.encodeInto(text, new Uint8Array(bytes));
+  return text.slice(0, read);
+};
+
+/** The marker where output was cut, saying where. */
+const cutMarker = `\n… (cut: over ${codeLimits.outputBytes} bytes of output)`;
+
+/** How a connection's own words a run handed over read to the model, beside what it read of it. */
+const outsideTextNames: Record<"tools" | "account", string> = {
+  tools: "its tools' names, descriptions and schemas",
+  account: "its account's name",
+};
+
+/**
+ * How what reached a run from a connection through something else it
+ * read (an App's answer, the Brain's copy) reads to the model: named by
+ * what carried it, never `connection <id>` first, which names a
+ * connection the run read itself, as the person's "Read from" lists them
+ * (apps/web's step-result.ts). Where the platform can't name the
+ * connection, it still says it came from outside.
+ */
+const carriedNames: Record<"app" | "brain", (from: string) => string> = {
+  app: (from) => `what an App returned, which may hold data from ${from}`,
+  brain: (from) => `what the Brain kept from ${from}`,
+};
+
+/** Where carried data came from, when the platform can't name it. */
+const unplaced = "a source Grasp can't place";
+
+/**
+ * The most connections named for each way data reached a run through
+ * something else (an App granted many people's mailboxes): the rest are
+ * counted, so other people's connections never crowd out what it returned.
+ */
+const carriedNamedMax = 5;
+
+/**
+ * An outside system a run read from: a connection, and the action of the
+ * grant it read under (`null` for a read with no grant); or what a
+ * connection gave that the run handed over without calling it, as an API
+ * call noted it (`OutsideTextNote`), or what the Brain kept of it
+ * (`brain`, from the run's pins: history-access.ts `outsideReadOf`), each
+ * with no connection where the platform can't name one.
+ */
+export type OutsideRead =
+  | { kind: "teammate" | "web" }
+  | { connectionId: string; action: string | null }
+  | OutsideTextNote
+  | { connectionId: string | null; told: "brain" };
+
+/**
+ * The outside systems a run read from, as the model reads them: each
+ * connection it read once, with the actions it was read by and what of
+ * its own words the run handed over; then those that reached it through
+ * something else it read (`carriedNames`): up to `carriedNamedMax` named
+ * for each way, the rest counted, and what the platform can't place.
+ */
+const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
+  const actions = new Map<string, Set<string>>();
+  const carried = {
+    app: new Set<string | null>(),
+    brain: new Set<string | null>(),
+  };
+  for (const read of readFrom) {
+    if ("kind" in read) {
+      actions.set(read.kind, new Set());
+      continue;
+    }
+    if ("told" in read && (read.told === "app" || read.told === "brain")) {
+      carried[read.told].add(read.connectionId);
+      continue;
+    }
+    const connection = `connection ${read.connectionId}`;
+    const of = actions.get(connection) ?? new Set();
+    if ("told" in read) {
+      of.add(outsideTextNames[read.told]);
+    } else if (read.action !== null) {
+      of.add(read.action);
+    }
+    actions.set(connection, of);
+  }
+  const carriedFrom = (["app", "brain"] as const).flatMap((way) => {
+    const connections = [...carried[way]].filter(
+      (id): id is string => id !== null
+    );
+    const more = connections.length - carriedNamedMax;
+    return [
+      ...connections
+        .slice(0, carriedNamedMax)
+        .map((id) => carriedNames[way](`connection ${id}`)),
+      ...(more > 0
+        ? [
+            carriedNames[way](
+              `${more} more ${more === 1 ? "connection" : "connections"}`
+            ),
+          ]
+        : []),
+      ...(carried[way].has(null) ? [carriedNames[way](unplaced)] : []),
+    ];
+  });
+  return [
+    ...[...actions].map(([connection, of]) =>
+      of.size === 0 ? connection : `${connection} (${[...of].join(", ")})`
+    ),
+    ...carriedFrom,
+  ];
+};
+
+/**
+ * How a run, or a call run as one, ended, as {@link describeRun} reads it:
+ * its result (the JSON text of what it returned) only when it completed,
+ * its error only when it didn't.
+ */
+interface RunEnd {
+  status: CodeRunStatus;
+  result?: string | undefined;
+  error?: string | undefined;
+  /** Whether part of it was cut or replaced before. */
+  cut?: boolean | undefined;
+}
+
+/** A result as the model reads it, by field (`describeRun`). */
+interface RunResult {
+  readFrom?: string[];
+  returned?: unknown;
+  status?: CodeRunStatus;
+  error?: string;
+  /** The calls its step held for the person, each with how it ended. */
+  held?: readonly object[];
+  cut?: true;
+}
+
+/** The UTF-8 bytes of `value` written as JSON. */
+const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value));
+
+/**
+ * The longest start of `text` that takes at most `bytes` UTF-8 bytes
+ * written as a JSON string, never half a character nor half the escape
+ * of one nobody sees (unseen-shown.ts): JSON's escapes counted, so the
+ * cut is the value's, never the JSON's.
+ */
+const cutForJson = (text: string, bytes: number): string => {
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (jsonBytes(text.slice(0, mid)) <= bytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  // A character past U+FFFF starting at the last unit kept is cut in two.
+  const split = (text.codePointAt(low - 1) ?? 0) > 0xff_ff;
+  const kept = text.slice(0, split ? low - 1 : low);
+  // An escape cut short, `\u{E00`, would read as another character: its
+  // one backslash goes, and what of `u{` and its digits follows, never
+  // the written backslashes before it.
+  return kept.length === text.length
+    ? kept
+    : kept.replace(/\\(?:u(?:\{[0-9A-F]*)?)?$/u, "");
+};
+
+/**
+ * The longest end of `text`, after "…", that takes at most `bytes` UTF-8
+ * bytes written as a JSON string, never half a character: where pi says
+ * why a script failed, after whatever it output.
+ */
+const endOfForJson = (text: string, bytes: number): string => {
+  if (jsonBytes(text) <= bytes) {
+    return text;
+  }
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (jsonBytes(`…${text.slice(mid)}`) <= bytes) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  // A character past U+FFFF ending at the first unit kept is cut in two.
+  const split = (text.codePointAt(low - 1) ?? 0) > 0xff_ff;
+  return `…${text.slice(split ? low + 1 : low)}`;
+};
+
+/**
+ * What a run returned, as a JSON value with every text in it shown as
+ * the model reads it (unseen-shown.ts): the value its JSON text is, or
+ * the text itself when it is none (a value the isolate could only
+ * describe, such as a function, or `[redacted]`). `text` comes from
+ * `redact`, which hands on no JSON nested past its bound
+ * (`jsonMaxDepth`), so walking and writing it back fit the stack.
+ */
+const returnedValue = (text: string): unknown => {
+  try {
+    const value = unseenShownIn(JSON.parse(text));
+    JSON.stringify(value);
+    return value;
+  } catch {
+    return unseenShown(text);
+  }
+};
+
+/** `fields` as a result, without what is empty. */
+const resultOf = ({
+  readFrom = [],
+  returned,
+  status,
+  error,
+  held = [],
+  cut,
+}: RunResult): RunResult => ({
+  ...(readFrom.length === 0 ? {} : { readFrom }),
+  ...(returned === undefined ? {} : { returned }),
+  ...(status === undefined || error === undefined ? {} : { status, error }),
+  ...(held.length === 0 ? {} : { held }),
+  ...(cut === true ? { cut } : {}),
+});
+
+/**
+ * `held`, each answer's `output` within its share of half the result's
+ * bytes: one past it becomes the start of its JSON text, and says so
+ * (`cut`), so the answers never crowd out the rest and the result stays
+ * whole JSON.
+ */
+const heldWithin = (held: readonly object[]): object[] => {
+  const share = Math.floor(
+    codeLimits.outputBytes / 2 / Math.max(held.length, 1)
+  );
+  return held.map((answer) => {
+    // Its action's name and what it said are an outside system's words.
+    const told = Object.fromEntries(
+      Object.entries(answer).map(([key, value]: [string, unknown]) => [
+        key,
+        typeof value === "string" ? unseenShown(value) : value,
+      ])
+    );
+    const said: unknown = Reflect.get(answer, "output");
+    if (said === undefined) {
+      return told;
+    }
+    // Redacted as what the run returned is: an outside system's answer.
+    const output = returnedValue(redact(JSON.stringify(said)));
+    return jsonBytes(output) <= share
+      ? { ...told, output }
+      : {
+          ...told,
+          output: cutForJson(
+            typeof output === "string" ? output : JSON.stringify(output),
+            share
+          ),
+          cut: true,
+        };
+  });
+};
+
+/**
+ * `whole` within `outputBytes` UTF-8 bytes, cut where it passes them,
+ * and saying so (`cut`): what it returned (a value cut becomes the start
+ * of its JSON text), within everything but its error's share, at most
+ * `diagnosticBytes`, so what it output never hides how it ended; then its
+ * error in what is left, its end kept: pi says why a script failed after
+ * what it output. Each part is measured as JSON writes it, so the result is always
+ * whole JSON.
+ */
+const cutResult = (whole: RunResult): RunResult => {
+  const { outputBytes, diagnosticBytes } = codeLimits;
+  const { returned, error } = whole;
+  // The result with each part that may be cut an empty string: what a
+  // part takes beyond that is its text's.
+  const frame = jsonBytes(
+    resultOf({
+      ...whole,
+      ...(returned === undefined ? {} : { returned: "" }),
+      ...(error === undefined ? {} : { error: "" }),
+      cut: true,
+    })
+  );
+  const errorShare =
+    error === undefined ? 0 : Math.min(jsonBytes(error) - 2, diagnosticBytes);
+  const left = outputBytes - frame - errorShare;
+  let returnedKept = returned;
+  if (returned !== undefined && jsonBytes(returned) - 2 > left) {
+    const start = cutForJson(
+      typeof returned === "string" ? returned : JSON.stringify(returned),
+      Math.max(left, 0) + 2
+    );
+    returnedKept = start === "" ? undefined : start;
+  }
+  const kept = resultOf({
+    ...whole,
+    returned: returnedKept,
+    ...(error === undefined ? {} : { error: "" }),
+    cut: true,
+  });
+  return error === undefined
+    ? kept
+    : {
+        ...kept,
+        error: endOfForJson(error, outputBytes - jsonBytes(kept) + 2),
+      };
+};
+
+/**
+ * A tool's text that read nothing from outside, such as a file's lines,
+ * as the model reads it: itself, redacted, cut past {@link codeLimits}'
+ * `outputBytes` UTF-8 bytes with {@link cutMarker}, so the agent quotes it
+ * exactly as it is, unescaped.
+ */
+export const describeText = (text: string): string => {
+  const shown = redact(text);
+  const { outputBytes } = codeLimits;
+  return utf8Bytes(shown) <= outputBytes
+    ? shown
+    : `${cutToBytes(shown, outputBytes - utf8Bytes(cutMarker))}${cutMarker}`;
+};
+
+/**
+ * A run's result as the model reads it: one JSON object, whatever its
+ * run read, so nothing in it can pass for anything but the value it is
+ * (JSON escapes every string: no text can end its place early). What
+ * tells the model how to take it is its instructions' (agent.ts), never
+ * the result's own. Of a run that read from outside systems, `readFrom`
+ * names them, from what the run's calls recorded, never from anything
+ * it read; then what it output and returned (`returned`: pi's text, or
+ * the value it is where it is one JSON value) or, for a run that didn't complete, how it ended and why
+ * (`status`, `error`), redacted. Every character in it nobody sees as
+ * text shows as an escape, but what text people read needs
+ * (unseen-shown.ts): the person sees the step as the model reads it.
+ * At most {@link codeLimits}' `outputBytes` UTF-8 bytes, cut by
+ * `cutResult` past them. A run a revocation closed hands on nothing of
+ * what it did.
+ */
+export const describeRun = (
+  run: RunEnd,
+  readFrom: readonly OutsideRead[] = [],
+  held: readonly object[] = []
+): string => {
+  const { status } = run;
+  if (status === "revoked") {
+    return JSON.stringify({
+      status,
+      error: agentErrors.create("agent.run_revoked").message,
+    });
+  }
+  const completed = status === "completed";
+  const whole = resultOf({
+    readFrom: outsideNames(readFrom),
+    ...(completed && run.result !== undefined
+      ? { returned: returnedValue(redact(run.result)) }
+      : {}),
+    ...(completed
+      ? {}
+      : {
+          status,
+          error: unseenShown(redact(run.error ?? "The run failed.")),
+        }),
+    held: heldWithin(held),
+    ...(run.cut === true ? { cut: true as const } : {}),
+  });
+  const text = JSON.stringify(whole);
+  return utf8Bytes(text) <= codeLimits.outputBytes
+    ? text
+    : JSON.stringify(cutResult(whole));
+};

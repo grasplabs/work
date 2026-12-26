@@ -39,12 +39,12 @@ import type {
 } from "./brain/index.ts";
 import { recordAccess } from "./brain/record-access.ts";
 import { audienceOf } from "./chat-audiences.ts";
-import type { OutsideRead } from "./code-mode.ts";
 import { sharedFor } from "./connection-audiences.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { connectionOfSource } from "./source-connections.ts";
 import { live, standing } from "./teammate-access.ts";
 import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
@@ -861,7 +861,7 @@ export const untrustedBrainTextForWeb = (source: string): boolean => {
  * Brain kept of it (`connectionOfSource`), a version recalled or a memory
  * handed over drawn from one; or a teammate's draft, which answers what
  * someone outside may have written. What a run's result names as read from
- * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
+ * outside (run-result.ts `describeRun`'s `readFrom`), from the run's own
  * record, never from anything it read: with no connection for a source
  * kept from one under a key that names none. A memory a read rests on
  * but didn't hand over (resting or standing) hands over nothing.
