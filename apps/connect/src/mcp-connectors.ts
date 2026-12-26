@@ -1301,7 +1301,7 @@ const reads = (toolClass: ToolClass): boolean =>
   toolClass === "read-others";
 
 /** The input properties a tool's schema names at its top. */
-const topProperties = (inputSchema: Json): string[] => [
+const topPropertyNames = (inputSchema: Json): string[] => [
   ...new Set(topNames(inputSchema)),
 ];
 
@@ -1370,7 +1370,7 @@ export const connectorAction = async <Choice>(
       name: action,
       readOnly: reads(toolClass),
       resourceField: undefined,
-      inputProperties: topProperties(listed.inputSchema),
+      inputProperties: topPropertyNames(listed.inputSchema),
       ...(isPaidConnectorTool(connection.server, action)
         ? { paid: true as const }
         : {}),
@@ -1566,7 +1566,7 @@ export const connectorActionShape = async (
     ...(isPaidConnectorTool(connection.server, action)
       ? { paid: true as const }
       : {}),
-    inputs: topProperties(listed.inputSchema),
+    inputs: topPropertyNames(listed.inputSchema),
     provider: connection.provider,
     ...(readOnly && readsMailByRules(listed.name, manifest?.title ?? "")
       ? { mail: true as const }

@@ -1,5 +1,4 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type { Role } from "@grasp-os/shared/roles";
 import { dataErrors } from "@grasp-os/shared/stores";
 import type { Commit, Committed } from "@grasp-os/shared/stores";
 import { runInDurableObject } from "cloudflare:test";
@@ -15,6 +14,7 @@ import { StoreHost } from "../src/store-host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
 import { seedResourceRun } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import {
   applied,
   manifestHash,
@@ -31,25 +31,6 @@ import { storedGrant } from "./stored-grants.ts";
 
 const dayMs = 24 * 60 * 60 * 1000;
 const schemaHash = await manifestHash(tablesManifest("notes"));
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    role,
-    teams: [],
-    staff: false,
-  };
-};
 
 const objectOf = (id: string) => env.DATA_STORES.getByName(id);
 

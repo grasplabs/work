@@ -14,7 +14,6 @@ import { readingSeconds } from "../onboarding/setup.ts";
 import { inLab, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
-import type { DotSign } from "./dot-signs.ts";
 import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
 import {
@@ -99,6 +98,16 @@ export interface LoopTrouble {
   again: boolean;
 }
 
+/** What he is doing or feels, as one of a few signs. */
+type DotSign =
+  | "question"
+  | "thinking"
+  | "pen"
+  | "aha"
+  | "smile"
+  | "heart"
+  | "check";
+
 /** What Stephen is doing, and what is on screen with it. */
 export interface LoopState {
   /** Nothing yet, saying his line, waiting for their answer, or thinking about it. */
@@ -113,7 +122,7 @@ export interface LoopState {
   said: Said | null;
   /** They are talking right now. */
   talking: boolean;
-  /** The sign beside him: what he is doing, or the little he feels. */
+  /** The sign for what he is doing, or the little he feels. */
   sign: DotSign | null;
   /** The conversation can't go on: why, for the bar at the top, never as his line. */
   trouble: LoopTrouble | null;
@@ -158,7 +167,7 @@ export interface Said {
   waiting: boolean;
 }
 
-/** How long the pen shows beside him once he wrote something down. */
+/** How long the pen stays his sign once he wrote something down. */
 const penMs = 1400;
 /** The shortest a line takes on screen, however short. */
 const leastMs = 700;
@@ -318,7 +327,7 @@ export const goOn = (): void => {
   retry();
 };
 
-/** A pen beside him for a moment: he wrote something down. */
+/** The pen is his sign for a moment: he wrote something down. */
 const wroteDown = (): void => {
   set({ sign: "pen" });
   window.setTimeout(() => {

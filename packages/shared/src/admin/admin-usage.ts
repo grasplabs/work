@@ -406,6 +406,10 @@ export interface UsePeriod {
   matrix: Record<Purpose, Record<Model, Use>>;
 }
 
+/** Whether a use took anything at all: tokens, minutes or money. */
+export const tookAny = (use: Use): boolean =>
+  use.tokensIn + use.tokensOut + use.spoken + use.heard + use.spend > 0;
+
 /** The use of one month; of every month when none is given. A month nothing was used in is all nothing. */
 export const usageIn = (usage: Usage, month: string | null): UsePeriod => {
   if (month === null) {

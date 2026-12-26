@@ -1242,7 +1242,7 @@ describe("a workflow's declaration", () => {
 });
 
 describe("symbolic references", () => {
-  test("resolve against the registration by path, and never survive into generated modules", () => {
+  test("stand in for the App's generated modules, and never survive into the real ones", () => {
     const modules = symbolicModules();
     expect(Object.keys(modules).toSorted()).toStrictEqual([
       ".grasp/dataModel.ts",
