@@ -223,7 +223,11 @@ describe("opening a spoken interview again before anything was pressed", () => {
     expect({
       continues: button("Continue") !== undefined,
       opened: conversationOpened(),
-    }).toStrictEqual({ continues: true, opened: false });
+      // Not asked their language again, they can still change it.
+      language:
+        document.querySelector('header [data-guide="language"] button') !==
+        null,
+    }).toStrictEqual({ continues: true, opened: false, language: true });
     await press("Continue");
     expect(conversationOpened()).toBeTruthy();
   });
