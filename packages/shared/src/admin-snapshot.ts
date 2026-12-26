@@ -21,7 +21,7 @@ import {
 import { roleSchema } from "./roles.ts";
 
 // What Grasp's admin works its pages out from for one client (core's
-// admin-snapshot.ts): the prototype's staff snapshot (`StaffSnapshot` in
+// staff/snapshot.ts): the prototype's staff snapshot (`StaffSnapshot` in
 // ./admin/org-record.ts), from what core holds. For Grasp's staff only:
 // the admin asks, signed with the key both derive from the client's
 // admin call secret for this purpose alone, as it asks for the onboarding
@@ -369,7 +369,7 @@ const soulDraftsSchema = z.object({
 
 /**
  * How the company's Souls fare, all of them together (core's
- * src/teammate-signals.ts): counts only, never which Soul, whose it is or
+ * src/teammates/signals.ts): counts only, never which Soul, whose it is or
  * what a draft was about, for Grasp's admin to show on the client's Setup
  * (apps/admin/src/clients/soul-signals.ts).
  */

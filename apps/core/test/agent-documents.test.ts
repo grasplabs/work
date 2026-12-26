@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { dropOwnAgentsOf } from "../src/agents/agent-builder.ts";
-import { dropAgentWakesFor } from "../src/agents/agent-wakes.ts";
 import { firstAgentId } from "../src/agents/agents.ts";
+import { dropOwnAgentsOf } from "../src/agents/builder.ts";
+import { dropAgentWakesFor } from "../src/agents/wakes.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent } from "./instruction-saves.ts";

@@ -2,8 +2,8 @@ import { domainToASCII, domainToUnicode } from "node:url";
 
 // What the receiving server found of a message's SPF, DKIM and DMARC: what
 // a reply to a run's mail carries for the workflow to check who sent it
-// (`emailReplyData`, builtins/release-contracts.ts). Core refuses no mail on it; it
-// only reports what Email Routing found, and never guesses a verdict.
+// (`emailReplyData`, builtins/release-contracts.ts). Core refuses no mail on
+// it; it only reports what Email Routing found, and never guesses a verdict.
 //
 // Trust rule. Anyone can write results headers into a message they send,
 // so only Email Routing's own are read: the ARC-Authentication-Results

@@ -19,7 +19,7 @@ import { callServerFn } from "./pages.ts";
 // asked for (or isn't deployed), and a company that keeps Grasp's staff
 // out. Each client's core is the fake's: it checks the signature with
 // that client's own key for commands, as core does (core's
-// src/admin-command.ts, whose own tests try the signature's attacks and
+// src/staff/command.ts, whose own tests try the signature's attacks and
 // deliver the same command twice).
 
 const token = "test-deployer-token-admin-commands-7c2d9a";
@@ -128,7 +128,7 @@ describe("commands from an organization's pages", () => {
     const paused = await give(asked.clientId, pause, staff.email, pauseId);
     // Given again a minute after an answer that didn't come: the same id,
     // issued as of when it was first given, so core applies it once (core's
-    // src/admin-command.ts).
+    // src/staff/command.ts).
     const again = await give(
       asked.clientId,
       pause,

@@ -348,17 +348,29 @@ export const insertStep = (
   };
 };
 
-/** The contract of the workflow's own model, which every release ships (core's builtins/release-contracts.ts). */
+/**
+ * The contract of the workflow's own model, which every release ships (core's
+ * builtins/release-contracts.ts).
+ */
 export const modelContract = "grasp/model-step";
 
-/** The contract of a person's approval, which every release ships (core's builtins/release-contracts.ts). */
+/**
+ * The contract of a person's approval, which every release ships (core's
+ * builtins/release-contracts.ts).
+ */
 export const approvalContract = "grasp/approval";
 
-/** The contract of replies to a run's own mail, which every release ships, and the event it sends (core's builtins/release-contracts.ts). */
+/**
+ * The contract of replies to a run's own mail, which every release ships, and
+ * the event it sends (core's builtins/release-contracts.ts).
+ */
 export const emailReplyContract = "grasp/email-reply";
 export const emailReplyType = "grasp.email.reply";
 
-/** The contract of a run's own files, which every release ships (core's builtins/release-contracts.ts). */
+/**
+ * The contract of a run's own files, which every release ships (core's
+ * builtins/release-contracts.ts).
+ */
 export const filesContract = "grasp/files";
 
 /** The aliases `insertAction` gives the approval, the replies and the files it declares, numbered where taken. */

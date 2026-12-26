@@ -18,14 +18,14 @@ import {
   agentWakes,
 } from "../db/core/schema.ts";
 import { audienceOf, off } from "../tool-classes.ts";
-import { agentAudienceOf } from "./agent-reach.ts";
-import { wakeOf } from "./agent-wakes.ts";
 import {
   agentOfRow,
   changeableAgent,
   firstAgentId,
   readAgent,
 } from "./agents.ts";
+import { agentAudienceOf } from "./reach.ts";
+import { wakeOf } from "./wakes.ts";
 
 /** Every agent of the company, the first one first, then by name: never a person's own. */
 const listAgents = async (env: Env): Promise<Agent[]> => {
@@ -60,7 +60,7 @@ export const listOwnAgents = async (
 /**
  * Whom an agent reaches and for whom it has each class, from its rows. A
  * class or a reach without a row reads as the layer above it, as the
- * gates read it (agent-reach.ts); one that can't be read, as nobody.
+ * gates read it (reach.ts); one that can't be read, as nobody.
  */
 const settingsOf = (
   whole: typeof agentReach.$inferSelect | undefined,

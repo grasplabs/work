@@ -191,7 +191,10 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
     });
   }
 
-  /** The shares that wait for an admin, for the waiting feed (decisions/waiting-rpc.ts). */
+  /**
+   * The shares that wait for an admin, for the waiting feed
+   * (decisions/waiting-rpc.ts).
+   */
   async waiting(): Promise<SkillShare[]> {
     return await withPerson(
       this.#check,

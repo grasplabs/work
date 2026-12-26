@@ -723,8 +723,8 @@ const readKind = async (
 };
 
 /**
- * The clock's daily read of the organization's directories (clock/clock.ts): run
- * every quarter hour, it reads each once a day. A read that failed before
+ * The clock's daily read of the organization's directories (clock/clock.ts):
+ * run every quarter hour, it reads each once a day. A read that failed before
  * its batch was applied left the last applied one as it was, so the next
  * quarter hour reads again; once applied, nothing of it is owed later.
  * Every directory is read, whatever failed for another; the first failure

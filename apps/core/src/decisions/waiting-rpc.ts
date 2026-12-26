@@ -559,7 +559,11 @@ const syncIssuesOf = async (
   );
 };
 
-/** Whether a reply on `entry`, of `mailbox`, can go out from Home (home/send.ts), where the company lets Grasp write to others or not (`allowed`). */
+/**
+ * Whether a reply on `entry`, of `mailbox`, can go out from Home
+ * (home/send.ts), where the company lets Grasp write to others or not
+ * (`allowed`).
+ */
 const sendingOf = (
   entry: HomeBriefEntry,
   mailbox: ListedConnection | undefined,
@@ -580,7 +584,10 @@ const sendingOf = (
 // profiles have no reviewer, so admins receive no information about work.
 const handovers = async (
   { env, person, forMe }: Reader,
-  /** Which of their drafts its new owner may be shown (teammates/lists.ts `draftsShown`). */
+  /**
+   * Which of their drafts its new owner may be shown (teammates/lists.ts
+   * `draftsShown`).
+   */
   shown: SQL
 ): Promise<TeammateHandoverItem[]> => {
   const { eligible, erasing, face, handedTo } =

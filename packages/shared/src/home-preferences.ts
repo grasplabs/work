@@ -188,7 +188,10 @@ export interface HomePreferencesView {
 
 /** The bounds of a brief. */
 export const homeBriefLimits = {
-  /** Most entries: twelve for meetings, the rest for mail (core's home/brief.ts). */
+  /**
+   * Most entries: twelve for meetings, the rest for mail (core's
+   * home/brief.ts).
+   */
   maxEntries: 60,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
@@ -381,7 +384,10 @@ export const replyBriefEntrySchema = z.strictObject({
 });
 export type ReplyBriefEntry = z.output<typeof replyBriefEntrySchema>;
 
-/** The working days after which a mail nobody answered has waited too long: as many as core gives those the person wrote to (home/follow-ups.ts). */
+/**
+ * The working days after which a mail nobody answered has waited too long: as
+ * many as core gives those the person wrote to (home/follow-ups.ts).
+ */
 const replyAnsweredWithin = 3;
 
 /**

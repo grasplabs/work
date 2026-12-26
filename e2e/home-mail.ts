@@ -114,7 +114,11 @@ const inWorkspace = async (
   await executeInObject("Workspace", `person:${person.userId}`, queries);
 };
 
-/** A reply ready to `recipients`, as the draft `revision`, kept as core does: with what it rests on (home/brief-cache.ts `keptPreparedSchema`), here nothing. */
+/**
+ * A reply ready to `recipients`, as the draft `revision`, kept as core does:
+ * with what it rests on (home/brief-cache.ts `keptPreparedSchema`), here
+ * nothing.
+ */
 const reply = (
   revision: string,
   recipients: HomeRecipients

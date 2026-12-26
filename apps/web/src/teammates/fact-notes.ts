@@ -10,7 +10,10 @@ import { firstFew } from "../home/home-mail-words.ts";
 
 type Note = Card["notes"][number];
 
-/** `text` as core reads it to find what to check (teammates/draft-facts.ts `seen`): "1.200 €" has another space in it as a rule. */
+/**
+ * `text` as core reads it to find what to check (teammates/draft-facts.ts
+ * `seen`): "1.200 €" has another space in it as a rule.
+ */
 const seen = (text: string) => stripIgnorables(text, "plain").normalize("NFKC");
 
 /** A figure, cents and all where a currency stands beside it: "€85" isn't in "€85.50". */

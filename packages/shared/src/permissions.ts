@@ -287,7 +287,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CF_VERSION_METADATA",
   // The client this deployment is (core's src/provision-probe.ts).
   "CLIENT_ID",
-  // The client's clock (core's src/clock.ts).
+  // The client's clock (core's src/clock/clock.ts).
   "CLOCK",
   // The route into the company network (connect's src/company-network.ts).
   "COMPANY_NETWORK",

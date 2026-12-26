@@ -26,9 +26,9 @@ import { z } from "zod";
 import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
 
-// Commands from Grasp's admin as the admin delivers them (src/staff/command.ts):
-// an envelope signed with this company's key for commands, posted through
-// the router, as the staff member Access let in.
+// Commands from Grasp's admin as the admin delivers them
+// (src/staff/command.ts): an envelope signed with this company's key for
+// commands, posted through the router, as the staff member Access let in.
 
 /** The staff member the tests' commands come from. */
 export const commandStaff = "grace.hopper@grasp.test";

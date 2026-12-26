@@ -113,8 +113,8 @@ export type {
  *   release;
  * - one that fails otherwise (the Brain out of reach) is logged by its
  *   place, and the install answers incomplete, so the next one compares
- *   it again (builtins/builtins.ts stores the release's fingerprint only once the
- *   install is complete).
+ *   it again (builtins/builtins.ts stores the release's fingerprint only once
+ *   the install is complete).
  *
  * Audited once, as the system: which release (its version, when the
  * Worker knows it), how many it shipped, wrote, found invalid and failed
@@ -400,7 +400,10 @@ export const chatSkillsFor = async (
 export interface HomeSkillCard {
   card: SkillCard;
   home: HomeSkillMeta;
-  /** The person's own Soul it stands for (home/skills-resolve.ts); none for a skill. */
+  /**
+   * The person's own Soul it stands for (home/skills-resolve.ts); none for a
+   * skill.
+   */
   soul?: HomeSoul;
 }
 

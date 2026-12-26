@@ -175,8 +175,8 @@ export interface InstructionFileVersion {
  * export, refused with `brain.restoring`, to be made again later.
  * `change` is as `addSource`'s.
  *
- * For skills/instruction-files.ts only, which checks who may write `file` first:
- * nothing here does.
+ * For skills/instruction-files.ts only, which checks who may write `file`
+ * first: nothing here does.
  */
 export const addInstructionFile = async (
   env: BrainEnv,

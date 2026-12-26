@@ -38,7 +38,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.not_found": "This isn’t here any more. Go back to Souls.",
   "teammate.forbidden": "You can’t do that with this Soul.",
   "teammate.conflict": "This changed in the meantime. Load the page again.",
-  // Who can wake it is in the details (core's teammates/access.ts `refusePaused`).
+  // Who can wake it is in the details (core's teammates/access.ts
+  // `refusePaused`).
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
@@ -270,8 +271,9 @@ export const teammateInputs = {
     key: z.uuidv4(),
     /**
      * Its playbook holds only what the person answered: core writes a whole
-     * one from it (core's teammates/playbook.ts), and where they `typed` what it
-     * does, rather than `picked` one of the kinds of work, also its role and kind.
+     * one from it (core's teammates/playbook.ts), and where they `typed` what
+     * it does, rather than `picked` one of the kinds of work, also its role and
+     * kind.
      */
     fromAnswers: z.enum(["picked", "typed"]).optional(),
     /**

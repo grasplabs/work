@@ -197,9 +197,9 @@ const keptRead = (
 };
 
 /**
- * The clock's read of the Entra groups reader lists name (clock/clock.ts), every
- * quarter hour: each named group of the deployment's tenant that the daily
- * read hasn't read for a team, whose last whole read is half a day old or
+ * The clock's read of the Entra groups reader lists name (clock/clock.ts),
+ * every quarter hour: each named group of the deployment's tenant that the
+ * daily read hasn't read for a team, whose last whole read is half a day old or
  * that was never read whole, the longest untried first, one at a time,
  * each kept in its own batch.
  */

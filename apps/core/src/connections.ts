@@ -83,11 +83,8 @@ import {
   listAgentDetails,
   listOwnAgents,
   readAgentDetails,
-} from "./agents/agent-builder.ts";
-import {
-  listAgentDocuments,
-  removeAgentDocument,
-} from "./agents/agent-documents.ts";
+} from "./agents/builder.ts";
+import { listAgentDocuments, removeAgentDocument } from "./agents/documents.ts";
 import {
   auditedBatch,
   keepAuditEvent,

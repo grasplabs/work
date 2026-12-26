@@ -21,7 +21,7 @@ import { callServerFn } from "./pages.ts";
 // for (or isn't deployed), a file too large, and a company that keeps
 // Grasp's staff out. Each client's core is the fake's: it checks the
 // signature with that client's own key for the kickoff's purpose, as
-// core does (core's src/admin-kickoff.ts, whose own tests try the
+// core does (core's src/staff/kickoff.ts, whose own tests try the
 // signature's attacks).
 
 const token = "test-deployer-token-admin-kickoff-5a1e3c";

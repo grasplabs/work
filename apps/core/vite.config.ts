@@ -276,7 +276,8 @@ export const coreProject = (
     // The built-ins the global setup embeds, the tests' own included, in a
     // module of their own: core's build ships dist/blueprints.js. The
     // version of the compiler it builds into the tests' assets likewise,
-    // and the tests' own shipped skills (core ships src/builtins/release-skills.ts).
+    // and the tests' own shipped skills (core ships
+    // src/builtins/release-skills.ts).
     resolve: {
       alias: [
         { find: /^#blueprints$/u, replacement: testBlueprintsModule },
@@ -452,7 +453,7 @@ export const coreProject = (
                 LOGO_DEV_SECRET_KEY: logoDevTestKey,
               },
               d1Databases: { DB: "grasp-os-connect" },
-              // Its clock (connect's src/clock/clock.ts), each sync source's index
+              // Its clock (connect's src/clock.ts), each sync source's index
               // (connect's src/sync-index.ts), and the writes of each run of
               // a connector that can write (connect's src/call-writes.ts).
               durableObjects: {

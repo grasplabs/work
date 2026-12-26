@@ -197,7 +197,10 @@ const textOf = ({ records }: Found): string =>
 export const sameFound = (one: Found, other: Found): boolean =>
   textOf(one) === textOf(other);
 
-/** What a lookup found, hashed: all that is kept of it where only `sameFound` is asked later (home/knowledge.ts). */
+/**
+ * What a lookup found, hashed: all that is kept of it where only `sameFound` is
+ * asked later (home/knowledge.ts).
+ */
 export const saidIn = async (found: Found): Promise<string> =>
   await sha256Hex(textOf(found));
 

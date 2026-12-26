@@ -10,8 +10,8 @@
  * One registry, `brainSurfaces` at the end of this file, names each way
  * in: a module (or the store's class) and its probes, one per member:
  * `coreProbes` one per export of core's `brain/index.ts`,
- * `instructionProbes` one per export of core's `skills/instruction-files.ts` (the
- * rules over the instruction files brain/index.ts names), `recallProbes`
+ * `instructionProbes` one per export of core's `skills/instruction-files.ts`
+ * (the rules over the instruction files brain/index.ts names), `recallProbes`
  * one per export of core's `brain/code-recall.ts` (code's recall), `storeProbes` one
  * per public method of the Brain's store (its contract, and anything else
  * a holder of its namespace could call), `sourcesProbes` one per method of

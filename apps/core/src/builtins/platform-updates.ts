@@ -13,14 +13,14 @@ import { platformVersions } from "../db/core/schema.ts";
 // saying who changed what. A version runs only in isolates that start
 // with it, so an isolate, the first time it sees a version
 // (`recordPlatformUpdateOnce`: at a request past the frontend's files,
-// isolate-start.ts, or its clock's alarm, clock/clock.ts), inserts it (the `CF_VERSION_METADATA` binding) into
-// `platform_versions`, one row per version ever recorded, and stores
-// `platform.updated` in the same batch only if that insert added the row.
-// So each version is recorded at most once, however many isolates see it
-// at the same time, and however often isolates of two versions alternate
-// during a gradual rollout. Every change the admin makes is a new version,
-// a rollback included (it promotes the release before), so nothing else
-// records one. The event waits in core's outbox for the next drain.
+// isolate-start.ts, or its clock's alarm, clock/clock.ts), inserts it (the
+// `CF_VERSION_METADATA` binding) into `platform_versions`, one row per version
+// ever recorded, and stores `platform.updated` in the same batch only if that
+// insert added the row. So each version is recorded at most once, however many
+// isolates see it at the same time, and however often isolates of two versions
+// alternate during a gradual rollout. Every change the admin makes is a new
+// version, a rollback included (it promotes the release before), so nothing
+// else records one. The event waits in core's outbox for the next drain.
 //
 // A version made outside the admin (a `wrangler deploy`, which keeps the
 // vars) carries the previous version's `PLATFORM_CHANGE`; the event names

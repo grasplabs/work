@@ -1,12 +1,12 @@
 import type { StandingDrawing } from "./store.ts";
 
 /**
- * What Grasp proposes for a team's routine (GRA-1750, opportunities/opportunities.ts),
- * as the onboarding asks it: each drawing that stands with no proposal
- * kept is owed one, and the store's alarm asks it as work of its own, one
- * at a time, claimed before it is asked and tried again after a minute,
- * five and thirty, as its drawings are (`proposeNext`). Never in a
- * page's request. Given by core's Worker (onboarding/object.ts), as the
+ * What Grasp proposes for a team's routine (GRA-1750,
+ * opportunities/opportunities.ts), as the onboarding asks it: each drawing that
+ * stands with no proposal kept is owed one, and the store's alarm asks it as
+ * work of its own, one at a time, claimed before it is asked and tried again
+ * after a minute, five and thirty, as its drawings are (`proposeNext`). Never
+ * in a page's request. Given by core's Worker (onboarding/object.ts), as the
  * store can't import core's opportunities.
  */
 export interface Proposer {

@@ -19,7 +19,7 @@ import { callServerFn } from "./pages.ts";
 // The opportunity deck, as staff ask an organization's core for it
 // (src/clients/opportunity-deck.ts). Each client's core is the fake's: it
 // checks the signature with that client's own key for the deck's purpose,
-// as core does (core's src/admin-deck.ts, whose own tests try the
+// as core does (core's src/staff/deck.ts, whose own tests try the
 // signature's attacks). How the file is drawn is tested in
 // test/deck-html.test.ts.
 

@@ -162,9 +162,9 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: eachOwed(async (env) => await runSync(env)),
   },
   // Debounced background Home brief refreshes queued by `brain.sync`
-  // (src/home/auto-refresh.ts): runs on its own clock lease so model calls never hold
-  // back sync, and mail arriving during a person's 5-minute cooldown stays
-  // queued until the window elapses.
+  // (src/home/auto-refresh.ts): runs on its own clock lease so model calls
+  // never hold back sync, and mail arriving during a person's 5-minute cooldown
+  // stays queued until the window elapses.
   {
     name: "home.auto_refresh",
     period: "minute",
@@ -213,7 +213,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
       });
     },
   },
-  // Connect's own clock armed, if nothing has (connect's src/clock/clock.ts).
+  // Connect's own clock armed, if nothing has (connect's src/clock.ts).
   {
     name: "connect.clock",
     period: "minute",

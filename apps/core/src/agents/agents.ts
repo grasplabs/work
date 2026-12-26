@@ -16,7 +16,7 @@ import { inList } from "../db/d1.ts";
 // documents. Chat uses the platform identity independently of any row here.
 // All of it but the first agent's name, which permissions-open.ts shows, goes
 // in the release after the last deployment has deleted those documents:
-// agent-builder.ts, agent-documents.ts, agent-reach.ts, agent-wakes.ts, the
+// builder.ts, documents.ts, reach.ts, wakes.ts, the
 // methods of connections.ts that read them, their tables (`agents`,
 // `agent_apps`, `agent_documents`, `agent_reach`, `agent_tool_classes`,
 // `agent_wakes`), the settings of previous agents and what is kept of chats

@@ -162,7 +162,10 @@ const refOf = (userId: string, chatId: ChatId): ChatRef => ({
  */
 const heldDecisionsMax = 8;
 
-/** Refuses `person` a Soul of their own, as `teammates.create` does (teammates/rpc.ts). */
+/**
+ * Refuses `person` a Soul of their own, as `teammates.create` does
+ * (teammates/rpc.ts).
+ */
 const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
   const { canCreate } = await rightsOf(env, person.userId);
   if (person.staff || person.guest || !canCreate) {

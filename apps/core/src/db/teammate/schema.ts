@@ -181,7 +181,10 @@ export const playbookVersions = sqliteTable(
     check("playbook_versions_valid_0", sql`version>0`),
   ]
 );
-/** What whoever checks its replies had the Soul keep about one person (teammates/teammate.ts `tell`). */
+/**
+ * What whoever checks its replies had the Soul keep about one person
+ * (teammates/teammate.ts `tell`).
+ */
 export const facts = sqliteTable(
   "facts",
   {

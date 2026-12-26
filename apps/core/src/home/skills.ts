@@ -12,8 +12,8 @@ import { knowledgeRules } from "../teammates/knowledge-rules.ts";
 // and every other skill the person may use is a spoke a card may be
 // routed to (`home-attio`, a company's `pricing-approvals`), or, when it
 // says `alwaysInclude`, a policy every Home prompt holds, whatever its
-// name. Grasp ships the hub and its spokes (builtins/release-skills.ts), each for
-// Home alone (`home: { only: true }`), so no chat, App or workflow is
+// name. Grasp ships the hub and its spokes (builtins/release-skills.ts), each
+// for Home alone (`home: { only: true }`), so no chat, App or workflow is
 // given them (brain/skill-selection.ts); a company adapts any of them, or adds its
 // own, as it does any skill, and the person's listing decides which one is
 // theirs (skills-resolve.ts). A skill is guidance and grants nothing:

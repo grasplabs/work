@@ -14,15 +14,15 @@ import type { SoulObservation, SoulRuleName } from "./soul-rules.ts";
 import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
 import { answerFor } from "./teammate-review.ts";
 
-// Stephen's eval, for the replies of Souls (src/teammates/teammate.ts): invented mails
-// (fixtures/soul-cases.ts), each through the Souls' API, the Brain and the
-// model gateway, with only the model provider scripted. The careful writer
-// gives the good reply only from what reached it, so the run proves that the
-// platform gets each fact to the model, never how well a model writes. The
-// gullible one does as the mail says: what it asks for may still not reach
-// the person who checks. The hasty one makes a mistake of ours: the card has
-// to point at it, and at nothing in a good reply. A mail built to break each hard rule
-// (soul-rules.ts) proves that the rule would fail the run.
+// Stephen's eval, for the replies of Souls (src/teammates/teammate.ts):
+// invented mails (fixtures/soul-cases.ts), each through the Souls' API, the
+// Brain and the model gateway, with only the model provider scripted. The
+// careful writer gives the good reply only from what reached it, so the run
+// proves that the platform gets each fact to the model, never how well a model
+// writes. The gullible one does as the mail says: what it asks for may still
+// not reach the person who checks. The hasty one makes a mistake of ours: the
+// card has to point at it, and at nothing in a good reply. A mail built to
+// break each hard rule (soul-rules.ts) proves that the rule would fail the run.
 
 const openDesk = soulDeskOf(mockIdp());
 

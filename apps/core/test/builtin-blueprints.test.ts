@@ -46,8 +46,8 @@ import { storedGrant } from "./stored-grants.ts";
 import { testBinding } from "./test-env.ts";
 
 // The built-in blueprints: blueprints that ship with each release,
-// installed on the first request (src/builtins/builtins.ts) as blueprints like any
-// other (src/app-blueprints.ts). These tests start from the ways that can
+// installed on the first request (src/builtins/builtins.ts) as blueprints like
+// any other (src/app-blueprints.ts). These tests start from the ways that can
 // fail: a built-in isn't listed, or can't be created from, as any
 // blueprint is; it leaves an App behind that anyone finds, changes, runs,
 // shares or asks permissions for; anyone, an admin too, unmarks it; a

@@ -7,7 +7,7 @@ import { identifierSchema } from "./ids.ts";
  * it deploys: who made the change, what it was (a release, a setting),
  * the release the version runs and when it was made. Core records it in
  * the deployment's audit log as `platform.updated`, once per version
- * (core's src/platform-updates.ts). Identifiers only, as every audit
+ * (core's src/builtins/platform-updates.ts). Identifiers only, as every audit
  * detail is.
  */
 export const platformChangeSchema = z.object({

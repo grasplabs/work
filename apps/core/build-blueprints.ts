@@ -1,8 +1,8 @@
 /**
  * Embeds the built-in blueprints into dist/blueprints.js, which core
  * imports as `#blueprints` (src/builtins/blueprints.d.ts) and installs once per
- * release (src/builtins/builtins.ts), with no network access. Core's build runs it.
- * Core's tests embed their fixtures too, into a module of their own
+ * release (src/builtins/builtins.ts), with no network access. Core's build runs
+ * it. Core's tests embed their fixtures too, into a module of their own
  * (`testBlueprintsModule`, which vite.config.ts makes `#blueprints` for
  * them), so a deploy after a test run can't ship a test's built-in.
  *

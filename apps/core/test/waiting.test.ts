@@ -41,8 +41,8 @@ import {
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// What waits on a person, in one feed (decisions/waiting-rpc.ts). Its threat model
-// comes first: an item reaches someone it doesn't wait on (another
+// What waits on a person, in one feed (decisions/waiting-rpc.ts). Its threat
+// model comes first: an item reaches someone it doesn't wait on (another
 // person's held write, a permission request for someone who can't grant
 // it); a verdict given through the feed reaches past the checks of its
 // kind's own call, or skips its record; reading the feed changes what it

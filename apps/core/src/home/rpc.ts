@@ -249,7 +249,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         });
       } catch (error) {
         // The socket ran out of subrequests: the platform's own error, for
-        // rpc.ts to close the socket on, as nothing more runs on it.
+        // src/rpc.ts to close the socket on, as nothing more runs on it.
         if (isExpectedError(error) || outOfSubrequests(error)) {
           throw error;
         }

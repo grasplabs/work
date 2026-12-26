@@ -47,8 +47,9 @@ import type {
 // - an AI step of a workflow: none, so a run does the same whoever's
 //   files changed.
 //
-// Never an agent's file (agents/agents.ts): chats run as the platform's assistant,
-// historical instruction files remain readable only by their authorized owners.
+// Never an agent's file (agents/agents.ts): chats run as the platform's
+// assistant, historical instruction files remain readable only by their
+// authorized owners.
 //
 // `personal` is the turn's one gate for a person's own content, as their
 // own recall and their own skills take it (workspace.ts, `answersAlone`):

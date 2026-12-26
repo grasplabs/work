@@ -1614,9 +1614,7 @@ export const sdkReleaseManifests = sqliteTable(
      * its server modules and its pages alike: what it loads only while
      * every one is in force, and what keeps a replaced approval in force
      * (packages/approvals.ts). Null for a release sealed before it was
-     * recorded, which bundles none: it loads whatever is revoked, and is
-     * taken as keeping every graph of its App, so none is withdrawn under
-     * it.
+     * recorded, which bundles none.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -3018,12 +3016,12 @@ export const brainSyncDisconnects = sqliteTable(
 
 /**
  * The company's agents an admin once made or changed, records only now
- * (agents/agents.ts): one row per agent, by the ID its permissions, audit events
- * and instruction file name.
+ * (agents/agents.ts): one row per agent, by the ID its permissions, audit
+ * events and instruction file name.
  * `face` is its look, `orb-<palette>`; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
- * skills/instruction-files.ts); `modelRole` the role it asks the gateway for, or
- * null for the model a chat would use anyway; `state` whether it answers.
+ * skills/instruction-files.ts); `modelRole` the role it asks the gateway for,
+ * or null for the model a chat would use anyway; `state` whether it answers.
  * No row for the first agent, the organization's: as Grasp ships it.
  */
 export const agents = sqliteTable(
@@ -3078,7 +3076,7 @@ export const agents = sqliteTable(
 
 /**
  * Whether one of the company's agents answers at all, and for whom
- * (agents/agent-reach.ts): one row per agent an admin set it for, by the agent's
+ * (agents/reach.ts): one row per agent an admin set it for, by the agent's
  * ID. `who` is `nobody`, `everyone`, `teams` (the team IDs in `teams`),
  * or `maker`: the person the agent's `made_by` names, alone. The
  * organization's own agent keeps `stephen_reach`. No row: on, for
@@ -3094,7 +3092,7 @@ export const agentReach = sqliteTable("agent_reach", {
 });
 
 /**
- * An agent's wake-ups (agents/agent-wakes.ts): when it takes a turn nobody asked
+ * An agent's wake-ups (agents/wakes.ts): when it takes a turn nobody asked
  * for, at the times `cron` names in `time_zone`, for the person
  * `person_id`, with the opening line an admin wrote as its question. Such
  * a turn only read; nothing fires them now. `next_at` is the next time
@@ -3133,7 +3131,7 @@ export const agentWakes = sqliteTable(
 
 /**
  * The documents an admin gave an agent to answer from
- * (agents/agent-documents.ts): the text core read from each file, never the file
+ * (agents/documents.ts): the text core read from each file, never the file
  * itself, which nothing keeps. The agent reads the text in any chat it
  * answers, as its code read it. Gone with the agent.
  */
@@ -3180,7 +3178,7 @@ export const agentApps = sqliteTable(
 
 /**
  * How an agent narrows a class of tools the company turned on
- * (agents/agent-reach.ts): one row per agent and class an admin changed.
+ * (agents/reach.ts): one row per agent and class an admin changed.
  * `asClass`: as the company has the class. It only narrows: the class
  * gate checks the company's setting and the app's first. No row: as the
  * class is.
@@ -3354,9 +3352,9 @@ export const skillDeletions = sqliteTable(
 );
 
 /**
- * Every version of core an isolate has seen running (src/builtins/platform-updates.ts),
- * each recorded once: the insert of a version not here is audited as
- * `platform.updated` in the same batch.
+ * Every version of core an isolate has seen running
+ * (src/builtins/platform-updates.ts), each recorded once: the insert of a
+ * version not here is audited as `platform.updated` in the same batch.
  */
 export const platformVersions = sqliteTable("platform_versions", {
   versionId: text("version_id").primaryKey(),
@@ -3468,8 +3466,8 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (decisions/waiting-rpc.ts): an item
- * of their feed, by its ID there, snoozed, dismissed or answered. Only
+ * What a person set aside of what waits on them (decisions/waiting-rpc.ts): an
+ * item of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it
  * is deleted. A fresh announcement of dropped events starts open.
@@ -3505,12 +3503,12 @@ export const homeItemState = sqliteTable(
 /**
  * People whose personal mail or calendar received new/changed items during
  * `brain.sync` and are queued for a debounced background Home brief refresh
- * by the dedicated `home.auto_refresh` clock task (`home/auto-refresh.ts`). Holds
- * only the user's ID, when their next refresh may run (`due_at`, preserving
- * FIFO order unless put off for a cooldown, a run under way or a failure),
- * and when their latest sync mark landed (`marked_at`, so mail arriving
- * mid-refresh is never deleted on completion). Deleted once refreshed, or
- * when the person can't have a refresh, is removed or is erased.
+ * by the dedicated `home.auto_refresh` clock task (`home/auto-refresh.ts`).
+ * Holds only the user's ID, when their next refresh may run (`due_at`,
+ * preserving FIFO order unless put off for a cooldown, a run under way or a
+ * failure), and when their latest sync mark landed (`marked_at`, so mail
+ * arriving mid-refresh is never deleted on completion). Deleted once refreshed,
+ * or when the person can't have a refresh, is removed or is erased.
  */
 export const homeBriefDue = sqliteTable(
   "home_brief_due",
@@ -5746,9 +5744,9 @@ export const sourceReaderGroups = sqliteTable("source_reader_groups", {
 });
 
 /**
- * What Grasp proposes for a team's routine (opportunities/opportunities.ts, GRA-1750),
- * at the evidence it rests on: the model's answer, held to what it was
- * given, kept so it is asked once per evidence. Only while that evidence
+ * What Grasp proposes for a team's routine (opportunities/opportunities.ts,
+ * GRA-1750), at the evidence it rests on: the model's answer, held to what it
+ * was given, kept so it is asked once per evidence. Only while that evidence
  * stands: an opportunity list forgets the rest. No person's data: a form,
  * an App's id, systems from the catalog and step numbers.
  */
@@ -5759,7 +5757,9 @@ export const opportunityProposals = sqliteTable(
     routine: text().notNull(),
     /** The drawing it rests on, by its id in the Brain. */
     evidence: text().notNull(),
-    /** The proposal, as JSON (opportunities/opportunities.ts `proposalSchema`). */
+    /**
+     * The proposal, as JSON (opportunities/opportunities.ts `proposalSchema`).
+     */
     proposal: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
@@ -5767,9 +5767,9 @@ export const opportunityProposals = sqliteTable(
 );
 
 /**
- * Opportunities an admin dismissed (opportunities/opportunities.ts, GRA-1750), each at
- * the evidence it was shown with: hidden until that changes. Who dismissed
- * it is in the audit log, not here.
+ * Opportunities an admin dismissed (opportunities/opportunities.ts, GRA-1750),
+ * each at the evidence it was shown with: hidden until that changes. Who
+ * dismissed it is in the audit log, not here.
  */
 export const opportunityDismissals = sqliteTable(
   "opportunity_dismissals",

@@ -45,7 +45,10 @@ export const homeSpendLimits = {
   ahead: 200_000,
   /** 25 cents: nothing runs in the background any more. */
   background: 250_000,
-  /** 50 cents, kept apart (`soulsShareOf`): the person's own Souls write no reply any more that nobody asked for (soul.ts). */
+  /**
+   * 50 cents, kept apart (`soulsShareOf`): the person's own Souls write no
+   * reply any more that nobody asked for (soul.ts).
+   */
   souls: 500_000,
 } as const;
 

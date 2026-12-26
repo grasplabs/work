@@ -39,7 +39,8 @@ export const setAsideAmong = async (
         const at = cameLast.get(itemId);
         return (
           at !== undefined &&
-          // A date still to come says nothing of when it came (decisions/waiting-rpc.ts).
+          // A date still to come says nothing of when it came
+          // (decisions/waiting-rpc.ts).
           (status === "snoozed"
             ? snoozeUntil !== null && snoozeUntil > now
             : at <= updatedAt.getTime() || at > now.getTime())

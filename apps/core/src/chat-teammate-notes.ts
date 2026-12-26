@@ -168,7 +168,8 @@ export const proposeNoteTool = (
         output: [
           {
             type: "text" as const,
-            // Words taken away, or back again, can put what waits out of date (teammates/teammate.ts `tell`).
+            // Words taken away, or back again, can put what waits out of date
+            // (teammates/teammate.ts `tell`).
             text: `Shown on a card. Nothing changes before they press there, so never say it is done.${data.says === null ? "" : " Replies that wait for a check stay as they are, also after their yes, unless your playbook said this before: look for those that go against it, and name them by subject and reader, to be written again."}`,
           },
         ],

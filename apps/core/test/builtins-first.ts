@@ -1,8 +1,8 @@
 /**
  * The release's built-ins, installed once per runtime before any test runs
  * (start-each-file.ts). Core installs them in the background on the first
- * request an isolate serves (src/builtins/builtins.ts), and files share one isolate
- * (`isolate: false` in vite.config.ts): left to a test's first request,
+ * request an isolate serves (src/builtins/builtins.ts), and files share one
+ * isolate (`isolate: false` in vite.config.ts): left to a test's first request,
  * that install would write Apps, skills and audit events while the test
  * checks what was written. A first request here, waited for, installs
  * them, and the isolate counts it done, so no later request starts

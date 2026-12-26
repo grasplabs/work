@@ -85,9 +85,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   // What was written, and the pins it rests on (who said a memory among
   // them), goes with the owner it was written for, erased or gone
-  // (teammates/teammate.ts, `cleanup`). Where what it rests on is erased, it goes as
-  // soon as someone opens the draft, which asks the Brain for that evidence
-  // again each time; until then nobody reads it (`#erased`).
+  // (teammates/teammate.ts, `cleanup`). Where what it rests on is erased, it
+  // goes as soon as someone opens the draft, which asks the Brain for that
+  // evidence again each time; until then nobody reads it (`#erased`).
   "teammate.drafts": { erased: "teammates" },
   "teammate.playbook_versions": { company: "remove author reference" },
   // What people had a Soul keep about one person goes with either of them.
@@ -255,8 +255,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // names no one; who asked to erase it, an admin's act on the company's.
   "core.connection_brain_reads": noPerson,
   // What Grasp proposes for a team's routine, and which an admin
-  // dismissed, by routine and evidence (opportunities/opportunities.ts): ids, a form,
-  // step numbers and systems, never who. Who dismissed is in the audit log.
+  // dismissed, by routine and evidence (opportunities/opportunities.ts): ids, a
+  // form, step numbers and systems, never who. Who dismissed is in the audit
+  // log.
   "core.opportunity_proposals": noPerson,
   // The aggregate estimate and linked workflow version name no person.
   // Deleting the interview proposal also deletes this link by cascade.
@@ -319,10 +320,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The names of the skills they deleted for good: theirs alone.
   "core.skill_deletions": { erased: "brain" },
   "core.notifications": { erased: "channels" },
-  // What a person set aside of their Home feed (decisions/waiting-rpc.ts), by item ID.
+  // What a person set aside of their Home feed (decisions/waiting-rpc.ts), by
+  // item ID.
   "core.home_item_state": { erased: "channels" },
   // Queue of people whose personal mail/calendar changed and are due for a
-  // debounced background Home brief refresh (home/auto-refresh.ts), by user ID alone.
+  // debounced background Home brief refresh (home/auto-refresh.ts), by user ID
+  // alone.
   "core.home_brief_due": { erased: "channels" },
   // What they asked Stephen.
   "core.stephen_requests": { erased: "channels" },
@@ -659,12 +662,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },

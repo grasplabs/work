@@ -60,7 +60,10 @@ export type HomeBriefThreadDecision = z.output<
   typeof homeBriefThreadDecisionSchema
 >;
 
-/** How long a run's claim to prepare cards holds: longer than one takes (drafts.ts). */
+/**
+ * How long a run's claim to prepare cards holds: longer than one takes
+ * (drafts.ts).
+ */
 export const homeCardClaimMs = 3 * 60 * 1000;
 
 /** How long a card a run failed to prepare waits for the next that runs by itself. */
@@ -137,7 +140,10 @@ export interface Looked {
   said: string;
 }
 
-/** What a Soul keeps about whom its reply goes to and was told for it (teammates/teammate.ts `facts`), by ID. */
+/**
+ * What a Soul keeps about whom its reply goes to and was told for it
+ * (teammates/teammate.ts `facts`), by ID.
+ */
 export interface Noted {
   teammateId: Key["teammateId"];
   address: string;

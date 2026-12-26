@@ -82,7 +82,9 @@ export const newerReadKept = (name: SQL, startedAt: SQL): SQL => sql`EXISTS (
     AND ${sourceReaderGroups.directoryReadAt} > ${startedAt}
 )`;
 
-/** What reads every page of something through connect (people.ts `everyPage`). */
+/**
+ * What reads every page of something through connect (people.ts `everyPage`).
+ */
 export type EveryPage = <Page extends { next: string | null }>(
   readPage: (cursor: string | null) => Promise<Page>,
   take: (page: Page) => void
