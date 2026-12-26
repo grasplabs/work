@@ -18,16 +18,16 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { failureText } from "@grasp-os/web/error-words";
+import { TopError } from "@grasp-os/web/frame/top-error";
+import { chooseLocale } from "@grasp-os/web/i18n";
+import { Actions, Page, Quiet, Words } from "@grasp-os/web/interview/calm";
+import { Frame } from "@grasp-os/web/interview/frame";
+import { fromTheTop } from "@grasp-os/web/onboarding/field/poses";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { failureText } from "../../web/src/error-words.ts";
-import { TopError } from "../../web/src/frame/top-error.tsx";
-import { chooseLocale } from "../../web/src/i18n.ts";
-import { Actions, Page, Quiet, Words } from "../../web/src/interview/calm.tsx";
-import { Frame } from "../../web/src/interview/frame.tsx";
-import { fromTheTop } from "../../web/src/onboarding/field/poses.ts";
 import {
   LanguageField,
   pageInterviewLocale,

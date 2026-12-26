@@ -1,11 +1,11 @@
 import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-
-import { ClipRefusedError } from "../../web/src/interview/research-clip.ts";
+import { ClipRefusedError } from "@grasp-os/web/interview/research-clip";
 import {
   beginResearchMetrics,
   clearResearchMetrics,
-} from "../../web/src/interview/research-metrics.ts";
+} from "@grasp-os/web/interview/research-metrics";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
 import { enroll, labTransport, voiceRenewMs } from "./transport.ts";
 
 // Each request must have its own consumable response body.
