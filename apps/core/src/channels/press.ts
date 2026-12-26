@@ -182,7 +182,7 @@ type StillHeld = { view: HeldWriteView; at: number } & (
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
  * was made in, as the door keeps it (channel-threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
- * direct message's, which is its channel (door.ts `slackThreadOf`).
+ * direct message's, which is its channel (slack-door.ts `slackThreadOf`).
  */
 const pressedIn = async (
   env: Env,

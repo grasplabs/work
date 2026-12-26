@@ -7,8 +7,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { confirmAction } from "../src/channels/cards.tsx";
+import type { ChannelMessage } from "../src/channels/door-steps.ts";
 import { channelResponse } from "../src/channels/door.ts";
-import type { ChannelMessage } from "../src/channels/door.ts";
 import { channelAccounts } from "../src/db/core/schema.ts";
 import {
   slackApp,

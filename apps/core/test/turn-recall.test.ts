@@ -47,7 +47,7 @@ import type {
 } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain/search.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import type { ChannelPlace } from "../src/channels/door-steps.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   chatAudiences,

@@ -18,7 +18,7 @@ import {
   ownMicrosoftNeed,
   takeKeptAsk,
 } from "./connect-own.ts";
-import type { ChannelMessage } from "./door.ts";
+import type { ChannelMessage } from "./door-steps.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { channelPoster, postLine } from "./poster.ts";
 import type { Conversation } from "./poster.ts";

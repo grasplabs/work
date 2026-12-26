@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import type { ChannelHandoff } from "../src/channels/door.ts";
+import type { ChannelHandoff } from "../src/channels/door-steps.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
