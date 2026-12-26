@@ -1195,8 +1195,8 @@ msgid "{liveLabel} is live"
 msgstr "{liveLabel} is live"
 
 #: src/brain/interview-teams.tsx
-msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
-msgstr "{mailed, plural, one {Je herinnering ging naar # persoon} other {Je herinnering ging naar # mensen}} {teams, plural, one {in # team.} other {in # teams.}}"
+msgid "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
+msgstr "{mailed, plural, one {{teams, plural, one {Je herinnering ging naar {people} persoon in # team.} other {Je herinnering ging naar {people} persoon in # teams.}}} other {{teams, plural, one {Je herinnering ging naar {people} mensen in # team.} other {Je herinnering ging naar {people} mensen in # teams.}}}}"
 
 #: src/chat/call-foot.tsx
 msgid "{make}: {what}"
@@ -1813,6 +1813,10 @@ msgstr "{name}: {value}"
 #: src/frame/ui-words.tsx
 msgid "{name}: {value}, {share}"
 msgstr "{name}: {value}, {share}"
+
+#: src/brain/interview-teams.tsx
+msgid "{name}: {why}"
+msgstr "{name}: {why}"
 
 #: src/chat/approval-parts.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -16939,8 +16943,8 @@ msgid "More Souls spent less."
 msgstr "Meer Souls gaven minder uit."
 
 #: src/inbox/conflict-detail.tsx
-msgid "More sources say something else. Memories shows them all."
-msgstr "Meer bronnen zeggen iets anders. Bij Herinneringen zie je ze allemaal."
+msgid "More sources say something else."
+msgstr "Meer bronnen zeggen iets anders."
 
 #: src/teammates/checking.tsx
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
@@ -19684,10 +19688,6 @@ msgstr "Openen in een nieuw tabblad"
 #: src/home/home-mail-parts.tsx
 msgid "Open in Gmail"
 msgstr "Openen in Gmail"
-
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "Openen in Herinneringen"
 
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
@@ -30203,10 +30203,6 @@ msgstr "Dit is uit het Brein verwijderd, dus het kan niet opnieuw worden toegevo
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
 msgstr "Dit is elders al beslist of gewijzigd."
-
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Dit is elders al beslist of gewijzigd. Bekijk het opnieuw bij Herinneringen."
 
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."

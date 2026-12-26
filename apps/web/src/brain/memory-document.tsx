@@ -57,8 +57,7 @@ import { formatDate } from "../format.ts";
 import { downloadText } from "../frame/artifact-viewer/format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { ConflictBody } from "../inbox/conflict-detail.tsx";
-import type { ConflictItem } from "../inbox/conflicts.ts";
-import { conflictItemId, isConflictFor } from "../inbox/conflicts.ts";
+import { isConflictFor } from "../inbox/conflicts.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
 import { memoryLineMarker } from "./memory-line.stylex.ts";
@@ -84,7 +83,7 @@ import type { PanelPart } from "./shelf-parts.tsx";
 // (memories-page.tsx), as Sources opens a source in its own: the head
 // names it, says what it is and how much it holds, and downloads it as
 // Markdown. Under it, the facts sources disagree on that are the
-// person's to settle, each with the card Home settled it on (and To check
+// person's to settle, each with a card of its own (and To check
 // does), the same call; then what the Brain holds about it now, a
 // sentence each, its date beside it. A sentence opens a footnote under
 // it, one at a time: what the source said, where it came from, and what
@@ -1040,29 +1039,6 @@ const ForgottenList = ({
 };
 
 /**
- * A fact sources disagree on, as the card Home settled it on (and the
- * Memories page's To check does): what each side says, where from and
- * when, and Keep this one, the same call.
- */
-const conflictItemOf = (
-  ref: BrainEntityRef,
-  about: BrainEntityListed,
-  you: boolean,
-  { attribute, sides }: Dispute
-): ConflictItem => ({
-  kind: "conflict",
-  id: conflictItemId(ref, attribute),
-  at:
-    sides
-      .map(({ learnedAt }) => learnedAt)
-      .toSorted()
-      .at(-1) ?? "",
-  urgent: false,
-  fact: { about, attribute, sides, more: false },
-  you,
-});
-
-/**
  * Below the open entity's sections: why it shows nothing, what the person
  * forgot here, a line to add something of their own, and the next page.
  */
@@ -1243,11 +1219,10 @@ export const MemoryDocument = ({
           bare: true,
           content: (
             <ConflictBody
-              busy={false}
               onChangedElsewhere={settledHere}
               onOpen={null}
               onSettled={settledHere}
-              subject={conflictItemOf(ref, read, you, dispute)}
+              fact={{ ...dispute, about: read, more: false }}
             />
           ),
         }))),

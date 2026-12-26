@@ -489,13 +489,15 @@ describe("Sharing an App or a workflow", () => {
 
     expect({
       listed: listed(),
-      share: button("Share"),
-      unshare: button("Stop sharing with Sales (team)"),
+      add: button("Add"),
+      role: button("Access for Sales (team)"),
+      picker: field(),
       owner: document.body.textContent?.includes("user-someone-else"),
     }).toStrictEqual({
       listed: ["Sales (team)"],
-      share: undefined,
-      unshare: undefined,
+      add: undefined,
+      role: undefined,
+      picker: null,
       // The owner is never shown by a raw ID.
       owner: false,
     });

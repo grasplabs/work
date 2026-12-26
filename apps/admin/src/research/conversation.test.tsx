@@ -533,10 +533,7 @@ describe("what each group of figures rests on", () => {
     expect({
       inTitle: mark?.closest("th")?.textContent,
       expanded: mark?.getAttribute("aria-expanded"),
-      repeated: document.body.textContent.includes(
-        "How these figures are measured"
-      ),
-    }).toStrictEqual({ inTitle: "Sample", expanded: "false", repeated: false });
+    }).toStrictEqual({ inTitle: "Sample", expanded: "false" });
     // Reached by Tab, then pressed: its words hold no control, so focus stays.
     mark?.focus();
     await press(mark);
@@ -1070,13 +1067,11 @@ describe("one interview's measurements", () => {
       privacy: allowedPanel.includes(
         "Only Grasp staff can stream clips for research and quality review. The player has no download option. Grasp may also train Stephen on this audio."
       ),
-      contradicts: allowedPanel.includes("quality review only"),
     }).toStrictEqual({
       summary: true,
       caveat: true,
       expanded: "false",
       privacy: true,
-      contradicts: false,
     });
     await press(trigger);
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");

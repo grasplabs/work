@@ -1195,8 +1195,8 @@ msgid "{liveLabel} is live"
 msgstr "{liveLabel} est en ligne"
 
 #: src/brain/interview-teams.tsx
-msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
-msgstr "{mailed, plural, one {Votre rappel est parti à # personne} other {Votre rappel est parti à # personnes}} {teams, plural, one {dans # équipe.} other {dans # équipes.}}"
+msgid "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
+msgstr "{mailed, plural, one {{teams, plural, one {Votre rappel est parti à {people} personne dans # équipe.} other {Votre rappel est parti à {people} personne dans # équipes.}}} other {{teams, plural, one {Votre rappel est parti à {people} personnes dans # équipe.} other {Votre rappel est parti à {people} personnes dans # équipes.}}}}"
 
 #: src/chat/call-foot.tsx
 msgid "{make}: {what}"
@@ -1813,6 +1813,10 @@ msgstr "{name} : {value}"
 #: src/frame/ui-words.tsx
 msgid "{name}: {value}, {share}"
 msgstr "{name} : {value}, {share}"
+
+#: src/brain/interview-teams.tsx
+msgid "{name}: {why}"
+msgstr "{name} : {why}"
 
 #: src/chat/approval-parts.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -16939,8 +16943,8 @@ msgid "More Souls spent less."
 msgstr "D’autres Souls ont moins dépensé."
 
 #: src/inbox/conflict-detail.tsx
-msgid "More sources say something else. Memories shows them all."
-msgstr "D’autres sources disent autre chose. Souvenirs les montre toutes."
+msgid "More sources say something else."
+msgstr "D’autres sources disent autre chose."
 
 #: src/teammates/checking.tsx
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
@@ -19684,10 +19688,6 @@ msgstr "Ouvrir dans un nouvel onglet"
 #: src/home/home-mail-parts.tsx
 msgid "Open in Gmail"
 msgstr "Ouvrir dans Gmail"
-
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "Ouvrir dans Souvenirs"
 
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
@@ -30203,10 +30203,6 @@ msgstr "Ceci a été retiré du Cerveau, il ne peut donc pas être ajouté à no
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
 msgstr "Cela a déjà été tranché ou modifié ailleurs."
-
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Cela a déjà été tranché ou modifié ailleurs. Revoyez-le dans Souvenirs."
 
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."
