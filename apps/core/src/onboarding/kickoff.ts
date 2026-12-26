@@ -34,8 +34,8 @@ import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { nativeTenants } from "../native-tool-classes.gen.ts";
 import { promptJsonOf } from "../prompt-text.ts";
-import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`

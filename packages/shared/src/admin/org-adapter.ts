@@ -426,6 +426,9 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     metered: meteredOf(snapshot.usage),
     known: snapshot.known,
     ...(snapshot.paused === undefined ? {} : { paused: snapshot.paused }),
+    ...(snapshot.failingJobs === undefined
+      ? {}
+      : { failingJobs: snapshot.failingJobs }),
   };
 
   const seed: OrgState = {

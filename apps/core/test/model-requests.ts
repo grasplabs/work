@@ -1,33 +1,7 @@
-import type { BrainTask } from "./fixtures/brain-tasks.ts";
 /**
- * How a stand-in model reads what reached it: the turn a harness asks for
- * (`StubTurn`), a request's strings and transcript, and what came back
- * since the question, for Stephen's stub and experiment E02. The Brain
- * baseline's stand-in model, which searched Knowledge, went with that
- * reach (GRA-1735).
+ * What a model was sent, read from a request as it went to the provider: its
+ * strings, its transcript, and what came back since the question.
  */
-
-/** What the harness is asking the agent for right now. */
-export type StubTurn =
-  | {
-      phase: "prior";
-      /**
-       * Searches Knowledge for this first, as the agent arm does, then
-       * notes what was said: an earlier turn that reads.
-       */
-      reads?: string;
-    }
-  | {
-      phase: "question";
-      task: BrainTask;
-      /** The agent arm: no sources given, so it searches for them. */
-      searches: boolean;
-      /** The trial's arm or control, for a provider that reports by arm. */
-      arm?: string;
-    };
-
-/** Sections each search reads, in the agent arm as in the full-text arm. */
-export const searchedSections = 5;
 
 /** A code result's value, when it returned a string: as the model reads it. */
 const returnedText = (text: string): string => {
@@ -61,21 +35,18 @@ interface Block {
   type?: unknown;
   text?: unknown;
   content?: unknown;
-  tool_use_id?: unknown;
 }
 
 /**
  * A message of a request, in either wire format it reads: Anthropic's,
  * where tool results are blocks of a person's message, or chat
- * completions' (Mistral's and OpenRouter's), where each is a
- * message of its own that names its call, the model's calls ride beside
- * its text, and the system prompt is the first message.
+ * completions' (Mistral's and OpenRouter's), where each is a message of
+ * its own, the model's calls ride beside its text, and the system prompt is
+ * the first message.
  */
 interface WireMessage {
   role: unknown;
   content: unknown;
-  /** Chat completions: the call a tool message answers. */
-  call?: string;
   /** Chat completions: the calls the model made in this message. */
   calls?: unknown;
 }
@@ -95,10 +66,6 @@ const messagesOf = (body: unknown): WireMessage[] => {
               {
                 role: message.role,
                 content: "content" in message ? message.content : undefined,
-                ...("tool_call_id" in message &&
-                typeof message.tool_call_id === "string"
-                  ? { call: message.tool_call_id }
-                  : {}),
                 ...("tool_calls" in message &&
                 message.tool_calls !== undefined &&
                 message.tool_calls !== null
@@ -169,7 +136,7 @@ const blocksOf = (content: unknown): Block[] => {
 };
 
 /** A part of what the model was sent, and who wrote it. */
-export interface TranscriptPart {
+interface TranscriptPart {
   /**
    * `model` for its own earlier answers and code; `tool` for what its code
    * returned, which holds whatever the code made; `source` for the rest:
@@ -177,13 +144,6 @@ export interface TranscriptPart {
    */
   by: "source" | "tool" | "model";
   text: string;
-  /** For a tool result: the call that returned it. */
-  call?: string;
-  /**
-   * For a tool result: what the Knowledge reads made while its call's
-   * step ran returned, the only text that can back evidence in it.
-   */
-  backing?: readonly string[];
 }
 
 /**
@@ -193,36 +153,24 @@ export interface TranscriptPart {
  */
 export const transcriptOf = (body: unknown): TranscriptPart[] => [
   { by: "source", text: systemTextOf(body) },
-  ...messagesOf(body).flatMap(
-    ({ role, content, call, calls }): TranscriptPart[] => {
-      if (systemRoles.has(role)) {
-        return [];
-      }
-      if (role === "tool") {
-        const text = modelStrings(content).join("\n");
-        return [
-          call === undefined
-            ? { by: "tool", text }
-            : { by: "tool", text, call },
-        ];
-      }
-      const parts = blocksOf(content).map((block): TranscriptPart => {
-        const text = modelStrings(block).join("\n");
-        if (role === "assistant") {
-          return { by: "model", text };
-        }
-        if (block.type !== "tool_result") {
-          return { by: "source", text };
-        }
-        return typeof block.tool_use_id === "string"
-          ? { by: "tool", text, call: block.tool_use_id }
-          : { by: "tool", text };
-      });
-      return calls === undefined
-        ? parts
-        : [...parts, { by: "model", text: callsText(calls) }];
+  ...messagesOf(body).flatMap(({ role, content, calls }): TranscriptPart[] => {
+    if (systemRoles.has(role)) {
+      return [];
     }
-  ),
+    if (role === "tool") {
+      return [{ by: "tool", text: modelStrings(content).join("\n") }];
+    }
+    const parts = blocksOf(content).map((block): TranscriptPart => {
+      const text = modelStrings(block).join("\n");
+      if (role === "assistant") {
+        return { by: "model", text };
+      }
+      return { by: block.type === "tool_result" ? "tool" : "source", text };
+    });
+    return calls === undefined
+      ? parts
+      : [...parts, { by: "model", text: callsText(calls) }];
+  }),
 ];
 
 /**

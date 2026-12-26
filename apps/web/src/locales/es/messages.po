@@ -9623,6 +9623,10 @@ msgid "Didn't start a run: it waited a day because too many emails came in."
 msgstr "No ha iniciado ninguna ejecución: esperó un día porque llegaron demasiados correos."
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
+msgstr "No ha iniciado ninguna ejecución: esperó un día y el flujo de trabajo seguía sin poder iniciarla. Puede que falte una aprobación o un ajuste, o que haya demasiadas ejecuciones sin terminar."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it was an automatic message."
 msgstr "No ha iniciado ninguna ejecución: era un mensaje automático."
 
@@ -13076,10 +13080,6 @@ msgstr "Grasp no ha podido iniciar tu sesión. Vuelve a intentarlo."
 #: src/frame/person-menu.tsx
 msgid "Grasp couldn't sign you out"
 msgstr "Grasp no ha podido cerrar tu sesión"
-
-#: src/guest-sign-in.tsx
-msgid "Grasp couldn't sign you out. Try again."
-msgstr "Grasp no ha podido cerrar tu sesión. Vuelve a intentarlo."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp couldn't tell how this server signs in"
@@ -18927,10 +18927,6 @@ msgstr "Ahora mismo no hay nada propuesto para ti."
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "No se comparte nada hasta que lo hayas revisado y aprobado."
 
-#: src/guest-sign-in.tsx
-msgid "Nothing is shared with you yet"
-msgstr "Aún no se ha compartido nada contigo"
-
 #: src/routes/guest.tsx
 msgid "Nothing is shared with you yet."
 msgstr "Todavía no se ha compartido nada contigo."
@@ -19500,10 +19496,6 @@ msgstr "Solo el propietario de la aplicación o un administrador puede eliminarl
 #: src/workflows/step-inspector.tsx
 msgid "Only the event whose"
 msgstr "Solo el evento cuyo dato"
-
-#: src/routes/decisions.$decision.tsx
-msgid "Only the people this decision is from can answer it."
-msgstr "Solo pueden responderla las personas a quienes va dirigida esta decisión."
 
 #: src/workflows/run-detail.tsx
 msgid "Only the person it ran for and the organization's admins see what it returned or why it failed."
@@ -25210,10 +25202,6 @@ msgstr "Volver a iniciar sesión en {app}"
 msgid "Sign in to {label} again"
 msgstr "Volver a iniciar sesión en {label}"
 
-#: src/routes/decisions.$decision.tsx
-msgid "Sign in to answer"
-msgstr "Inicia sesión para responder"
-
 #: src/error-words.ts
 msgid "Sign in to continue."
 msgstr "Inicia sesión para continuar."
@@ -25243,7 +25231,6 @@ msgid "Sign in with your work account to open your interview."
 msgstr "Inicia sesión con tu cuenta de trabajo para abrir tu entrevista."
 
 #: src/frame/person-menu.tsx
-#: src/guest-sign-in.tsx
 #: src/interview/route.tsx
 #: src/routes/_shell.settings.security.tsx
 #: src/routes/guest.tsx
@@ -32104,6 +32091,10 @@ msgid "Waiting on someone"
 msgstr "Esperando a alguien"
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+msgstr "En espera: el flujo de trabajo no puede iniciar ninguna ejecución ahora. Puede que falte una aprobación o un ajuste, o que haya demasiadas ejecuciones sin terminar. Grasp lo intentará de nuevo."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."
 msgstr "En espera: han llegado demasiados correos en esta hora. Grasp lo intentará de nuevo."
 
@@ -33597,6 +33588,10 @@ msgid "Withdrew a run's held start"
 msgstr "Retiró el inicio retenido de una ejecución"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "Retiró el uso compartido de una skill al eliminarla"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "Retiró una versión del conector propio de la empresa"
 
@@ -34520,10 +34515,6 @@ msgstr "Tú tienes el control:"
 #: src/drafts/share-with-team.tsx
 msgid "You’re seeing your version."
 msgstr "Estás viendo tu versión."
-
-#: src/guest-sign-in.tsx
-msgid "You’re signed in as a guest with {email}. What someone shares with you shows here."
-msgstr "Has iniciado sesión como invitado con {email}. Lo que alguien comparta contigo aparece aquí."
 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."

@@ -68,6 +68,7 @@ export const coreNeedKinds = {
   quiet: "quiet",
   transcript: "transcript",
   agreement: "agreement",
+  jobs: "jobs",
   split: "split",
   few: "few",
 } as const satisfies {

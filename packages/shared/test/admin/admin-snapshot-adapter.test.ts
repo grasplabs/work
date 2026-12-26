@@ -7,6 +7,7 @@ import {
   adminOrgOf,
   staffSnapshotOf,
 } from "../../src/admin/admin-snapshot-adapter.ts";
+import { needText } from "../../src/admin/admin-tools.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
 import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
@@ -365,6 +366,26 @@ describe("an organization from core's admin snapshot", () => {
     expect(kindsOf(paused).slice(0, 2)).toStrictEqual(["paused", "go"]);
     expect(kindsOf(unpaused)).not.toContain("paused");
     expect(kindsOf(untold)).not.toContain("paused");
+  });
+
+  it("wants Grasp to look at background jobs that don't do their work, naming each", () => {
+    const failing = adminOrgOf(
+      {
+        ...snapshot,
+        failingJobs: [
+          { name: "members.erasures", failures: 12 },
+          { name: "oauth.revocations", failures: 0 },
+        ],
+      },
+      client
+    );
+    const view = adminViewOf(failing.org, failing.state, "2026-10-14");
+    const [first] = view.needs;
+
+    expect(first === undefined ? null : needText(first, view)).toBe(
+      "2 background jobs aren’t doing their work: members.erasures (12 failures in a row), oauth.revocations (not running on time). The organization’s logs say why."
+    );
+    expect(kindsOf(adminOrgOf(snapshot, client))).not.toContain("jobs");
   });
 
   it("runs the interviews as long as core's plan, past the samples' fourteen days", () => {

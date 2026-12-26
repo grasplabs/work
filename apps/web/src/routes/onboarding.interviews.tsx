@@ -18,7 +18,7 @@ import {
   onboardingIsBehind,
 } from "../landing.ts";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
-import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 
 // Brain › Interviews' page (brain/interviews.tsx) alone, for the company's
 // admins while its onboarding isn't behind them (landing.ts): in the
@@ -83,7 +83,7 @@ export const Route = createFileRoute("/onboarding/interviews")({
       throw redirect({
         to: "/sign-in",
         search: {
-          returnTo: returnPathOf(location.pathname, location.searchStr),
+          returnTo: returnPathFrom(location.pathname, location.searchStr),
           ...signInErrorSearch(location.search),
         },
       });

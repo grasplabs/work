@@ -6,6 +6,7 @@
  * and nothing more: numbers, days, and names (the company's, its teams',
  * its leads' and its works'), never anything someone wrote or said.
  */
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
 import type {
   LinkState,
@@ -274,15 +275,16 @@ export const needLine = (need: Need, view: OrgView): string => {
     }
     case "few": {
       const count = need.works.length;
-      return count === 1
-        ? "1 workflow had too few interviews before links closed."
-        : `${count} workflows had too few interviews before links closed.`;
+      return `${count} ${plural(count, "workflow", "workflows")} had too few interviews before links closed.`;
     }
     case "go": {
       return `${need.percent}% known, meeting the ${need.threshold}% opening threshold. Ready for Grasp to open access.`;
     }
     case "short": {
       return `Interviews closed at ${need.percent}%, below the ${need.threshold}% threshold. Decide whether to open with gaps marked.`;
+    }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
     }
     case "overdue": {
       const amount = money(need.amount, need.currency);
@@ -321,6 +323,7 @@ export const needKindLines: Record<Need["kind"], string> = {
   few: "Workflows with too few interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
+  jobs: "Background jobs failing",
   overdue: "Overdue invoices",
 };
 

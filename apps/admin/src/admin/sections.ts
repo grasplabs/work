@@ -166,6 +166,7 @@ const needSections: Record<Need["kind"], OrgSection> = {
   split: "workflows",
   few: "workflows",
   overdue: "details",
+  jobs: "setup",
 };
 
 export const needSection = (need: Pick<Need, "kind">): OrgSection =>
