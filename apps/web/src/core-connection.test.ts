@@ -1228,14 +1228,15 @@ describe("the tab's one connection to core", () => {
     opened[0]?.break();
     await vi.advanceTimersByTimeAsync(1000);
     // The next pause is 2 s.
-    const given = AbortSignal.abort(new Error("Gave up."));
+    const gaveUp = new Error("Gave up.");
+    const given = AbortSignal.abort(gaveUp);
     const refused = [
       await refusal(core.session(given)),
       await refusal(core.api(given)),
     ];
     await vi.advanceTimersByTimeAsync(1999);
-    expect({ refused: refused.length, attempts: opened.length }).toStrictEqual({
-      refused: 2,
+    expect({ refused, attempts: opened.length }).toStrictEqual({
+      refused: [gaveUp, gaveUp],
       attempts: 2,
     });
   });

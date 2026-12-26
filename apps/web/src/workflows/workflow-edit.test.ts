@@ -769,6 +769,17 @@ const reads = (id: string, read?: string) => ({
   returns: { kind: "object", fields: { answer: { kind: "string" } } },
 });
 
+/** The kinds of `choices` whose step, put first in `draft`, the format's own check refuses, and why. */
+const refusedIn = (
+  draft: string,
+  choices: readonly Parameters<typeof insertAction>[2][]
+) =>
+  choices.flatMap((choice) => {
+    const made = insertAction(draft, { ...topSteps, index: 0 }, choice, i18n);
+    const checked = checkWorkflow(documentOf(made.source));
+    return checked.ok ? [] : [[choice.kind, checked.problems]];
+  });
+
 describe("the picker's steps", () => {
   it("makes every kind a draft can save and fill in", () => {
     expect(stepFor(source, { kind: "if" }, i18n)).toStrictEqual({
@@ -909,7 +920,7 @@ describe("the picker's steps", () => {
     expect(stepRecordAt("nope", "/steps/0")).toBeUndefined();
   });
 
-  it("makes, of every kind, a step the format's own check passes", () => {
+  it("makes, of every kind, a step the format's own check passes, and in an empty draft each kind that declares what it needs itself", () => {
     const text = JSON.stringify({
       $schema: "https://joingrasp.app/schemas/workflow.v1.json",
       bindings: {
@@ -931,18 +942,18 @@ describe("the picker's steps", () => {
       { kind: "raise" },
       { kind: "connection", alias: "crm", action: "contacts.find" },
     ] as const;
-    expect(
-      kinds.flatMap((choice) => {
-        const made = insertAction(
-          text,
-          { ...topSteps, index: 0 },
-          choice,
-          i18n
-        );
-        const checked = checkWorkflow(documentOf(made.source));
-        return checked.ok ? [] : [[choice.kind, checked.problems]];
-      })
-    ).toStrictEqual([]);
+    // The kinds that declare what they need themselves.
+    const alone = [
+      { kind: "generate" },
+      { kind: "decide" },
+      { kind: "recall" },
+      { kind: "waitForEvent" },
+    ] as const;
+    const blank = JSON.stringify({ $schema: workflow.$schema, steps: [] });
+    expect({
+      declared: refusedIn(text, kinds),
+      blank: refusedIn(blank, alone),
+    }).toStrictEqual({ declared: [], blank: [] });
   });
 });
 
@@ -951,23 +962,6 @@ const tm = (n: string) =>
   teammateIdSchema.parse(`tm_00000000-0000-4000-8000-00000000000${n}`);
 
 describe("building a workflow from scratch", () => {
-  it("can prepare the first action without a chat or a published version", () => {
-    const blank = JSON.stringify({ $schema: workflow.$schema, steps: [] });
-    const kinds = ["generate", "decide", "recall", "waitForEvent"] as const;
-    expect(
-      kinds.flatMap((kind) => {
-        const made = insertAction(
-          blank,
-          { ...topSteps, index: 0 },
-          { kind },
-          i18n
-        );
-        const checked = checkWorkflow(documentOf(made.source));
-        return checked.ok ? [] : [[kind, checked.problems]];
-      })
-    ).toStrictEqual([]);
-  });
-
   it("asks a Soul by its ID, once declared for two steps, another for one of them, and none once no step does", () => {
     const blank = JSON.stringify({ $schema: workflow.$schema, steps: [] });
     const ada = { teammateId: tm("1"), name: "Ada" };

@@ -319,13 +319,15 @@ const ranBefore = (): number | undefined => {
 
 /** Presses the button named `name`, and lets what it starts settle. */
 const press = async (name: string): Promise<void> => {
+  const found = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (each) =>
+      each.textContent === name || each.getAttribute("aria-label") === name
+  );
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    [...document.querySelectorAll<HTMLElement>("button")]
-      .find(
-        (each) =>
-          each.textContent === name || each.getAttribute("aria-label") === name
-      )
-      ?.click();
+    found.click();
     await vi.advanceTimersByTimeAsync(1000);
   });
 };

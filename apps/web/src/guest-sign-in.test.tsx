@@ -63,8 +63,11 @@ const press = async (words: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find(
     (each) => each.textContent.trim() === words
   );
+  if (button === undefined) {
+    throw new Error(`No button "${words}"`);
+  }
   await act(async () => {
-    button?.click();
+    button.click();
     await Promise.resolve();
   });
 };
