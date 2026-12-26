@@ -11,7 +11,7 @@
  * read it on every load.
  *
  * Every client the admin knows but those offboarded is in the answer, read
- * a few at a time (src/live-reads.ts), each within the grid's deadline
+ * a few at a time (`@grasp-os/shared/deployer/live-reads`), each within the grid's deadline
  * from when its own read starts, as the snapshots are read, so one slow or
  * failing core never holds up the others. One whose core doesn't answer is
  * unreachable; one not deployed yet, not deployed; one whose core has no

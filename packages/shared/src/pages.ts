@@ -636,7 +636,6 @@ export const pageErrors = defineErrorFamily({
     "This App tried to show more data than fits on one page. Tell the person who built it.",
   "page.unreviewed": "Grasp couldn't check this page. Try again.",
   "page.revoked": "An admin turned off this version of the App.",
-  "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",
   "page.no_address":

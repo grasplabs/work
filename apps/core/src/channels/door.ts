@@ -42,9 +42,10 @@
  *   never signed in since, is answered only while the directory still
  *   holds them, looked up again at most once an hour.
  * - One of the client's own people Grasp hasn't seen yet and the directory
- *   can't vouch for (Teams' roster says they are of the client's tenant,
- *   and no guest) is sent a link to
- *   the deployment's own sign-in, once a day: it carries no token and
+ *   can't vouch for, or who signed in and is no member yet (their first
+ *   sign-in under way, or an interview alone), is sent a link to the
+ *   deployment's own sign-in, if Teams' roster says they are of the
+ *   client's tenant and no guest, once a day: it carries no token and
  *   binds nothing, as their sign-in's ID token names them by the object
  *   id their messages carry. Their first question is kept for the hour,
  *   and answered with their next message once they have signed in.
@@ -406,8 +407,8 @@ const sendLine = async (
 /**
  * Why a Teams sender Grasp doesn't know can't be helped: a guest in the
  * client's tenant, someone from another company, or one of the client's
- * people who never signed in to Grasp. Read from the conversation's
- * roster; if Teams can't say, they are taken for someone from outside.
+ * people who is no member yet. Read from the conversation's roster; if Teams
+ * can't say, they are taken for someone from outside.
  */
 const unknownLine = async (
   env: Env,
@@ -636,9 +637,9 @@ const heldInDirectory = async (
 };
 
 /**
- * Someone neither a sign-in nor the directory vouches for: the sign-in
- * link if Teams' roster has them as one of the client's own people,
- * otherwise the line for who they are.
+ * Someone neither a sign-in nor the directory vouches for, or who signed
+ * in and is no member yet: the sign-in link if Teams' roster has them as
+ * one of the client's own people, otherwise the line for who they are.
  */
 const notKnown = async (
   env: Env,
@@ -705,6 +706,9 @@ const letIn = async (
       const made = await memberFromDirectory(env, oid, person);
       if (made === null) {
         return { line: "removed" };
+      }
+      if (made === undefined) {
+        return await notKnown(env, state, adapter, activity, oid);
       }
       userId = made;
       break;

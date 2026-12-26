@@ -16,6 +16,7 @@ import {
   writingRunsOf,
 } from "./team-claims.ts";
 import type { CheckItem, Checks, Judgment } from "./team-claims.ts";
+import { tookOf } from "./took.ts";
 
 // What people across the company think of their work (GRA-1987, rule 2,
 // the owner's decision of 17 November): what someone told and left only
@@ -256,7 +257,7 @@ const askCareful = async <T>(
   schema: z.ZodType<T>
 ): Promise<T> => {
   const { env, count } = checks;
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -266,14 +267,8 @@ const askCareful = async <T>(
     input,
     schema,
   });
-  count({
-    purpose: "opinions",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
-  return output;
+  count(tookOf("opinions", answered));
+  return answered.output;
 };
 
 /**

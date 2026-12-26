@@ -20,13 +20,6 @@ import { daysBetween } from "./org-record.ts";
  * top. Days are ISO dates; `today` is always given, so the same day gives the same answer. Pure.
  */
 
-/** The ISO day `days` after `day`. */
-export const addDays = (day: string, days: number): string => {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
-
 /** The ISO day `months` after `day`; a day the month does not have becomes its last. */
 export const addMonths = (day: string, months: number): string => {
   const [year = 0, month = 1, date = 1] = day.split("-").map(Number);

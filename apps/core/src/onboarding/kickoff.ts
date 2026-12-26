@@ -34,6 +34,8 @@ import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { nativeTenants } from "../native-tool-classes.gen.ts";
 import { promptJsonOf } from "../prompt-text.ts";
+import type { Took } from "./store.ts";
+import { tookOf } from "./took.ts";
 
 // The kickoff, read for the ten things Stephen needs before his first
 // interview (GRA-318), from the prototype's `worker/first-conversation.ts`
@@ -533,18 +535,20 @@ const readingTimeoutMs = 120_000;
 
 /**
  * Reads `transcript` for what Stephen needs, through the model gateway:
- * a call core makes for the onboarding, by the staff member who brought it in (`by`).
+ * a call core makes for the onboarding, by the staff member who brought it
+ * in (`by`). With what it took, for the onboarding's own use.
  */
 export const readKickoff = async (
   env: Env,
   transcript: string,
   locale: InterviewLocale,
   by: AuditActor
-): Promise<KickoffReading> => {
+): Promise<{ reading: KickoffReading; took: Took }> => {
   const model = await readingModel(env);
   let answer: Answer;
+  let took: Took;
   try {
-    ({ output: answer } = await models(env).call({
+    const answered = await models(env).call({
       model,
       system: instructions(locale),
       input: `<transcript>\n${promptJsonOf(transcript)}\n</transcript>\n\nThis is the transcript of Grasp's first conversation with the company. Write down what it brought.`,
@@ -553,11 +557,13 @@ export const readKickoff = async (
       purpose: "onboarding.kickoff",
       trigger: by,
       work: { onboarding: true },
-    }));
+    });
+    answer = answered.output;
+    took = tookOf("reading", answered);
   } catch {
     throw kickoffErrors.create("kickoff.not_read");
   }
-  return readingOf(answer, transcript);
+  return { reading: readingOf(answer, transcript), took };
 };
 
 /** What Stephen is told of a field, as a heading for his context. */
