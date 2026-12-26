@@ -258,7 +258,7 @@ describe("a page's watch of an object", () => {
     }, carried);
   });
 
-  it("catches a slow page up from what it took once frames for it outgrow the watch's bound, each telling reaching it, the last one too", async () => {
+  it("catches a slow page up once frames for it outgrow the watch's bound: from what it took to the latest, skipping those between", async () => {
     const subject = newSubject();
     const taken: number[] = [];
     const slow = Promise.withResolvers<true>();
@@ -287,6 +287,8 @@ describe("a page's watch of an object", () => {
     await vi.waitFor(() => {
       expect(taken.at(-1)).toBe(40);
     }, carried);
+    // The bound held: what outgrew it was dropped, not kept in memory.
+    expect(taken.length).toBeLessThan(40);
     // In order, never one twice.
     expect(taken).toStrictEqual(taken.toSorted((a, b) => a - b));
     expect(new Set(taken).size).toBe(taken.length);
