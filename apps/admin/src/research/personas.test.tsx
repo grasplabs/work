@@ -96,7 +96,7 @@ const pinnedRow: LabRow = {
 const openPersonas = async (
   path: string,
   personas: () => PersonaVersion[],
-  saved?: (command: LabCommand) => void
+  saved?: (command: LabCommand) => LabResult | undefined
 ) => {
   const manageInterview = async (command: LabCommand): Promise<LabResult> => {
     if (command.action === "list") {
@@ -124,8 +124,7 @@ const openPersonas = async (
         },
       };
     }
-    saved?.(command);
-    return await Promise.resolve({ type: "done" as const });
+    return await Promise.resolve(saved?.(command) ?? { type: "done" as const });
   };
   return await openAdmin(path, {
     manageInterview,
@@ -952,18 +951,67 @@ describe("personas", () => {
     }).toStrictEqual({ said: true, undo: true });
   });
 
+  it("saves a new persona under the same id again after a lost answer, and the next one under its own", async () => {
+    const ids: string[] = [];
+    await openPersonas(
+      "/research/personas",
+      () => [revisionTwo],
+      (command) => {
+        if (command.action === "savePersona") {
+          ids.push(command.id);
+        }
+        if (ids.length === 1) {
+          throw new TypeError("Failed to fetch");
+        }
+        return ids.length === 2
+          ? { type: "error", message: "This persona was already created." }
+          : undefined;
+      }
+    );
+    const fill = async () => {
+      await press("New persona");
+      await type(field("Name"), "Mara");
+      await type(field("Background"), "Plans the routes.");
+      await press("Facts · 0");
+      await press("Add fact to Responsibilities");
+      await type(field("Responsibilities fact 1"), "Plans every route");
+    };
+    await fill();
+    await press("Create persona");
+    const said = document.body.textContent;
+    await press("Create persona");
+    const refused = document.body.textContent;
+    await press("Cancel");
+    await fill();
+    await press("Create persona");
+    const [first, again, next] = ids;
+    expect({
+      lost: said.includes("Couldn’t reach Interviews."),
+      refused: refused.includes("This persona was already created."),
+      saves: ids.length,
+      same: again === first,
+      new: next !== first,
+    }).toStrictEqual({
+      lost: true,
+      refused: true,
+      saves: 3,
+      same: true,
+      new: true,
+    });
+  });
+
   it("clears the list's filters once a persona is created, so the new one shows", async () => {
     let personas = [revisionTwo];
     const page = await openPersonas(
       "/research/personas",
       () => personas,
       (command) => {
-        if (command.action === "savePersona" && !("id" in command)) {
+        if (command.action === "savePersona" && command.version === undefined) {
           personas = [
             ...personas,
             {
               ...command.persona,
-              id: "7b1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+              id: command.id,
               version: 1,
               createdAt: 70,
               archived: false,
