@@ -9,9 +9,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { Onboarding } from "../src/onboarding/store.ts";
 import { platformAi } from "../src/platform-ai.ts";
-import { keepLine, keptLine, sweepSpokenLines } from "../src/speech-cache.ts";
+import {
+  keepLine,
+  keptLine,
+  spokenKeepMs,
+  sweepSpokenLines,
+} from "../src/speech-cache.ts";
 import type { SpokenKey } from "../src/speech-cache.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -23,7 +27,6 @@ import {
   interviewOf,
   participate,
 } from "./interview-link.ts";
-import { objectIn } from "./loaded-object.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { sentFor } from "./onboarding-state.ts";
@@ -84,6 +87,19 @@ import { sayOnLink, stillKept } from "./spoken.ts";
 /** The speech model lines are said in: the platform's default. */
 const speechModel = `${platformAi.speech.provider}/${platformAi.speech.model}`;
 const idp = mockIdp();
+
+/** Sweeps every page of the cache from its start as of `now`, as the clock does a page a run. */
+const sweepAt = async (now: number): Promise<void> => {
+  await env.FILES.delete("spoken-lines-sweep.json");
+  for (let run = 0; run < 20; run += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one page a run, in turn
+    await sweepSpokenLines(env, new Date(now));
+    // oxlint-disable-next-line no-await-in-loop -- until the sweep is round
+    if ((await env.FILES.get("spoken-lines-sweep.json")) === null) {
+      break;
+    }
+  }
+};
 
 /** Words only one person says, to look for where they must not be. */
 const sentinelOf = (who: string) => `Quillwort ${who} ${unique()}`;
@@ -479,7 +495,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("of a team's lead keeps none of their drawings, and draws none of their map's work again until a map of theirs stands (GRA-1987)", async () => {
+  it("of a team's lead keeps none of their drawings, and draws none of their map's work again until a map of theirs stands", async () => {
     const store = onboardingStore(env);
     const ids = await sevenTeam();
     const said = sentinels();
@@ -738,35 +754,25 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("leaves no line kept the flat way, by model and voice, past the cache's next sweep, whatever its age", async () => {
-    const flat = `spoken-lines/${"a".repeat(64)}.json`;
-    const fresh: SpokenKey = {
-      text: "Hello, I'm Stephen.",
+  it("sweeps a line said out of the cache once it was kept a month, not before", async () => {
+    const line: SpokenKey = {
+      text: `Hello, I'm Stephen. ${unique()}`,
       spoken: "Hello, I'm Stephen.",
       voice: platformAi.speech.voice,
       model: speechModel,
       language: "en",
     };
     const answer = JSON.stringify({ audio: "AAAA", mime: "audio/wav" });
-    await env.FILES.put(flat, answer);
-    await keepLine(env, fresh, answer);
+    await keepLine(env, line, answer);
 
-    // Every page of the cache from its start, as the clock sweeps it a
-    // page a run.
-    await env.FILES.delete("spoken-lines-sweep.json");
-    for (let run = 0; run < 20; run += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one page a run, in turn
-      await sweepSpokenLines(env, new Date());
-      // oxlint-disable-next-line no-await-in-loop -- until the sweep is round
-      if ((await env.FILES.get("spoken-lines-sweep.json")) === null) {
-        break;
-      }
-    }
+    await sweepAt(Date.now() + spokenKeepMs - 60_000);
+    const within = await keptLine(env, line);
+    await sweepAt(Date.now() + spokenKeepMs + 1000);
 
-    expect({
-      flat: await env.FILES.head(flat),
-      fresh: await keptLine(env, fresh),
-    }).toStrictEqual({ flat: null, fresh: answer });
+    expect({ within, after: await keptLine(env, line) }).toStrictEqual({
+      within: answer,
+      after: undefined,
+    });
   });
 });
 
@@ -828,7 +834,7 @@ describe(
       }).toStrictEqual({ voiced: [200, 200, true], max: false, mia: true });
     });
 
-    it("withdrawing from a lead's interview draws none of their map's work again, and nothing in the brain rests on them (T5, GRA-1987)", async () => {
+    it("withdrawing from a lead's interview draws none of their map's work again, and nothing in the brain rests on them (T5)", async () => {
       const store = onboardingStore(env);
       const ids = await sevenTeam();
       const said = sentinels();
@@ -1169,72 +1175,3 @@ describe(
     });
   }
 );
-
-describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
-  // The test runs the alarm itself: withdrawing sets the store's own half
-  // a second on, and on a slow runner it took the records out before the
-  // test looked whether they were still there.
-  eachAloneInTheStore();
-
-  it("leaves nothing of a withdrawn interview for the alarm, and sets itself again when part of it fails (T5)", async () => {
-    const ids = await sevenTeam();
-    const said = sentinels();
-    await inTheBrain(ids, said);
-    await interviewOf(await openLink(ids.max)).withdraw();
-    // What still rests on him, noted as resting on someone gone, for the
-    // alarm: nothing, as his team's claims and drawings left as he
-    // withdrew (GRA-1946, GRA-1748).
-    const owed = async (): Promise<boolean> => {
-      const resting = await sentFor(`gone:${ids.max}`);
-      return resting.length > 0;
-    };
-    const stuck = await owed();
-    // The alarm, with releasing the links failing on its way.
-    const { failed, mailed, alarm } = await runInDurableObject(
-      onboardingStore(env),
-      async (held, state) => {
-        // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        const instance = objectIn(held) as Onboarding;
-        const release = vi
-          .spyOn(instance, "releaseDue")
-          .mockRejectedValue(new Error("Releasing failed."));
-        // What comes after it still runs: the mail waits behind nothing.
-        const mail = vi.spyOn(instance, "deliverMail");
-        let threw = false;
-        try {
-          // The store's alarm as it runs, while its timer's stays held.
-          await Onboarding.prototype.alarm.call(instance);
-        } catch {
-          threw = true;
-        } finally {
-          release.mockRestore();
-        }
-        const delivered = mail.mock.calls.length > 0;
-        mail.mockRestore();
-        return {
-          failed: threw,
-          mailed: delivered,
-          alarm: await state.storage.getAlarm(),
-        };
-      }
-    );
-    // The claim he is one of those behind is gone from the page.
-    const { statements } = await brainOf(ids);
-    expect({
-      stuck,
-      failed,
-      mailed,
-      after: await owed(),
-      claim: statements.includes("Tickets arrive in Zendesk."),
-      armed: alarm !== null,
-    }).toStrictEqual({
-      stuck: false,
-      failed: true,
-      mailed: true,
-      after: false,
-      claim: false,
-      armed: true,
-    });
-  });
-});

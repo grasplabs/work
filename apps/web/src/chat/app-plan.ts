@@ -111,7 +111,7 @@ export type NewAppPlan = ChatPlanned & { markdown: string };
 /**
  * The newest plan the chat proposed, while it is a new App's to review full
  * size: none once it was built, nor for one without Markdown, a workflow's
- * alone or one from before plans had it, whose card says it all.
+ * alone, whose card says it all.
  */
 export const newAppPlanIn = (
   messages: readonly ChatMessage[]

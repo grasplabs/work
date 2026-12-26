@@ -49,6 +49,7 @@ import {
 } from "../src/workflows/candidate-runs.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
+import { chatIn } from "./contexts.ts";
 import { runDailyTasks } from "./maintenance.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
@@ -348,10 +349,7 @@ const keptFromChat = async (
   const runId = crypto.randomUUID();
   const workspaceId = personalWorkspaceId(personId);
   const agentId = `agent-${unique()}`;
-  const chat = await workspace(env, workspaceId).createChat(
-    "Questions",
-    personId
-  );
+  const chat = await chatIn(workspace(env, workspaceId), "Questions", personId);
   await env.DB.batch([
     env.DB.prepare(
       "INSERT INTO workflow_state (workflow_resource_id, key, value, run_id, updated_at) VALUES (?, 'kept', ?, ?, ?)"

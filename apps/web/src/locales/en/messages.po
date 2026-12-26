@@ -284,6 +284,10 @@ msgstr "{by} created it <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} shared it <0>{since}</0>"
 
+#: src/brain/brain.ts
+msgid "{candidates, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{candidates, plural, one {# piece of work} other {# pieces of work}}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly case count on an opportunity row"
 msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
@@ -710,7 +714,7 @@ msgstr "{count, plural, one {Left out # event that didn't fit the connection's c
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Once more} other {Up to # more times}}"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 
@@ -1322,6 +1326,10 @@ msgstr "{more, plural, one {# more file} other {# more files}}"
 #: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# more} other {# more}}"
+
+#: src/chat/mention-panel.tsx
+msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
+msgstr "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
 
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
@@ -2214,6 +2222,7 @@ msgstr "{state}. {action}"
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 
+#: src/brain/brain.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "{statements, plural, one {# statement} other {# statements}}"
 msgstr "{statements, plural, one {# statement} other {# statements}}"
@@ -2313,14 +2322,14 @@ msgstr "{teamCount, plural, one {# team} other {# teams}}"
 msgid "{teamPages, plural, one {# page} other {# pages}}"
 msgstr "{teamPages, plural, one {# page} other {# pages}}"
 
+#: src/brain/brain.ts
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# team} other {# teams}}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "how many teams named a tool"
 msgid "{teams, plural, one {# team} other {# teams}}"
 msgstr "{teams, plural, one {# team} other {# teams}}"
-
-#: src/brain/brain.ts
-msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
-msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"
@@ -2628,7 +2637,7 @@ msgstr "A code package this App uses was found to be harmful and is now blocked.
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "A connection"
 msgstr "A connection"
 
@@ -4330,7 +4339,7 @@ msgstr "An amount of money, optional"
 msgid "An amount that's missing counts as 0."
 msgstr "An amount that's missing counts as 0."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgctxt "a held write's App, unnamed"
 msgid "an app"
 msgstr "an app"
@@ -4352,7 +4361,7 @@ msgstr "An app is no longer yours. Turn it off and save."
 msgid "An App read the organization's people"
 msgstr "An App read the organization's people"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "an app that was removed"
 msgstr "an app that was removed"
 
@@ -7053,11 +7062,6 @@ msgstr "Checking"
 msgid "Checking {app} in the catalog"
 msgstr "Checking {app} in the catalog"
 
-#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
-#: src/chat/working-words.tsx
-msgid "Checking {topic}"
-msgstr "Checking {topic}"
-
 #: src/chat/thread.tsx
 msgid "Checking a connected app"
 msgstr "Checking a connected app"
@@ -7356,11 +7360,6 @@ msgstr ""
 #: src/workflows/trigger-add.tsx
 msgid "Choose…"
 msgstr "Choose…"
-
-#. Shown while Grasp writes a message for the person.
-#: src/chat/working-words.tsx
-msgid "Choosing the right wording"
-msgstr "Choosing the right wording"
 
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp AI and Organization AI"
@@ -7681,11 +7680,6 @@ msgstr "Compare popup results and prepare email campaigns"
 #: src/connections/descriptions.ts
 msgid "Compare website traffic and market trends"
 msgstr "Compare website traffic and market trends"
-
-#. Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.
-#: src/chat/working-words.tsx
-msgid "Comparing {topic}"
-msgstr "Comparing {topic}"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -8707,17 +8701,9 @@ msgstr "Created by you. Even owners and admins can lose access to this App when 
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Created by you. It opens for you, the admins, and whoever it is shared with."
 
-#: src/chat/thread.tsx
-msgid "Created the app {name}"
-msgstr "Created the app {name}"
-
 #: src/activity/audit-words.ts
 msgid "Created the company's own connector"
 msgstr "Created the company's own connector"
-
-#: src/chat/thread.tsx
-msgid "Creating the app {name}"
-msgstr "Creating the app {name}"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -9771,7 +9757,7 @@ msgstr "Do"
 msgid "Do something for me every day"
 msgstr "Do something for me every day"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Do something outside Grasp"
 
@@ -10150,11 +10136,6 @@ msgstr "Draft three subject lines for our next campaign, each in a different ton
 msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Draft: “{title}”"
-
-#. Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.
-#: src/chat/working-words.tsx
-msgid "Drafting for {topic}"
-msgstr "Drafting for {topic}"
 
 #: src/chat/chat-chart.tsx
 msgid "Drawing chart…"
@@ -10897,6 +10878,10 @@ msgstr "Estimated from list prices, so your invoice may differ. OpenAI Compatibl
 #: src/settings/ai-spend.tsx
 msgid "Estimated spend this month"
 msgstr "Estimated spend this month"
+
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "EU accounts only"
 
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
@@ -12807,8 +12792,8 @@ msgid "Grasp can't reach your company's network yet, so this can't be connected.
 msgstr "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
 
 #: src/error-words.ts
-msgid "Grasp can't read slides yet. Save them as a PDF and add that instead."
-msgstr "Grasp can't read slides yet. Save them as a PDF and add that instead."
+msgid "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
+msgstr "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
 
 #: src/error-words.ts
 msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."
@@ -16199,6 +16184,10 @@ msgstr "Looked at the uploads shared with a team or everyone"
 msgid "Looked at this chat"
 msgstr "Looked at this chat"
 
+#: src/chat/thread.tsx
+msgid "Looked for a skill"
+msgstr "Looked for a skill"
+
 #: src/activity/audit-words.ts
 msgid "Looked for an app's MCP server by its website"
 msgstr "Looked for an app's MCP server by its website"
@@ -16224,19 +16213,13 @@ msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
 
+#: src/chat/thread.tsx
+msgid "Looking for a skill"
+msgstr "Looking for a skill"
+
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Looking for new items."
-
-#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Looking into {topic}"
-msgstr "Looking into {topic}"
-
-#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
-#: src/chat/working-words.tsx
-msgid "Looking up {topic}"
-msgstr "Looking up {topic}"
 
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
@@ -19621,7 +19604,7 @@ msgstr "Open a link outside Grasp?"
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Open a web page"
 msgstr "Open a web page"
 
@@ -21224,11 +21207,6 @@ msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull requests"
 
-#. Shown while Grasp summarizes something.
-#: src/chat/working-words.tsx
-msgid "Pulling out the key points"
-msgstr "Pulling out the key points"
-
 #. Product name: keep it as it is
 #: src/brain/brain.ts
 msgid "Pulse"
@@ -21267,21 +21245,6 @@ msgstr "Put my text back"
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Put off until later: {title}"
-
-#. Shown while Grasp thinks about a question. A short, calm phrase.
-#: src/chat/working-words.tsx
-msgid "Putting the answer together"
-msgstr "Putting the answer together"
-
-#. Shown while Grasp summarizes something.
-#: src/chat/working-words.tsx
-msgid "Putting the summary together"
-msgstr "Putting the summary together"
-
-#. Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Putting together an overview of {topic}"
-msgstr "Putting together an overview of {topic}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
@@ -21725,10 +21688,6 @@ msgstr "Reading the places"
 #: src/connections/sync-places.tsx
 msgid "Reading the places {label} can open…"
 msgstr "Reading the places {label} can open…"
-
-#: src/chat/thread.tsx
-msgid "Reading the workspace"
-msgstr "Reading the workspace"
 
 #: src/activity/audit-words.ts
 msgid "Reading what changed at a connection failed"
@@ -22882,16 +22841,6 @@ msgstr "Review web search"
 msgid "Reviewed by a person"
 msgstr "Reviewed by a person"
 
-#. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
-#: src/chat/working-words.tsx
-msgid "Reviewing {topic}"
-msgstr "Reviewing {topic}"
-
-#. Shown while Grasp thinks about a question. A short, calm phrase.
-#: src/chat/working-words.tsx
-msgid "Reviewing the details"
-msgstr "Reviewing the details"
-
 #: src/apps/release-controls.tsx
 #: src/apps/resource-bindings.tsx
 #: src/connections/connection-list.tsx
@@ -23184,7 +23133,7 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Run"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Run an action in {name}"
 msgstr "Run an action in {name}"
 
@@ -25884,7 +25833,7 @@ msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Start"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "Start {name}?"
@@ -28606,16 +28555,6 @@ msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Thinking"
 
-#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
-#: src/chat/working-words.tsx
-msgid "Thinking about {topic}"
-msgstr "Thinking about {topic}"
-
-#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Thinking through {topic}"
-msgstr "Thinking through {topic}"
-
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
 msgid "Thinks it through first"
@@ -29117,6 +29056,14 @@ msgstr "This connector is turned off for your company, so nothing was done. An a
 #: src/error-words.ts
 msgid "This connector isn't available."
 msgstr "This connector isn't available."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
 
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
@@ -30708,11 +30655,6 @@ msgstr "Track version {later}"
 msgid "Tracked an improved version of an opportunity's workflow"
 msgstr "Tracked an improved version of an opportunity's workflow"
 
-#. Shown while Grasp looks for something the person asked for.
-#: src/chat/working-words.tsx
-msgid "Tracking down the details"
-msgstr "Tracking down the details"
-
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -31080,6 +31022,10 @@ msgstr "Type instead"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Type the removed App's name exactly to erase its data."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Type to find the ones not shown."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Type your answer…"
@@ -31299,7 +31245,7 @@ msgstr "Up to {maxSize}"
 msgid "Up to {most}."
 msgstr "Up to {most}."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Update {name}"
 msgstr "Update {name}"
 
@@ -31385,6 +31331,10 @@ msgstr "Urgent"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs external systems call to start workflows."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "US accounts only"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"
@@ -32311,11 +32261,6 @@ msgstr "Weekdays at {time}"
 #: src/teammates/ready.ts
 msgid "Weekly report"
 msgstr "Weekly report"
-
-#. Shown while Grasp compares things the person named.
-#: src/chat/working-words.tsx
-msgid "Weighing the differences"
-msgstr "Weighing the differences"
 
 #: ../research/client/results.tsx
 msgid "Weighted score"
@@ -33762,16 +33707,6 @@ msgstr "Working on"
 #: src/chat/use-creation-chat.ts
 msgid "Working on it"
 msgstr "Working on it"
-
-#. Shown while Grasp writes a message for the person.
-#: src/chat/working-words.tsx
-msgid "Working on your draft"
-msgstr "Working on your draft"
-
-#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
-#: src/chat/working-words.tsx
-msgid "Working through {topic}"
-msgstr "Working through {topic}"
 
 #: src/interview/role.tsx
 msgid "Working with others"

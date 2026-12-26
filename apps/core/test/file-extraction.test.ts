@@ -644,7 +644,6 @@ describe("core's extractor", { timeout: 60_000 }, () => {
     // loads the extractor, its own module in place of the extractor's.
     const takenOver = `import { WorkerEntrypoint } from "cloudflare:workers";
 import { connect as tcp } from "cloudflare:sockets";
-import { connect } from "node:net";
 
 const outcome = async (run) => {
   try {
@@ -661,18 +660,14 @@ export default class extends WorkerEntrypoint {
       fetch: await outcome(() => fetch("http://169.254.169.254/latest/meta-data/")),
       host: await outcome(() => fetch("http://127.0.0.1:8787/")),
       socket: await outcome(() => tcp("example.com:443").opened),
-      net: await outcome(
-        () =>
-          new Promise((resolve, reject) => {
-            const socket = connect(443, "example.com");
-            socket.once("connect", resolve);
-            socket.once("error", reject);
-          })
-      ),
+    };
+    const node = {
+      net: await outcome(() => import("node:net")),
+      process: typeof process,
     };
     return {
       ok: true,
-      markdown: JSON.stringify({ tries, env: Object.keys(this.env), processEnv: Object.keys(process.env) }),
+      markdown: JSON.stringify({ tries, node, env: Object.keys(this.env) }),
     };
   }
 }
@@ -692,8 +687,8 @@ export default class extends WorkerEntrypoint {
     const reached = z
       .object({
         tries: z.record(z.string(), z.string()),
+        node: z.record(z.string(), z.string()),
         env: z.array(z.string()),
-        processEnv: z.array(z.string()),
       })
       .parse(JSON.parse(markdown));
     expect({
@@ -705,9 +700,12 @@ export default class extends WorkerEntrypoint {
         ])
       ),
     }).toStrictEqual({
-      tries: { fetch: true, host: true, socket: true, net: true },
+      tries: { fetch: true, host: true, socket: true },
+      node: {
+        net: 'Error: No such module "node:net".',
+        process: "undefined",
+      },
       env: [],
-      processEnv: [],
     });
   });
 

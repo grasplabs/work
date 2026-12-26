@@ -1479,8 +1479,8 @@ const compiledAppTests = (
   if (tooMuch.length > 0) {
     return { ok: false, diagnostics: tooMuch };
   }
-  // Nothing under tests/ is passed over: what isn't a suite, a helper or a
-  // fixture is refused, by name.
+  // Nothing under tests/ is passed over: what isn't a suite or a helper is
+  // refused, by name.
   const strays = strayTestFiles(code);
   if (strays.length > 0) {
     return {

@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -12,6 +11,7 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -23,30 +23,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // text type, named as that type's file is; every call is decided again,
 // so a revoked approval stops the next; its receipts carry a file's
 // digest and ID, never its name or content.
-
-const identityOf = (userId: string, role: Role): Identity => ({
-  userId,
-  email: `${userId}@acme.test`,
-  name: "Person",
-  role,
-  teams: [],
-  staff: false,
-  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-});
-
-/** A member of the organization with `role`, as their session has them. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return identityOf(userId, role);
-};
 
 /** A call of `action` on the run's files, as step `id`, with `args`. */
 const files = (id: string, action: string, args: unknown = {}) => ({

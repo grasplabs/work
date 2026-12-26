@@ -1,4 +1,4 @@
-import { codeOf } from "../error-words.ts";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 
 /** What core refuses only for now, of every family a question can be refused with. */
 const passing: ReadonlySet<string> = new Set([
@@ -29,7 +29,7 @@ const passing: ReadonlySet<string> = new Set([
  * can't be read, a model or an App the person may not use.
  */
 export const mayPass = (error: unknown): boolean => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   // A DOMException: the browser couldn't read a file, which moved or
   // changed on disk.
   return code === undefined

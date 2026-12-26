@@ -21,7 +21,7 @@ import type { Dated, Support } from "./drawing-support.ts";
 import { namesOn } from "./names.ts";
 import { plainPart } from "./plain-text.ts";
 import type { TeamClaim } from "./team-claims.ts";
-import { inUnitOf } from "./work-drawing.ts";
+import { inUnitOf, lowerMedianOf } from "./work-drawing.ts";
 
 // What the onboarding learned of a team (GRA-367, GRA-1748): how its work
 // runs, as its people told it in the lines they shared as how their team works
@@ -215,10 +215,6 @@ export const withoutNames = (
   };
 };
 
-/** The median of some numbers, the lower of the middle two; none of none. */
-const medianOf = (values: readonly number[]): number | undefined =>
-  values.toSorted((x, y) => x - y)[Math.floor((values.length - 1) / 2)];
-
 /**
  * A number as a drawing shows it (GRA-1987): from the first person checked
  * to have given it, the median of whoever was (the lower of the middle
@@ -226,7 +222,7 @@ const medianOf = (values: readonly number[]): number | undefined =>
  * checking stops at five (`checkedEnough`). Never how many gave it.
  */
 const shownMedian = (values: readonly number[]): number | null =>
-  medianOf(values) ?? null;
+  lowerMedianOf(values) ?? null;
 
 /** The longest working week one person has, in minutes: an own count past it is a slip. */
 const workingWeekMinutes = 40 * 60;
