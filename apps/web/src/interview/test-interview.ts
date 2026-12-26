@@ -146,3 +146,12 @@ export const coreFailing = (): Error =>
 
 /** A call whose connection dropped under it: no answer from core, no code. */
 export const dropped = (): Error => new Error("Peer closed WebSocket: 1006");
+
+/**
+ * The browser's hashing (`crypto.subtle.digest`, what an approval hashes
+ * its facts with) answering at once, in the test's own time: the real one
+ * takes time a faked clock doesn't wait for. Undone with the test's spies.
+ */
+export const hashingAtOnce = (): void => {
+  vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new ArrayBuffer(32));
+};

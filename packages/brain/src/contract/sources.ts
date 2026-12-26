@@ -288,7 +288,7 @@ export type NewSource = z.infer<typeof newSourceSchema>;
 
 /**
  * A change of who may read a source: the change `change` of `source` as a
- * new version with the text of its current one and these readers
+ * new version with the text and title of its current one and these readers
  * (`access`). `readAt` as an add's: when the producer read who may read
  * it, so a late change of an older read never replaces a newer one.
  * `extract` as an add's: how memories are drawn from the source, for the

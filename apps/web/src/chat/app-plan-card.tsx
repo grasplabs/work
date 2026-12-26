@@ -83,7 +83,7 @@ const styles = stylex.create({
 });
 
 /** What the plan says, as plain words, block after block. */
-export const planPreviewOf = (markdown: string): string =>
+const planPreviewOf = (markdown: string): string =>
   plainWordsOf(parseMarkdown(markdown));
 
 /** What the thread's plan cards do, in an App's chat (global-chat.tsx `ChatPlan`). */

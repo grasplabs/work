@@ -1,7 +1,7 @@
 import { checkReadable, tool, ToolError, v } from "@grasp-os/sdk/connector";
 
 import { inUtc, viewSelect, ViewEvent, wasIn } from "./calendar.ts";
-import { graphId, graphPage } from "./graph.ts";
+import { graphId, graphPage, odataString } from "./graph.ts";
 
 // What was said in the Teams meetings the person was in. Every route is
 // under `/me`, so a call reaches no one else's meetings. A transcript is
@@ -29,10 +29,6 @@ const Transcript = v.object({
   id: v.string(),
   createdDateTime: v.string().nullable().optional(),
 });
-
-/** A string as an OData literal takes it: in quotes, a quote doubled. */
-const odataString = (value: string): string =>
-  `'${value.replaceAll("'", "''")}'`;
 
 /** The most transcripts of one occurrence read: transcription stopped and started again adds one each time. */
 const maxTranscripts = 10;

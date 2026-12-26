@@ -29,6 +29,7 @@ import {
   homePreferencesVersionSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
+  briefItemIdPattern,
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
@@ -53,10 +54,7 @@ import type {
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import {
-  briefItemIdPattern,
-  teammateChatNewsMs,
-} from "@grasp-os/shared/waiting";
+import { teammateChatNewsMs } from "@grasp-os/shared/waiting";
 import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
@@ -65,7 +63,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   lt,
   lte,
   isNotNull,
@@ -636,11 +633,10 @@ export class Workspace extends CoreObject {
     if (ids.length === 0) {
       return {};
     }
-    const unique = [...new Set(ids)];
     const rows = this.#db
       .select({ id: chats.id, title: chats.title })
       .from(chats)
-      .where(and(shownInGrasp(personId), inArray(chats.id, unique)))
+      .where(and(shownInGrasp(personId), inList(chats.id, ids)))
       .all();
     return Object.fromEntries(rows.map(({ id, title }) => [id, title]));
   }
@@ -1072,7 +1068,7 @@ export class Workspace extends CoreObject {
    * otherwise: `deleted` once the chat is gone or someone else's, or the
    * message isn't one of its answers; `no_text` for a turn with no words
    * of theirs before its answer (files alone). Only a turn of a chat
-   * whose turns go to the Brain was noted (`handsTurnsOver`), and what
+   * whose turns go to the Brain was noted, and what
    * decides that never changes.
    */
   async turnForBrain(
@@ -4438,7 +4434,7 @@ export class Workspace extends CoreObject {
           shownInGrasp(personId),
           ordinary,
           isNull(chats.archivedAt),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
@@ -4450,7 +4446,7 @@ export class Workspace extends CoreObject {
         and(
           shownInGrasp(personId),
           eq(chats.subjectKind, "teammate"),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
