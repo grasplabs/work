@@ -1400,7 +1400,7 @@ export const teammates = sqliteTable(
  * install, which deletes it once a release no longer ships it. Unmarking
  * deletes the row; who marked, unmarked, installed or removed which is in
  * the audit log. A teammate's owner publishes one snapshot at a time,
- * with an explicitly shared playbook, independent of the private desk.
+ * with an explicitly shared playbook, independent of the private one.
  */
 export const blueprints = sqliteTable(
   "blueprints",
