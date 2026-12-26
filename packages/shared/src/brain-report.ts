@@ -135,15 +135,12 @@ export type BrainErasureRequest = z.input<typeof brainErasureRequestSchema>;
  * What a lookup answers besides `erased`: `erasing` while it is recorded
  * but not done; `not_erased` when the record (the ledger for a source,
  * core's for a person) holds no erasure of it, alike whether it ever
- * existed; `skipped` when core recorded its erasure of a person from the
- * Brain as skipped, so it is not done and not tried again; `unavailable`
- * while the Brain can't read its ledger, or applies it after a restore
- * (a source's alone).
+ * existed; `unavailable` while the Brain can't read its ledger, or applies
+ * it after a restore (a source's alone).
  */
 export const brainErasureStates = [
   "erasing",
   "not_erased",
-  "skipped",
   "unavailable",
 ] as const;
 

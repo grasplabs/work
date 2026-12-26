@@ -608,36 +608,6 @@ describe("whether something was erased, when a read fails", () => {
   });
 });
 
-describe("whether a person was erased, when core recorded its erasure of them from the Brain as skipped", () => {
-  it("says skipped, neither erased nor still under way, and records that", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const erased = await signedInApi(idp, "builder");
-    await admin.api.members.remove(erased.userId);
-    await admin.api.members.erase(erased.userId, String(erased.person.name));
-    // Core's area for the Brain says skipped: not done, not retried. No
-    // step records it so today; the schema allows it.
-    await drizzle(env.DB)
-      .update(personErasureAreas)
-      .set({ state: "skipped" })
-      .where(
-        and(
-          eq(personErasureAreas.userId, erased.userId),
-          eq(personErasureAreas.area, "brain_sources")
-        )
-      );
-
-    const events = await auditedDuring(async () => {
-      await expect(
-        lookUp({ kind: "person", id: erased.userId })
-      ).resolves.toMatchObject({ status: 200, answer: { state: "skipped" } });
-    });
-
-    expect(lookups(events).map(({ detail }) => detail)).toStrictEqual([
-      { kind: "person", outcome: "skipped" },
-    ]);
-  });
-});
-
 describe("whether something was erased, while the Brain reads its ledger", () => {
   it("answers unavailable, never not erased, and records that", async () => {
     const backup = await copyOfStore();
