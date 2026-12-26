@@ -2184,8 +2184,7 @@ export class Onboarding extends CoreObject {
         .run();
     }
     const written = this.#writePeople(roster.people, hashes, now);
-    // A piece of work goes with its team, and who is asked about it goes
-    // with them, or when they move to another team.
+    // A piece of work goes with its team.
     const teamOf = new Map(roster.people.map(({ id, team }) => [id, team]));
     this.#pruneVerifications(before, roster, teamOf);
     const teamIds = new Set(roster.teams.map(({ id }) => id));
@@ -2203,11 +2202,7 @@ export class Onboarding extends CoreObject {
       }
     }
     this.#dropOrphanDrawings();
-    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
-      if (teamOf.get(person) !== workTeam.get(work)) {
-        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
-      }
-    }
+    this.#dropAsked(roster, teamOf, workTeam);
     const erased: string[] = [...written.closed];
     const forgetting: string[] = [...written.forgetting];
     // Whoever left keeps nothing: no link, nothing said, no state.
@@ -2237,6 +2232,25 @@ export class Onboarding extends CoreObject {
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
     return { removed: gone.length, erased, forgetting };
+  }
+
+  /**
+   * Who is asked about a piece of work goes with it, when they move to
+   * another team, and when they come to lead one (`#askedOfTeam`).
+   */
+  #dropAsked(
+    roster: Roster,
+    teamOf: ReadonlyMap<string, string>,
+    workTeam: ReadonlyMap<string, string>
+  ): void {
+    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
+      if (
+        teamOf.get(person) !== workTeam.get(work) ||
+        this.#askedOfTeam(person, roster)
+      ) {
+        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
+      }
+    }
   }
 
   /** A move or change of role can take evidence out without deleting the drawing. */
@@ -12320,6 +12334,9 @@ export class Onboarding extends CoreObject {
           .run();
       }
       for (const { person: who, work } of change.asked) {
+        if (this.#askedOfTeam(who, now)) {
+          continue;
+        }
         this.#db
           .insert(askedAbout)
           .values({ person: who, work })
@@ -12536,9 +12553,11 @@ export class Onboarding extends CoreObject {
       if (stood) {
         drawn.push(...outliving(before, drawn, members, asked));
       }
+      // A lead, a second one too, is asked about the whole team.
+      const leading = leadsOfTeam(still);
       const open = members.filter(
         ({ id, away }) =>
-          id !== still.lead &&
+          !leading.includes(id) &&
           !away &&
           !drawn.some((work) => work.id === asked.get(id))
       );
@@ -13709,6 +13728,15 @@ export class Onboarding extends CoreObject {
       return held.kind;
     }
     return leads(roster, person) ? "lead" : "own";
+  }
+
+  /**
+   * Whether `person` leads a team and is asked about the whole of it, never
+   * about one piece of its work: not where they agreed to an interview
+   * about their own work before they came to lead.
+   */
+  #askedOfTeam(person: string, roster: Roster): boolean {
+    return leads(roster, person) && this.#kindOf(person, roster) === "lead";
   }
 
   #noteState(
