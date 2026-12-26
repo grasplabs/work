@@ -147,7 +147,7 @@ const columnsOf = (row: string[]): Partial<Record<Column, number>> | null => {
 };
 
 /** Words as an id: lower case, letters and digits, a dash between. */
-const slugOf = (words: string): string =>
+export const slugOf = (words: string): string =>
   words
     .normalize("NFKD")
     .replaceAll(accents, "")
@@ -215,14 +215,11 @@ const teamIds = (noTeam: string) => {
   };
 };
 
-/** What a staff list came to: the teams and their people, how many rows were left out, and whether its leads were said or guessed. */
-export interface StaffList {
-  roster: { teams: RosterTeam[]; people: RosterPerson[] } & RosterInput;
-  /** Rows without a name, left out. */
-  skipped: number;
-  /** How the leads were found: said in a column, by who reports to whom, by job, or not at all. */
-  leadsFrom: "column" | "manager" | "title" | "none";
-}
+/** The teams and their people a staff list came to: a roster, whole. */
+export type StaffList = {
+  teams: RosterTeam[];
+  people: RosterPerson[];
+} & RosterInput;
 
 /** Why a staff list could not be read: no headings Grasp knows, nobody in it, or more people or teams than an onboarding takes. */
 export class StaffListError extends Error {
@@ -241,13 +238,11 @@ interface Said {
   manager: string;
 }
 
-/** The lead of `team`: the one the list marks, else the one most report to, else the one whose job says so. */
-const leadOf = (
-  mine: Said[]
-): { id: string; from: StaffList["leadsFrom"] } | null => {
+/** The id of the lead of a team, among `mine`, its people: the one the list marks, else the one most report to, else the one whose job says so. */
+const leadOf = (mine: Said[]): string | null => {
   const marked = mine.find((each) => each.lead);
   if (marked !== undefined) {
-    return { id: marked.person.id, from: "column" };
+    return marked.person.id;
   }
   // The one most of the team reports to, when they are in the team themselves.
   const reportsTo = new Map<string, number>();
@@ -266,16 +261,12 @@ const leadOf = (
             each.person.email === top[0]
         );
   if (manager !== undefined) {
-    return { id: manager.person.id, from: "manager" };
+    return manager.person.id;
   }
   const titled = mine.filter((each) => leadsByTitle.test(each.person.title));
   const [only] = titled;
-  return titled.length === 1 && only !== undefined
-    ? { id: only.person.id, from: "title" }
-    : null;
+  return titled.length === 1 && only !== undefined ? only.person.id : null;
 };
-
-const rank = { none: 0, title: 1, manager: 2, column: 3 } as const;
 
 /** One person as a list or a directory gives them, before they are on a roster. */
 interface Entry {
@@ -297,10 +288,7 @@ interface Entry {
  * `noTeam`. A team's lead is the one the list says leads it; else the one
  * most of the team reports to; else the one whose job says they lead.
  */
-const rosterOf = (
-  entries: Iterable<Entry>,
-  noTeam: string
-): Pick<StaffList, "roster" | "leadsFrom"> => {
+const rosterOf = (entries: Iterable<Entry>, noTeam: string): StaffList => {
   const teams = new Map<string, RosterTeam>();
   const teamIdIn = teamIds(noTeam);
   const people: RosterPerson[] = [];
@@ -344,25 +332,21 @@ const rosterOf = (
   if (people.length === 0) {
     throw new StaffListError("empty");
   }
-  let leadsFrom: StaffList["leadsFrom"] = "none";
   for (const team of teams.values()) {
     const mine = said.filter((each) => each.person.team === team.id);
     const lead = leadOf(mine);
     if (lead !== null) {
-      team.lead = lead.id;
+      team.lead = lead;
       // A list may mark more than one lead of a team: the first leads, the others with them.
       const others = mine
-        .filter((each) => each.lead && each.person.id !== lead.id)
+        .filter((each) => each.lead && each.person.id !== lead)
         .map((each) => each.person.id);
       if (others.length > 0) {
         team.coLeads = others.slice(0, 20);
       }
-      if (rank[lead.from] > rank[leadsFrom]) {
-        leadsFrom = lead.from;
-      }
     }
   }
-  return { roster: { teams: [...teams.values()], people }, leadsFrom };
+  return { teams: [...teams.values()], people };
 };
 
 /**
@@ -381,14 +365,12 @@ export const staffListOf = (rows: string[][], noTeam: string): StaffList => {
       ? ""
       : (row[index] ?? "").replaceAll(spaces, " ").trim();
   };
-  let skipped = 0;
   const entries: Entry[] = [];
   for (const row of rows.slice(at + 1)) {
     const name =
       cell(row, "name") ||
       [cell(row, "first"), cell(row, "last")].filter(Boolean).join(" ");
     if (name === "") {
-      skipped += 1;
       continue;
     }
     entries.push({
@@ -401,7 +383,7 @@ export const staffListOf = (rows: string[][], noTeam: string): StaffList => {
       manager: cell(row, "manager").toLowerCase(),
     });
   }
-  return { ...rosterOf(entries, noTeam), skipped };
+  return rosterOf(entries, noTeam);
 };
 
 /**
@@ -437,7 +419,7 @@ export const directoryListOf = (
           : manager.email || manager.name.toLowerCase(),
     };
   });
-  return { ...rosterOf(entries, noTeam), skipped: 0 };
+  return rosterOf(entries, noTeam);
 };
 
 /**
@@ -449,10 +431,7 @@ export const directoryListOf = (
  * free one (`-2`, `-3`), so no two teams share an id and no new team
  * takes on what was kept for another.
  */
-const underSavedIds = (
-  read: StaffList["roster"],
-  saved: Roster
-): StaffList["roster"] => {
+const underSavedIds = (read: StaffList, saved: Roster): StaffList => {
   const savedIds = new Map(
     saved.teams.map((team) => [teamNameKey(team.name), team.id])
   );
@@ -529,10 +508,10 @@ const underSavedIds = (
  * among them stays the lead too.
  */
 export const withSaved = (
-  read: StaffList["roster"],
+  read: StaffList,
   saved: Roster | null,
   alongside: readonly { id: string; team: string }[] = []
-): StaffList["roster"] => {
+): StaffList => {
   if (saved === null) {
     return read;
   }
@@ -582,10 +561,7 @@ export const withSaved = (
  * whoever only the saved roster has stays, in their team. Too many in
  * all is too large, as one list would be.
  */
-export const addedTo = (
-  read: StaffList["roster"],
-  saved: Roster | null
-): StaffList["roster"] => {
+export const addedTo = (read: StaffList, saved: Roster | null): StaffList => {
   // Whoever only the saved roster has stays in their team, so a lead picked among them stays.
   const kept = withSaved(read, saved, saved?.people);
   if (saved === null) {
@@ -638,9 +614,9 @@ export const exampleList = [
  * is new. Too many people or teams together is `large`.
  */
 export const withListAdded = (
-  read: StaffList["roster"],
+  read: StaffList,
   saved: Roster | null
-): StaffList["roster"] => {
+): StaffList => {
   if (saved === null) {
     return read;
   }
