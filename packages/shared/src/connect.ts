@@ -985,6 +985,7 @@ export interface InstallReturn {
   returnTo: string;
   installed: boolean | undefined;
 }
+
 /**
  * The release a deployment runs, as core's callback names it beside a
  * refusal (`connectionRelease`) to the person who started the flow: for
@@ -4353,7 +4354,6 @@ export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });
-export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 // Generated connector contracts (spec 12): what an App's connector
 // resource is bound to. A native connector's actions of one family (its

@@ -29953,10 +29953,6 @@ msgid "This run is already being paused, resumed or stopped. Wait a moment, then
 msgstr "Cette exécution est déjà en cours de mise en pause, de reprise ou d’arrêt. Patientez un instant, puis réessayez."
 
 #: src/error-words.ts
-msgid "This run is paused. Resume it to continue."
-msgstr "Cette exécution est en pause. Reprenez-la pour continuer."
-
-#: src/error-words.ts
 msgid "This run is still busy with earlier steps. Try again when they finish."
 msgstr "Cette exécution est encore occupée par des étapes précédentes. Réessayez quand elles seront terminées."
 
