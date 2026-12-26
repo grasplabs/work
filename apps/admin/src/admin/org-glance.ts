@@ -1,6 +1,6 @@
 /**
  * An organization's account at a glance, as its overview and its Details
- * say it: its contract and members from the company's own Grasp, its
+ * say it: its members from the company's own Grasp, its
  * billing from Stripe and its company from Attio, each in a line with a
  * tone, and why an outside system wasn't read. Pure: it says only what
  * the page already read, never anything made up.
@@ -8,17 +8,11 @@
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 
-import type { Billing, Money } from "../billing/billing.ts";
+import type { Billing, BillingAccount, Money } from "../billing/billing.ts";
 import type { StripeReadError } from "../billing/stripe.ts";
 import type { AttioReadError } from "../crm/attio.ts";
 import type { Crm, CrmDeal } from "../crm/crm.ts";
-import {
-  contractWords,
-  formatDate,
-  formatList,
-  money,
-  plural,
-} from "./words.ts";
+import { formatList, money, plural } from "./words.ts";
 
 /** One thing at a glance: its line, and its tone (amber while it needs someone). */
 export interface Glance {
@@ -50,6 +44,10 @@ export const attioUnreadWords: Record<AttioReadError, string> = {
 /** Amounts in one or more currencies, in a phrase. */
 export const moneyOf = (amounts: readonly Money[]): string =>
   formatList(amounts.map(({ amount, currency }) => money(amount, currency)));
+
+/** Its invoices once none is open. */
+export const settledWords = (invoices: BillingAccount["invoices"]): string =>
+  invoices.length === 0 ? "No invoices to show." : "No open invoices.";
 
 /** Its billing in a line: what is overdue or open, or why Stripe says nothing. */
 export const billingGlance = (billing: Billing): Glance => {
@@ -91,11 +89,11 @@ export const billingGlance = (billing: Billing): Glance => {
           mark: "Open",
         };
       }
-      return {
-        line: "All invoices paid.",
-        tone: "success",
-        mark: "Paid",
-      };
+      const { invoices } = billing.account;
+      const line = settledWords(invoices);
+      return invoices.length === 0
+        ? { line, tone: "default", mark: "None" }
+        : { line, tone: "success", mark: "None open" };
     }
     default: {
       return billing satisfies never;
@@ -103,60 +101,12 @@ export const billingGlance = (billing: Billing): Glance => {
   }
 };
 
-/** Its contract in a line, as its own Grasp has it, or that none is known. */
-export const contractGlance = (view: AdminView): Glance => {
-  if (view.unknown.contract) {
-    return {
-      line: "No contract recorded in workspace.",
-      tone: "default",
-      mark: "Not recorded",
-    };
-  }
-  const { contract } = view;
-  if (contract.status !== "signed") {
-    return {
-      line:
-        contract.status === "sent" && contract.sent !== undefined
-          ? `Sent ${formatDate(contract.sent)}, not signed yet.`
-          : contractWords[contract.status],
-      tone: "warning",
-      mark: contractWords[contract.status],
-    };
-  }
-  if (contract.ending) {
-    return {
-      line: `Ends ${formatDate(contract.until)}, no renewal agreed.`,
-      tone: "warning",
-      mark: "Ending",
-    };
-  }
-  return {
-    line: contract.renews
-      ? `Active until ${formatDate(contract.until)}, auto-renews.`
-      : `Active until ${formatDate(contract.until)}.`,
-    tone: "success",
-    mark: "Signed",
-  };
-};
-
-/** Its members in a line: how many, and the seats they take of its contract's. */
-export const membersGlance = (view: AdminView): Glance => {
-  const { members, seats } = view;
-  const count = `${members.length} ${plural(members.length, "member", "members")}`;
-  if (view.unknown.contract) {
-    return {
-      line: `${count}. Seat limit not set without a contract.`,
-      tone: "default",
-      mark: String(members.length),
-    };
-  }
-  const over = seats.used > seats.of;
-  return {
-    line: `${count}, ${seats.used} of ${seats.of} seats used.`,
-    tone: over ? "warning" : "default",
-    mark: over ? "Over seat limit" : String(members.length),
-  };
-};
+/** Its members in a line. */
+export const membersGlance = ({ members }: AdminView): Glance => ({
+  line: `${members.length} ${plural(members.length, "member", "members")}.`,
+  tone: "default",
+  mark: String(members.length),
+});
 
 /** The deal that matters most of the company in Attio: the one won, or else the latest. */
 export const mainDeal = (deals: readonly CrmDeal[]): CrmDeal | undefined =>

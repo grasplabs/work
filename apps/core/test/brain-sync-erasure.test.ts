@@ -10,6 +10,7 @@ import {
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { runSync } from "../src/brain/sync.ts";
+import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
   idp,
@@ -28,6 +29,7 @@ import {
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -35,6 +37,8 @@ mockIdpWith(idp);
 
 /** Everyone in the company's Microsoft tenant who proved they are. */
 const tenant = [{ kind: "tenant", id: acmeTenant }];
+
+type Owner = Awaited<ReturnType<typeof signedInApi>>;
 
 const fileOf = (id: string, text: string, readers: unknown = null) => ({
   id,
@@ -134,6 +138,38 @@ describe("erasing a person's OneDrive sync", () => {
   );
 
   it(
+    "keeps a disconnect's erase owed while the Brain is out of reach, logged as an error once it is overdue",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      // Read by the company, so kept in the shared store, whose erasing fails.
+      offer([fileOf("memo", `Memo ${markerOf()}`, tenant)]);
+      await run(box);
+      await owner.api.connections.disconnect(connectionId);
+      await drainAuditOutboxes(env);
+
+      const logged = await loggedNowAndLater(
+        "brain.sync.erasure_owed",
+        { connectionId },
+        async () => {
+          await runSync(erasuresFailing());
+        }
+      );
+      await runSync(env);
+      const events = await syncEvents(connectionId);
+
+      expect({
+        logged,
+        erased: events.filter(({ action }) => action === "brain.sync.erased"),
+      }).toStrictEqual({
+        logged: { now: ["warn"], later: ["error"] },
+        erased: [{ action: "brain.sync.erased", detail: { sources: 1 } }],
+      });
+    }
+  );
+
+  it(
     "ends a disconnect's erase once, with one event, when a second run's erase overlaps it",
     setUpTime,
     async () => {
@@ -176,6 +212,63 @@ describe("erasing a person's OneDrive sync", () => {
         found: [false, false],
         erased: [{ action: "brain.sync.erased", detail: { sources: 2 } }],
       });
+    }
+  );
+
+  it.each([
+    {
+      ended: "disconnected",
+      end: async (owner: Owner, connectionId: string) => {
+        await owner.api.connections.disconnect(connectionId);
+        await drainAuditOutboxes(env);
+      },
+    },
+    {
+      ended: "dropped",
+      end: async (_owner: Owner, connectionId: string) => {
+        await env.DB.prepare(
+          "UPDATE brain_sync_sources SET dropped = 1 WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .run();
+      },
+    },
+  ])(
+    "applies other people's changes in a run that a large $ended drive's erase would fill",
+    setUpTime,
+    async ({ end }) => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const large = await oneDrivePages(owner);
+      large.offer(
+        Array.from({ length: 200 }, (_, index) =>
+          fileOf(`file-${index}`, `Plan ${markerOf()}`, tenant)
+        )
+      );
+      await run(large.box);
+      const theirs = await oneDrivePages(colleague);
+      const marker = markerOf();
+      theirs.offer([fileOf("shared", `Shared ${marker}`)]);
+      await run(theirs.box);
+      await end(owner, large.connectionId);
+      theirs.offer([], ["shared"]);
+
+      later(pollMs);
+      vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
+      await runSync(theirs.box.given, { left: 200 });
+      vi.useRealTimers();
+      const left = await env.DB.prepare(
+        "SELECT count(*) AS count FROM brain_sync_items WHERE connection_id = ?"
+      )
+        .bind(large.connectionId)
+        .first<number>("count");
+
+      expect({
+        found: await finds(colleague.userId, marker),
+        erasing: Number(left) > 0,
+      }).toStrictEqual({ found: false, erasing: true });
     }
   );
 

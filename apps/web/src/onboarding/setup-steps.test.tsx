@@ -57,7 +57,6 @@ const view = (
   sponsor: string | null,
   context: OnboardingContext,
   mailSends: boolean,
-  mailDomain: string | null,
   kickoff: OnboardingView["kickoff"],
   teamsInBrain: OnboardingView["teamsInBrain"]
 ): OnboardingView => ({
@@ -72,13 +71,12 @@ const view = (
   context,
   waiting: 0,
   mailSends,
-  mailDomain,
+  mailDomain: "mail.example.test",
   mailHeld: null,
 });
 
 interface Shown {
   paused?: boolean;
-  settled?: "mail"[];
   sponsor?: string | null;
   choices?: SetupChoices;
   documents?: OnboardingDocument[];
@@ -87,8 +85,6 @@ interface Shown {
   mailSends?: boolean;
   /** What Grasp's AI has to call: one provider, ready, unless said; null when core can't say. */
   ai?: AiReadiness | null;
-  /** The domain core says its mail is from; a sender is set unless said. */
-  mailDomain?: string | null;
   /** The kickoff: in when it named a sponsor, unless said. */
   kickoff?: OnboardingView["kickoff"];
   /** Whether the Brain holds the company's teams: it doesn't unless said. */
@@ -148,14 +144,12 @@ const drawn = (
   step: SetupStep,
   {
     paused = false,
-    settled = [],
     sponsor = null,
     context = noContext,
     choices = noChoices,
     documents = [],
     mailSends = true,
     ai = aiOf({ ready: true }),
-    mailDomain = "mail.example.test",
     kickoff = sponsor === null ? null : "in",
     teamsInBrain = null,
   }: Shown
@@ -163,18 +157,9 @@ const drawn = (
   const data: SetupData = {
     admin: "Ada",
     company: null,
-    view: view(
-      paused,
-      sponsor,
-      context,
-      mailSends,
-      mailDomain,
-      kickoff,
-      teamsInBrain
-    ),
+    view: view(paused, sponsor, context, mailSends, kickoff, teamsInBrain),
     links: [],
     documents,
-    sendingDomain: mailDomain,
     onGo: false,
     directory: null,
     suites: [],
@@ -198,10 +183,8 @@ const drawn = (
       go={() => {}}
       message={null}
       onMessage={() => {}}
-      onSettle={() => {}}
       onward={async () => {}}
       path={steps}
-      settled={settled}
       step={step}
       today={today}
     />

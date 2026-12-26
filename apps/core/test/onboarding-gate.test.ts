@@ -338,11 +338,18 @@ describe("a deployment staff added with an onboarding", () => {
     });
     const afterNone = await adminSnapshot(startsClosed);
     await commands.setFlow(null);
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    await commands.setThreshold(70);
+    const { gate } = await adminSnapshot(startsClosed);
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
 
     expect({
+      // The threshold opens nothing.
+      threshold: [gate.open, gate.closedSince, gate.threshold],
       go: [afterGo.gate.open, openings(go)],
       none: [afterNone.gate.open, openings(none)],
     }).toStrictEqual({
+      threshold: [false, made, 70],
       go: [true, [["staff", "go"]]],
       none: [true, [["staff", "no_onboarding"]]],
     });

@@ -1,8 +1,8 @@
 import { durableObjectState } from "@grasp-os/chat/state";
+import { chatChannelSchema } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { roleSchema } from "@grasp-os/shared/roles";
-import type { PostableCard } from "chat";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -14,6 +14,7 @@ import { personOf, tenantOf } from "../connections.ts";
 import { members, users } from "../db/core/schema.ts";
 import { inJurisdiction } from "../durable-objects.ts";
 import { connectOwnCard } from "./cards.tsx";
+import type { Conversation } from "./poster.ts";
 import { channelLocales } from "./words.ts";
 
 // A member's own Microsoft 365, connected from a chat app (GRA-767). Every
@@ -61,7 +62,7 @@ const offeredKey = (userId: string): string => `connect-own:offered:${userId}`;
  * it, which is only ever their direct message (`offerConnectOwn`).
  */
 const keptSchema = z.object({
-  platform: z.string(),
+  platform: chatChannelSchema,
   threadId: z.string(),
   question: z.string(),
   locale: z.enum(channelLocales),
@@ -134,17 +135,6 @@ export const ownMicrosoftNeed = async (
     ? "reconnect"
     : "connect";
 };
-
-/**
- * Where an answer goes: a conversation it can post and type in. A Chat
- * SDK thread is one; so is a kept conversation posted to through the
- * adapter.
- */
-export interface Conversation {
-  id: string;
-  post: (message: string | PostableCard) => Promise<unknown>;
-  startTyping: () => Promise<void>;
-}
 
 /**
  * After `userId` was answered in `conversation`, their direct message

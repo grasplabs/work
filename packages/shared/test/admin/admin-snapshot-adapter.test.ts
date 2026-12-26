@@ -573,32 +573,6 @@ describe("an organization from core's admin snapshot", () => {
     ]);
   });
 
-  it("reads a contract core doesn't hold as unknown, not as a draft or as none, and its work as core sends it", () => {
-    const { view } = shown();
-    const { org, state } = adminOrgOf(snapshot, client);
-    const real = {
-      ...org.real,
-      unknown: { contract: false, works: false },
-    };
-    const knownView = adminViewOf({ ...org, real }, state, "2026-10-14");
-
-    expect({
-      unknown: view.unknown,
-      contractNeed: view.needs.some((need) => need.kind === "contract"),
-    }).toStrictEqual({
-      unknown: { contract: true, works: false },
-      contractNeed: false,
-    });
-    // Once core holds them, the draft contract waits for Grasp as before.
-    expect({
-      unknown: knownView.unknown,
-      contractNeed: knownView.needs.some((need) => need.kind === "contract"),
-    }).toStrictEqual({
-      unknown: { contract: false, works: false },
-      contractNeed: true,
-    });
-  });
-
   it("counts a team's links from when its colleagues' went out, and asks no one to read words core never sends", () => {
     const { view } = shown();
     const sales = view.teams.find((team) => team.team.id === "sales");
@@ -613,16 +587,9 @@ describe("an organization from core's admin snapshot", () => {
   it("leaves unknown what core doesn't hold", () => {
     const { org, view } = shown();
 
-    // No contract: nothing signed, no fee, no seats, no invoices.
-    expect({
-      status: view.contract.status,
-      fee: view.contract.fee,
-      seats: view.contract.seats,
-      invoices: view.invoices,
-    }).toStrictEqual({ status: "draft", fee: 0, seats: 0, invoices: [] });
     expect({
       contacts: view.contacts,
-      integrations: view.integrations,
+      connections: org.connections,
       // No work drawn: no hours claimed for any.
       works: view.works,
       hours: [view.value.hours, view.value.counted],
@@ -630,7 +597,7 @@ describe("an organization from core's admin snapshot", () => {
       transcripts: org.real?.transcripts.size,
     }).toStrictEqual({
       contacts: {},
-      integrations: [],
+      connections: null,
       works: [],
       hours: [0, 0],
       languages: [],
@@ -771,7 +738,6 @@ describe("an organization from core's admin snapshot", () => {
       : [];
 
     expect({
-      unknown: view.unknown.works,
       rules: state.rules,
       evidence: view.works.map(({ id, approved, state: stands, byHand }) => [
         id,
@@ -784,7 +750,6 @@ describe("an organization from core's admin snapshot", () => {
       heardFrom: record?.interviews.map(({ person }) => person.id),
       missing,
     }).toStrictEqual({
-      unknown: false,
       rules,
       // Two of three talked: not known by the rules, but counted by hand.
       evidence: [["orders", 2, "complete", true]],
