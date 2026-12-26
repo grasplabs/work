@@ -1327,6 +1327,10 @@ msgstr "{more, plural, one {# weitere Datei} other {# weitere Dateien}}"
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# weitere} other {# weitere}}"
 
+#: src/chat/mention-panel.tsx
+msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
+msgstr "{more, plural, one {Und # weiterer Eintrag. Tippen Sie, um ihn zu finden.} other {Und # weitere Einträge. Tippen Sie, um sie zu finden.}}"
+
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
@@ -31005,6 +31009,10 @@ msgstr "Lieber tippen"
 #: src/error-words.ts
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Geben Sie den Namen der entfernten App exakt ein, um ihre Daten zu löschen."
+
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Tippen Sie, um die übrigen zu finden."
 
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
