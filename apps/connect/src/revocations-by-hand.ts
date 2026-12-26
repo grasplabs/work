@@ -6,7 +6,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type { RevocationByHand } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, asc, eq, gt, gte, lt, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -272,7 +272,7 @@ export const revocationsByHand = async (
     .slice(0, revocationsListed);
 };
 
-/** Forgets the given-up revokes no longer listed. The cron trigger calls it. */
+/** Forgets the given-up revokes no longer listed. The clock calls it. */
 export const pruneGivenUpRevocations = async (env: Env): Promise<void> => {
   await drizzle(env.DB)
     .delete(givenUpRevocations)

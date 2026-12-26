@@ -15,15 +15,13 @@ Each published workflow version requires its own admin approval for every connec
 
 A run uses only an approval granted for its own version. Publishing a new version keeps matching approvals for older active runs in place. Under **What it may use**, an admin can revoke each version's approval separately, and runs using that approval fail at their next connector call.
 
-When upgrading an existing workflow to version-specific approvals, check the version listed for each connector binding. If the workflow previously reused an older version's approval, approve the published version before starting new runs. Existing runs relying on another version's approval fail at their next connector call, while approving the current version lets new runs start.
-
 ## Set up and change triggers
 
 Builders can add triggers before a workflow is first published, and admins can approve them. Until then nothing starts: mail to an email trigger's address bounces, connected apps are not listened to, and a schedule's first run is the first one due after publishing.
 
 - **Changing a trigger.** Only its owner can change it, while they still build the workflow. The address, approvals and on or off state stay the same. A trigger keeps its connection and event, or its webhook source and event type. For another one, add a new trigger, which needs its own approval.
 - **Inputs.** A published workflow's new triggers, and changes to them, are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
-- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting at the hourly limit, dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
+- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting (at the hourly limit, or because the workflow can't start a run now), dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
 
 ## Who can read a workflow's data
 
@@ -309,6 +307,125 @@ export default defineWorkflow({
   },
 });
 ```
+
+### A whole definition
+
+This workflow reads a list of messages, has the model pick out what each asks for, asks a person about large amounts and mails the answer, trying again when the mail service is busy. Every deployment has the contracts `grasp/model-step` and `grasp/approval`. The mail contract stands in for one of your own catalog: a connector action's contract has a key that changes with its content.
+
+```json
+{
+  "$schema": "https://joingrasp.app/schemas/workflow.v1.json",
+  "args": {
+    "kind": "object",
+    "fields": {
+      "messages": {
+        "kind": "array",
+        "item": {
+          "kind": "object",
+          "fields": {
+            "from": { "kind": "string", "email": true },
+            "text": { "kind": "string" }
+          }
+        }
+      }
+    }
+  },
+  "params": {
+    "limit": {
+      "label": "Ask a person above",
+      "type": { "kind": "number", "default": 500 },
+      "sensitive": false
+    }
+  },
+  "bindings": {
+    "model": { "contract": "grasp/model-step" },
+    "connectors": {
+      "mail": { "contract": "connector/mail/mail.send.0123456789abcdef" }
+    },
+    "decisions": { "review": { "contract": "grasp/approval" } }
+  },
+  "steps": [
+    {
+      "id": "requests",
+      "type": "forEach",
+      "items": { "$expr": "args.messages" },
+      "do": [
+        {
+          "id": "request",
+          "type": "generate",
+          "instructions": "Read the refund this message asks for.",
+          "input": { "text": { "$expr": "item.text" } },
+          "returns": {
+            "kind": "object",
+            "fields": {
+              "reason": { "kind": "string" },
+              "amount": { "kind": "number" }
+            }
+          }
+        },
+        {
+          "id": "approval",
+          "type": "decide",
+          "if": { "$expr": "request.amount > params.limit" },
+          "decision": "review",
+          "recipients": ["role:admin"],
+          "prompt": "Approve this refund?",
+          "input": {
+            "reason": { "$expr": "request.reason" },
+            "amount": { "$expr": "request.amount" }
+          },
+          "timeout": "3 days"
+        },
+        {
+          "id": "answer",
+          "type": "try",
+          "try": [
+            {
+              "id": "send",
+              "type": "call",
+              "connection": "mail",
+              "action": "mail.send",
+              "args": {
+                "to": { "$expr": "item.from" },
+                "subject": "Your refund",
+                "text": {
+                  "$expr": "approval === null || (!approval.timedOut && approval.approved) ? 'It is on its way.' : 'We will come back to you.'"
+                }
+              }
+            }
+          ],
+          "catch": {
+            "code": "connect.rate_limited",
+            "retry": {
+              "attempts": 3,
+              "delay": "1 minute",
+              "backoff": "exponential"
+            },
+            "do": [
+              {
+                "id": "unsent",
+                "type": "raise",
+                "error": {
+                  "code": "refund.unsent",
+                  "message": "The mail service stayed busy."
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **`generate`** asks the workflow's model for a value of the shape `returns`. It needs `bindings.model`.
+- **`decide`** asks 1 to 16 `recipients`, each `person:<user ID>`, `team:<team ID>` or `role:admin`, `role:builder` or `role:user`, and the first answer decides. Its result is `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }` once `timeout` passes, which is never an approval. The person a run acts for can't answer its decision.
+- **`forEach`** runs `do` for each item in order, with `item` in scope. Only later steps for the same item can read a step inside it. An optional `while` stops the loop once it no longer holds.
+- **`try`** runs its steps, and `catch` takes a failure with the error code `code`, or any failure if it names none, while its `when` holds. `retry` makes the call that failed again, up to `attempts` times in all (1 to 5), with a `constant`, `linear` or `exponential` backoff. `do` lists the steps to run once the attempts are over, with `error` in scope. Without it the run goes on past the failure. At most one `try` with a `retry` can stand around a step.
+- **`wait`** takes `for`, such as `"3 days"`, or `until`, an expression in epoch milliseconds.
+- **`if`** takes `condition`, `then` and an optional `else`.
+- **`raise`** takes `error`, with a `code` in a namespace of the workflow's own, such as `invoice.rejected`, a `message` and optional `details`.
 
 ### Expressions and execution limits
 

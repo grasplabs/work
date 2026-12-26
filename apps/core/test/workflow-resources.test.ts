@@ -13,21 +13,25 @@ import {
 } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
+  deleteWorkflowResource,
+  releaseWorkflowName,
+} from "../src/workflow-deletion.ts";
+import {
   shareWorkflowResource,
   unshareWorkflowResource,
   workflowMembers,
 } from "../src/workflow-members.ts";
 import {
   createWorkflowResource,
-  deleteWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  releaseWorkflowName,
   setWorkflowProcess,
   setWorkflowTitle,
+} from "../src/workflow-resources.ts";
+import {
   workflowDefinition,
   workflowVersions,
-} from "../src/workflow-resources.ts";
+} from "../src/workflow-versions.ts";
 import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";

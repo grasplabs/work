@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { Hours } from "../../../admin/hours.tsx";
 
-/** An organization's hours: the hours in the work that is known, and what is freed of them. */
+/** An organization's hours: the hours in the work that is known. */
 export const Route = createFileRoute("/organizations/$clientId/hours")({
   component: Hours,
 });
