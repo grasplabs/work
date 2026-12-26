@@ -218,6 +218,22 @@ const spend = (budget: Budget, calls: number): void => {
   budget.left -= calls;
 };
 
+/**
+ * Runs `work`, whose own budget may run out: what it leaves waits for the
+ * next run, and this one goes on.
+ */
+const asFarAsItGoes = async (work: () => Promise<void>): Promise<void> => {
+  try {
+    await work();
+  } catch (error) {
+    if (!stoppedFor(error, "budget")) {
+      throw error;
+    }
+    // The next run resumes unfinished work from the last committed page.
+    log.info("brain.sync.budget_spent", {});
+  }
+};
+
 /** Core's database, as `drizzle` makes it. */
 type Database = DrizzleD1Database & { $client: D1Database };
 
@@ -2419,20 +2435,33 @@ const eraseDroppedPlace = async (
     // so a claim from an earlier read misses it) in a statement that
     // checks it is still in this place: one another place brought over
     // since the read keeps its key (`stillHere`).
+    //
+    // Each copy taken from a shared connection whose records an admin's
+    // erase is erasing (`dropErasedPlaces`) is one of the records that
+    // erase reports, counted with the taking, so a run that stops before
+    // the page's end still counts it. One of a place un-picked just before
+    // is too: it was kept, and is erased while the erase is under way.
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a page at a time
-    const taken = await write
-      .update(
-        brainSyncItems,
-        {
-          leaving: sql`${brainSyncItems.key}`,
-          leavingStore: sql`${brainSyncItems.store}`,
-          store: null,
-          generation: sql`${brainSyncItems.generation} + 1`,
-        },
-        sql`${itemsOfPlace(source)} AND ${inList(brainSyncItems.itemId, ids)} AND ${brainSyncItems.store} IS NOT NULL`
-      )
-      .returning();
+    const [taken] = await db.batch([
+      write
+        .update(
+          brainSyncItems,
+          {
+            leaving: sql`${brainSyncItems.key}`,
+            leavingStore: sql`${brainSyncItems.store}`,
+            store: null,
+            generation: sql`${brainSyncItems.generation} + 1`,
+          },
+          sql`${itemsOfPlace(source)} AND ${inList(brainSyncItems.itemId, ids)} AND ${brainSyncItems.store} IS NOT NULL`
+        )
+        .returning(),
+      write.update(
+        connectionBrainErasures,
+        { erased: sql`${connectionBrainErasures.erased} + changes()` },
+        sql`${connectionBrainErasures.connectionId} = ${source.connectionId} AND ${connectionBrainErasures.erasing} = 1 AND ${source.personId === null ? sql`1 = 1` : sql`1 = 0`}`
+      ),
+    ]);
     for (const row of taken) {
       if (row.leaving !== null && row.leavingStore !== null) {
         // oxlint-disable-next-line no-await-in-loop -- within the budget
@@ -2441,21 +2470,10 @@ const eraseDroppedPlace = async (
     }
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a page at a time
-    await db.batch([
-      write.delete(
-        brainSyncItems,
-        sql`${itemsOfPlace(source)} AND ${inList(brainSyncItems.itemId, ids)} AND ${brainSyncItems.store} IS NULL`
-      ),
-      // Each copy erased of a shared connection whose records an admin's
-      // erase is erasing (`dropErasedPlaces`) is one of the records that
-      // erase reports. One of a place un-picked just before is too: it
-      // was kept, and is erased while the erase is under way.
-      write.update(
-        connectionBrainErasures,
-        { erased: sql`${connectionBrainErasures.erased} + ${taken.length}` },
-        sql`${connectionBrainErasures.connectionId} = ${source.connectionId} AND ${connectionBrainErasures.erasing} = 1 AND ${source.personId === null ? sql`1 = 1` : sql`1 = 0`}`
-      ),
-    ]);
+    await write.delete(
+      brainSyncItems,
+      sql`${itemsOfPlace(source)} AND ${inList(brainSyncItems.itemId, ids)} AND ${brainSyncItems.store} IS NULL`
+    );
   }
   // The sequence and the source itself, still under the same
   // token: listed again meanwhile, it stays.
@@ -4360,41 +4378,55 @@ export const syncPersonalHomeDelta = async (
 };
 
 /**
- * One run on core's clock. Finish owed erasures, reconcile sources and picks
- * with connect, then apply and acknowledge pages, each page that changes a
- * person's own mail or calendar marking their Home due as it commits
- * (`marksHomeDue`). Answers how many owed erasures failed, also when its
- * budget ends the run; waiting for a Brain restore isn't one.
+ * One run on core's clock. Finish owed erasures, reconcile sources and
+ * picks with connect, then apply and acknowledge pages, each page that
+ * changes a person's own mail or calendar marking their Home due as it
+ * commits (`marksHomeDue`). Erasures take at most half of what the run may
+ * spend, so one of a large drive, many runs long, never holds up the pages,
+ * which also take away what people may no longer read. Answers how many
+ * owed erasures failed, also when a budget ran out; waiting for a Brain
+ * restore isn't one.
  */
-export const runSync = async (env: Env, given?: Budget): Promise<number> => {
+export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
   const owed: FailedErasures = { failed: 0 };
-  const budget = given ?? { left: syncCallsPerTick };
+  const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
-  try {
-    await completeSyncErasures(env, budget, leaseId, owed);
+  let share = Math.floor(budget.left / 2);
+  /** Runs an erasure on what is left of its share, charged to the run. */
+  const erasing = async (
+    work: (own: Budget) => Promise<void>
+  ): Promise<void> => {
+    const given = Math.min(share, budget.left);
+    const own = { left: given };
+    await asFarAsItGoes(async () => {
+      await work(own);
+    });
+    share = own.left;
+    budget.left -= given - own.left;
+  };
+  await erasing(async (own) => {
+    await completeSyncErasures(env, own, leaseId, owed);
+  });
+  await asFarAsItGoes(async () => {
     const personal = await refreshPersonal(env, db, budget);
     await dropErasedPlaces(db, budget);
     const atConnect = await syncAtConnect(env, db, budget, personal);
     if (atConnect !== undefined) {
       if (atConnect.erasable.size > 0) {
-        await completeDroppedPlaces(
-          env,
-          db,
-          budget,
-          leaseId,
-          atConnect.erasable,
-          owed
-        );
+        await erasing(async (own) => {
+          await completeDroppedPlaces(
+            env,
+            db,
+            own,
+            leaseId,
+            atConnect.erasable,
+            owed
+          );
+        });
       }
       await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
-  } catch (error) {
-    if (!stoppedFor(error, "budget")) {
-      throw error;
-    }
-    // The next run resumes unfinished work from the last committed page.
-    log.info("brain.sync.budget_spent", {});
-  }
+  });
   return owed.failed;
 };

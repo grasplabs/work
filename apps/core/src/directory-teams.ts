@@ -101,7 +101,7 @@ export interface Placement {
 }
 
 /** The most D1 takes in one value (its limits page: "Maximum string, BLOB or table row size"). */
-const d1ValueBytes = 2_000_000;
+export const d1ValueBytes = 2_000_000;
 
 /**
  * `items` as JSON arrays, as few as fit, each at most `d1ValueBytes` of

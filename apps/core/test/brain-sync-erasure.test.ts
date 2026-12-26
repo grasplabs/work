@@ -36,6 +36,8 @@ mockIdpWith(idp);
 /** Everyone in the company's Microsoft tenant who proved they are. */
 const tenant = [{ kind: "tenant", id: acmeTenant }];
 
+type Owner = Awaited<ReturnType<typeof signedInApi>>;
+
 const fileOf = (id: string, text: string, readers: unknown = null) => ({
   id,
   text,
@@ -176,6 +178,63 @@ describe("erasing a person's OneDrive sync", () => {
         found: [false, false],
         erased: [{ action: "brain.sync.erased", detail: { sources: 2 } }],
       });
+    }
+  );
+
+  it.each([
+    {
+      ended: "disconnected",
+      end: async (owner: Owner, connectionId: string) => {
+        await owner.api.connections.disconnect(connectionId);
+        await drainAuditOutboxes(env);
+      },
+    },
+    {
+      ended: "dropped",
+      end: async (_owner: Owner, connectionId: string) => {
+        await env.DB.prepare(
+          "UPDATE brain_sync_sources SET dropped = 1 WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .run();
+      },
+    },
+  ])(
+    "applies other people's changes in a run that a large $ended drive's erase would fill",
+    setUpTime,
+    async ({ end }) => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const large = await oneDrivePages(owner);
+      large.offer(
+        Array.from({ length: 200 }, (_, index) =>
+          fileOf(`file-${index}`, `Plan ${markerOf()}`, tenant)
+        )
+      );
+      await run(large.box);
+      const theirs = await oneDrivePages(colleague);
+      const marker = markerOf();
+      theirs.offer([fileOf("shared", `Shared ${marker}`)]);
+      await run(theirs.box);
+      await end(owner, large.connectionId);
+      theirs.offer([], ["shared"]);
+
+      later(pollMs);
+      vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
+      await runSync(theirs.box.given, { left: 200 });
+      vi.useRealTimers();
+      const left = await env.DB.prepare(
+        "SELECT count(*) AS count FROM brain_sync_items WHERE connection_id = ?"
+      )
+        .bind(large.connectionId)
+        .first<number>("count");
+
+      expect({
+        found: await finds(colleague.userId, marker),
+        erasing: Number(left) > 0,
+      }).toStrictEqual({ found: false, erasing: true });
     }
   );
 
