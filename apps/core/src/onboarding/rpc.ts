@@ -17,16 +17,13 @@ import {
   onboardingErrors,
   planSchema,
   rosterSchema,
-  settleSchema,
 } from "@grasp-os/shared/onboarding";
 import type {
   LinkToSend,
   OnboardingApi,
-  OnboardingReview,
   OnboardingView,
   PlanInput,
   RosterInput,
-  SettleChoice,
 } from "@grasp-os/shared/onboarding";
 import {
   correctAddressSchema,
@@ -74,15 +71,14 @@ import { onboardingStore } from "./store-stub.ts";
 // plan, and reads back numbers per team, never anyone's words; and takes
 // everyone's own link, to send themselves as well (the threat model's L3:
 // a link opens only for the account whose address it was sent to, signed
-// in with the company's sign-in, whoever holds it; GRA-1790). At the end it
-// settles the steps people told two ways and nobody could explain, never
-// told who said which. What only Grasp's staff do is a command from
-// Grasp's admin (admin-command.ts). The admin also shares documents,
-// each read at once (documents.ts). Everything that comes in is checked
-// against the shared schemas before the store sees it. Who works where
-// can also come from the organization's directory, read in the admin's
-// browser to make the roster (directory.ts); and who leads which team
-// from its HR platform, the same way (hr.ts).
+// in with the company's sign-in, whoever holds it; GRA-1790). What only
+// Grasp's staff do is a command from Grasp's admin (admin-command.ts).
+// The admin also shares documents, each read at once (documents.ts).
+// Everything that comes in is checked against the shared schemas before
+// the store sees it. Who works where can also come from the
+// organization's directory, read in the admin's browser to make the
+// roster (directory.ts); and who leads which team from its HR platform,
+// the same way (hr.ts).
 
 /** Why a team takes no nudge, as the admin is told. */
 const nudgeRefusals = {
@@ -320,33 +316,6 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       // passed already says: the alarm only looks again within the hour.
       const sent = await store.releaseDue();
       return sent.length === 0 ? saved : await store.view();
-    });
-  }
-
-  async review(): Promise<OnboardingReview> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      return await onboardingStore(this.#env).review();
-    });
-  }
-
-  async settle(work: string, holds: SettleChoice): Promise<OnboardingReview> {
-    return await withPerson(this.#check, async (person) => {
-      requireAdmin(person);
-      const parsed = onboardingErrors.parse(
-        "onboarding.invalid",
-        settleSchema,
-        { work, holds }
-      );
-      const review = await onboardingStore(this.#env).settle(
-        parsed.work,
-        parsed.holds,
-        actorOf(person)
-      );
-      if (review === null) {
-        throw onboardingErrors.create("onboarding.no_difference");
-      }
-      return review;
     });
   }
 
