@@ -149,7 +149,6 @@ export const workflowResourceErrors = defineErrorFamily({
     "That delivery key was used for another event to this run. Send a new event under a new key.",
   "workflow.event_timeout":
     "This run stopped because what it was waiting for didn't arrive in time.",
-  "workflow.run_paused": "This run is paused. Resume it to continue.",
   "workflow.run_format_unsupported":
     "This run was stopped by a Grasp update. Start the workflow again.",
   "workflow.start_unconfirmed":
@@ -476,7 +475,6 @@ export const catalogContractSchema = z
       catalogContractMaxBytes,
     { message: "A contract is at most 512 KiB, its operations included." }
   );
-export type CatalogContractInput = z.input<typeof catalogContractSchema>;
 /** A catalog contract, its key included, as published. */
 export type CatalogContractDefinition = z.infer<typeof catalogContractSchema>;
 
@@ -880,11 +878,15 @@ export interface WorkflowResourceVersion {
   /**
    * Why the version is refused, when it is: an earlier platform release
    * published it, in a format this one doesn't read (`version.outdated`),
-   * and it is to be published again. It
-   * never runs, starts, is reviewed or exported, so nothing of its build
-   * is shown.
+   * and it is to be published again; or what it stores is damaged
+   * (`workflow.version_corrupt`). It never runs, starts, is reviewed or
+   * exported, so nothing of its build is shown. A list checks the
+   * definition of the live version only; an older one's when it is opened.
    */
-  refused?: { code: "version.outdated"; message: string };
+  refused?: {
+    code: "version.outdated" | "workflow.version_corrupt";
+    message: string;
+  };
   author: string;
   createdAt: string;
 }
@@ -1029,9 +1031,6 @@ export const workflowCandidateEventAnswerSchema = z.discriminatedUnion(
     }),
   ]
 );
-export type WorkflowCandidateEventAnswer = z.infer<
-  typeof workflowCandidateEventAnswerSchema
->;
 
 /**
  * A test run of a workflow's draft (GRA-815): the draft's exact revision,
@@ -1209,7 +1208,6 @@ export interface WorkflowDefinitionProblem {
  */
 export const uncheckedProblemCode = "definition.unchecked";
 
-/** Independent workflows over `/rpc`. */
 /**
  * A file a run of a workflow wrote: what it is and which run wrote it,
  * never its bytes. Seen as a run's results are: by the person the run
@@ -1263,6 +1261,7 @@ export type WorkflowActivity =
  */
 export type WorkflowRunTold = Record<string, never>;
 
+/** Independent workflows over `/rpc`. */
 export interface WorkflowResourcesApi {
   /**
    * Creates a workflow the caller owns, named `name`; for builders.

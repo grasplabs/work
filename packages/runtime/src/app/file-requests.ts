@@ -14,7 +14,7 @@ import { following, stallWatch } from "./stall-watch.ts";
 export type CoreFetch = (path: string, init: RequestInit) => Promise<Response>;
 
 /** How one frame's file requests are sent. */
-export interface FileRequestsOptions {
+interface FileRequestsOptions {
   readonly fetch: CoreFetch;
   /**
    * How long one request of an upload (a chunk's, the longest, among

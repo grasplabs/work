@@ -222,8 +222,7 @@ export const accounts = sqliteTable(
   },
   (table) => [
     index("accounts_user_id_idx").on(table.userId),
-    // Who writes in Teams, by the object id its messages carry
-    // (channels/who.ts).
+    // By the object id as a sign-in kept it, in whatever case.
     index("accounts_oid_idx").on(table.oid),
     // The directory's people by the object id a sign-in of a provider
     // kept, compared lower case as the daily read keeps it
@@ -1261,8 +1260,8 @@ export const appWebhookDeliveries = sqliteTable(
       table.webhookId,
       table.dedupe
     ),
-    index("app_webhook_deliveries_due")
-      .on(table.deliveryAt)
+    index("app_webhook_deliveries_waiting")
+      .on(table.webhookId, table.attempts, table.occurredAt)
       .where(sql`delivered_at IS NULL`),
     index("app_webhook_deliveries_settled")
       .on(table.deliveredAt)
@@ -1344,26 +1343,6 @@ export const appMembers = sqliteTable(
     index("app_members_member_idx").on(table.memberType, table.memberId),
   ]
 );
-
-/**
- * An App's data policy (src/data-policy.ts), one row per App once
- * anything set it (none yet is `sensitive`, generation 0): what its data
- * is to code Grasp didn't serve (`output`), and a
- * generation that goes up, in the batch that makes the change, with every
- * change of `output` and every grant widening the App's reach. A
- * classification lands only under the generation its admin read.
- */
-// Still the table the previous release named for screens: a data
-// policy is the one thing here a release serving next to this one may
-// still write while both run (the admin migrates before it uploads), and
-// two tables could disagree on it. Renamed once no release reads it.
-export const pagePolicies = sqliteTable("screen_policies", {
-  appId: text("app_id")
-    .primaryKey()
-    .references(() => apps.id),
-  output: text({ enum: ["sensitive", "ordinary"] }).notNull(),
-  generation: integer().notNull(),
-});
 
 export const teammates = sqliteTable(
   "teammates",
@@ -2474,11 +2453,7 @@ export const workflowDecisions = sqliteTable(
       ),
     step: text().notNull(),
     deciders: text().notNull(),
-    /**
-     * Whether the run's starter never answers it, even when it names
-     * exactly them (`person:<their id>`): set when the step takes its
-     * reviewer only at run time, so the starter may have chosen it (R8).
-     */
+    /** Nothing reads it: a run's starter never answers. A later migration drops it. */
     starterExcluded: integer("starter_excluded", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -3639,10 +3614,10 @@ export const homeItemState = sqliteTable(
  * `brain.sync` and are queued for a debounced background Home brief refresh
  * by the dedicated `home.auto_refresh` clock task (`home-auto-refresh.ts`). Holds
  * only the user's ID, when their next refresh may run (`due_at`, preserving
- * FIFO order unless rescheduled for cooldown/busy), and when their latest
- * sync mark landed (`marked_at`, so mail arriving mid-refresh is never
- * deleted on completion). Deleted once processed or when the person is
- * removed or erased.
+ * FIFO order unless put off for a cooldown, a run under way or a failure),
+ * and when their latest sync mark landed (`marked_at`, so mail arriving
+ * mid-refresh is never deleted on completion). Deleted once refreshed, or
+ * when the person can't have a refresh, is removed or is erased.
  */
 export const homeBriefDue = sqliteTable(
   "home_brief_due",

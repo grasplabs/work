@@ -34,6 +34,7 @@ import { loweredLimit } from "@grasp-os/shared/lowered-limit";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { tracing, waitUntil } from "cloudflare:workers";
@@ -65,7 +66,6 @@ import type {
 } from "./query-subscriptions.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 import type { IsolateKind } from "./release-runner.ts";
-import { jsonOf } from "./request-body.ts";
 import {
   capability,
   noPlaceOf,

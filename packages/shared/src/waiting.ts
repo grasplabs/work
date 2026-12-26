@@ -478,7 +478,7 @@ export interface BriefSyncIssue {
   /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
   name: string;
   status: "failing" | "stale";
-  /** When it last synced successfully (ISO 8601), or null if never. */
+  /** When it last synced successfully (ISO 8601), or null if never or not known now. */
   lastSuccessAt: string | null;
 }
 

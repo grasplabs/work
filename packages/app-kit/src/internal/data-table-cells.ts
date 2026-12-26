@@ -2,6 +2,7 @@ import { currencyDecimals } from "@grasp-os/runtime/app";
 import type { ValueDescriptor } from "@grasp-os/runtime/forms";
 
 import type { DataTableText } from "./data-table-text.ts";
+import { dayOf, dayText, momentOf, momentText } from "./date-input.ts";
 
 // How a data table's cells show and edit a field: by what the query declares the
 // field is (its `returns`, a page of records), never by guessing from the
@@ -37,6 +38,28 @@ export const recordFieldsOf = (
 const localeOf = (language: string): string | undefined =>
   language === "" ? undefined : language;
 
+/** `make`'s formatter for a language and options, made once: a table shows many cells of one kind. */
+const keptFormat = <Options, Format>(
+  make: (locale: string | undefined, options: Options) => Format
+): ((language: string, options: Options) => Format) => {
+  const kept = new Map<string, Format>();
+  return (language, options) => {
+    const key = JSON.stringify([language, options]);
+    const format = kept.get(key) ?? make(localeOf(language), options);
+    kept.set(key, format);
+    return format;
+  };
+};
+
+const dateFormat = keptFormat(
+  (locale, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, options)
+);
+const numberFormat = keptFormat(
+  (locale, options: Intl.NumberFormatOptions) =>
+    new Intl.NumberFormat(locale, options)
+);
+
 /**
  * A moment as a person reads it: the day, in UTC, for a field that holds
  * days (as a date field keeps them); its date and time where they are
@@ -44,11 +67,11 @@ const localeOf = (language: string): string | undefined =>
  */
 const shownMoment = (moment: number, language: string, day: boolean): string =>
   day
-    ? new Intl.DateTimeFormat(localeOf(language), {
+    ? dateFormat(language, {
         dateStyle: "medium",
         timeZone: "UTC",
       }).format(moment)
-    : new Intl.DateTimeFormat(localeOf(language), {
+    : dateFormat(language, {
         dateStyle: "medium",
         timeStyle: "short",
       }).format(moment);
@@ -72,7 +95,7 @@ const shownMoney = (value: unknown, language: string): string => {
     return `${value.currency} ${value.minorUnits}`;
   }
   try {
-    return new Intl.NumberFormat(localeOf(language), {
+    return numberFormat(language, {
       style: "currency",
       currency: value.currency,
       minimumFractionDigits: digits,
@@ -117,7 +140,7 @@ const shownDuration = (ms: number, language: string): string => {
     rest -= count * size;
     if (count > 0 && parts.length < 2) {
       parts.push(
-        new Intl.NumberFormat(localeOf(language), {
+        numberFormat(language, {
           style: "unit",
           unit,
           unitDisplay: "short",
@@ -126,7 +149,7 @@ const shownDuration = (ms: number, language: string): string => {
     }
   }
   if (parts.length === 0) {
-    return new Intl.NumberFormat(localeOf(language), {
+    return numberFormat(language, {
       style: "unit",
       unit: "millisecond",
       unitDisplay: "short",
@@ -175,9 +198,7 @@ const showers: Readonly<
     typeof value === "number" ? shownMoment(value, language, day) : "",
   boolean: (value, { text }) => (value === true ? text.yes : text.no),
   number: (value, { language }) =>
-    typeof value === "number"
-      ? new Intl.NumberFormat(localeOf(language)).format(value)
-      : "",
+    typeof value === "number" ? numberFormat(language, {}).format(value) : "",
   money: (value, { language }) => shownMoney(value, language),
   file: (_value, { text }) => text.file,
   duration: (value, { language }) =>
@@ -296,24 +317,10 @@ export const editorKindOf = (
     : undefined;
 };
 
-/** Pads a part of a date to two digits. */
-const twoDigits = (part: number): string => String(part).padStart(2, "0");
-
-/** A moment in the person's own time zone, as a date-and-time input shows it. */
-export const momentText = (value: unknown): string => {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return "";
-  }
-  const date = new Date(value);
-  return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}T${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
-};
-
 /** What an editor's text is to start from, for the value it edits. */
 export const draftOf = (value: unknown, kind: EditorKind): string => {
   if (kind === "day") {
-    return typeof value === "number" && Number.isFinite(value)
-      ? new Date(value).toISOString().slice(0, "yyyy-mm-dd".length)
-      : "";
+    return dayText(value);
   }
   if (kind === "moment") {
     return momentText(value);
@@ -326,10 +333,13 @@ export const draftOf = (value: unknown, kind: EditorKind): string => {
 
 /**
  * What the person typed, as the field takes it: the value to save, or the
- * problem to show. Empty is null where the field allows it.
+ * problem to show. Empty is null where the field allows it. `unread` says
+ * the input holds something it can't read as its kind (`100e`), which a
+ * browser reports as empty text.
  */
 export const parsedDraft = (
   draft: string,
+  unread: boolean,
   kind: EditorKind,
   descriptor: ValueDescriptor | undefined,
   text: DataTableText
@@ -337,6 +347,12 @@ export const parsedDraft = (
   const nullable = descriptor?.nullable === true;
   if (kind === "text" || kind === "boolean") {
     return { value: draft };
+  }
+  const unreadable = {
+    problem: kind === "number" ? text.notANumber : text.notADate,
+  };
+  if (unread) {
+    return unreadable;
   }
   if (draft.trim() === "") {
     if (nullable) {
@@ -353,14 +369,9 @@ export const parsedDraft = (
   }
   let value = Number(draft);
   if (kind === "day") {
-    // The day, as the moment it starts in UTC.
-    value = Date.parse(`${draft}T00:00:00Z`);
+    value = dayOf(draft);
   } else if (kind === "moment") {
-    // Read in the person's own time zone: no `Z`.
-    value = new Date(draft).getTime();
+    value = momentOf(draft);
   }
-  if (Number.isFinite(value)) {
-    return { value };
-  }
-  return { problem: kind === "number" ? text.notANumber : text.notADate };
+  return Number.isFinite(value) ? { value } : unreadable;
 };

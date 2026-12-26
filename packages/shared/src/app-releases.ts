@@ -18,14 +18,9 @@ import { releaseArtifacts } from "./packages.ts";
 /**
  * The format of `ReleaseManifest`, of the check evidence it names and of
  * the contracts it seals (runtime's `contractsFormatVersion`, which
- * changes with it: 11 since those seal the workflow each binding names,
- * not a version it pinned; 12 since the files of an App's packages are
- * artifacts of their own, by address, which its modules import, never
- * code inside them; 13 since an App's manifest holds `bindings` by
- * `~binding`, and no name, and the release lists its pages). A release sealed in another format is
- * refused as such (`version.outdated`), sealing it again
- * included, since its manifest is stored for good: a new version
- * replaces it, and none is read as this.
+ * changes with it). A release sealed in another format is refused as such
+ * (`version.outdated`), sealing it again included, since its manifest is
+ * stored for good: a new version replaces it, and none is read as this.
  */
 export const releaseFormatVersion = 13;
 

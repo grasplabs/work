@@ -37,6 +37,7 @@ import {
   pageModulePath,
 } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { parse as parseImports } from "es-module-lexer/js";
@@ -56,7 +57,6 @@ import {
 } from "./packages/files.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
 import type { FileStatus, ServedFrom } from "./release-in-force.ts";
-import { jsonOf } from "./request-body.ts";
 import { artifactKey, generationsOf } from "./sealed-artifacts.ts";
 import {
   inertAppPolicy,

@@ -3,12 +3,7 @@ import type {
   OnboardingDirectory,
   OnboardingDirectoryAccount,
 } from "@grasp-os/shared/directory";
-import type { OnboardingPlaces } from "@grasp-os/shared/document-places";
-import type {
-  LinkToSend,
-  OnboardingReview,
-  OnboardingView,
-} from "@grasp-os/shared/onboarding";
+import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import {
@@ -49,12 +44,10 @@ import { SetupStepBody } from "../onboarding/setup-steps.tsx";
 import {
   finishedAt,
   waysFrom,
-  isReviewItem,
   isStep,
   keptAt,
   reachedByPlace,
   reachedOf,
-  settledAs,
   stepIndex,
   partOf,
   stepShown,
@@ -64,7 +57,6 @@ import {
 import type {
   AiReadiness,
   Kept,
-  ReviewItemId,
   SetupPath,
   SetupStep,
 } from "../onboarding/setup.ts";
@@ -79,31 +71,24 @@ import { useCore } from "../use-core.ts";
 /** The suites whose directory the company step offers, in order. */
 const directorySuites = directorySuiteSchema.options;
 
-/** Which list of steps a kept place counts in: core keeps the place by the screens' names, this browser only the message and what was settled. */
-const keptSteps = 3;
-
 const readKept = (userId: string): Kept => {
   try {
     const raw: unknown = JSON.parse(
       localStorage.getItem(keptKey(userId)) ?? "null"
     );
     if (typeof raw !== "object" || raw === null) {
-      return { reached: 0, message: null, settled: [] };
+      return { reached: 0, message: null };
     }
     const message =
       "message" in raw && typeof raw.message === "string" ? raw.message : null;
-    const settled =
-      "settled" in raw && Array.isArray(raw.settled)
-        ? raw.settled.filter(isReviewItem)
-        : [];
-    return { reached: 0, message, settled };
+    return { reached: 0, message };
   } catch {
-    return { reached: 0, message: null, settled: [] };
+    return { reached: 0, message: null };
   }
 };
 
 const keepSetup = (userId: string, kept: Kept): void => {
-  writeKept(keptKey(userId), { ...kept, steps: keptSteps });
+  writeKept(keptKey(userId), kept);
 };
 
 /**
@@ -120,9 +105,9 @@ const notePlace = async (
 };
 
 /**
- * How far the admin went on this path, the message they wrote and what
- * they settled: the furthest step is remembered as they go, so going back
- * never lowers it and StepperNav's Next goes on as far as they went.
+ * How far the admin went on this path, and the message they wrote: the
+ * furthest step is remembered as they go, so going back never lowers it
+ * and StepperNav's Next goes on as far as they went.
  */
 const useKept = (userId: string, index: number, path: SetupPath) => {
   const [kept, setKept] = useState(() => readKept(userId));
@@ -141,12 +126,8 @@ const useKept = (userId: string, index: number, path: SetupPath) => {
   return {
     reached: now.reached,
     message: now.message,
-    settled: now.settled,
     onMessage: (next: string) => {
       setKept({ ...now, message: next });
-    },
-    onSettle: (item: ReviewItemId, settled: boolean) => {
-      setKept(settledAs(now, item, settled));
     },
   };
 };
@@ -394,7 +375,6 @@ const Setup = () => {
           data={{
             ...data,
             admin: identity.name.trim().split(/\s+/u)[0] ?? "",
-            sendingDomain: data.view.mailDomain,
             onGo,
             signIn,
             // The sign-ins the kickoff named, where it named any.
@@ -408,12 +388,8 @@ const Setup = () => {
           onMessage={(message) => {
             kept.onMessage(message);
           }}
-          onSettle={(item, settled) => {
-            kept.onSettle(item, settled);
-          }}
           onward={onward}
           path={path}
-          settled={kept.settled}
           step={step}
           today={today}
         />
@@ -467,14 +443,11 @@ interface Loaded {
   links: LinkToSend[];
   documents: OnboardingDocument[];
   choices: SetupChoices;
-  /** The steps people told two ways and nobody could explain, and how much of the work is mapped. */
-  review: OnboardingReview;
   /** The organization's name, as the message to the team is addressed; null when it has none. */
   company: string | null;
   directory: OnboardingDirectory | null;
   /** Every account's directory connected for the roster, the company's own first. */
   directoryAccounts: OnboardingDirectoryAccount[];
-  places: OnboardingPlaces | null;
   /** What Grasp's AI has to call; null when core can't say. */
   ai: AiReadiness | null;
   /** Whether the onboarding is behind the admin, as core says: where Grasp opens only on its go, once it gave it. */
@@ -526,7 +499,7 @@ export const Route = createFileRoute("/setup")({
     const signIn = signInOptions.flatMap(({ providerId, staff }) =>
       staff ? [] : [providerId]
     );
-    // The suites people sign in with here: their directories, and where their documents live, can be connected.
+    // The suites people sign in with here: their directories can be connected.
     const suites = directorySuites.filter((suite) =>
       signInOptions.some(({ providerId }) => providerId === suite)
     );
@@ -542,8 +515,6 @@ export const Route = createFileRoute("/setup")({
         company,
         directory,
         directoryAccounts,
-        places,
-        review,
         ai,
         place,
         flow,
@@ -556,8 +527,6 @@ export const Route = createFileRoute("/setup")({
         companyOf(async () => await session.organization.get()),
         session.onboarding.directory(),
         session.onboarding.directoryAccounts(),
-        session.onboarding.documentPlaces(),
-        session.onboarding.review(),
         aiReadinessOf(session),
         session.onboarding.place(),
         session.onboarding.flow(),
@@ -571,8 +540,6 @@ export const Route = createFileRoute("/setup")({
         company,
         directory,
         directoryAccounts,
-        places,
-        review,
         ai,
         place,
         flow,
