@@ -176,6 +176,7 @@ import type {
   StepType,
 } from "./journal.ts";
 import { warnRecovered } from "./log.ts";
+import { OutcomeOrder } from "./outcome-order.ts";
 import { runNow } from "./run-time.ts";
 import {
   discardChunks,
@@ -806,22 +807,8 @@ export class Activation {
   #parkedWake = Number.POSITIVE_INFINITY;
   /** Whether a check for quiet waits for its macrotask. */
   #quietCheckDue = false;
-  /**
-   * The numbers (`settled`, journal.ts) of the outcomes this activation's
-   * calls have reached and not yet handed to the definition: registered
-   * in the synchronous turn a call is made, when its outcome is already
-   * journaled, or once it is journaled. An outcome is handed over only
-   * once none with a lower number is still owed (`#handOver`).
-   */
-  readonly #owed = new Set<number>();
-  /**
-   * Owed outcomes ready to be handed over, by number, each waiting for
-   * its turn. Their calls count among those out, never parked: the
-   * activation doesn't suspend while one is held.
-   */
-  readonly #held = new Map<number, () => void>();
-  /** Whether `#handOver` is handing outcomes over. */
-  #handingOver = false;
+  /** The turns of the outcomes its calls reach (outcome-order.ts). */
+  readonly #order = new OutcomeOrder(() => this.#over);
   /** Whether this activation has claimed an attempt yet. */
   #claimed = false;
   /** Whether this activation rolls the run back rather than runs it. */
@@ -2023,25 +2010,15 @@ export class Activation {
   #owe(identity: StepIdentity): number | null {
     const number = readSettled(this.#storage.sql, identity);
     if (number !== null) {
-      this.#owed.add(number);
+      this.#order.owe(number);
     }
     return number;
   }
 
   /**
-   * Gives up an outcome owed that won't be handed over after all (reading
-   * it back threw), so the ones after it aren't held for it.
-   */
-  #forgo(number: number | null): void {
-    if (number !== null && this.#owed.delete(number)) {
-      void this.#handOver();
-    }
-  }
-
-  /**
    * Waits for the turn of the outcome journaled for `identity` to reach
    * the definition: once no outcome journaled before it is still owed
-   * (`#owed`), and a macrotask after the last handed over, so whatever
+   * (outcome-order.ts), and a macrotask after the last handed over, so whatever
    * the definition does with that one in microtasks (a race settling, its
    * next call made and registered) is done first. The last await before
    * an outcome is handed back: nothing after it waits on I/O. An outcome
@@ -2067,40 +2044,7 @@ export class Activation {
     if (settled === null) {
       return;
     }
-    const turn = Promise.withResolvers<true>();
-    this.#held.set(settled, () => {
-      turn.resolve(true);
-    });
-    void this.#handOver();
-    await turn.promise;
-  }
-
-  /**
-   * Hands held outcomes over in their order, one per macrotask, for as
-   * long as the first one owed is held. Runs once at a time.
-   */
-  async #handOver(): Promise<void> {
-    if (this.#handingOver) {
-      return;
-    }
-    this.#handingOver = true;
-    try {
-      for (;;) {
-        const next =
-          this.#owed.size === 0 ? undefined : Math.min(...this.#owed);
-        const release = next === undefined ? undefined : this.#held.get(next);
-        if (this.#over || next === undefined || release === undefined) {
-          break;
-        }
-        this.#held.delete(next);
-        this.#owed.delete(next);
-        release();
-        // oxlint-disable-next-line no-await-in-loop -- one outcome per macrotask, in order
-        await scheduler.wait(0);
-      }
-    } finally {
-      this.#handingOver = false;
-    }
+    await this.#order.turnOf(settled);
   }
 
   async #do(name: string, rest: unknown[]): Promise<unknown> {
@@ -2180,7 +2124,7 @@ export class Activation {
       try {
         value = await this.#result(journaled.ordinal, journaled.value);
       } catch (error) {
-        this.#forgo(owed);
+        this.#order.forgo(owed);
         throw error;
       }
       await this.#inTurn(identity);
@@ -2336,7 +2280,7 @@ export class Activation {
     try {
       value = await this.#result(landed.ordinal, landed.value);
     } catch (error) {
-      this.#forgo(owed);
+      this.#order.forgo(owed);
       throw error;
     }
     await this.#inTurn(identity);
