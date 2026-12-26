@@ -15,13 +15,13 @@ import { z } from "zod";
 
 import { interviewPath } from "../client/routes.ts";
 import { readUpload } from "./audio.ts";
+import type { InterviewLab, Participant } from "./interview-lab.ts";
 import { researchRoute } from "./routing.ts";
 import { readSecret } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { labSpeech, speechLineOf } from "./speech.ts";
-import type { InterviewLab, Participant } from "./store.ts";
 
-export { InterviewLab } from "./store.ts";
+export { InterviewLab } from "./interview-lab.ts";
 
 interface LabEnv extends Settings {
   LAB: DurableObjectNamespace<InterviewLab>;
