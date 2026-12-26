@@ -323,7 +323,7 @@ export const InterviewTeams = ({
     );
   }
   if (chart.teams.length === 0) {
-    return <NoTeams view={view} />;
+    return <NoTeams />;
   }
   const funnel = funnelOf(view);
   // The links close at the end of the plan's last day, counting its first as day 0.

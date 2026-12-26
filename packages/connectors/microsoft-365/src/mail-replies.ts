@@ -22,6 +22,7 @@ import {
   recipients,
   stampOf,
 } from "./mail.ts";
+import { htmlLines } from "./text.ts";
 
 // Replies to one message of a mailbox, in its conversation: a draft, made
 // by Graph's `createReply` and left in the mailbox's Drafts for the person
@@ -144,10 +145,19 @@ const checkRecipients = async (
 const recipientAddresses = (values: ReplyTo["ccRecipients"] = []) =>
   values.map(({ emailAddress }) => emailAddress.address);
 
+/**
+ * A draft's plain text as Graph takes a `comment`, which is HTML: its
+ * lines and spaces kept, where HTML would run them together.
+ */
+const commentOf = (text: string): string =>
+  htmlLines(text)
+    .map((line) => line.replaceAll(/^ | (?= )/gu, "&nbsp;"))
+    .join("<br>");
+
 /** A mailbox's replies, by name, each named from its route. */
 export const mailReplyTools = {
   "users.messages.createReply": tool({
-    description: `Creates a draft reply to one message of a mailbox, in its conversation, for a person to review and send from Outlook; it never sends. toRecipients is the message's sender (or its reply-to address); with replyAll, toRecipients and ccRecipients may also hold the message's other recipients. The comment goes above the quoted message. ${mailboxNamed}`,
+    description: `Creates a draft reply to one message of a mailbox, in its conversation, for a person to review and send from Outlook; it never sends. toRecipients is the message's sender (or its reply-to address); with replyAll, toRecipients and ccRecipients may also hold the message's other recipients. The comment is plain text, and goes above the quoted message. ${mailboxNamed}`,
     readOnly: false,
     reach: "others",
     scopes: ["Mail.ReadWrite", "Mail.ReadWrite.Shared"],
@@ -185,14 +195,15 @@ export const mailReplyTools = {
     returns: Draft,
     handler: async ({ api, call }, args) => {
       await checkRecipients(api, args);
-      // Graph puts the comment above the quoted message; the draft carries
+      // Graph puts the comment above the quoted message, and takes it as
+      // HTML (`message.body` would drop the quote); the draft carries
       // the call's effect key, as users.messages.create's does, so `find`
       // can look it up, and the run's stamp, so a watched mailbox's copy
       // names the run.
       return await api.post(draftRoute, {
         path: { mailbox: args.mailbox, message: args.message },
         body: {
-          comment: args.comment,
+          comment: commentOf(args.comment),
           message: {
             subject: args.subject,
             toRecipients: args.toRecipients,

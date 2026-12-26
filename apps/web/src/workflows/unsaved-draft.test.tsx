@@ -47,8 +47,6 @@ import { DraftFlow } from "./workflow-flow.tsx";
 // its panel; the canvas shows an earlier draft than the one published; and
 // Publish stays shut once all of it is put right.
 
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
 const subject = { kind: "workflow", id: "workflow-1" } as const;
 
 const ada: Identity = {

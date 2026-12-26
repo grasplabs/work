@@ -5,7 +5,7 @@ import {
   errorReportPath,
 } from "@grasp-os/shared/error-reports";
 import type { ErrorReport } from "@grasp-os/shared/error-reports";
-import { messageOf } from "@grasp-os/shared/errors";
+import { errorCodeOf, messageOf } from "@grasp-os/shared/errors";
 import { requestIdHeader } from "@grasp-os/shared/http";
 
 import { CoreDroppedError } from "./core-dropped-error.ts";
@@ -34,19 +34,13 @@ export const isFileGone = (error: unknown): boolean =>
  * it at times), which the page says to the person and isn't a fault, and
  * not a file a new release took away, which loading Grasp anew mends.
  */
-export const isPageFault = (error: unknown): boolean => {
-  const coded =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string";
-  return !(
-    coded ||
+export const isPageFault = (error: unknown): boolean =>
+  !(
+    errorCodeOf(error) !== undefined ||
     error instanceof CoreTimeoutError ||
     error instanceof CoreDroppedError ||
     isFileGone(error)
   );
-};
 
 /**
  * Errors reported since the page loaded, by message and stack, with the

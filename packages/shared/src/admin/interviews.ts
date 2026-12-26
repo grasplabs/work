@@ -44,27 +44,25 @@ export const PHASES = [
 export type Phase = (typeof PHASES)[number];
 
 /** What Stephen marks in what someone says: each mark becomes one fact. */
-export const TAGS = [
-  "step",
-  "system",
-  "handoff",
-  "wait",
-  "exception",
-  "rule",
-  "judgment",
-  "workaround",
-  "ai",
-  "wish",
-  "number",
-  "done",
-  "stop",
-  "case",
-  "term",
-  "next",
-  "work",
-  "task",
-] as const;
-export type Tag = (typeof TAGS)[number];
+export type Tag =
+  | "step"
+  | "system"
+  | "handoff"
+  | "wait"
+  | "exception"
+  | "rule"
+  | "judgment"
+  | "workaround"
+  | "ai"
+  | "wish"
+  | "number"
+  | "done"
+  | "stop"
+  | "case"
+  | "term"
+  | "next"
+  | "work"
+  | "task";
 
 /**
  * How Stephen may sound, in the voice's own directions: these and no others. His feelings stay
@@ -191,21 +189,6 @@ export const needsSplit = (
     (state === "saturating" || state === "blocked")
   );
 };
-
-/** What the first conversation with the sponsor has to bring, field by field. */
-export const VISION_FIELDS = [
-  "business",
-  "teams",
-  "goals",
-  "success",
-  "stakeholders",
-  "pain",
-  "limits",
-  "sensitivities",
-  "systems",
-  "languages",
-] as const;
-export type VisionField = (typeof VISION_FIELDS)[number];
 
 /** Stephen may talk at most this share of an interview. */
 export const TALK_SHARE = 0.2;

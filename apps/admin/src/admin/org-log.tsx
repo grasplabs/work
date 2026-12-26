@@ -2,14 +2,14 @@
  * The record of one organization, as one list, the newest first, ported
  * from the prototype (grasplabs/prototype `components/admin/org-log.tsx`):
  * what happened at the company (the agreements, the first conversation,
- * the day the team was told, who talked, who came in), and what a person
- * at Grasp did by hand in this admin. The entries are the model's
+ * the day the team was told, who talked, who came in), and when Grasp
+ * added it. The entries are the model's
  * (`logItemsOf`, `logDays`, `logHours`).
  *
  * Made for looking something up in a long log: it says first what the log
  * holds and what it doesn't (`Scope`); it can be narrowed by a stretch of
  * time, what an entry is about, who did it, a team, words in it (its line,
- * who did it, its team), or to what went wrong only, each choice shown as
+ * who did it, its team), each choice shown as
  * a label that takes it away again; its entries stand under their day,
  * who did it shown at every width; and the sections where what is shown is
  * followed up are a link away (`FollowUp`). A chart shows how busy each day
@@ -29,10 +29,12 @@ import {
   logHours,
   logItemsOf,
 } from "@grasp-os/shared/admin/admin-log";
-import type { LogItem, LogTopic } from "@grasp-os/shared/admin/admin-log";
+import type {
+  LogItem,
+  LogItemEvent,
+  LogTopic,
+} from "@grasp-os/shared/admin/admin-log";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import { peopleOf } from "@grasp-os/shared/admin/onboarding-admin";
-import type { TrailEntry } from "@grasp-os/shared/admin/trail";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -65,7 +67,6 @@ import {
   Icon,
   SearchIcon,
   SlidersHorizontalIcon,
-  TriangleAlertIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -74,7 +75,6 @@ import { useState } from "react";
 
 import { Choice } from "./choice.tsx";
 import { actorWords, logLine, topicWords } from "./log-words.ts";
-import { Attention } from "./marks.tsx";
 import { PagePart } from "./page-part.tsx";
 import { matches } from "./search-words.ts";
 import { sectionTo, sectionWords } from "./sections.ts";
@@ -88,9 +88,6 @@ const chartFrom = 30;
 
 /** How many of its latest days the chart draws at most (`logDays`'s own). */
 const chartDays = 30;
-
-/** What two entries saying the same thing may lie apart and still be one. */
-const sameMinuteMs = 60_000;
 
 /** Who did it, each a part of a day's bar, in the chart's tones in this order. */
 const busyConfig: ChartConfig = Object.fromEntries(
@@ -107,32 +104,21 @@ const spans = [
 type Span = (typeof spans)[number]["value"];
 
 /** The sections an entry can be followed up in, in the column's order. */
-const followSections = [
-  "details",
-  "steps",
-  "interviews",
-  "workflows",
-  "setup",
-  "integrations",
-] as const;
+const followSections = ["details", "steps", "interviews", "setup"] as const;
 type FollowSection = (typeof followSections)[number];
 
 /** Where what an entry is about is followed up, by what it is about. */
 const topicSections: Record<LogTopic, FollowSection> = {
   interviews: "interviews",
-  work: "workflows",
-  people: "interviews",
   agreements: "details",
   platform: "details",
   setup: "steps",
 };
 
 /** The entries followed up elsewhere than what they are about says, by their kind. */
-const kindSections: Readonly<Record<string, FollowSection | undefined>> = {
-  asked: "integrations",
-  made: "setup",
+const kindSections: Partial<Record<LogItemEvent["kind"], FollowSection>> = {
+  added: "setup",
   go: "steps",
-  goBack: "steps",
 };
 
 /**
@@ -140,16 +126,8 @@ const kindSections: Readonly<Record<string, FollowSection | undefined>> = {
  * in its Setup, members in Details, the go in Steps; anything else by
  * what it is about.
  */
-const sectionOf = (item: LogItem): FollowSection => {
-  const { source } = item;
-  let kind = "";
-  if (source.from === "company") {
-    ({ kind } = source.event);
-  } else if (source.from === "hand") {
-    kind = source.entry.what;
-  }
-  return kindSections[kind] ?? topicSections[item.topic];
-};
+const sectionOf = (item: LogItem): FollowSection =>
+  kindSections[item.event.kind] ?? topicSections[item.topic];
 
 /** The width from which an entry's time, its line and who did it stand side by side. */
 const wide = "@container (min-width: 42rem)";
@@ -300,23 +278,6 @@ interface Said {
 
 /** What the log can be narrowed by, each a choice of several. */
 type Facet = "topic" | "actor" | "team";
-
-/** Each entry with what it says, leaving out what says nothing and what was just said. */
-const saidOf = (items: LogItem[]): Omit<Said, "who" | "team">[] =>
-  items
-    .map((item) => ({ item, text: logLine(item) }))
-    // The same thing done twice in the same minute, as when two fields of one form change, is said once.
-    .filter((each, index, list) => {
-      const before = list[index - 1];
-      const same =
-        before !== undefined &&
-        before.text === each.text &&
-        before.item.actor === each.item.actor &&
-        before.item.at !== null &&
-        each.item.at !== null &&
-        Math.abs(before.item.at - each.item.at) < sameMinuteMs;
-      return each.text !== "" && !same;
-    });
 
 /** How many entries a day's or an hour's row holds, whoever did them. */
 const entriesIn = (row: Record<string, unknown>): number => {
@@ -531,15 +492,16 @@ const FollowUp = ({
   );
 };
 
-/** An organization's Log: everything that happened there, and what Grasp did by hand. */
+/** An organization's Log: everything that happened there, and when Grasp added it. */
 export const OrgLog = ({
   clientId,
   view,
-  trail,
+  addedAt,
 }: {
   clientId: string;
   view: AdminView;
-  trail: TrailEntry[];
+  /** When Grasp added it; null where that isn't known. */
+  addedAt: number | null;
 }) => {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Record<Facet, string[]>>({
@@ -548,29 +510,17 @@ export const OrgLog = ({
     team: [],
   });
   const [span, setSpan] = useState<Span>("all");
-  const [problems, setProblems] = useState(false);
   const [day, setDay] = useState<string | null>(null);
   const [limit, setLimit] = useState(page);
 
   const { org } = view;
-  const people = peopleOf(org);
-  // The team an entry is about: its own, or the team of the person or piece of work it is about.
-  const teamOf = (item: LogItem): string =>
-    item.team ??
-    people.find((each) => each.id === item.person)?.team ??
-    org.works.find((each) => each.id === item.work)?.team ??
-    "";
-  const whoOf = (item: LogItem): string =>
-    item.actor === "person" && item.person !== undefined
-      ? (people.find((each) => each.id === item.person)?.name ??
-        actorWords.person)
-      : actorWords[item.actor];
   const teamName = (id: string): string =>
     org.teams.find((team) => team.id === id)?.name ?? "";
-  const all: Said[] = saidOf(logItemsOf(view, trail)).map((each) => ({
-    ...each,
-    who: whoOf(each.item),
-    team: teamOf(each.item),
+  const all: Said[] = logItemsOf(view, addedAt).map((item) => ({
+    item,
+    text: logLine(item.event),
+    who: actorWords[item.actor],
+    team: item.team ?? "",
   }));
   const since = (() => {
     const days = spans.find((each) => each.value === span)?.days ?? null;
@@ -578,7 +528,6 @@ export const OrgLog = ({
   })();
   const kept = (each: Said, skip?: Facet | "day"): boolean =>
     matches(query, [each.text, each.who, teamName(each.team)]) &&
-    (!problems || each.item.problem) &&
     (since === null || each.item.on >= since) &&
     (skip === "day" || day === null || each.item.on === day) &&
     (skip === "topic" ||
@@ -591,10 +540,8 @@ export const OrgLog = ({
       filters.team.length === 0 ||
       filters.team.includes(each.team));
   const shown = all.filter((each) => kept(each));
-  const wrong = all.filter((each) => each.item.problem).length;
   const narrowed =
     query.trim() !== "" ||
-    problems ||
     since !== null ||
     day !== null ||
     filters.topic.length + filters.actor.length + filters.team.length > 0;
@@ -666,7 +613,6 @@ export const OrgLog = ({
     setQuery("");
     setFilters({ topic: [], actor: [], team: [] });
     setSpan("all");
-    setProblems(false);
     setDay(null);
     startOver();
   };
@@ -746,19 +692,6 @@ export const OrgLog = ({
             }}
             selected={filters}
           />
-          {wrong > 0 ? (
-            <Button
-              aria-pressed={problems}
-              onClick={() => {
-                setProblems(!problems);
-                startOver();
-              }}
-              variant={problems ? "secondary" : "outline"}
-            >
-              <Icon icon={TriangleAlertIcon} />
-              {`${whole(wrong)} ${plural(wrong, "issue", "issues")}`}
-            </Button>
-          ) : null}
         </div>
         {day === null && chosenLabels.length === 0 ? null : (
           <div {...stylex.props(styles.chosen)}>
@@ -831,9 +764,7 @@ export const OrgLog = ({
                       <span {...stylex.props(styles.time)}>
                         {item.at === null ? "" : timeOf(item.at)}
                       </span>
-                      <span {...stylex.props(styles.what)}>
-                        {item.problem ? <Attention>{text}</Attention> : text}
-                      </span>
+                      <span {...stylex.props(styles.what)}>{text}</span>
                       <span {...stylex.props(styles.who)} title={who}>
                         {who}
                       </span>

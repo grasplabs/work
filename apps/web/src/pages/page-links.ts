@@ -1,5 +1,6 @@
 import { frameLinkSchema, linkErrors } from "@grasp-os/shared/app-links";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -81,14 +82,9 @@ const pageRefusal = (
  * person's language, nothing else.
  */
 const refusalOut = (error: unknown): Error => {
-  if (
-    error instanceof Error &&
-    "code" in error &&
-    typeof error.code === "string"
-  ) {
-    return Object.assign(new Error(codeText(error.code, error.message)), {
-      code: error.code,
-    });
+  const code = errorCodeOf(error);
+  if (error instanceof Error && code !== undefined) {
+    return Object.assign(new Error(codeText(code, error.message)), { code });
   }
   return Object.assign(new Error(i18n._(failedRequest)), {
     code: "internal.unexpected",

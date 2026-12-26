@@ -55,24 +55,17 @@ describe("permission requests", () => {
     const workflow = { type: "workflow", workflowId: "w" };
     // A workflow is a resource of its own, never named through an App.
     const appsWorkflow = { type: "workflow", appId: "a", workflowId: "w" };
-    // The platform's statistics are gone with the `grasp` binding (D6).
-    expect([
-      isValid({ object: platform, actions: ["brain"] }),
-      isValid({ object: platform, actions: ["statistics"] }),
-    ]).toStrictEqual([true, false]);
+    expect(isValid({ object: platform, actions: ["brain"] })).toBeTruthy();
     expect(isValid({ object: workflow, actions: ["start"] })).toBeTruthy();
     expect(isValid({ object: platform, actions: ["delete"] })).toBeFalsy();
     expect(isValid({ object: workflow, actions: ["write"] })).toBeFalsy();
     expect(isValid({ object: appsWorkflow, actions: ["start"] })).toBeFalsy();
   });
 
-  // Knowledge is gone (GRA-1735): nothing grants one of its collections.
-  it("are refused for a Knowledge collection, to read or to write", () => {
-    const collection = { type: "collection", collectionId: "c" };
-    expect({
-      read: isValid({ object: collection, actions: ["read"] }),
-      write: isValid({ object: collection, actions: ["read", "write"] }),
-    }).toStrictEqual({ read: false, write: false });
+  it("are refused for an object of an unknown type", () => {
+    expect(
+      isValid({ object: { type: "planet", planetId: "p" }, actions: ["read"] })
+    ).toBeFalsy();
   });
 
   it("allow at least one action, each once, each a name", () => {

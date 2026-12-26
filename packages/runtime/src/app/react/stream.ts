@@ -8,6 +8,7 @@ import type {
   SubmitOptions,
 } from "../client-core.ts";
 import { clientError, GraspError } from "../client-error.ts";
+import { referenceName } from "../function-references.ts";
 import type {
   ProgressOf,
   FunctionReturn,
@@ -220,7 +221,12 @@ export const useStream = <Reference extends StreamReference>(
     stream: new StreamRun(),
   }));
   let current = bound;
-  if (bound.client !== client || bound.reference !== reference) {
+  // By its name, as every other hook knows a reference: one made anew on
+  // each render is the same action.
+  if (
+    bound.client !== client ||
+    referenceName(bound.reference) !== referenceName(reference)
+  ) {
     current = { client, reference, stream: new StreamRun() };
     setBound(current);
   }

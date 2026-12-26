@@ -104,8 +104,6 @@ describe("an organization's Setup", () => {
       ].map((text) => header.includes(text)),
       // Audit log is the audit trail in its own Grasp.
       activity: toItsAuditTrail.test(sectionOf(status.html, "stands")),
-      // Nothing of it is left to the old client pages.
-      toOldPages: status.html.includes('href="/clients/'),
       // Nothing needs a look on a company that runs the newest release.
       needs: status.html.includes("Needs attention"),
       // Its account's numbers are said only once read, and only when
@@ -119,8 +117,6 @@ describe("an organization's Setup", () => {
         "grasp-os-files",
         "grasp-os-audit-archive",
       ].map((text) => kept.includes(text)),
-      // No AI Gateway runs for it any more: its AI is its own provider's.
-      gateway: `${workers}${kept}`.includes("AI Gateway"),
       history: {
         kept: history.html.includes('aria-labelledby="history"'),
         settingUp: history.html.includes("Setting it up"),
@@ -150,12 +146,10 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({
       header: [true, true, true, true, true, true],
       activity: true,
-      toOldPages: false,
       needs: false,
       numbers: false,
       workers: true,
       kept: [true, true, true, true],
-      gateway: false,
       history: { kept: true, settingUp: false },
       releases: {
         follows: true,

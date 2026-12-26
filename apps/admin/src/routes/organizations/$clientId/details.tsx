@@ -435,7 +435,7 @@ const paperOf = (label: string, value: string | string[]) => {
 
 /** Legal and registration details from the organization's workspace. */
 const Papers = () => {
-  const { company } = useOrganization().view;
+  const { company } = useOrganization().view.org;
   return (
     <DetailsPart
       description="Legal and registration details from the organization’s workspace. Read-only here."

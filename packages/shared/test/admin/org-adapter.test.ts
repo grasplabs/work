@@ -47,7 +47,6 @@ const link = (
 ) => ({
   person: id,
   secret: "s",
-  code: `rivierdal.${id}`,
   sent,
   opened: sent,
   reminded: null,
@@ -154,7 +153,6 @@ const snapshot: StaffSnapshot = {
     created: "2026-10-01T08:00:00Z",
     test: true,
   },
-  clientCode: "rivierdal.client",
   client: { ...NEW_CLIENT, directory: "list", reached: 7 },
   roster: {
     teams: [
@@ -209,7 +207,6 @@ const snapshot: StaffSnapshot = {
     },
   ],
   mapped: ["t-service"],
-  events: [],
   usage: [
     {
       day: "2026-10-05",
@@ -244,6 +241,7 @@ const snapshot: StaffSnapshot = {
     },
   ],
   now: "2026-10-06T12:00:00Z",
+  known: 0,
 };
 
 /** One call's count that heard `seconds`, as core counts transcription. */
@@ -325,19 +323,15 @@ describe("a real organization as the admin reads it", () => {
       talked: todosAt(seen, "leads").find(
         (todo) => todo.kind === "leadTalked" && todo.person === "mark"
       )?.done,
-      leadsHeard: seen.knowledge.sources.find(
-        (each) => each.source === "leadsHeard"
-      )?.known,
     }).toStrictEqual({
       out: 0,
       heard: null,
       stage: "now",
       talked: false,
-      leadsHeard: 0.5,
     });
   });
 
-  it("logs a reminder that went by itself, and one sent by hand once", () => {
+  it("logs a reminder on the day it went", () => {
     const reminded = orgOfSnapshot({
       ...snapshot,
       links: snapshot.links.map((each) =>
@@ -346,25 +340,22 @@ describe("a real organization as the admin reads it", () => {
           : each
       ),
     });
-    const reminders = (byHand: boolean) =>
-      logItemsOf(
-        adminViewOf(
-          reminded,
-          byHand ? { ...reminded.seed, reminded: { tim: 1 } } : reminded.seed,
-          "2026-10-06"
-        ),
-        byHand
-          ? [{ what: "reminded", count: 1, at: Date.parse(snapshot.now) }]
-          : []
-      ).flatMap((item) => {
-        if (item.source.from === "company") {
-          return item.source.event.kind === "reminded" ? [item.actor] : [];
-        }
-        return item.source.from === "hand" ? [item.actor] : [];
-      });
-    expect([reminders(false), reminders(true)]).toStrictEqual([
-      ["itself"],
-      ["grasp"],
+    const items = logItemsOf(
+      adminViewOf(reminded, reminded.seed, "2026-10-06"),
+      null
+    );
+
+    expect(
+      items
+        .filter((item) => item.event.kind === "reminded")
+        .map(({ on, at, actor, event }) => ({ on, at, actor, event }))
+    ).toStrictEqual([
+      {
+        on: "2026-10-06",
+        at: null,
+        actor: "itself",
+        event: { kind: "reminded", on: "2026-10-06", count: 1 },
+      },
     ]);
   });
 
@@ -673,7 +664,7 @@ describe("a real organization as the admin reads it", () => {
     // conversation after that: whatever he read, the Worker counted.
     const read = adminViewOf(
       org,
-      { ...org.seed, conversation: "read", research: "done" },
+      { ...org.seed, conversation: "read" },
       "2026-10-06"
     );
     expect(read.usage.matrix.reading.opus.tokensIn).toBe(

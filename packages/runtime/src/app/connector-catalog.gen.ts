@@ -493,7 +493,7 @@ export interface ConnectorCatalog {
   readonly "microsoft-365.me.onlineMeetings.transcripts.content@1": {
     readonly getContent: {
       readonly input: { event: string };
-      readonly output: { id: string; transcripts: Array<{ content: string; createdDateTime?: string | null; id: string }> };
+      readonly output: { id: string; incomplete: boolean; transcripts: Array<{ content: string; createdDateTime?: string | null; id: string }> };
     };
   };
   readonly "microsoft-365.me.todo.lists.tasks@1": {
