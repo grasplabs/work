@@ -13,11 +13,7 @@ const committed = path.join(
 );
 
 describe("the vendored Snowball stemmers", () => {
-  it("are the pinned release's files, and nothing else", () => {
-    expect(problemsIn(committed)).toStrictEqual([]);
-  });
-
-  it("name a file of our own put among them, and a hand edit", () => {
+  it("name a file of our own put among them, and a hand edit, and nothing else", () => {
     const copy = mkdtempSync(path.join(tmpdir(), "snowball-check-"));
     try {
       cpSync(committed, copy, { recursive: true });

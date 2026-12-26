@@ -66,12 +66,10 @@ import type { SessionCheck } from "./session-check.ts";
 import { readAppVersion, readStored } from "./versions.ts";
 import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
+import { deleteWorkflowResource } from "./workflow-deletion.ts";
 import { workflowSteps } from "./workflow-publish.ts";
-import {
-  createWorkflowResource,
-  definitionProblems,
-  deleteWorkflowResource,
-} from "./workflow-resources.ts";
+import { createWorkflowResource } from "./workflow-resources.ts";
+import { definitionProblems } from "./workflow-versions.ts";
 
 // Blueprints: code to create Apps from, each its own record. A builder of
 // an App marks one of its versions as a blueprint, which whoever has a

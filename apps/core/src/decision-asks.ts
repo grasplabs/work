@@ -15,11 +15,8 @@ import { organizationId } from "./auth/membership-sql.ts";
 import { approvalServing, declarationOfPinned } from "./binding-approvals.ts";
 import { teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import {
-  baseDefinitionOf,
-  requireWorkflowRole,
-  versionBindingsOf,
-} from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
+import { baseDefinitionOf, versionBindingsOf } from "./workflow-versions.ts";
 import { coversRecipient, partsOf } from "./workflows/resource-decisions.ts";
 
 // Whom a workflow's live version asks to decide, for whoever approves or

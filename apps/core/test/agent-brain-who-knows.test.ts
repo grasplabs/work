@@ -7,15 +7,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/membership-sql.ts";
 import { recallPassagesAs } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import {
-  brainUploads,
-  teamMembers,
-  teams,
-  users,
-} from "../src/db/core/schema.ts";
+import { brainUploads, teamMembers, users } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   chatObjectOf,
@@ -31,8 +25,9 @@ import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
+import { newTeam } from "./teams.ts";
 
 // Who knows about a topic, for a chat's code (GRA-1744; the design note
 // and threat model are on the issue): `tools.brainWhoKnows` names the
@@ -83,28 +78,6 @@ const word = () =>
     .randomUUID()
     .replaceAll(/[^a-f]/gu, "")
     .slice(0, 12)}`;
-
-/** A new team of `people`: its id. */
-const teamOf = async (...people: Person[]): Promise<string> => {
-  const teamId = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db.insert(teams).values({
-    id: teamId,
-    name: `Team ${unique()}`,
-    organizationId,
-    createdAt: new Date(),
-  });
-  for (const { userId } of people) {
-    // oxlint-disable-next-line no-await-in-loop -- one member at a time
-    await db.insert(teamMembers).values({
-      id: crypto.randomUUID(),
-      teamId,
-      userId,
-      createdAt: new Date(),
-    });
-  }
-  return teamId;
-};
 
 /** `person` taken out of the team `teamId`, still a member of the organization. */
 const leftTeam = async (teamId: string, { userId }: Person): Promise<void> => {
@@ -341,8 +314,8 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       signedInApi(idp, "user"),
     ]);
     const topic = word();
-    const ownTeam = await teamOf(asker, mate, moved);
-    const otherTeam = await teamOf(stranger);
+    const ownTeam = await newTeam(asker.userId, mate.userId, moved.userId);
+    const otherTeam = await newTeam(stranger.userId);
     const everyone: BrainUploadReaders = { kind: "everyone" };
     const ofTeam = await uploaded(mate, `Pricing ${topic}`, {
       kind: "team",
@@ -561,7 +534,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const otherTeam = await teamOf(stranger);
+    const otherTeam = await newTeam(stranger.userId);
     // In English; the question is in Dutch and shares no word with it.
     const upload = await uploaded(
       colleague,
@@ -631,7 +604,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const otherTeam = await teamOf(stranger);
+    const otherTeam = await newTeam(stranger.userId);
     const topic = word();
     await uploaded(
       colleague,
@@ -713,7 +686,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       signedInApi(idp, "user"),
     ]);
     const topic = word();
-    const team = await teamOf(asker, mate);
+    const team = await newTeam(asker.userId, mate.userId);
     const ofTeam = await uploaded(mate, `Roadmap ${topic}`, {
       kind: "team",
       teamId: team,

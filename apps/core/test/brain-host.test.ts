@@ -6,16 +6,14 @@ import {
   sourceTextMaxBytes,
 } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource, recallAs } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole, uniqueWord } from "./sign-in.ts";
+import { joinTeam, leaveTeam, newTeam, teamAs } from "./teams.ts";
 
 // The new Brain's first path (GRA-1720): core adds a source with who may
 // read it and recalls it by words, as a member core resolves from its own
@@ -45,26 +43,6 @@ const invalid = { code: "brain.request_invalid" };
 const person = async (): Promise<string> => {
   const { userId } = await signedInWithRole(idp, "user");
   return userId;
-};
-
-/** A team of the organization, `id` when given. */
-const newTeam = async (id: string = crypto.randomUUID()): Promise<string> => {
-  await drizzle(env.DB)
-    .insert(teams)
-    .values({ id, name: `Team ${id}`, organizationId, createdAt: new Date() });
-  return id;
-};
-
-const join = async (teamId: string, userId: string): Promise<void> => {
-  await drizzle(env.DB)
-    .insert(teamMembers)
-    .values({ id: crypto.randomUUID(), teamId, userId, createdAt: new Date() });
-};
-
-const leave = async (teamId: string, userId: string): Promise<void> => {
-  await drizzle(env.DB)
-    .delete(teamMembers)
-    .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId)));
 };
 
 /** Puts `userId` in `count` new teams. */
@@ -143,8 +121,8 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
       person(),
     ]);
     const team = await newTeam();
-    await join(team, owner);
-    await join(team, teammate);
+    await joinTeam(team, owner);
+    await joinTeam(team, teammate);
     const secret = word();
     const id = await add(`Salary review for ${secret}`, {
       kind: "owner",
@@ -166,7 +144,7 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
   it("returns a source with no known readers to no one", async () => {
     const [someone, member] = await Promise.all([person(), person()]);
     const team = await newTeam();
-    await join(team, member);
+    await joinTeam(team, member);
     const secret = word();
     await add(`Unknown readers ${secret}`, { kind: "none" });
     await add(`Unknown readers ${secret}`, { kind: "none" });
@@ -178,7 +156,7 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
   it("follows a team's membership as core keeps it, with no call to the Brain between", async () => {
     const [newcomer, stayer] = await Promise.all([person(), person()]);
     const team = await newTeam();
-    await join(team, stayer);
+    await joinTeam(team, stayer);
     const handbook = word();
     const id = await add(`The ${handbook} handbook`, {
       kind: "team",
@@ -188,10 +166,10 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
     await expect(recalledAs(stayer, handbook)).resolves.toStrictEqual([id]);
     await expect(recalledAs(newcomer, handbook)).resolves.toStrictEqual([]);
 
-    await join(team, newcomer);
+    await joinTeam(team, newcomer);
     await expect(recalledAs(newcomer, handbook)).resolves.toStrictEqual([id]);
 
-    await leave(team, newcomer);
+    await leaveTeam(team, newcomer);
     await expect(recalledAs(newcomer, handbook)).resolves.toStrictEqual([]);
     await expect(recalledAs(stayer, handbook)).resolves.toStrictEqual([id]);
   });
@@ -213,8 +191,8 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
   it("keeps a person and a team of the same ID apart", async () => {
     const [named, member] = await Promise.all([person(), person()]);
     // A team whose ID is the person's own.
-    const team = await newTeam(named);
-    await join(team, member);
+    const team = await teamAs(named, `Team ${named}`);
+    await joinTeam(team, member);
     const secret = word();
     const asPerson = await add(secret, { kind: "owner", personId: named });
     const asTeam = await add(secret, { kind: "team", teamId: named });
@@ -409,8 +387,8 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
 
   it("refuses a recall when core's own records hold a team with an empty ID", async () => {
     const reader = await person();
-    await newTeam("");
-    await join("", reader);
+    await teamAs("", "Team");
+    await joinTeam("", reader);
 
     await expect(recalledAs(reader, "anything")).rejects.toMatchObject(invalid);
   });

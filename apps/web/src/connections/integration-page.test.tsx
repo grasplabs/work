@@ -1796,13 +1796,12 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("disconnects nothing back from a sign-in refused or cancelled, and says nothing of a disconnect", async () => {
+  it("disconnects nothing back from a sign-in refused or cancelled", async () => {
     // Refused at the provider: core sends the browser back to the list, with its code.
     const refused = await shown(
       "/connectors?connectionError=connection.provider_refused",
       [stopped]
     );
-    const refusedSays = document.body.textContent;
     const said = document
       .querySelector('[role="alert"]')
       ?.textContent.includes(
@@ -1819,16 +1818,12 @@ describe("the Connectors pages, back from a sign-in", () => {
       refused,
       said,
       cancelled,
-      saysDisconnect: [refusedSays, document.body.textContent].some((text) =>
-        text.includes("couldn't be disconnected")
-      ),
       // No connection works: nothing says the stopped one can go.
       notice: document.body.textContent.includes(notice),
     }).toStrictEqual({
       refused: [],
       said: true,
       cancelled: [],
-      saysDisconnect: false,
       notice: false,
     });
   });

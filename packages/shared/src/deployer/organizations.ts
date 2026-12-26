@@ -110,6 +110,9 @@ export interface SetupWorker {
   deployedAt: Date | null;
 }
 
+/** How many of a client's latest admin actions its page shows. */
+export const historyLimit = 50;
+
 /** One admin action on a client, as its history shows it. */
 export interface HistoryEntry {
   id: string;
@@ -267,9 +270,9 @@ export interface ClientSetup {
     startedAt: Date;
   } | null;
   /**
-   * Everything the audit log keeps of it, the newest first: staff's
-   * changes and its provisioning and deploys, the latest
-   * `historyLimit` (apps/deployer/src/clients/queries.ts).
+   * What the audit log keeps of it, the newest first: staff's changes and
+   * its provisioning and deploys, without how far each step was, the
+   * latest `historyLimit`.
    */
   history: HistoryEntry[];
 }

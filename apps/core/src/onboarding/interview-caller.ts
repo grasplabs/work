@@ -4,9 +4,8 @@ import { mayNotAct } from "../auth/membership-sql.ts";
 import type { LinkCaller } from "./store.ts";
 
 // Who calls on someone's interview (GRA-1790): its calls on core's
-// connection (interview-rpc.ts), a line said on it, and its live
-// transcription. Every one of them needs a session from
-// the company's sign-in, and the store opens an interview only to the
+// connection (interview-rpc.ts), and a line said on it. Every one of them
+// needs a session from the company's sign-in, and the store opens an interview only to the
 // account it belongs to, or, the first time, to an account whose verified
 // address the interview went to (the store's `#heldAt`). From the threat
 // model:

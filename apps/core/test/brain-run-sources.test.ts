@@ -53,11 +53,11 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
-import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";

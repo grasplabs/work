@@ -37,7 +37,7 @@ import { deploySecrets } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import { operationStateOf } from "../hosting/operation.ts";
+import { operationStateOf } from "../hosting/operation/state.ts";
 import { notStartedOf } from "../provision/queries.ts";
 import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";

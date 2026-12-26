@@ -10,7 +10,14 @@ import { I18nProvider } from "@lingui/react";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { DecisionConfirmDialog } from "./decision-confirmation.tsx";
 import type {
@@ -66,14 +73,10 @@ const settle = async (): Promise<void> => {
   });
 };
 
-/** Waits `ms`, letting renders settle. */
+/** Lets `ms` pass on the test's own clock, letting renders settle. */
 const waited = async (ms: number): Promise<void> => {
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, ms);
-    await promise;
+    await vi.advanceTimersByTimeAsync(ms);
   });
   await settle();
 };
@@ -134,12 +137,16 @@ const on = (each: HTMLButtonElement | undefined): boolean =>
   each.getAttribute("aria-disabled") !== "true";
 
 describe("the confirmation of an answer to a decision", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it.each([

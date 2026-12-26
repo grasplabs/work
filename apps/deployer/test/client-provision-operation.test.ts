@@ -21,12 +21,14 @@ import {
   clientInventory,
 } from "../src/hosting/inventory.ts";
 import {
-  ProvisionOperationError,
   runClientProvision,
   runOperationPhase,
+} from "../src/hosting/operation.ts";
+import {
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
+import { ProvisionOperationError } from "../src/hosting/operation/state.ts";
 import type { ReleaseStore } from "../src/releases/import.ts";
 import { claimRun } from "../src/runners.ts";
 import {

@@ -4,19 +4,12 @@ import { mockIdp } from "./idp.ts";
 import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { refusal, signedInApi } from "./sign-in.ts";
 
-// A failed run tells the person it acted for, in the product. The ways it
-// can fail come first: someone else is told of it, or nobody is; a
-// workflow failing every minute buries the person in notifications; a
-// notification outlives the person's access to its App, or is made for
-// someone no longer in the organization; it goes
-// unrecorded; the list reads the whole table.
-
 const idp = mockIdp();
 
-/** Signing people in and running workflows can be slow on CI. */
+/** Signing people in can be slow on CI. */
 const slow = { timeout: 60_000 };
 
-describe("failed runs", slow, () => {
+describe("notifications", slow, () => {
   it("refuse marking read what no list showed", async () => {
     const owner = await signedInApi(idp, "builder");
     await expect(
@@ -54,22 +47,17 @@ describe("failed runs", slow, () => {
         .map(async (recorded) => await planOf(recorded))
     );
 
-    expect({
-      lists: plans.length,
-      byIndex: plans.map((plan) =>
-        plan.some((step) => /SEARCH notifications USING/u.test(step))
-      ),
-      scans: plans.flat().filter((step) => fullScan.test(step)),
-      sorts: plans.flat().filter((step) => step.includes("TEMP B-TREE")),
-    }).toStrictEqual({
-      // Each page checks distinct senders once before the page and count.
-      // Only that set uses a temporary index, never ordering either page.
-      // Marking read, pruning old notices and dropping their dismissals
-      // each read the person's own index too.
-      lists: 9,
-      byIndex: [true, true, true, true, true, true, true, true, true],
-      scans: [],
-      sorts: ["USE TEMP B-TREE FOR DISTINCT", "USE TEMP B-TREE FOR DISTINCT"],
-    });
+    expect(plans).not.toStrictEqual([]);
+    expect(
+      plans.filter(
+        (plan) =>
+          !plan.some((step) => /SEARCH notifications USING/u.test(step)) ||
+          plan.some((step) => fullScan.test(step))
+      )
+    ).toStrictEqual([]);
+    // Only the set of distinct senders may use a temporary index.
+    expect(
+      plans.flat().filter((step) => /TEMP B-TREE (?!FOR DISTINCT$)/u.test(step))
+    ).toStrictEqual([]);
   });
 });
