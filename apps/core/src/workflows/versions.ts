@@ -137,7 +137,10 @@ const corrupt = (id: string, version: number) => {
   return workflowResourceErrors.create("workflow.version_corrupt");
 };
 
-/** The most a version's manifest may take as text (`contractMaxBytes`, definition-checks.ts). */
+/**
+ * The most a version's manifest may take as text (`contractMaxBytes`,
+ * definition-checks.ts).
+ */
 const manifestMaxBytes = 64 * 1024;
 
 /**
@@ -449,8 +452,8 @@ const versionTasksOf = async (
 export type VersionContract = StoredContract;
 
 /**
- * The contract of `read`, a version read (versions/versions.ts), checked against
- * its hash (`workflow.version_corrupt` otherwise; versions/versions.ts
+ * The contract of `read`, a version read (versions/versions.ts), checked
+ * against its hash (`workflow.version_corrupt` otherwise; versions/versions.ts
  * `readContract`), its input one this release reads (`storedInput`): what
  * a start, a form and a new version go by. A run under way took its input
  * already, and reads its contract without this.
@@ -831,8 +834,8 @@ export const starterDefinition = `${JSON.stringify(
 /**
  * Version `version` of workflow `id`'s definition, as a draft builds on
  * it, whatever release sealed its build: null for a definition an earlier
- * Grasp stored (versions/versions.ts, `version.outdated`), whose draft starts from
- * the starter.
+ * Grasp stored (versions/versions.ts, `version.outdated`), whose draft starts
+ * from the starter.
  */
 export const baseDefinitionOf = async (
   env: Env,
@@ -1065,8 +1068,8 @@ export const workflowVersion = async (
 
 /**
  * The definition of version `version` of workflow `id`, exactly as
- * published, read (versions/versions.ts, `readWorkflowDefinition`): text that no
- * longer hashes to what was published is refused
+ * published, read (versions/versions.ts, `readWorkflowDefinition`): text that
+ * no longer hashes to what was published is refused
  * (`workflow.version_corrupt`), never handed out, and one an earlier
  * Grasp stored is `version.outdated`.
  */
@@ -1124,10 +1127,11 @@ export const publishedDiagram = async (
 /**
  * The portable source of version `version` of workflow `id`, for its
  * builders (`workflowDefinition`'s checks): the SDK TypeScript generated
- * from its definition, read (versions/versions.ts, `readWorkflowVersion`) and read
- * back from its sealed build, checked (`generatedSourceOf`). The definition stays with the version,
- * for review. It goes one way: a version is only ever published from a
- * definition, so edited generated code never comes back as one.
+ * from its definition, read (versions/versions.ts, `readWorkflowVersion`) and
+ * read back from its sealed build, checked (`generatedSourceOf`). The
+ * definition stays with the version, for review. It goes one way: a version is
+ * only ever published from a definition, so edited generated code never comes
+ * back as one.
  */
 export const workflowSource = async (
   env: Env,
@@ -1171,10 +1175,11 @@ export type ExportedWorkflowVersion =
 /**
  * Version `version` of workflow `id`, for a definition export by `by`, who
  * must build the workflow, as for its source (`workflowSource`): read
- * (versions/versions.ts, `readWorkflowVersion`), its generated code read back from
- * its sealed build, checked (`generatedSourceOf`, `workflow.version_corrupt`
- * otherwise), and what its manifest pins of its bindings. Never its parameters' values, its bindings' approvals or its
- * runs: none of them is read.
+ * (versions/versions.ts, `readWorkflowVersion`), its generated code read back
+ * from its sealed build, checked (`generatedSourceOf`,
+ * `workflow.version_corrupt` otherwise), and what its manifest pins of its
+ * bindings. Never its parameters' values, its bindings' approvals or its runs:
+ * none of them is read.
  */
 export const exportedWorkflowVersion = async (
   env: Env,
@@ -1218,8 +1223,8 @@ export const exportedWorkflowVersion = async (
 };
 
 /**
- * A workflow as drafts and versions see it (drafts.ts, versions/publish.ts): its
- * draft holds no files, only its definition (draft-store.ts), written by
+ * A workflow as drafts and versions see it (drafts.ts, versions/publish.ts):
+ * its draft holds no files, only its definition (draft-store.ts), written by
  * its builders while it isn't deleted, over its live version. How it is
  * published is publish.ts' `workflowSteps`.
  */

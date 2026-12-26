@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 
 /**
  * A webhook trigger's configuration on a source of its own, made straight
- * in the database as an admin's would be (workflows/event-sources.ts): for a test
- * that needs a trigger, not what starts it.
+ * in the database as an admin's would be (workflows/event-sources.ts): for a
+ * test that needs a trigger, not what starts it.
  */
 export const webhookConfig = async (
   type = "test.event"

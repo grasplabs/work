@@ -101,8 +101,8 @@ export type EventsStopReason = (typeof eventsStopReasons)[number];
  * why (`EventsStopReason`). Their triggers there start nothing new
  * meanwhile. Or it stopped reading a source the Brain syncs, for as long
  * (`readFor`), which tells the connection's owner, or a company
- * connection's admins (core's workflows/connector-source-notices.ts): nothing new
- * from there reaches the Brain meanwhile.
+ * connection's admins (core's workflows/connector-source-notices.ts): nothing
+ * new from there reaches the Brain meanwhile.
  */
 export interface EventsStoppedNotification {
   id: string;
@@ -124,8 +124,8 @@ export interface EventsStoppedNotification {
 /**
  * What connect's audit events of a source say of it (connect's events.ts
  * `sourceEntry`), as core reads them to tell the owners of the triggers
- * listening there (core's workflows/connector-source-notices.ts): its event type
- * and part (none for the account's own) and whose it is (`consumer`); on
+ * listening there (core's workflows/connector-source-notices.ts): its event
+ * type and part (none for the account's own) and whose it is (`consumer`); on
  * a poll's record, since when
  * the source has been leaving records out (`droppingSince`); and on a
  * stop for failures in a row, what the last of them was where no change
@@ -141,8 +141,8 @@ export const sourceEventDetailSchema = z.object({
   /**
    * Whose source it is: the workflows' or the Brain's. No trigger's owner
    * is told of the Brain's: its stop tells the connection's owner, or a
-   * company connection's admins (core's workflows/connector-source-notices.ts). An
-   * event that names neither tells nobody.
+   * company connection's admins (core's workflows/connector-source-notices.ts).
+   * An event that names neither tells nobody.
    */
   consumer: z.enum(["workflows", "brain"]),
   droppingSince: z.number().optional(),

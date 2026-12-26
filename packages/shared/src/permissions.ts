@@ -298,7 +298,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
-  // A workflow's draft and the pages that follow it (core's src/draft-watch.ts).
+  // A workflow's draft and the pages that follow it (core's
+  // src/workflows/draft-object.ts).
   "DRAFT_WATCHES",
   "DURABLE_OBJECT_JURISDICTION",
   "EMAIL",

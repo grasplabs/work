@@ -66,7 +66,7 @@ export const bindingTargetSchema = z.discriminatedUnion("kind", [
   }),
   // An event binding, and for one whose contract takes types from a
   // webhook source, the event source whose events reach it (core's
-  // event-sources.ts): only that one's, only as those types. For one
+  // workflows/event-sources.ts): only that one's, only as those types. For one
   // whose contract takes a connection's own events, the workflow's own
   // grant to read the connection, on the part of it whose events reach
   // it (core's workflows/event-waits.ts). At most one of the two.

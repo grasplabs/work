@@ -47,8 +47,8 @@ import { outcome, unique } from "./sign-in.ts";
 import { alteredVersion } from "./workflow-publishing.ts";
 
 // Publishing a workflow's draft, and restoring one of its versions as the
-// draft to publish again (versions/publish.ts, workflows/publish.ts), from their
-// threat model: a draft written over a stale read never lands, each write
+// draft to publish again (versions/publish.ts, workflows/publish.ts), from
+// their threat model: a draft written over a stale read never lands, each write
 // is a checkpoint to restore; what goes live is the draft the builder
 // read; every trigger, a disabled one too, starts the version that goes
 // live, audited on it with the batch that makes it live; a run keeps the

@@ -91,8 +91,8 @@ const checkpointSchema = z.int().min(1);
 
 /**
  * Whether the version live of the draft `drafted` is one this release no
- * longer opens (versions/publish.ts `outdatedLive`). A read of it that fails (its
- * storage out of reach) says not, logged: it only turns Publish on, and
+ * longer opens (versions/publish.ts `outdatedLive`). A read of it that fails
+ * (its storage out of reach) says not, logged: it only turns Publish on, and
  * the draft itself was read; opening or publishing the version meets the
  * same failure and says it.
  */
@@ -330,7 +330,9 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     return { preview };
   }
 
-  /** The draft checked as publishing checks it (versions/publish.ts, `check`). */
+  /**
+   * The draft checked as publishing checks it (versions/publish.ts, `check`).
+   */
   async check(subject: Subject): Promise<DraftCheck> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);

@@ -47,8 +47,8 @@ import { workflowKind } from "../workflows/versions.ts";
 // the same way: what drafts and versions read of it (its `DraftKind`, in
 // apps.ts and workflows/versions.ts) and how a draft of it is built and
 // made live (its `PublishSteps`, in app-publish.ts and
-// workflows/publish.ts), both registered here (`kinds`). A version takes its label
-// (`YY.MM.N`) only in the batch that first makes it live, so a publish
+// workflows/publish.ts), both registered here (`kinds`). A version takes its
+// label (`YY.MM.N`) only in the batch that first makes it live, so a publish
 // that fails takes none.
 //
 // Threat model: what goes live is exactly what the builder saw, and

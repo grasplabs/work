@@ -573,8 +573,8 @@ export const liveVersionOf = async (
   if (row.stored === null) {
     throw workflowResourceErrors.create("workflow.version_not_found");
   }
-  // Read whole (versions/versions.ts), from the manifest the admitting statement
-  // pins by its hash: the run is admitted for the build that manifest
+  // Read whole (versions/versions.ts), from the manifest the admitting
+  // statement pins by its hash: the run is admitted for the build that manifest
   // seals.
   const read = await readWorkflowRow(row.stored);
   const contract = await checkedContract(read);

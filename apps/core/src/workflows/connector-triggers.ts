@@ -47,8 +47,8 @@ import {
 } from "./trigger-resources.ts";
 
 // Starting independent workflows from the events connections report
-// (platform specification 15.1, "Connect verified event"; trigger-
-// resources.ts), as core takes them from connect (connector-events.ts,
+// (platform specification 15.1, "Connect verified event";
+// trigger-resources.ts), as core takes them from connect (connector-events.ts,
 // `pumpConnectorEvents`). Threat model, and how each is closed:
 //
 // - An event starting a trigger's run twice: a delivery tried again after

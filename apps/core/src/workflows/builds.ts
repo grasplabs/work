@@ -178,7 +178,7 @@ export const compileWorkflow = async (
   const generated = generateWorkflow(checked);
   // A build that runs past the build wait, or whose isolate gave up (its
   // CPU on a large module, or any stop of the sandbox host's: CPU, memory,
-  // a crash, its deadline, never cached, builds.ts), is the platform's to
+  // a crash, its deadline, never cached, src/builds.ts), is the platform's to
   // finish, never the definition's fault: the publication is refused as
   // one to try again (`workflow.build_slow`), and a late build runs on and
   // is cached for it.
@@ -407,11 +407,12 @@ export const reviewedTasksOf = async (
 };
 
 /**
- * The generated TypeScript of `read`'s build, a version read (versions/versions.ts
- * `readWorkflowVersion`, which checked its manifest against its hash): read
- * from its one artifact, checked against its entry and the build's
- * identity against the manifest's artifacts (`workflow.version_corrupt`
- * otherwise), never by loading the whole build. For its source and export.
+ * The generated TypeScript of `read`'s build, a version read
+ * (versions/versions.ts `readWorkflowVersion`, which checked its manifest
+ * against its hash): read from its one artifact, checked against its entry and
+ * the build's identity against the manifest's artifacts
+ * (`workflow.version_corrupt` otherwise), never by loading the whole build. For
+ * its source and export.
  */
 export const generatedSourceOf = async (
   env: Env,

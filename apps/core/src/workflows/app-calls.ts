@@ -68,7 +68,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 // - A stale ID: a function removed, or an App with no current version.
 //   The ID is resolved as the call is made, in the release of the App's
 //   current version and through the definition it was sealed with
-//   (app-functions.ts, `callAppFunctionById`), never by a name the
+//   (src/app-functions.ts, `callAppFunctionById`), never by a name the
 //   workflow holds: what nothing serves fails the call clearly
 //   (`workflow.app_function_unavailable`), and a publish that would
 //   leave a bound function so is refused (app-function-bindings.ts).

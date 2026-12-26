@@ -17,9 +17,9 @@ import { appPreview } from "./durable-objects.ts";
 
 // The drafts of Apps and workflows, as their kinds see them (GRA-1665).
 // Each draft is kept in its subject's own object (draft-store.ts; an
-// App's: app-preview.ts, a workflow's: draft-watch.ts), whose revisions,
-// conflicts, checkpoints and audit are the store's; core calls it through
-// object-drafts.ts, having checked the caller may (app-drafted.ts,
+// App's: app-preview.ts, a workflow's: workflows/draft-object.ts), whose
+// revisions, conflicts, checkpoints and audit are the store's; core calls it
+// through object-drafts.ts, having checked the caller may (app-drafted.ts,
 // workflows/editor.ts). Here: what differs by kind (`DraftKind`, in apps.ts
 // and workflows/versions.ts), an App's draft as its builders' tools read
 // and write it (app-drafted.ts), its preview's build

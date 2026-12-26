@@ -219,8 +219,8 @@ export const appPreview = (
 ) => inJurisdiction(env, env.APP_PREVIEWS).getByName(app);
 
 /**
- * Workflow `id`'s draft object (draft-watch.ts), named by its subject:
- * its draft and the pages that follow it.
+ * Workflow `id`'s draft object (workflows/draft-object.ts), named by its
+ * subject: its draft and the pages that follow it.
  */
 export const draftWatch = (
   env: Pick<Env, "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION">,

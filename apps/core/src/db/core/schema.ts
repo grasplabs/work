@@ -1614,9 +1614,7 @@ export const sdkReleaseManifests = sqliteTable(
      * its server modules and its pages alike: what it loads only while
      * every one is in force, and what keeps a replaced approval in force
      * (packages/approvals.ts). Null for a release sealed before it was
-     * recorded, which bundles none: it loads whatever is revoked, and is
-     * taken as keeping every graph of its App, so none is withdrawn under
-     * it.
+     * recorded, which bundles none.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -3821,9 +3819,9 @@ export const triggerResources = sqliteTable(
      * The workflow it starts, the SHA-256 of its configuration, and the
      * person its starts act for (`principal_binding`, a user ID the host
      * bound at creation: who created it, never the workflow's owner). Every
-     * trigger is created with all three (workflows/trigger-resources.ts); the empty
-     * default is only there because SQLite adds a NOT NULL column only with
-     * one, and migration 0251 copied each existing trigger's from the
+     * trigger is created with all three (workflows/trigger-resources.ts); the
+     * empty default is only there because SQLite adds a NOT NULL column only
+     * with one, and migration 0251 copied each existing trigger's from the
      * version it ran (`trigger_resource_versions`).
      */
     workflowResourceId: text("workflow_resource_id").notNull().default(""),
@@ -3890,8 +3888,8 @@ export const triggerResources = sqliteTable(
 );
 
 /**
- * The deployment's event sources (GRA-1560, workflows/event-sources.ts): where an
- * outside system sends events, each created by an admin. `token` is what
+ * The deployment's event sources (GRA-1560, workflows/event-sources.ts): where
+ * an outside system sends events, each created by an admin. `token` is what
  * its URL ends in, 128 random bits, shown only to admins and never
  * logged, set to null as it is deleted, so its URL takes nothing more.
  * Its secret is never stored: it is derived from its ID and
@@ -4807,10 +4805,10 @@ export const workflowResourceParams = sqliteTable(
 );
 
 /**
- * What each independent workflow keeps between its runs (src/workflows/state.ts):
- * a value by key, canonical JSON, written by the run whose step set it
- * last. A run reads it once as it starts; at most `workflowStateMaxBytes`
- * per workflow in all. Deleted with its workflow.
+ * What each independent workflow keeps between its runs
+ * (src/workflows/state.ts): a value by key, canonical JSON, written by the run
+ * whose step set it last. A run reads it once as it starts; at most
+ * `workflowStateMaxBytes` per workflow in all. Deleted with its workflow.
  */
 export const workflowState = sqliteTable(
   "workflow_state",

@@ -109,7 +109,10 @@ export const platformLimits = {
    * names are never released (core's workflows/resources.ts).
    */
   workflowResourcesPerPerson: 200,
-  /** Live independent triggers one person has (core's workflows/trigger-resources.ts). */
+  /**
+   * Live independent triggers one person has (core's
+   * workflows/trigger-resources.ts).
+   */
   triggerResourcesPerPerson: 100,
 
   // Calls a run lineage makes.

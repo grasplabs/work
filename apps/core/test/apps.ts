@@ -66,8 +66,8 @@ export const storedVersionRow = async (
  * A test's publish of `source` by `by`, in core, as `publishApp` does it
  * over RPC: its definition, when it is a test's App, written whole into
  * App `app`'s draft (`defineDraft`), then its files over the revision
- * read (`writeAppDraft`), then the draft published (versions/publish.ts). Answers
- * the version made live.
+ * read (`writeAppDraft`), then the draft published (versions/publish.ts).
+ * Answers the version made live.
  */
 export const publishDefined = async (
   on: Env,

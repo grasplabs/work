@@ -100,9 +100,9 @@ import { useOpenings } from "./use-openings.ts";
 import { WebhooksHeader } from "./webhooks-header.tsx";
 
 // Workflows › Webhooks, for the organization's own admins: the event
-// sources outside systems send events to (core's workflows/event-sources.ts), one per
-// sender ("Stripe", "Shop system"). One compact card, a row per source: its
-// name, its secret's state only when it needs someone (revoked), how many
+// sources outside systems send events to (core's workflows/event-sources.ts),
+// one per sender ("Stripe", "Shop system"). One compact card, a row per source:
+// its name, its secret's state only when it needs someone (revoked), how many
 // workflows start on it, its URL to copy and a menu to rotate, revoke or
 // delete its secret, each asking first. A source opens beside the list with
 // what it takes to set the sender up, the workflows it starts, and what it

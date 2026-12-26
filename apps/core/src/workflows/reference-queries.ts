@@ -58,7 +58,7 @@ import type { SealedSteps } from "./sealed-steps.ts";
 // `@server/_generated/api`. They aren't the App's functions: core serves
 // them itself, from the independent workflow the App's binding of
 // `<alias>` names now. `run` and `canStart` are `useWorkflow`'s, read
-// only for a page (app-functions.ts, `callPageFunction`), and
+// only for a page (src/app-functions.ts, `callPageFunction`), and
 // their threat model is page-workflows.ts's. The others' (also on
 // GRA-673), and how each is closed:
 //

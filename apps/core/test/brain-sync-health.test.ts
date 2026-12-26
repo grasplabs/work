@@ -58,8 +58,8 @@ mockIdpWith(idp);
 // a shared Microsoft 365 connection), which connect reads, as Grasp's
 // staff see it in Brain health (src/brain/sync.ts `syncForStaff`, merged
 // with connect's `brainSyncStates`), and who is told when connect stops
-// reading it (src/workflows/connector-source-notices.ts). Through core's RPC and
-// clock, the admin's signed read, the real connect and the Microsoft 365
+// reading it (src/workflows/connector-source-notices.ts). Through core's RPC
+// and clock, the admin's signed read, the real connect and the Microsoft 365
 // connector, with Graph mocked at its host
 // (test/sharepoint-libraries-fake.ts).
 //

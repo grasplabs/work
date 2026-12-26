@@ -1870,8 +1870,8 @@ export const activateVersion = async (
 };
 
 /**
- * An App as drafts and versions see it (drafts.ts, versions/publish.ts): its draft,
- * kept in its own object (app-drafted.ts), written by its builders while
+ * An App as drafts and versions see it (drafts.ts, versions/publish.ts): its
+ * draft, kept in its own object (app-drafted.ts), written by its builders while
  * it isn't archived. How it is published is app-publish.ts' `appSteps`.
  */
 export const appKind: DraftKind = {

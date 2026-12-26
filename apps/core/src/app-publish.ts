@@ -50,8 +50,8 @@ import {
   readAppVersion,
 } from "./versions/versions.ts";
 
-// Publishing an App (spec 8, 16, 22, GRA-1665): its steps of versions/publish.ts's
-// publish (`appSteps`). Building a version seals its
+// Publishing an App (spec 8, 16, 22, GRA-1665): its steps of
+// versions/publish.ts's publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (app-releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
 // stores (app-tests.ts), and marks it published (`buildRelease`);
@@ -378,9 +378,10 @@ export const appSteps: PublishSteps = {
     }
     return live.liveLabel;
   },
-  // Its definition (versions/versions.ts) or its release (app-releases.ts) stored
-  // in a format this release doesn't read: `version.outdated`. It no longer opens, and nothing but
-  // a new version of the same source makes it open again.
+  // Its definition (versions/versions.ts) or its release (app-releases.ts)
+  // stored in a format this release doesn't read: `version.outdated`. It no
+  // longer opens, and nothing but a new version of the same source makes it
+  // open again.
   outdated: async (env, id, version) => {
     const app = appIdSchema.parse(id);
     try {

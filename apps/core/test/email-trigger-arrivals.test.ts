@@ -16,8 +16,8 @@ import { testInbox } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // What became of an email trigger's latest messages
-// (workflows/trigger-resources.ts `triggerArrivals`), from the ways it can fail:
-// read by someone who doesn't build the workflow, an owner who no longer
+// (workflows/trigger-resources.ts `triggerArrivals`), from the ways it can
+// fail: read by someone who doesn't build the workflow, an owner who no longer
 // does included; telling who wrote, what they wrote or which run it
 // started; another trigger's messages; one message shown twice; and a
 // refusal told for another reason than its own.

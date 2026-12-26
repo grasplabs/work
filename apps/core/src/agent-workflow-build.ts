@@ -501,7 +501,10 @@ export class WorkflowBuildApi extends RunApi {
     return draft;
   }
 
-  /** What starts the workflow, without an address, a secret or a value (workflows/start-setup.ts). */
+  /**
+   * What starts the workflow, without an address, a secret or a value
+   * (workflows/start-setup.ts).
+   */
   async starts(
     workflow: unknown,
     connection?: unknown

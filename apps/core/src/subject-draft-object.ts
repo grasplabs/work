@@ -25,7 +25,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // (a workflow's: workflows/editor.ts; a client connector's:
 // client-connectors.ts), and the pages that follow it
 // (draft-followers.ts), each told of every change the draft lands. A
-// workflow's is `DraftWatch` (draft-watch.ts), a client connector's
+// workflow's is `DraftWatch` (workflows/draft-object.ts), a client connector's
 // `ConnectorDraft` (connector-draft.ts): one class each, so an object of
 // one kind never holds another's draft. An App's draft and its followers
 // are the App's own object's (app-preview.ts).

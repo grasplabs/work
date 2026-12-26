@@ -62,9 +62,9 @@ import type { SessionCheck } from "./session-check.ts";
 // records of a source their triggers listen to that don't fit its event
 // (`events_dropped`), or stopped reading a source the Brain syncs on a
 // connection they own (`brain_sync_stopped`) or a company one they
-// administer (`company_brain_sync_stopped`), all written by workflows/connector-source-notices.ts as
-// connect's audit events reach core, or
-// that the clock found the approved packages of an App they build
+// administer (`company_brain_sync_stopped`), all written by
+// workflows/connector-source-notices.ts as connect's audit events reach core,
+// or that the clock found the approved packages of an App they build
 // reported as malware, and revoked them (`package_revoked`), or a new
 // advisory against them (`package_advisory`), both written by
 // packages/rescan.ts in the batch that records it, or what an App's

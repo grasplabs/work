@@ -297,8 +297,8 @@ export const workflowSteps: PublishSteps = {
     return built.version;
   },
   activate,
-  // Stored by an earlier Grasp (versions/versions.ts, `version.outdated`): it no
-  // longer runs, and nothing but a new version of the same definition
+  // Stored by an earlier Grasp (versions/versions.ts, `version.outdated`): it
+  // no longer runs, and nothing but a new version of the same definition
   // makes it run again.
   outdated: versionOutdated,
 };

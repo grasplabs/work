@@ -1077,8 +1077,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       "server/notes.ts": titlesSaying("from version 2"),
     });
     // Version 2 goes live with no write of the draft, and the draft's
-    // object follows it, as after a publish (versions/publish.ts `followLive`): the
-    // draft over it, one revision on.
+    // object follows it, as after a publish (versions/publish.ts `followLive`):
+    // the draft over it, one revision on.
     await forcedLive(app, version);
     const drafted = await appDraftedAt(env, app);
     await drafted.object().activated(drafted.live);

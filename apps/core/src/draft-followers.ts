@@ -13,7 +13,7 @@ import {
 
 // The pages that follow one App's or workflow's draft, held by the object
 // that holds the draft (an App's: app-preview.ts; a workflow's:
-// draft-watch.ts). Each is a socket core's Worker opened to it
+// workflows/draft-object.ts). Each is a socket core's Worker opened to it
 // (upstream.ts, drafts-rpc.ts), which hibernates with the object
 // (socket-watchers.ts): a draft nobody writes costs nothing, however many
 // pages follow it. Every change the draft lands is told to each

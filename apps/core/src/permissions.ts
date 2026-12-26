@@ -1148,8 +1148,8 @@ export const workflowStartRequests = (
 
 /**
  * The requests of trigger `trigger`, made by `by` as they create it
- * (workflows/trigger-resources.ts): to start workflow `workflowId`, the one it pins,
- * and, for a connector trigger, to hear its event on its connection
+ * (workflows/trigger-resources.ts): to start workflow `workflowId`, the one it
+ * pins, and, for a connector trigger, to hear its event on its connection
  * (`events`: its connection and its event's read action, as it keeps
  * it). The rows and their audit
  * entries, for the batch that creates the trigger, so no trigger is left
