@@ -758,9 +758,11 @@ describe("recall, as staff see it", () => {
       personal: false,
     });
     const { report: before } = await readReport();
-    await scheduler.wait(5);
     await killStore();
-    const { report: after } = await readReport();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+    const { report: after } = await readReport().finally(() => {
+      vi.useRealTimers();
+    });
 
     expect({
       counted: (before?.recall.ways.words.recalls ?? 0) > 0,
