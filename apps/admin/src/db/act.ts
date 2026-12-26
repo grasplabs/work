@@ -9,7 +9,9 @@
  * deployer's database.
  */
 import type { Staff } from "@grasp-os/shared/access-token";
-import { sql } from "drizzle-orm";
+import type { HistoryEntry } from "@grasp-os/shared/deployer/organizations";
+import { historyLimit } from "@grasp-os/shared/deployer/organizations";
+import { desc, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -109,3 +111,23 @@ export const actIfChanged = async (
   }
   return recorded.length > 0;
 };
+
+/** What staff changed of client `clientId` in the admin's own records, the newest first. */
+export const ownHistory = async (
+  db: AdminDatabase,
+  clientId: string
+): Promise<HistoryEntry[]> =>
+  await db
+    .select({
+      id: auditEvents.id,
+      at: auditEvents.at,
+      actor: auditEvents.actor,
+      action: auditEvents.action,
+      target: auditEvents.target,
+      detail: auditEvents.detail,
+    })
+    .from(auditEvents)
+    .where(eq(auditEvents.clientId, clientId))
+    // Events of one millisecond in the order they were written.
+    .orderBy(desc(auditEvents.at), desc(sql`rowid`))
+    .limit(historyLimit);

@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { memberFrom, memberReads } from "../auth/identity.ts";
+import { membersAmong } from "../auth/identity.ts";
 import { organizationId } from "../auth/membership-sql.ts";
 import { retiredTeamIds, teams } from "../db/core/schema.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
@@ -128,19 +128,18 @@ export const recordEvents = async (
   steps: readonly ObservedStep[]
 ): Promise<void> => {
   const observed = checked(z.array(observedStepSchema), steps);
-  const db = drizzle(env.DB);
-  const teamsOf = new Map<string, string[]>();
-  for (const personId of new Set(observed.map((step) => step.personId))) {
-    // oxlint-disable-next-line no-await-in-loop -- one person at a time
-    const [membership, memberTeams] = await db.batch(
-      memberReads(env, db, personId)
-    );
-    const member = memberFrom(personId, membership, memberTeams);
-    teamsOf.set(personId, member?.teams.map(({ id }) => id) ?? []);
-  }
+  const members = await membersAmong(env, [
+    ...new Set(observed.map(({ personId }) => personId)),
+  ]);
   const large = await teamsOfAtLeast(
     env.DB,
-    [...new Set([...teamsOf.values()].flat())],
+    [
+      ...new Set(
+        [...members.values()].flatMap((member) =>
+          member.teams.map(({ id }) => id)
+        )
+      ),
+    ],
     minTeamShown
   );
   const [keyKey, itemKey, whoKey] = await Promise.all([
@@ -152,7 +151,7 @@ export const recordEvents = async (
   for (const { key, personId, step, system, writes, item, at } of observed) {
     // oxlint-disable-next-line no-await-in-loop -- one MAC at a time
     const marked = item === null ? null : await macOf(itemKey, item);
-    for (const teamId of teamsOf.get(personId) ?? []) {
+    for (const { id: teamId } of members.get(personId)?.teams ?? []) {
       if (large.has(teamId)) {
         const team = teamGroup(teamId);
         events.push({
@@ -237,11 +236,11 @@ export const erasePersonShared = async (
 };
 
 /**
- * The routines seen in the teams' activity now (GRA-1764), each team by
+ * The routines seen in the teams' activity (GRA-1764), each team by
  * its id: each full sequence completed by at least `minTeamShown` distinct
  * people of that team, as the Brain holds it in its read (@grasp-os/
- * brain's routines-observed.ts). Worked out at each call, never
- * kept. For admins' opportunities (opportunities.ts).
+ * brain's routines-observed.ts), at most an hour behind it. For admins'
+ * opportunities (opportunities.ts).
  */
 export const observedRoutinesOf = async (
   env: BrainEnv

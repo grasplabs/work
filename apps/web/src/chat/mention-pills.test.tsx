@@ -214,7 +214,7 @@ describe("mention pills", () => {
     );
     expect(
       [...host.querySelectorAll("svg")].map((svg) => ({
-        colour: svg.querySelector("circle")?.getAttribute("fill"),
+        colour: svg.querySelector("path")?.getAttribute("fill"),
         eyes: svg.querySelectorAll("rect").length,
       }))
     ).toStrictEqual([

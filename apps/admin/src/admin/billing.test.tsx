@@ -121,6 +121,7 @@ const opened = async (
   const overview = await openAdmin("/organizations/acme", answers);
   return {
     contract: contractText,
+    billing: billingPart?.textContent ?? "",
     lines,
     figures,
     opens,
@@ -132,7 +133,7 @@ const opened = async (
 
 describe("an organization's billing, as Stripe's answer reads", () => {
   it("shows a linked company's customer, how it pays, what it paid last and its next invoice, all paid, and nothing that needs Grasp", async () => {
-    const { contract, lines, figures, opens, invoices, overview } =
+    const { contract, billing, lines, figures, opens, invoices, overview } =
       await opened({
         state: "read",
         customerId,
@@ -140,18 +141,18 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       });
 
     expect({
-      line: contract.includes("All invoices paid."),
+      line: billing.includes("No open invoices."),
       lines,
       figures,
       opens,
       invoices: ["NK-0002", "NK-0001"].map((number) =>
         invoices?.includes(number)
       ),
-      inStripe: invoices?.includes("Latest 2 from Stripe. All paid."),
+      inStripe: invoices?.includes("Latest 2 from Stripe. No open invoices."),
       notConnected: contract.includes("Stripe is not connected"),
       needs: overview.includes("overdue"),
       // Its account at a glance, on its overview.
-      atAGlance: overview.includes("All invoices paid."),
+      atAGlance: overview.includes("No open invoices."),
     }).toStrictEqual({
       line: true,
       lines: {
@@ -172,6 +173,20 @@ describe("an organization's billing, as Stripe's answer reads", () => {
       needs: false,
       atAGlance: true,
     });
+  });
+
+  it("says there is no invoice to show of a company without one, not that they are paid", async () => {
+    const { billing, invoices, overview } = await opened({
+      state: "read",
+      customerId,
+      account: { ...paid, invoices: [] },
+    });
+
+    expect(
+      [billing, invoices, overview].map((part) =>
+        part?.includes("No invoices to show.")
+      )
+    ).toStrictEqual([true, true, true]);
   });
 
   it("lists an overdue invoice in the sidebar's Inbox, leading to the Contract tab", async () => {

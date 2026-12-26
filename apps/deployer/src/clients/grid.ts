@@ -13,7 +13,6 @@ import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
 import {
   defaultLiveReadLimits,
-  eachLimited,
   within,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
@@ -21,6 +20,7 @@ import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { ifStored } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { asc, eq } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
@@ -37,7 +37,7 @@ import { deploySecrets } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import { operationStateOf } from "../hosting/operation.ts";
+import { operationStateOf } from "../hosting/operation/state.ts";
 import { notStartedOf } from "../provision/queries.ts";
 import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";
@@ -446,7 +446,7 @@ export const deployedLive = async (
     secrets,
     store: secrets === null ? null : await storeCheck(secrets),
   };
-  const read = await eachLimited(
+  const read = await mapConcurrently(
     clientIds,
     limits.concurrency,
     async (clientId) =>

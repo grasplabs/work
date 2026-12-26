@@ -27,6 +27,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { catalogOf } from "./canvas/step-app.tsx";
 import type { CanvasAsk } from "./page-search.ts";
 import type { DraftStore } from "./use-workflow-editing.ts";
@@ -736,6 +737,35 @@ const withStop = (ids: readonly string[]): WorkflowDraft => {
   };
 };
 
+/** The actions of an app that sends mail, one core describes as `prepared` settles. */
+const mailActions = (prepared?: Promise<unknown>): ActionSource => ({
+  seen: () => null,
+  soulsSeen: () => null,
+  souls: async () => await Promise.resolve([]),
+  list: async () =>
+    await Promise.resolve({
+      actions: [
+        {
+          source: "native",
+          connector: "microsoft-365",
+          app: "Microsoft 365",
+          action: "users.sendMail",
+          description: "Sends a message from a mailbox, keeping a copy.",
+          readOnly: false,
+          connections: ["connection-1"],
+          status: "available",
+        },
+      ],
+      apps: [],
+    }),
+  functions: async () => await Promise.resolve([]),
+  prepare: async () => {
+    await prepared;
+    return { contract: "action/microsoft-365/abc", title: "Microsoft 365" };
+  },
+  input: async () => await Promise.reject(new Error("Not asked here")),
+});
+
 /** The order of the steps of each draft saved as `run` changes a Flow of `start`. */
 const inFlow = async (
   start: WorkflowDraft,
@@ -930,6 +960,111 @@ describe("a workflow's Flow", () => {
     document.body.replaceChildren();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("says what a step still needs, and who decides it, in the language now chosen, the draft unchanged", async () => {
+    const start = draftOf(3, ["greet"]);
+    const draft: WorkflowDraft = {
+      ...start,
+      source: JSON.stringify({
+        steps: [
+          { id: "greet", type: "wait", for: "1 minute" },
+          {
+            id: "approve",
+            type: "decide",
+            prompt: "May this invoice be paid to the supplier this week?",
+            recipients: ["role:admin"],
+            timeout: "1 day",
+          },
+        ],
+      }),
+      diagram: {
+        tasks: [
+          { ...task("greet", 0), kind: "wait", detail: null },
+          { ...task("approve", 1), kind: "decide", detail: null },
+        ],
+      },
+      problems: [
+        {
+          code: "call.missing_input",
+          message: "It lacks a time.",
+          pointer: "/steps/0/args",
+          remedy: "Give it one.",
+        },
+      ],
+    };
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={storeOf(draft).store}
+        trigger={null}
+      />
+    );
+    const before = [card("Greet"), card("Approve")].map(
+      (each) => each?.textContent
+    );
+    const { locale } = i18n;
+    await act$(() => {
+      i18n.load("nl", dutch);
+      i18n.activate("nl");
+    });
+    const after = [card("Greet"), card("Approve")].map(
+      (each) => each?.textContent
+    );
+    await act$(() => {
+      i18n.activate(locale);
+    });
+
+    expect({ before, after }).toStrictEqual({
+      before: [
+        "GreetFill in its details",
+        "ApproveMay this invoice be paid to the supplier this week?Admins · 1 day",
+      ],
+      after: [
+        "GreetVul de gegevens in",
+        "ApproveMay this invoice be paid to the supplier this week?Beheerders · 1 dag",
+      ],
+    });
+  });
+
+  it("draws no step again but the one it leaves and the one it opens, as its builder goes from one to another", async () => {
+    const ids = ["one", "two", "three", "four", "five", "six"];
+    const read = new Set<string>();
+    const start = draftOf(3, ids);
+    const draft: WorkflowDraft = {
+      ...start,
+      diagram: {
+        tasks: ids.map((id, index) => ({
+          ...task(id, index),
+          // Read as its card is drawn.
+          get guarded() {
+            read.add(id);
+            return false;
+          },
+        })),
+      },
+    };
+    const { store } = storeOf(draft);
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={store}
+        trigger={null}
+      />
+    );
+    const first = read.size;
+    await openStep("Three");
+    read.clear();
+    await openStep("Six");
+    const others = [...read].filter((id) => id !== "three" && id !== "six");
+
+    expect({
+      first,
+      others,
+      open: card("Six")?.getAttribute("aria-pressed"),
+    }).toStrictEqual({ first: 6, others: [], open: "true" });
   });
 
   it("opens its Start filled in as a link asks, and no longer filled in once it was closed", async () => {
@@ -1855,37 +1990,41 @@ describe("a workflow's Flow", () => {
     ).toStrictEqual([[4, ["greet", "finished", "wait"]]]);
   });
 
+  it("adds an app's action beside the steps it was picked between, though the draft changes while core describes it", async () => {
+    const gate = Promise.withResolvers<null>();
+    const start = draftOf(4, ["greet", "finished"]);
+    const later = draftOf(5, ["new1", "new2", "greet", "finished"]);
+    const { saved, store } = storeOf(later);
+    const actions = mailActions(gate.promise);
+    const flow = (now: WorkflowDraft) => (
+      <WorkflowFlow
+        actions={actions}
+        catalog={new Map()}
+        draft={now}
+        store={store}
+        trigger={null}
+      />
+    );
+    await shown(flow(start));
+    await pressNamed("Add a step after Finished");
+    await pick("Microsoft 365");
+    await pick("Sends a message");
+    await act$(() => {
+      root?.render(<I18nProvider i18n={i18n}>{flow(later)}</I18nProvider>);
+    });
+    await act$(() => {
+      gate.resolve(null);
+    });
+
+    expect(
+      saved.map(({ source }) => [...stepIdsOf(documentOf(source))])
+    ).toStrictEqual([["new1", "new2", "greet", "finished", "sendMail"]]);
+  });
+
   it("adds an app's action to a blank workflow, its binding and its step as one revision", async () => {
     const draft = draftOf(4, []);
     const { saved, store } = storeOf(draft);
-    const actions: ActionSource = {
-      seen: () => null,
-      soulsSeen: () => null,
-      souls: async () => await Promise.resolve([]),
-      list: async () =>
-        await Promise.resolve({
-          actions: [
-            {
-              source: "native",
-              connector: "microsoft-365",
-              app: "Microsoft 365",
-              action: "users.sendMail",
-              description: "Sends a message from a mailbox, keeping a copy.",
-              readOnly: false,
-              connections: ["connection-1"],
-              status: "available",
-            },
-          ],
-          apps: [],
-        }),
-      functions: async () => await Promise.resolve([]),
-      prepare: async () =>
-        await Promise.resolve({
-          contract: "action/microsoft-365/abc",
-          title: "Microsoft 365",
-        }),
-      input: async () => await Promise.reject(new Error("Not asked here")),
-    };
+    const actions = mailActions();
     await shown(
       <WorkflowFlow
         actions={actions}

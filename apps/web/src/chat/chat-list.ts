@@ -1,17 +1,18 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { chatListPage, listOrder } from "@grasp-os/shared/chat";
 import type {
   ChatListPlace,
   ChatListUpdate,
   ChatSummary,
 } from "@grasp-os/shared/chat";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, isTransient, unlessAborted } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { tellEach } from "../listeners.ts";
 import { useCore } from "../use-core.ts";
-import { follow } from "./follow-chat.ts";
+import { follow, pauseAfter } from "./follow-chat.ts";
 
 // The person's list of chats as core pushes it (`chats.watchList`): one
 // watch per tab, whoever shows it (the sidebar's recent chats, the chats
@@ -23,9 +24,10 @@ import { follow } from "./follow-chat.ts";
 // last chat the tab has: the tab holds every chat from the top down to
 // that one (`edge`), so a pushed chat past it waits for its page, and one
 // that moved above it, asked in meanwhile, never comes twice. Nothing
-// polls, and nothing is read again. After a dropped connection the watch
-// starts again, and its first page replaces what the tab had: a change
-// missed further down is never shown stale.
+// polls, and nothing is read again. A pinned chat further down is read on
+// its own (`usePastChats`). After a dropped connection the watch
+// starts again, and its first page replaces the pages the tab had; what
+// it had of chats further down stays, and the pinned ones are read again.
 
 /** The person's chats, as the tab follows them. */
 export interface ChatList {
@@ -50,6 +52,12 @@ export interface ChatList {
    */
   edge?: ChatListPlace;
   /**
+   * Chats after the last of `chats`, by ID, as core last said: each it
+   * pushed, and those the sidebar shows all the same (pinned), read on
+   * their own (`usePastChats`).
+   */
+  past: ReadonlyMap<string, ChatSummary>;
+  /**
    * The chats core said left the list since it sent its first page
    * (deleted or archived, here or elsewhere), and haven't come back: so
    * a search's results, read before, can leave them out too.
@@ -71,6 +79,7 @@ const notLoaded: ChatList = {
   loaded: false,
   more: false,
   loadingMore: false,
+  past: new Map(),
   gone: new Set(),
 };
 
@@ -100,6 +109,26 @@ const withChats = (
   ].toSorted(listOrder);
 };
 
+/**
+ * `list`'s chats past its edge, with `chats` in place of what it had of
+ * each: without `removed`, and without those `held` in the list itself now.
+ */
+const pastWith = (
+  list: ChatList,
+  held: readonly ChatSummary[],
+  chats: readonly ChatSummary[] = [],
+  removed: readonly string[] = []
+): ChatList["past"] => {
+  const past = new Map(list.past);
+  for (const chat of chats) {
+    past.set(chat.id, chat);
+  }
+  for (const id of [...held.map((chat) => chat.id), ...removed]) {
+    past.delete(id);
+  }
+  return past;
+};
+
 /** Where a page of `chats` leaves the list's edge: none once it is the last. */
 const edgeAfter = (
   chats: readonly ChatSummary[]
@@ -116,20 +145,28 @@ export const applyListUpdate = (
   update: ChatListUpdate
 ): ChatList => {
   if (update.kind === "first") {
+    const page = edgeAfter(update.chats);
+    // What the tab had further down stays, as it last was.
+    const further = list.chats.filter(
+      (chat) => page.edge !== undefined && listOrder(chat, page.edge) > 0
+    );
     return {
       chats: update.chats.toSorted(listOrder),
       archived: update.archived,
       searchComplete: update.searchComplete,
       loaded: true,
       loadingMore: false,
+      past: pastWith(list, update.chats, further),
       gone: new Set(),
-      ...edgeAfter(update.chats),
+      ...page,
     };
   }
   const back = new Set(update.chats.map(({ id }) => id));
+  const chats = withChats(list, update.chats, update.removed);
   return {
     ...list,
-    chats: withChats(list, update.chats, update.removed),
+    chats,
+    past: pastWith(list, chats, update.chats, update.removed),
     archived: update.archived,
     searchComplete: update.searchComplete,
     gone: new Set(
@@ -156,14 +193,13 @@ export const applyPage = (
     searchComplete: list.searchComplete,
     loaded: list.loaded,
     loadingMore: false,
+    past: list.past,
     gone: list.gone,
     ...(list.failure === undefined ? {} : { failure: list.failure }),
     ...edgeAfter(page),
   };
-  const paged = {
-    ...read,
-    chats: withChats({ ...read, edge: undefined }, page),
-  };
+  const chats = withChats({ ...read, edge: undefined }, page);
+  const paged = { ...read, chats, past: pastWith(read, chats) };
   let now = paged;
   for (const update of since) {
     now = applyListUpdate(now, update);
@@ -182,6 +218,12 @@ interface Watch {
   started: number;
   /** What core pushed since the page being read was asked for. */
   since?: ChatListUpdate[];
+  /**
+   * The chats whose word is core's own since the last first page, by ID:
+   * being read (`readPast`), or read or pushed. What changed of any other
+   * during a drop was never pushed: it is read again.
+   */
+  asked: Map<string, "reading" | "known">;
   /** A try to follow it failed: tried again, its first page not waited for. */
   failed: boolean;
   /** Its first page came, or a try to follow it failed. */
@@ -233,6 +275,7 @@ const start = (core: CoreConnection): Watch => {
     listeners: new Set(),
     started: 0,
     removals: 0,
+    asked: new Map(),
     failed: false,
     answered: Promise.withResolvers(),
     stop: () => {
@@ -251,9 +294,16 @@ const start = (core: CoreConnection): Watch => {
               }
               if (update.kind === "first") {
                 started.started += 1;
+                started.asked = new Map();
                 delete started.since;
               } else {
                 started.since?.push(update);
+                for (const id of [
+                  ...update.chats.map((chat) => chat.id),
+                  ...update.removed,
+                ]) {
+                  started.asked.set(id, "known");
+                }
               }
               changed(started, applyListUpdate(started.list, update));
             },
@@ -323,6 +373,57 @@ const readMore = (followed: Watch): void => {
   })();
 };
 
+/**
+ * Reads chat `id`, which the list holds no page of, into its `past`; one
+ * core has no more, or that was archived, has left the list (`gone`).
+ * While core can't be reached it is tried again, and shows as it was. What
+ * core pushed of it meanwhile is newer, and stays.
+ */
+const readPast = async (followed: Watch, id: string): Promise<void> => {
+  const { asked } = followed;
+  asked.set(id, "reading");
+  // Still this watch's, no first page came since, and core pushed nothing of it.
+  const current = () =>
+    watch === followed &&
+    followed.asked === asked &&
+    asked.get(id) === "reading";
+  for (let failed = 1; current(); failed += 1) {
+    let chat: ChatSummary | undefined;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      chat = await followed.core.withSession(
+        async (session) => await session.chats.summary(id),
+        undefined,
+        { repeatable: true }
+      );
+    } catch (error) {
+      if (isTransient(error)) {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        await pauseAfter(failed);
+        continue;
+      }
+      if (agentErrors.codeOf(error) !== "agent.chat_not_found") {
+        return;
+      }
+    }
+    if (!current()) {
+      return;
+    }
+    asked.set(id, "known");
+    const { list } = followed;
+    if (chat === undefined || chat.archived) {
+      changed(followed, {
+        ...list,
+        past: pastWith(list, [], [], [id]),
+        gone: new Set([...list.gone, id]),
+      });
+    } else if (!list.chats.some((each) => each.id === id)) {
+      changed(followed, { ...list, past: pastWith(list, [], [chat]) });
+    }
+    return;
+  }
+};
+
 /** The tab's watch of the list on `core`, started if it has none. */
 const followedOn = (core: CoreConnection): Watch => {
   if (watch?.core !== core) {
@@ -379,6 +480,60 @@ export const useChatList = (): ChatList => {
   return useSyncExternalStore(subscriberFor(core), () =>
     watch?.core === core ? watch.list : notLoaded
   );
+};
+
+/** Chat `chatId` as core last said it on the watch's connection, if it did. */
+const listedIn = (
+  { list, asked }: Watch,
+  chatId: string
+): ChatSummary | undefined =>
+  list.chats.find(({ id }) => id === chatId) ??
+  (asked.get(chatId) === "known" ? list.past.get(chatId) : undefined);
+
+/**
+ * Chat `chatId` as core last said it on this connection, however far down
+ * the list it is. One past its pages since before a drop may have changed
+ * meanwhile, so it doesn't count until core says it again.
+ */
+export const useListedChat = (
+  chatId: string | undefined
+): ChatSummary | undefined => {
+  const core = useCore();
+  return useSyncExternalStore(subscriberFor(core), () =>
+    watch?.core === core && chatId !== undefined
+      ? listedIn(watch, chatId)
+      : undefined
+  );
+};
+
+/**
+ * The chats among `ids` the list has no page of yet, in its order, each
+ * once core has said what it is: read as they are first asked for, and
+ * again after a drop. One no longer asked for isn't tried any more.
+ */
+export const usePastChats = (ids: readonly string[]): ChatSummary[] => {
+  const core = useCore();
+  const { chats, loaded, past, gone } = useChatList();
+  const listed = new Set(chats.map(({ id }) => id));
+  const beyond = loaded
+    ? ids.filter((id) => !listed.has(id) && !gone.has(id))
+    : [];
+  useEffect(() => {
+    if (watch?.core !== core) {
+      return;
+    }
+    for (const [id, state] of watch.asked) {
+      if (state === "reading" && !beyond.includes(id)) {
+        watch.asked.delete(id);
+      }
+    }
+    for (const id of beyond) {
+      if (!watch.asked.has(id)) {
+        void readPast(watch, id);
+      }
+    }
+  });
+  return beyond.flatMap((id) => past.get(id) ?? []).toSorted(listOrder);
 };
 
 /** Invalidates chat-derived reads on a removal or a fresh list after a drop. */

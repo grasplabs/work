@@ -98,7 +98,7 @@ describe("the evaluation of extraction against a real model", () => {
         respond: async (requests) =>
           await realProvider(realKey, () => {
             // Each exchange's tokens come back through the gateway's answer.
-          })(() => ({ phase: "prior" }))(requests),
+          })(requests),
         mayStart: async () => (await spentUsd()) < settings.budgetUsd,
         onDraw: (result) => {
           print(extractionMarkers.draw, result);

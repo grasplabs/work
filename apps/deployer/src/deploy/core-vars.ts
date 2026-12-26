@@ -1,7 +1,8 @@
 /**
- * The vars a placed client's core is uploaded with (src/hosting/operation.ts):
- * what the admin derives for it (src/deploy/core-config.ts) and the change
- * core records, checked as core would take them.
+ * The vars a placed client's core is uploaded with
+ * (src/hosting/operation/render.ts): what the admin derives for it
+ * (src/deploy/core-config.ts) and the change core records, checked as core
+ * would take them.
  */
 import type { PlatformChange } from "@grasp-os/shared/platform-change";
 

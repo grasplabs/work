@@ -1608,7 +1608,7 @@ const buildAppCode = (
       found: built.ok ? [] : built.diagnostics,
       unparsed: [...unparsed],
       // A draft whose server code doesn't register is checked against the
-      // stand-ins (core's save-builds.ts).
+      // stand-ins (core's draft-check-builds.ts).
       lenient: usesSymbolicModules(checked) ? callbackParameters(checked) : [],
     },
   };

@@ -4,6 +4,7 @@ import type {
   ConnectionPerson,
   SharedSyncPlaces,
 } from "@grasp-os/shared/connect";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -33,8 +34,6 @@ import {
 // audience held now will read everything in it (`acknowledged`), and
 // connect records that audience in the save's audit event. A save that
 // only un-picks narrows what is read, and needs no confirmation.
-
-const connectionIdSchema = z.string().min(1).max(128);
 
 const pickSchema = z.strictObject({
   connectionId: connectionIdSchema,

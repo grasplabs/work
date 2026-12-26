@@ -5,7 +5,6 @@ import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu
 import { toast } from "@grasp-os/ui/components/toast";
 import { FileDocIcon, FilePdfIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { useNavigate } from "@tanstack/react-router";
 
 import { copyText } from "../copy.ts";
 import { exportAs } from "../export/export-file.tsx";
@@ -31,12 +30,8 @@ export const NoteActions = ({
   workspace: Workspace;
 }) => {
   const { t, i18n } = useLingui();
-  const navigate = useNavigate();
   const canForget = useCanForget();
-  // Once a source is gone its page is too: back to the brain.
-  const forget = useForget(() => {
-    void navigate({ to: "/brain" });
-  });
+  const forget = useForget();
   const source = workspace.sources.find(
     (candidate) => candidate.id === note.id
   );
@@ -82,7 +77,7 @@ export const NoteActions = ({
             icon: TrashIcon,
             variant: "destructive" as const,
             onSelect: () => {
-              forget.ask({ source: note.id }, title);
+              forget({ source: note.id }, title);
             },
           },
         ]
@@ -107,7 +102,6 @@ export const NoteActions = ({
         {t({ message: "Share", context: "a Brain page's link" })}
       </Button>
       <DropdownMenuMore aria-label={t`More for this page`} items={actions} />
-      {forget.element}
     </>
   );
 };
