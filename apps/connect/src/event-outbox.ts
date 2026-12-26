@@ -33,7 +33,6 @@ import {
   isSyncSql,
   laneOf,
   sourceAtSql,
-  sourceOfEventSql,
 } from "./event-sources.ts";
 import type { CommitOutcome } from "./sync-index.ts";
 
@@ -242,7 +241,7 @@ export const takeConnectorEvents = async (
           AND NOT (c.scope = 'personal' AND EXISTS (SELECT 1 FROM erased_people AS p
             WHERE p.user_id = c.owner_user_id))
           AND NOT EXISTS (SELECT 1 FROM event_sources AS s
-            WHERE s.id = json_extract(e.key, '$[0]') AND s.consumer = 'brain')
+            WHERE s.id = e.source_id AND s.consumer = 'brain')
         ORDER BY e.retry_at
         LIMIT ?`
     ).bind(now, connectorEventsTakeMax),
@@ -270,7 +269,7 @@ export const takeConnectorEvents = async (
             WHERE y.connection_id = owed.id AND y.triggered_at IS NOT NULL
               AND y.retry_at <= ?
               AND NOT EXISTS (SELECT 1 FROM event_sources AS s
-                WHERE s.id = json_extract(y.key, '$[0]') AND s.consumer = 'brain')
+                WHERE s.id = y.source_id AND s.consumer = 'brain')
             ORDER BY y.retry_at, y.id
             LIMIT ?))
         ORDER BY place, retry_at
@@ -311,7 +310,7 @@ export const takeBrainPages = async (
         isNull(connectorEvents.triggeredAt),
         laneOf("brain"),
         sql`EXISTS (SELECT 1 FROM ${eventSources}
-          WHERE ${eventSources.id} = ${sourceOfEventSql}
+          WHERE ${eventSources.id} = ${connectorEvents.sourceId}
             AND ${brainMayRead(sourceAtSql)})`
       )
     )
@@ -423,7 +422,7 @@ const syncSourcesOf = async (
           .select({ id: connectorEvents.id, key: connectorEvents.key })
           .from(connectorEvents)
           .where(
-            sql`${connectorEvents.triggeredAt} IS NULL AND ${sourceOfEventSql} IN (SELECT value FROM json_each(${JSON.stringify(sources.map(({ id }) => id))}))`
+            sql`${connectorEvents.triggeredAt} IS NULL AND ${connectorEvents.sourceId} IN (SELECT value FROM json_each(${JSON.stringify(sources.map(({ id }) => id))}))`
           );
   return new Map(
     sources.map((source) => [
@@ -523,10 +522,10 @@ const commitTakenPages = async (
     write,
     ...alsoWritten,
     db
-      .select({ source: sourceOfEventSql })
+      .select({ source: connectorEvents.sourceId })
       .from(connectorEvents)
       .where(
-        sql`${sourceOfEventSql} IN (SELECT value FROM json_each(${JSON.stringify(settling)})) AND ${connectorEvents.triggeredAt} IS NULL`
+        sql`${connectorEvents.sourceId} IN (SELECT value FROM json_each(${JSON.stringify(settling)})) AND ${connectorEvents.triggeredAt} IS NULL`
       ),
   ]);
   const left = z.array(z.object({ source: z.string() })).parse(results.at(-1));

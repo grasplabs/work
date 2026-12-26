@@ -82,7 +82,6 @@ import {
   sameCursor,
   sourceAtSql,
   sourceEntry,
-  sourceOfEventSql,
   stopSource,
 } from "./event-sources.ts";
 import type { ReadPosition } from "./sync-index.ts";
@@ -510,7 +509,7 @@ const quietEnded = (
  */
 const noOtherPage = (sourceId: string, keys: readonly string[]): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${connectorEvents}
-    WHERE ${sourceOfEventSql} = ${sourceId}
+    WHERE ${connectorEvents.sourceId} = ${sourceId}
       AND ${connectorEvents.triggeredAt} IS NULL
       AND ${connectorEvents.key} NOT IN (SELECT value FROM json_each(${JSON.stringify(keys)})))`;
 
@@ -1906,7 +1905,7 @@ const dueSources = async (
         eq(connections.status, "active"),
         noneOf(skipped),
         sql`NOT (${isSyncSql()} AND ${eventSources.id} IN (
-          SELECT ${sourceOfEventSql} FROM ${connectorEvents}
+          SELECT ${connectorEvents.sourceId} FROM ${connectorEvents}
             WHERE ${connectorEvents.triggeredAt} IS NULL
         ))`
       )

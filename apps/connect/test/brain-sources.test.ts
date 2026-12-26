@@ -40,6 +40,7 @@ import {
 } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { queryPlansOf } from "./query-plans.ts";
 
 // The Brain's sources (brain-sources.ts `syncBrainSources`,
 // event-outbox.ts `takeBrainPages`, `ackBrainPages`), through connect's
@@ -738,6 +739,37 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("finds a source's waiting events by their index", async () => {
+    const connection = await connected("personal");
+    await syncBrain([connection]);
+    const steps = await queryPlansOf(async () => {
+      await syncBrain([connection]);
+      await exports.default.syncBrainDelta({
+        ownerUserId: owner.userId,
+        connections: [connection],
+        syncs: [notes],
+      });
+      // Core no longer names it: the source stops, and its events go.
+      await syncBrain([]);
+    });
+    await expect(sources()).resolves.toStrictEqual([]);
+    expect({
+      // The Brain's extra read wakes, then picks, the sources with nothing
+      // waiting; stopping one counts its events, then drops them.
+      bySource: steps.filter((each) =>
+        each.some((step) => step.includes("connector_events_source_idx"))
+      ).length,
+      // At most the first queue is read whole, never the events put off.
+      scans: steps
+        .flat()
+        .filter(
+          (step) =>
+            step.startsWith("SCAN connector_events") &&
+            !step.includes("connector_events_fresh_idx")
+        ),
+    }).toStrictEqual({ bySource: 4, scans: [] });
+  });
+
   it("stops revoked IDs in gaps and at the end before polling every range", async () => {
     const first = await connected("personal");
     const second = await connected("personal", owner, otherKey);
@@ -983,7 +1015,7 @@ describe("the Brain's sources", () => {
       beforeSiteItems = undefined;
     }
     const { results } = await env.DB.prepare(
-      "SELECT DISTINCT s.resource AS resource FROM connector_events AS e JOIN event_sources AS s ON s.id = json_extract(e.key, '$[0]')"
+      "SELECT DISTINCT s.resource AS resource FROM connector_events AS e JOIN event_sources AS s ON s.id = e.source_id"
     ).all<{ resource: string }>();
     expect({
       reads: sent
