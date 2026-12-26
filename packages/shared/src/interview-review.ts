@@ -11,7 +11,6 @@ import { z } from "zod";
 
 /** How well one side of an interview went. */
 export const reviewGrades = ["good", "mixed", "poor"] as const;
-export type ReviewGrade = (typeof reviewGrades)[number];
 
 /**
  * What can go wrong in an interview, by kind: it stalled (an answer

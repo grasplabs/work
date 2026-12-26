@@ -29,6 +29,7 @@ import {
   homePreferencesVersionSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
+  briefItemIdPattern,
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
@@ -53,10 +54,7 @@ import type {
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import {
-  briefItemIdPattern,
-  teammateChatNewsMs,
-} from "@grasp-os/shared/waiting";
+import { teammateChatNewsMs } from "@grasp-os/shared/waiting";
 import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
@@ -65,7 +63,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   lt,
   lte,
   isNotNull,
@@ -482,7 +479,10 @@ const goOnAllowedText =
  */
 const ordinary = sql`${chats.subjectKind} is not 'teammate'`;
 
-/** A person's or team's workspace: chats and the Code Mode agent on Pi. */
+/**
+ * A person's workspace: their chats, each run in its own object
+ * (chat-session.ts), and what is theirs alone.
+ */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
 
@@ -633,11 +633,10 @@ export class Workspace extends CoreObject {
     if (ids.length === 0) {
       return {};
     }
-    const unique = [...new Set(ids)];
     const rows = this.#db
       .select({ id: chats.id, title: chats.title })
       .from(chats)
-      .where(and(shownInGrasp(personId), inArray(chats.id, unique)))
+      .where(and(shownInGrasp(personId), inList(chats.id, ids)))
       .all();
     return Object.fromEntries(rows.map(({ id, title }) => [id, title]));
   }
@@ -731,17 +730,10 @@ export class Workspace extends CoreObject {
    * someone (the person, through the chat API), it is audited with it, in
    * the same transaction; core's own chats (tests) pass nobody.
    *
-   * Made to fix a failed run (`fix`), it starts with the run's report
-   * attached (`attachments`), audited as `workflow.run.fix_asked`, and
-   * with what the report may hold data from as its sources; restricted
-   * from the start, audited so, when the run's App is. All in the same
-   * transaction: no turn can read the report before the chat carries it.
-   *
    * Started by "Make something" (`make`), it keeps what it came to make;
    * with a teammate (`named.about`), who that is, until the chat's own
-   * object tells what it is about.
-   * A conversation in a chat app is
-   * no chat (channel-conversation.ts), so every chat here came through
+   * object tells what it is about. A conversation in a chat app is no
+   * chat (channel-conversation.ts), so every chat here came through
    * Grasp's own app.
    *
    * Its ID is taken once in this object: a random one, or the one the
@@ -938,14 +930,7 @@ export class Workspace extends CoreObject {
       | "chat.renamed"
       | "chat.archived"
       | "chat.unarchived"
-      | "chat.answer_rated"
-      | "chat.deleted"
-      | "chat.moved"
-      | "chat.draft_restored"
-      | "chat.draft_defined"
-      | "chat.file_attached"
-      | "chat.file_removed"
-      | "chat.draft_discarded",
+      | "chat.deleted",
     chatId: ChatId,
     detail: Record<string, AuditDetailValue> = {}
   ): void {
@@ -1083,7 +1068,7 @@ export class Workspace extends CoreObject {
    * otherwise: `deleted` once the chat is gone or someone else's, or the
    * message isn't one of its answers; `no_text` for a turn with no words
    * of theirs before its answer (files alone). Only a turn of a chat
-   * whose turns go to the Brain was noted (`handsTurnsOver`), and what
+   * whose turns go to the Brain was noted, and what
    * decides that never changes.
    */
   async turnForBrain(
@@ -3150,7 +3135,7 @@ export class Workspace extends CoreObject {
     personId: string,
     rule: unknown,
     shown: unknown
-  ): { preferences: HomePreferences; version: number; added: boolean } {
+  ): { version: number; added: boolean } {
     this.#ownPersonal(personId);
     const parsedRule =
       homePreferencesSchema.shape.muteRules.element.safeParse(rule);
@@ -3166,11 +3151,7 @@ export class Workspace extends CoreObject {
       if (
         kept.preferences.muteRules.some((each) => each.toLowerCase() === lower)
       ) {
-        return {
-          preferences: kept.preferences,
-          version: kept.version,
-          added: false,
-        };
+        return { version: kept.version, added: false };
       }
       if (
         kept.preferences.muteRules.length >=
@@ -3215,7 +3196,32 @@ export class Workspace extends CoreObject {
       if (written === undefined) {
         throw homePreferencesErrors.create("home.preferences_changed");
       }
-      return { preferences: next, version: written.version, added: true };
+      return { version: written.version, added: true };
+    });
+  }
+
+  /**
+   * Takes `rule` off `personId`'s "Don't show me" list, in one transaction
+   * on the list as it is now, so a rule added or a choice saved since stays.
+   * A rule that isn't on it changes nothing.
+   */
+  removeHomeMuteRule(personId: string, rule: string): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      const { preferences, version } = this.#keptHomePreferences();
+      const muteRules = preferences.muteRules.filter((each) => each !== rule);
+      if (muteRules.length === preferences.muteRules.length) {
+        return;
+      }
+      this.#db
+        .update(homePreferences)
+        .set({
+          muteRules: JSON.stringify(muteRules),
+          version: version + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(homePreferences.id, 1))
+        .run();
     });
   }
 
@@ -4449,7 +4455,7 @@ export class Workspace extends CoreObject {
           shownInGrasp(personId),
           ordinary,
           isNull(chats.archivedAt),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
@@ -4461,7 +4467,7 @@ export class Workspace extends CoreObject {
         and(
           shownInGrasp(personId),
           eq(chats.subjectKind, "teammate"),
-          inArray(chats.id, [...changed])
+          inList(chats.id, [...changed])
         )
       )
       .all()
@@ -4647,10 +4653,6 @@ export class Workspace extends CoreObject {
     }
     return chat;
   }
-
-  // What a chat's agent writes of Apps' drafts (agent-builds.ts), which
-  // live in core's database (drafts.ts): only what the chat's thread
-  // shows of it. Only core calls these, for the chat's agent.
 
   /**
    * The chat, if it is `personId`'s and one Grasp shows them

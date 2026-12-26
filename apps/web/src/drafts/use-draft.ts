@@ -1,7 +1,7 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftRead, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -229,6 +229,12 @@ interface Built {
   told: Required<DraftTold>;
 }
 
+/** The draft heard at `revision`, with its last build told of, if any. */
+const heardAt = (revision: number, built: DraftHeard["built"]): DraftHeard => ({
+  revision,
+  ...(built === undefined ? {} : { built }),
+});
+
 /**
  * The subject's draft as read last, the newest revision of it the page
  * knows (`revision`: the watch's, ahead of the read of it), and what it
@@ -326,21 +332,11 @@ export const useDraft = (
       ? undefined
       : Math.max(draft?.revision ?? -1, heard ?? -1);
   const ofSubject = isOf(built, kind, id) ? built?.told : undefined;
-  const heardOf = useMemo(
-    (): DraftHeard | undefined =>
-      revision === undefined
-        ? undefined
-        : {
-            revision,
-            ...(ofSubject === undefined ? {} : { built: ofSubject }),
-          },
-    [revision, ofSubject]
-  );
   return {
     draft,
     unread: draft === undefined ? whyOf(unread, kind, id) : undefined,
     revision,
-    told: heardOf,
+    told: revision === undefined ? undefined : heardAt(revision, ofSubject),
     reread: () => {
       reader.current?.read();
     },

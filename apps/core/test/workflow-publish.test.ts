@@ -28,20 +28,23 @@ import {
 } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  starterDefinition,
-  workflowVersions,
 } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  workflowKind,
+  starterDefinition,
+  workflowVersions,
+} from "../src/workflow-versions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { alteredVersion } from "./workflow-publishing.ts";
 
 // Publishing a workflow's draft, and restoring one of its versions as the
 // draft to publish again (publish.ts, workflow-publish.ts), from their
@@ -99,15 +102,9 @@ const builtByEarlierGenerator = async (id: string): Promise<void> => {
     '"generator":"grasp-workflow-ts/0"'
   );
   expect(manifest).not.toBe(row?.manifest);
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
-    env.DB.prepare(
-      "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-    ).bind(manifest, await sha256Hex(manifest), id),
-    env.DB.prepare(
-      // As migration 0346 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-    ),
+  await alteredVersion(id, "manifest = ?, manifest_hash = ?", [
+    manifest,
+    await sha256Hex(manifest),
   ]);
 };
 

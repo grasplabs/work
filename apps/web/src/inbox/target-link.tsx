@@ -1,4 +1,3 @@
-import type { BrainEntityRef } from "@grasp-os/shared/brain-memories";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 
@@ -7,7 +6,7 @@ import { chatLink } from "../chat/chat-link.ts";
 // A link to what an item on Home is about, as the prototype's
 // (`components/target-link.tsx`): here a workflow, an App (or a
 // section of its settings), an integration's account, a chat, the
-// brain, a thing the Brain remembers, the skills, or a decision's own page.
+// brain, the skills, or a decision's own page.
 
 /** Where an item can be opened: the page of what it is about. */
 export type Target =
@@ -22,8 +21,7 @@ export type Target =
   | { kind: "teammate"; teammate: string }
   | { kind: "brain" }
   | { kind: "skills" }
-  | { kind: "decision"; decision: string }
-  | { kind: "memory"; entity: BrainEntityRef };
+  | { kind: "decision"; decision: string };
 
 export const TargetLink = ({
   destination,
@@ -87,18 +85,6 @@ export const TargetLink = ({
       <Link
         params={{ decision: destination.decision }}
         to="/decisions/$decision"
-        {...props}
-      />
-    );
-  }
-  if (destination.kind === "memory") {
-    return (
-      <Link
-        search={{
-          store: destination.entity.store,
-          entity: destination.entity.id,
-        }}
-        to="/brain/memories"
         {...props}
       />
     );

@@ -561,10 +561,14 @@ describe("writing and sharing skills", setUpTime, () => {
       skillText(name, "Onboard a hire")
     );
     const share = await author.api.skills.share(name, saved.version, "company");
+    const team = await newTeam(author.userId);
+    await author.api.skills.share(name, saved.version, { team });
+    const head = await logHead();
 
     await author.api.skills.remove(name);
     await author.api.skills.remove(name);
     const page = await overviewOf(author.api);
+    const { events } = await eventsAfterWithHead(head);
 
     expect({
       own: page.own.filter((skill) => skill.name === name),
@@ -578,7 +582,24 @@ describe("writing and sharing skills", setUpTime, () => {
       savedAgain: await outcome(
         author.api.skills.save(skillText(name, "Onboard a hire"))
       ),
+      // One event for both shares, by how many.
+      events: events
+        .filter(({ action }) => action.startsWith("skill."))
+        .map(({ action, actor, target, detail }) => ({
+          action,
+          actor,
+          target,
+          detail,
+        })),
     }).toStrictEqual({
+      events: [
+        {
+          action: "skill.share.withdrawn",
+          actor: { type: "person", userId: author.userId },
+          target: undefined,
+          detail: { shares: 2 },
+        },
+      ],
       own: [],
       reads: "skills.not_found",
       approving: "skills.not_found",

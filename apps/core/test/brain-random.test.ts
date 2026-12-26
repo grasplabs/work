@@ -13,6 +13,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  formEndings,
+  rootLetters,
+  sharedStopWords,
+} from "../../../packages/brain/test/words-apart.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
@@ -22,10 +27,10 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { seededRandom } from "./brain-scoring.ts";
 import { mockIdp } from "./idp.ts";
 import { withoutEmbedder } from "./question-embedder.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { seededRandom } from "./statistics.ts";
 import { testBinding } from "./test-env.ts";
 
 // The random permission test (GRA-1722). From a seed: teams, sources with
@@ -144,7 +149,7 @@ import { testBinding } from "./test-env.ts";
 // in membership so far and the sources holding its words. CI runs the
 // first `defaultSeeds`; vite.brain-random.config.ts as many as asked.
 //
-// The seeded generator is the repository's own (brain-scoring.ts), not a
+// The seeded generator is the repository's own (statistics.ts), not a
 // property-testing library: the catalog has none, and a library's
 // shrinking would rerun a failure hundreds of times against a store that
 // keeps what earlier runs added, at dozens of calls into workerd each.
@@ -209,23 +214,6 @@ const placeKey = ({ source, version, position }: ChunkRef): string =>
 /** A score as the comparison reads it: the store's and brute force's agree to this. */
 const roundedScore = (score: number): number => Math.round(score * 1e9) / 1e9;
 
-/** A scenario's roots, one per letter: few, so sources share words. */
-const letters = ["a", "b", "c", "d"] as const;
-
-/**
- * The endings of a root's three forms: Dutch and English endings the
- * stemmers take off alike, so the forms of one root match each other and
- * never another root's.
- */
-const formEndings = ["kamp", "kamps", "kampen"] as const;
-
-/**
- * Stop words of the five languages (Dutch, English, German, French,
- * Spanish), which no other word matches and none of which matches
- * another: few, so chunks share them.
- */
-const stopWords = ["de", "het", "the", "und", "les", "los"] as const;
-
 /**
  * A planned word: a root's form (`a1` is root a in its second form) or a
  * stop word (`~de`).
@@ -277,12 +265,12 @@ const drawsOf = (seed: number) => {
       Array.from({ length: 1 + below(most) }, () => {
         const roll = chanceRoll();
         if (roll < stops) {
-          return `${stopPrefix}${stopWords[below(stopWords.length)] ?? "de"}`;
+          return `${stopPrefix}${sharedStopWords[below(sharedStopWords.length)] ?? "de"}`;
         }
         if (roll < stops + 0.1) {
           return `${datePrefix}${below(days)}${below(2)}`;
         }
-        return `${letters[below(letters.length)] ?? "a"}${below(formEndings.length)}`;
+        return `${rootLetters[below(rootLetters.length)] ?? "a"}${below(formEndings.length)}`;
       }),
   };
 };

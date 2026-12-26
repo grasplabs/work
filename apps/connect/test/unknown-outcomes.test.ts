@@ -909,7 +909,7 @@ describe("a person's many calls of unknown outcome", () => {
     });
   });
 
-  it("are listed, and kept inputs swept, by an index: never by reading every call ever made", async () => {
+  it("are listed, and kept answers and inputs swept, by an index: never by reading every call ever made", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-16:send"));
@@ -935,6 +935,13 @@ describe("a person's many calls of unknown outcome", () => {
       });
     });
     await exports.default.listUnknownOutcomes(connection.person);
+    const [first] = await exports.default.listAllUnknownOutcomes(
+      someone("admin")
+    );
+    await exports.default.listAllUnknownOutcomes(
+      someone("admin"),
+      first?.cursor
+    );
     await outcome(send(connection, "run-16:other"));
     vi.restoreAllMocks();
     const steps = await Promise.all(
@@ -951,15 +958,25 @@ describe("a person's many calls of unknown outcome", () => {
       listedByPerson: all.some((step) =>
         /^SEARCH idempotent_calls USING INDEX \S+ \(on_behalf_of=\?/u.test(step)
       ),
-      // No statement reads every call ever made.
-      scans: all.filter((step) => step.startsWith("SCAN idempotent_calls")),
-      // The sweep reads only the calls that still keep an input.
+      // No statement reads every call ever made: at most, for everyone's
+      // list, those that aren't settled.
+      scans: all.filter(
+        (step) =>
+          step.startsWith("SCAN idempotent_calls") &&
+          !step.includes("idempotent_calls_unsettled_idx")
+      ),
+      // The sweeps read only the calls that still keep an answer, or an
+      // input.
+      sweptByKeptOutputs: all.some((step) =>
+        step.includes("idempotent_calls_kept_output_idx")
+      ),
       sweptByKeptInputs: all.some((step) =>
         step.includes("idempotent_calls_kept_input_idx")
       ),
     }).toStrictEqual({
       listedByPerson: true,
       scans: [],
+      sweptByKeptOutputs: true,
       sweptByKeptInputs: true,
     });
   });

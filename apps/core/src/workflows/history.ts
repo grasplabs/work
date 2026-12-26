@@ -15,7 +15,7 @@ import type {
 
 import { decisionOfEventType } from "../decisions/decisions.ts";
 import { runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepPrefix } from "./host.ts";
+import { waitKeyOf, waitStepOf, waitStepPrefix } from "./host.ts";
 
 // A run's history, as Grasp's run pages show it: projected, page by page,
 // from what the run's engine journaled (workerflow's `history`), never
@@ -78,35 +78,15 @@ const maxMessage = 1000;
 const stepFailedText = workflowErrors.create("workflow.step_failed").message;
 
 /**
- * One of core's steps of a round of a step (host.ts, `waitStep`): a step's
- * sleep through the wait its call named, or its run again after
+ * One of core's steps of a round of a step (host.ts, `waitStepOf`): a
+ * step's sleep through the wait its call named, or its run again after
  * (`throttled`); or a retry's decision, backoff or run again.
  */
-const roundStep =
-  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>throttled|retry):(?<round>[1-9]\d*)(?::(?<rest>.+))?$/u;
-
-/** A step of a round, as `roundStep` reads its name. */
-interface RoundName {
-  /** The key of the step it is a round of (`waitKeyOf`). */
-  key: string;
-  kind: "throttled" | "retry";
-  round: number;
-  /** What follows its round: none for a throttled round's sleep. */
-  rest: string;
-}
-
-const roundOf = (name: string): RoundName | undefined => {
-  const parts = roundStep.exec(name)?.groups;
-  if (parts?.key === undefined || parts.round === undefined) {
-    return undefined;
-  }
-  const kind = parts.kind === "retry" ? "retry" : "throttled";
-  return {
-    key: parts.key,
-    kind,
-    round: Number(parts.round),
-    rest: parts.rest ?? "",
-  };
+const roundOf = (name: string) => {
+  const step = waitStepOf(name);
+  return step?.kind === "throttled" || step?.kind === "retry"
+    ? step
+    : undefined;
 };
 
 /** A step run again in rounds of core's, and those runs. */
@@ -336,7 +316,7 @@ const coreStepOf = (
     stepId: `step-${rounded.ordinal}`,
     taskId: context.taskOf(rounded.name),
   };
-  if (round.rest === "run" && step.kind === "do") {
+  if (round.part === "run" && step.kind === "do") {
     let offset = rounded.attempts;
     for (const [earlier, attempts] of rounded.runs) {
       if (earlier < step.ordinal) {
@@ -364,7 +344,7 @@ const coreStepOf = (
   }
   if (round.kind === "retry") {
     // Its backoff: a wait of the step's time. Its decision tells nothing.
-    return round.rest === "wait" && step.kind === "sleep"
+    return round.part === "wait" && step.kind === "sleep"
       ? waitOf(record, {
           taskId: told.taskId,
           waitId: told.stepId,
@@ -506,14 +486,14 @@ const roundsOf = async (
   const ordered = rounds.toSorted(
     (a, b) => Number(b.kind === "retry") - Number(a.kind === "retry")
   );
-  for (const { key, kind, rest, wait } of ordered) {
+  for (const { key, kind, part, wait } of ordered) {
     const rounded = roundedByKey.get(key);
     // A retry's backoff starts it: its round's failure is retried from
     // then, though its run comes only once the backoff is over.
-    if (rounded !== undefined && kind === "retry" && rest === "wait") {
+    if (rounded !== undefined && kind === "retry" && part === "wait") {
       rounded.retries.push(wait.ordinal);
     }
-    if (rounded !== undefined && rest === "run" && wait.kind === "do") {
+    if (rounded !== undefined && part === "run" && wait.kind === "do") {
       rounded.runs.set(wait.ordinal, wait.attempt);
       if (kind === "retry") {
         rounded.retries.push(wait.ordinal);

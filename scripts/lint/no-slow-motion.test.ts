@@ -53,6 +53,46 @@ tester.run("grasp/no-slow-motion", rule, {
       500
     ),
     slow(
+      "a style's transition",
+      'stylex.create({ a: { transitionDuration: "150ms, 0.4s" } });',
+      400
+    ),
+    slow(
+      "a style's animation, by condition",
+      'stylex.create({ a: { animationDuration: { default: "900ms", ":hover": "0s" } } });',
+      900
+    ),
+    slow(
+      "an animation that loops in one condition alone",
+      'stylex.create({ a: { animationDuration: "900ms", animationIterationCount: { default: 1, ":hover": "infinite" } } });',
+      900
+    ),
+    slow(
+      "an animation that loops only on hover",
+      'stylex.create({ a: { animationDuration: "900ms", animationIterationCount: { default: null, ":hover": "infinite" } } });',
+      900
+    ),
+    slow(
+      "an animation whose count names no default",
+      'stylex.create({ a: { animationDuration: "900ms", animationIterationCount: { ":hover": "infinite" } } });',
+      900
+    ),
+    slow(
+      "a style's transition between backticks",
+      "stylex.create({ a: { transitionDuration: `500ms` } });",
+      500
+    ),
+    slow(
+      "a style's transition as a bare number",
+      "stylex.create({ a: { transitionDuration: 500 } });",
+      500
+    ),
+    slow(
+      "a transition beside a looping animation",
+      'stylex.create({ a: { transitionDuration: "1s", animationIterationCount: "infinite" } });',
+      1000
+    ),
+    slow(
       "a Motion transition, in seconds",
       "<motion.div transition={{ duration: 0.6 }} />",
       600
@@ -86,6 +126,22 @@ tester.run("grasp/no-slow-motion", rule, {
     },
   ],
   valid: [
+    quick(
+      "a quick style, and a token's time",
+      'stylex.create({ a: { transitionDuration: "240ms", animationDuration: duration.open } });'
+    ),
+    quick(
+      "a style that loops",
+      'stylex.create({ a: { animationDuration: "2s", animationIterationCount: "infinite" } });'
+    ),
+    quick(
+      "a style that loops in every condition",
+      'stylex.create({ a: { animationDuration: "2s", animationIterationCount: { default: "infinite", ":hover": on ? "infinite" : `infinite` } } });'
+    ),
+    quick(
+      "a list of animations that all loop",
+      'stylex.create({ a: { animationDuration: "2s, 2s", animationIterationCount: "infinite, infinite" } });'
+    ),
     quick("a quick Tailwind duration", '<div className="duration-200" />'),
     quick(
       "a duration divided in calc()",

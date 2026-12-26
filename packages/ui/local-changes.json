@@ -110,6 +110,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/combobox.tsx",
+    "reason": "A long list draws its first 50 rows as it opens, and the rest, 50 at a time, as the reader scrolls near them or the highlight comes to one, as UI SDK's virtualized lists do (items as data, onHighlight, each row's index). The room of rows not drawn is held as tall and as wide as they will be. Drawing a thousand people at once froze the page as the list opened.",
+    "since": "2026-12-25"
+  },
+  {
     "path": "src/components/command.stylex.ts",
     "reason": "Its list marker goes: a Command's rows take the regular weight of every menu's rows on their own, so they no longer read from the list whether one of them is the open one.",
     "since": "2026-12-14"
@@ -118,6 +123,11 @@
     "path": "src/components/command.tsx",
     "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding. And a large CommandDialog (size=\"lg\"), a list read at length such as a product's window of chats, draws its rows at the interface's text size (a menu item's 14px in 36px rows) rather than text-xs, all at the regular weight, the current one said by aria-current alone, no row highlighted until an arrow, the pointer or typing picks one (autoHighlight only while there are words in the field); a wider gutter the search icon, an icon and the words without one share; group names with room above; the highlight's fill at once and fading as it leaves; the typed words marked in each row, with filter={false} too (UI SDK leaves those unmarked), at the medium weight; one line to a row; and the cut row and the foot's fade a Combobox has, its panel carrying listMarker.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/components/command.tsx",
+    "reason": "A command can be highlighted at first (`defaultHighlighted`), as its list first stands: a window someone comes back to, such as Grasp's chats after renaming one in a dialog, opens on the row they left, where a large CommandDialog otherwise opens on none.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/components/command.tsx",
@@ -405,6 +415,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/tabs.tsx",
+    "reason": "A row fades at a side only when a tab stands beyond it, not for the row's own padding, so the last tab scrolled into view shows its ×.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "Update the stale comment above iconXs that still referred to Button's squircle corner.",
     "since": "2026-12-13"
@@ -428,6 +443,11 @@
     "path": "src/components/trace.tsx",
     "reason": "The line joining a step's mark to the next is one hairline in the border's ink, the same under every step, rather than a column of square dots that turns to muted ink once the step is done: under an answer the steps read as quiet reasoning, and the line is there to be felt more than seen.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/tree-view.tsx",
+    "reason": "The filter opens a branch whose own words match when something in it matches too, so no match stays hidden in a folded branch.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/lib/i18n.tsx",

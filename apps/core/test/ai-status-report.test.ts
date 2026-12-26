@@ -109,9 +109,9 @@ const heard = async (month: string, seconds: number): Promise<void> => {
     model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,
-    purpose: "onboarding.transcription",
-    trigger: { type: "system" },
-    work: { onboarding: true },
+    purpose: "chat.dictation",
+    trigger: newPerson(),
+    work: { platform: "dictation" },
   });
   await listening.heard(seconds, "answered");
 };
@@ -360,7 +360,7 @@ describe("the organization's AI, for the admin", () => {
     ]);
 
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 403, 403, 404,
+      401, 401, 401, 403, 403, 404,
     ]);
   });
 });
