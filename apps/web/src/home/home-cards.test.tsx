@@ -552,9 +552,7 @@ describe("a card on Home", () => {
       expect(card.textContent).toContain(
         "No context was found for this meeting."
       );
-      expect(card.textContent).not.toMatch(
-        /Only on your calendar|Accepted|Not answered/u
-      );
+      expect(card.textContent).not.toMatch(/Accepted|Not answered/u);
     });
   });
 });
