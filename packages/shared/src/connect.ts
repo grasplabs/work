@@ -1294,7 +1294,7 @@ export interface OrganizationConnection {
 
 /** A connection as core lists it to people: who connected it, by name too. */
 export interface ListedConnection extends ConnectionSummary {
-  /** `connectedBy`'s name, while core knows them. */
+  /** `connectedBy`'s name, while they are a member. */
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
