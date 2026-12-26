@@ -232,6 +232,17 @@ export const settledInEngine = async (id: string | null) =>
     { timeout: 30_000, interval: 100 }
   );
 
+/** Once run `runId`'s row says it is running, as the engine has it. */
+export const running = async (runId: string): Promise<void> => {
+  await settledInEngine(runId);
+  await vi.waitFor(
+    async () => {
+      await expect(runColumn(runId, "status")).resolves.toBe("running");
+    },
+    { timeout: 10_000, interval: 50 }
+  );
+};
+
 /** A workflow of `by`'s whose run waits an hour before it finishes. */
 export const waitingWorkflow = async (by: Acting) =>
   await published(by, waitingDefinition);

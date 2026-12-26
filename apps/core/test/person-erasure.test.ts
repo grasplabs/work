@@ -4,7 +4,6 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import { interviewProgressSchema } from "@grasp-os/shared/interview-links";
 import type { ErasureArea } from "@grasp-os/shared/members";
-import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -12,6 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import type { Acting } from "../src/auth/identity.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
@@ -45,6 +45,7 @@ import {
   holdAlarm,
   runHeldAlarm,
 } from "./interview-link.ts";
+import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { runClockTask, runMinuteTasks } from "./maintenance.ts";
@@ -74,7 +75,12 @@ import {
 import { sayForAdmin, stillKept } from "./spoken.ts";
 import { startedChat } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import {
+  runColumn,
+  running,
+  start,
+  waitingWorkflow,
+} from "./workflow-resource-runs-harness.ts";
 
 // Erasing a person (GRA-903, GRA-1180), from its threat model first. An
 // admin erases someone they removed: their email, sign-ins and personal
@@ -152,63 +158,34 @@ const storedOf = async (claims: Record<string, unknown>) => {
   return { users: users?.count ?? 0, accounts: held?.count ?? 0 };
 };
 
-/** Whether run `runId` of an independent workflow was asked to stop. */
-const stopAsked = async (runId: string): Promise<boolean> => {
-  const row = await env.DB.prepare(
-    "SELECT stop_requested_at AS asked FROM workflow_resource_runs WHERE id = ?"
-  )
-    .bind(runId)
-    .first<{ asked: number | null }>();
-  return row?.asked !== null && row?.asked !== undefined;
+/** Builder `userId`, as core acts for them. */
+const actingAs = (userId: string): Acting => ({
+  userId,
+  role: "builder",
+  teams: [],
+  staff: false,
+});
+
+/** A run `by` started of a workflow of theirs, which waits an hour: its ID. */
+const waitingRun = async (by: Acting): Promise<string> => {
+  onTestFinished(endLiveResourceRuns);
+  const workflow = await waitingWorkflow(by);
+  const { runId } = await start(by, workflow.id);
+  await running(runId);
+  return runId;
 };
 
-/**
- * A workflow of `adminId`'s that waits an hour, and a way to start a run
- * of it for someone, still waiting, with a decision of theirs open and a
- * confirmation to answer it: the run's ID.
- */
-const waitingRuns = async (adminId: string) => {
-  const workflow = await createWorkflowResource(
-    env,
-    { userId: adminId, role: "admin", teams: [], staff: false },
-    `waits-${crypto.randomUUID().slice(0, 8)}`
-  );
-  await publishDefinition(
-    env,
-    { userId: adminId, role: "admin", teams: [], staff: false },
-    workflow.id,
-    JSON.stringify({
-      $schema: workflowSchemaUrl,
-      steps: [{ id: "hold", type: "wait", for: "1 hour" }],
-    })
-  );
-  // A run for each, started while they were members, still waiting.
+/** A decision open in run `runId` for `userId`, confirmed but not sent. */
+const confirmationIn = async (runId: string, userId: string) => {
   const now = Date.now();
-  const version = await env.DB.prepare(
-    "SELECT manifest_hash AS hash FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
-  )
-    .bind(workflow.id)
-    .first<{ hash: string }>();
-  const manifest = version?.hash ?? "";
-  const runFor = async (userId: string): Promise<string> => {
-    const runId = crypto.randomUUID();
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'person', ?, ?, ?, 1, ?, ?, 1, 'h', ?)"
-      ).bind(runId, userId, `key-${runId}`, workflow.id, manifest, userId, now),
-      env.DB.prepare(
-        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, 1, ?, 'b', ?, 'running', ?)"
-      ).bind(runId, workflow.id, manifest, userId, now),
-      env.DB.prepare(
-        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, 'task:ask', ?, 'Approve?', 'open', ?, ?, '{}')"
-      ).bind(runId, runId, `person:${userId}`, now, now + 60_000),
-      env.DB.prepare(
-        "INSERT INTO workflow_decision_confirmations (token_hash, decision_id, user_id, context_fingerprint, response_fingerprint, created_at, expires_at) VALUES (?, ?, ?, 'c', 'r', ?, ?)"
-      ).bind(crypto.randomUUID(), runId, userId, now, now + 60_000),
-    ]);
-    return runId;
-  };
-  return runFor;
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, 'task:ask', ?, 'Approve?', 'open', ?, ?, '{}')"
+    ).bind(runId, runId, `person:${userId}`, now, now + 60_000),
+    env.DB.prepare(
+      "INSERT INTO workflow_decision_confirmations (token_hash, decision_id, user_id, context_fingerprint, response_fingerprint, created_at, expires_at) VALUES (?, ?, ?, 'c', 'r', ?, ?)"
+    ).bind(crypto.randomUUID(), runId, userId, now, now + 60_000),
+  ]);
 };
 
 /** Where area `name` of an erasure, as admins read it, stands. */
@@ -1742,18 +1719,27 @@ describe("erasing a person", () => {
     });
   });
 
-  it("stops what still runs for them, and takes their decision confirmations, and leaves everyone else's", async () => {
-    const { admin, person } = await removedPerson();
-    const other = await signedInApi(idp, "builder");
-    const runFor = await waitingRuns(admin.userId);
-    const theirs = await runFor(person.userId);
-    const others = await runFor(other.userId);
+  it("stops every run still waiting for them in one pass, and takes their decision confirmations, and leaves everyone else's", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    const [theirs, alsoTheirs, others] = await Promise.all([
+      waitingRun(actingAs(person.userId)),
+      waitingRun(actingAs(person.userId)),
+      waitingRun(actingAs(admin.userId)),
+    ]);
+    await confirmationIn(theirs, person.userId);
+    await confirmationIn(others, admin.userId);
+    await admin.api.members.remove(person.userId);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
+    const erasure = await admin.api.members.erasure(person.userId);
     expect({
-      theirRun: await stopAsked(theirs),
-      otherRun: await stopAsked(others),
+      runs: areaOf(erasure, "runs"),
+      // Their runs stay, company records naming them.
+      theirs: await runColumn(theirs, "status"),
+      alsoTheirs: await runColumn(alsoTheirs, "status"),
+      others: await runColumn(others, "status"),
       theirConfirmations: await rowsOf(
         "workflow_decision_confirmations",
         "user_id",
@@ -1762,27 +1748,23 @@ describe("erasing a person", () => {
       otherConfirmations: await rowsOf(
         "workflow_decision_confirmations",
         "user_id",
-        other.userId
-      ),
-      // Their run stays, a company record naming them.
-      theirRunKept: await rowsOf(
-        "workflow_resource_runs",
-        "principal_id",
-        person.userId
+        admin.userId
       ),
     }).toStrictEqual({
-      theirRun: true,
-      otherRun: false,
+      runs: "complete",
+      theirs: "cancelled",
+      alsoTheirs: "cancelled",
+      others: "running",
       theirConfirmations: 0,
       otherConfirmations: 1,
-      theirRunKept: 1,
     });
   });
 
   it("stops a run of theirs whose stop a pass claimed and died before sending, once the claim is old enough to be tried again", async () => {
-    const { admin, person } = await removedPerson();
-    const runFor = await waitingRuns(admin.userId);
-    const theirs = await runFor(person.userId);
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    const theirs = await waitingRun(actingAs(person.userId));
+    await admin.api.members.remove(person.userId);
     // A pass of their erasure claimed the run's stop and died before
     // sending it.
     const claim = async (at: number): Promise<void> => {
@@ -1794,10 +1776,13 @@ describe("erasing a person", () => {
     };
     await claim(Date.now());
     const stopsOf = (events: readonly AuditEvent[]) =>
-      events.filter(
-        ({ action, target }) =>
-          action.startsWith("workflow.run.") && target?.id === theirs
-      ).length;
+      events
+        .filter(
+          ({ action, target }) =>
+            action.startsWith("workflow.run.") && target?.id === theirs
+        )
+        .map(({ action }) => action)
+        .toSorted();
 
     const first = await auditedDuring(async () => {
       await admin.api.members.erase(person.userId, String(person.person.name));
@@ -1816,10 +1801,11 @@ describe("erasing a person", () => {
       laterStops: stopsOf(later),
       laterRuns: areaOf(done, "runs"),
     }).toStrictEqual({
-      firstStops: 0,
+      firstStops: [],
       // Never complete while a run's stop wasn't taken.
       firstRuns: "pending",
-      laterStops: 1,
+      // Asked to stop once, and ended by it.
+      laterStops: ["workflow.run.cancelled", "workflow.run.stop_requested"],
       laterRuns: "complete",
     });
   });
