@@ -12,7 +12,11 @@ import { z } from "zod";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import { nativeConnector } from "../src/bundled-connectors.ts";
-import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
+import {
+  builtIns,
+  offAddress,
+  prepareBuiltIn,
+} from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
@@ -283,6 +287,12 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       builtIn: "connect.tool_off",
       fromUrl: "connect.tool_off",
     });
+  });
+
+  it("is looked up with any number of others at once", async () => {
+    const ids = builtIns().map(({ name }) => name);
+    expect(ids.length).toBeGreaterThan(100);
+    await expect(offAddress(env.DB, ids)).resolves.toStrictEqual(new Set());
   });
 
   it("keeps one client when two first connections register at once", async () => {

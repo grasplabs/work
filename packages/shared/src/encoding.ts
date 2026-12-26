@@ -63,18 +63,27 @@ export const fromHex = (text: string): Uint8Array<ArrayBuffer> | undefined => {
   );
 };
 
+/**
+ * `bytes` as `digest` takes them, on an `ArrayBuffer`: where they lie,
+ * copied only from shared memory, as a file may be tens of megabytes.
+ */
+const digestible = (
+  bytes: ArrayBuffer | Uint8Array
+): ArrayBuffer | Uint8Array<ArrayBuffer> => {
+  if (bytes instanceof ArrayBuffer) {
+    return bytes;
+  }
+  return bytes.buffer instanceof ArrayBuffer
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes);
+};
+
 /** SHA-256 of `bytes`, in lowercase hex. */
 export const sha256HexOfBytes = async (
   bytes: ArrayBuffer | Uint8Array
 ): Promise<string> =>
   toHex(
-    new Uint8Array(
-      // A copy whose buffer is an ArrayBuffer, as `digest` takes it.
-      await crypto.subtle.digest(
-        "SHA-256",
-        bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes)
-      )
-    )
+    new Uint8Array(await crypto.subtle.digest("SHA-256", digestible(bytes)))
   );
 
 /** SHA-256 of `text` (UTF-8), in lowercase hex. */
@@ -85,13 +94,18 @@ export const sha256Hex = async (text: string): Promise<string> =>
     )
   );
 
-/** Bytes as standard, padded base64 (RFC 4648 §4), for any length. */
+/**
+ * Bytes as standard, padded base64 (RFC 4648 §4), for any length: read in
+ * parts, as one string built a byte at a time takes several times the
+ * memory of a large file, and one call can't take all its bytes.
+ */
 export const toBase64 = (bytes: Uint8Array): string => {
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCodePoint(byte);
+  const part = 0x80_00;
+  const parts: string[] = [];
+  for (let start = 0; start < bytes.length; start += part) {
+    parts.push(String.fromCodePoint(...bytes.subarray(start, start + part)));
   }
-  return btoa(binary);
+  return btoa(parts.join(""));
 };
 
 /** `bytes` random bytes from the platform's CSPRNG, as base64url. */

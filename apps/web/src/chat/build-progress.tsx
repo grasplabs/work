@@ -15,8 +15,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { markMade } from "../apps/made-tip.ts";
-import { useCoreRead } from "../apps/use-core-read.ts";
+import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { formatList } from "../format.ts";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { setActiveChat, useShownSlot } from "./active-chat.ts";
 import { slotOf } from "./chat-subject.ts";
@@ -80,19 +82,41 @@ const homeOf = (
 
 /**
  * The connections `plan` needs and the person lacks, read again as the
- * window comes back; none known until they are read.
+ * window comes back; none known (`unmet`) until they are read. Nothing is
+ * read for a plan that needs none, nor while nobody can act on it
+ * (`waits`). A read that fails leaves what the last one said: `failed`
+ * says why while the plan still waits for an answer, and `again` reads
+ * once more.
  */
 export const useUnmetNeeds = (
-  plan: ChatPlanned
-): ChatPlanNeed[] | undefined => {
-  const needs = plan.parts.some(({ needs: some = [] }) => some.length > 0);
+  plan: ChatPlanned,
+  waits: boolean
+): {
+  unmet: ChatPlanNeed[] | undefined;
+  failed: Loaded<unknown> | undefined;
+  again: () => void;
+} => {
+  const reads =
+    waits && plan.parts.some(({ needs: some = [] }) => some.length > 0);
   const returns = useReturns();
-  const read = useCoreRead(
-    `${plan.callId}/${returns}`,
-    async (session) => (needs ? await session.connections.list() : []),
-    plan.callId
+  const { loaded, again } = useHeldCoreRead(
+    `${reads}/${returns}`,
+    async (session) => (reads ? await session.connections.list() : undefined)
   );
-  return read?.state === "ready" ? unmetNeeds(plan, read.data) : undefined;
+  const answer = loaded?.state === "ready" ? loaded.data : undefined;
+  const [known, setKnown] = useState(answer);
+  if (answer !== undefined && answer !== known) {
+    setKnown(answer);
+  }
+  if (!reads) {
+    return { unmet: [], failed: undefined, again };
+  }
+  const unmet = known === undefined ? undefined : unmetNeeds(plan, known);
+  const failed =
+    loaded === undefined || loaded.state === "ready" || unmet?.length === 0
+      ? undefined
+      : loaded;
+  return { unmet, failed, again };
 };
 
 /** Build it and Change plan, Build it off while a connection is missing. */
@@ -183,7 +207,10 @@ export const ThreadPlan = ({
       ? []
       : [{ kind, id }];
   });
-  const unmet = useUnmetNeeds(plan);
+  const { unmet, failed, again } = useUnmetNeeds(
+    plan,
+    waiting && build !== undefined
+  );
   const actions = usePlanActions({
     build: waiting ? build : undefined,
     chatId,
@@ -192,6 +219,12 @@ export const ThreadPlan = ({
     unmet: unmet ?? [],
   });
   return (
-    <PlanCard actions={actions} made={made} plan={plan} unmet={unmet ?? []} />
+    <PlanCard
+      actions={actions}
+      made={made}
+      plan={plan}
+      unmet={unmet ?? []}
+      unread={failed && <PartNotLoaded page={failed} onRetry={again} />}
+    />
   );
 };

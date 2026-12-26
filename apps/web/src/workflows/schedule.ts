@@ -2,8 +2,8 @@ import type { CronSchedule } from "@grasp-os/shared/workflows";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import { weekOf } from "../agents/schedule-read.ts";
 import { formatList, formatZone } from "../format.ts";
+import { weekOf } from "./schedule-read.ts";
 
 // A workflow's schedule as a person sets it: on days of the week, on a day
 // of the month or every hour. Core keeps every schedule as five cron fields
