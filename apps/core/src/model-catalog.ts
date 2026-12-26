@@ -54,9 +54,8 @@ const isCatalogProvider = (value: string): value is keyof typeof providers =>
 
 /**
  * What the gateway knows of a model an OpenAI-compatible endpoint serves
- * under `name`: chat completions, and no price, so no budget admits it
- * (models.ts, `model.unpriced`). Its window and answers are assumed
- * modest; the endpoint refuses what its model can't take.
+ * under `name`: chat completions, and no price. Its window and answers are
+ * assumed modest; the endpoint refuses what its model can't take.
  */
 const compatibleModel = (name: string): Model<"openai-completions"> => ({
   id: name,

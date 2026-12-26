@@ -21,11 +21,9 @@ import {
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   resourceRunFor,
@@ -1300,8 +1298,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
           { type: "trigger", triggerId: trigger.id },
           workflow.id,
           { expected: 1, args: nightly, key: keyOf(trigger.id, occurrence) },
-          undefined,
-          { scheduledAt: occurrence.toISOString() }
+          { noted: { scheduledAt: occurrence.toISOString() } }
         );
       })
     );
@@ -1376,8 +1373,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
           { type: "trigger", triggerId: trigger.id },
           workflow.id,
           { expected: 2, args: nightly, key: keyOf(trigger.id, occurrence) },
-          undefined,
-          { scheduledAt: occurrence.toISOString() }
+          { noted: { scheduledAt: occurrence.toISOString() } }
         );
       }
       if (change === "revoked") {

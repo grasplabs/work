@@ -9,7 +9,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import { appFunctionPath } from "@grasp-os/shared/pages";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
@@ -259,6 +259,48 @@ describe("Grasp staff's views, audited", () => {
       upload: [uploadId],
       content: false,
       visible: true,
+    });
+  });
+
+  it("tells one file from another by its bytes, never written out as text, whatever the caller answers for itself", async () => {
+    const { api } = await staffOn();
+    await api.whoami();
+    const chat = crypto.randomUUID();
+    const stringified = vi.spyOn(JSON, "stringify");
+    onTestFinished(() => {
+      stringified.mockRestore();
+    });
+
+    const events = await auditedDuring(
+      async () => {
+        for (const text of ["first", "first", "second"]) {
+          const file = {
+            name: "notes.txt",
+            bytes: new TextEncoder().encode(text),
+            // Awaited, the file would be whatever its caller answers.
+            // oxlint-disable-next-line unicorn/no-thenable -- what a caller could send
+            then: (answer: (file: string) => void) => {
+              answer("same");
+            },
+          };
+          // A chat that doesn't exist: refused, after the staff check.
+          // oxlint-disable-next-line no-await-in-loop -- consecutive views
+          await outcome(api.chats.attachFile(chat, file));
+        }
+      },
+      { staffAccesses: true }
+    );
+
+    const holdsBytes = (value: unknown): boolean =>
+      value instanceof Uint8Array ||
+      (Array.isArray(value) && value.some(holdsBytes)) ||
+      (isRecord(value) && Object.values(value).some(holdsBytes));
+    expect({
+      surfaces: surfacesOf(events),
+      asText: stringified.mock.calls.filter(([value]) => holdsBytes(value)),
+    }).toStrictEqual({
+      surfaces: ["chats.attachFile", "chats.attachFile"],
+      asText: [],
     });
   });
 
