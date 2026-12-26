@@ -35,7 +35,7 @@ export const revocable = (provider: ProviderConfig | undefined): boolean =>
 /**
  * The statement that owes the revoke of connection `connectionId`'s
  * tokens, as `connection_tokens` holds them now, when `when` holds: a copy
- * of them sealed as they are, for the cron trigger to revoke with once the
+ * of them sealed as they are, for the clock to revoke with once the
  * connection's own row is gone. Goes in the batch that gives them up,
  * before the statement that deletes them.
  */

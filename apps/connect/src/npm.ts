@@ -179,15 +179,40 @@ const readEachCapped = async (
  * or OSV answer the buffer its text is read into as it grows. A read past
  * that is refused as busy, never waited for (`package.registry_busy`,
  * which core retries after a pause), and gives all its share back when it
- * ends, however it ends. Nothing here waits on another request: workerd
- * doesn't let one request's promise settle another's.
+ * ends, or loses it once its time has passed (`endsAt`). Nothing here waits
+ * on another request: workerd doesn't let one request's promise settle
+ * another's.
  */
 export const metadataBudgetBytes = 40 * 1024 * 1024;
 
-/** Bytes of metadata reserved in this isolate now (`reserveMetadata`). */
-let reservedMetadataBytes = 0;
-
 /** One read's share of {@link metadataBudgetBytes}. */
+interface Share {
+  bytes: number;
+  /**
+   * When it counts no more, given back or not: the read is over by its own
+   * timeout then, and one whose request ended never gives its share back.
+   */
+  readonly endsAt: number;
+}
+
+/** The shares of this isolate's reads (`reserveMetadata`). */
+const shares = new Set<Share>();
+
+/** The bytes reserved now by every read but `share`'s. */
+const reservedBeside = (share: Share): number => {
+  const now = Date.now();
+  let bytes = 0;
+  for (const other of shares) {
+    if (other.endsAt <= now) {
+      shares.delete(other);
+    } else if (other !== share) {
+      bytes += other.bytes;
+    }
+  }
+  return bytes;
+};
+
+/** One read's hold on its share. */
 interface Reservation {
   /** Grows the share to `bytes`, or refuses as busy. */
   grow: (bytes: number) => void;
@@ -197,28 +222,24 @@ interface Reservation {
 
 /** A share of the budget of `bytes` to start with, or `package.registry_busy`. */
 const reserveMetadata = (bytes: number, what: string): Reservation => {
-  let held = 0;
+  const share: Share = { bytes: 0, endsAt: Date.now() + requestTimeoutMs };
   const grow = (wanted: number): void => {
-    if (wanted <= held) {
+    if (wanted <= share.bytes) {
       return;
     }
-    if (reservedMetadataBytes - held + wanted > metadataBudgetBytes) {
-      log.warn("npm.busy", {
-        package: what,
-        reserved: reservedMetadataBytes,
-        wanted,
-      });
+    const reserved = reservedBeside(share);
+    if (reserved + wanted > metadataBudgetBytes) {
+      log.warn("npm.busy", { package: what, reserved, wanted });
       throw packageErrors.create("package.registry_busy");
     }
-    reservedMetadataBytes += wanted - held;
-    held = wanted;
+    share.bytes = wanted;
   };
   grow(bytes);
+  shares.add(share);
   return {
     grow,
     release: () => {
-      reservedMetadataBytes -= held;
-      held = 0;
+      shares.delete(share);
     },
   };
 };
@@ -329,9 +350,12 @@ const fetchFromRegistry = async (
   }
 };
 
-/** Text the registry gives for something short, cut to `max`. */
+/**
+ * Text the registry gives for something short, cut to `max`: a copy, as
+ * V8 keeps a slice as a view of the text it was cut from, all of it.
+ */
 const shortText = (max: number) =>
-  z.string().transform((text) => text.slice(0, max));
+  z.string().transform((text) => structuredClone(text.slice(0, max)));
 
 /** Ranges by name: every name an npm name, every range a short string. */
 const rangesSchema = z
@@ -426,68 +450,18 @@ const toVersion = (
     exportsTypes(entry.exports),
 });
 
-/**
- * The `registryLimits.versions` keys ranked highest by `rank` (newest
- * first), chosen in one pass with a min-heap of at most that many: never
- * the whole list sorted.
- */
+/** The `registryLimits.versions` keys ranked highest by `rank` (newest first). */
 const newestKeys = (
   keys: readonly string[],
   rank: (key: string) => number
-): Set<string> => {
-  const limit = registryLimits.versions;
-  if (keys.length <= limit) {
-    return new Set(keys);
-  }
-  const heap: { key: string; at: number }[] = [];
-  const less = (a: number, b: number): boolean =>
-    (heap[a]?.at ?? 0) < (heap[b]?.at ?? 0);
-  const swap = (a: number, b: number): void => {
-    const first = heap[a];
-    const second = heap[b];
-    if (first !== undefined && second !== undefined) {
-      heap[a] = second;
-      heap[b] = first;
-    }
-  };
-  const down = (from: number): void => {
-    let at = from;
-    for (;;) {
-      const left = at * 2 + 1;
-      const right = left + 1;
-      let smallest = at;
-      if (left < heap.length && less(left, smallest)) {
-        smallest = left;
-      }
-      if (right < heap.length && less(right, smallest)) {
-        smallest = right;
-      }
-      if (smallest === at) {
-        return;
-      }
-      swap(at, smallest);
-      at = smallest;
-    }
-  };
-  for (const key of keys) {
-    const at = rank(key);
-    if (heap.length < limit) {
-      heap.push({ key, at });
-      for (let child = heap.length - 1; child > 0;) {
-        const parent = Math.floor((child - 1) / 2);
-        if (!less(child, parent)) {
-          break;
-        }
-        swap(child, parent);
-        child = parent;
-      }
-    } else if (at > (heap[0]?.at ?? Number.NEGATIVE_INFINITY)) {
-      heap[0] = { key, at };
-      down(0);
-    }
-  }
-  return new Set(heap.map(({ key }) => key));
-};
+): Set<string> =>
+  new Set(
+    keys
+      .map((key) => ({ key, at: rank(key) }))
+      .toSorted((a, b) => b.at - a.at)
+      .slice(0, registryLimits.versions)
+      .map(({ key }) => key)
+  );
 
 /**
  * The most characters of one version's metadata taken whole: a version
@@ -675,7 +649,7 @@ const parsedMetadata = async (
   // registry's order is kept for those passed on.
   const rank = (key: string): number => {
     const at = times.get(key);
-    return at === undefined ? Number.NEGATIVE_INFINITY : Date.parse(at);
+    return at === undefined ? -Number.MAX_VALUE : Date.parse(at);
   };
   const chosen = newestKeys([...versions.keys()], rank);
   const passed: NpmVersion[] = [];

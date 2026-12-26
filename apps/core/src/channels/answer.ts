@@ -22,6 +22,7 @@ import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { channelPoster, postLine } from "./poster.ts";
 import type { Conversation } from "./poster.ts";
+import { wordsWithQuotes } from "./quoted-reply.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
@@ -572,13 +573,13 @@ export const answerInChat =
       thread: { id: string; post: (line: string) => Promise<unknown> };
       message: Pick<
         ChannelMessage["message"],
-        "id" | "text" | "raw" | "attachments"
+        "id" | "formatted" | "raw" | "attachments"
       >;
     }
   ): Promise<void> => {
     const { message, thread, kept, platform, userId, place } = accepted;
     const fallback = appLocale(message.raw);
-    const text = message.text.trim();
+    const text = wordsWithQuotes(message.formatted).trim();
     const locale = languageOf(text, fallback);
     const withFile = message.attachments.length > 0;
     if (text === "" && kept === undefined) {

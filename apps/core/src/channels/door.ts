@@ -42,9 +42,10 @@
  *   never signed in since, is answered only while the directory still
  *   holds them, looked up again at most once an hour.
  * - One of the client's own people Grasp hasn't seen yet and the directory
- *   can't vouch for (Teams' roster says they are of the client's tenant,
- *   and no guest) is sent a link to
- *   the deployment's own sign-in, once a day: it carries no token and
+ *   can't vouch for, or who signed in and is no member yet (their first
+ *   sign-in under way, or an interview alone), is sent a link to the
+ *   deployment's own sign-in, if Teams' roster says they are of the
+ *   client's tenant and no guest, once a day: it carries no token and
  *   binds nothing, as their sign-in's ID token names them by the object
  *   id their messages carry. Their first question is kept for the hour,
  *   and answered with their next message once they have signed in.
@@ -72,7 +73,7 @@ import { requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { Chat } from "chat";
-import type { Message, StateAdapter, Thread } from "chat";
+import type { Message, Root, StateAdapter, Thread } from "chat";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -101,9 +102,10 @@ import {
 } from "./cards.tsx";
 import { inertInMessage } from "./inert.ts";
 import { pressCard } from "./press.ts";
-import { withoutQuotedReply } from "./quoted-reply.ts";
+import { markedQuotes, teamsWords, wordsWithQuotes } from "./quoted-reply.ts";
 import { isSetUp } from "./set-up.ts";
 import { countSignal } from "./signals.ts";
+import { SlackWords } from "./slack-words.ts";
 import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
 import { rateRequest } from "./stephen-requests.ts";
 import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
@@ -251,6 +253,7 @@ const activitySchema = z.object({
     id: z.string().min(1).max(1024),
     conversationType: z.enum(["personal", "groupChat", "channel"]),
   }),
+  attachments: z.array(z.unknown()).optional(),
   // Only whether it names a meeting (`isMeeting`): any value counts.
   channelData: z.looseObject({ meeting: z.unknown().optional() }).optional(),
   entities: z
@@ -406,8 +409,8 @@ const sendLine = async (
 /**
  * Why a Teams sender Grasp doesn't know can't be helped: a guest in the
  * client's tenant, someone from another company, or one of the client's
- * people who never signed in to Grasp. Read from the conversation's
- * roster; if Teams can't say, they are taken for someone from outside.
+ * people who is no member yet. Read from the conversation's roster; if Teams
+ * can't say, they are taken for someone from outside.
  */
 const unknownLine = async (
   env: Env,
@@ -435,7 +438,7 @@ const unknownLine = async (
 };
 
 /**
- * Keeps `text`, the first question of someone Grasp doesn't know yet asked
+ * Keeps `asked`, the first question of someone Grasp doesn't know yet asked
  * in their direct message, under `key` for the hour: answered first with
  * their next message once they signed in (`keptIn`). A later one within
  * the hour keeps nothing; nothing written keeps nothing.
@@ -443,9 +446,9 @@ const unknownLine = async (
 const keepFirstQuestion = async (
   state: StateAdapter,
   key: string,
-  text: string | undefined
+  asked: Root
 ): Promise<void> => {
-  const question = text?.trim().slice(0, maxKeptChars) ?? "";
+  const question = wordsWithQuotes(asked).trim().slice(0, maxKeptChars);
   if (question !== "") {
     await state.setIfNotExists(key, question, keptMs);
   }
@@ -460,12 +463,17 @@ const keepFirstQuestion = async (
  */
 const newcomer = async (
   state: StateAdapter,
+  adapter: ConnectedTeamsAdapter,
   activity: Activity,
   oid: string
 ): Promise<{ line?: DoorLine }> => {
   const inDirect = activity.conversation.conversationType === "personal";
   if (inDirect) {
-    await keepFirstQuestion(state, keptKey("teams", oid), activity.text);
+    await keepFirstQuestion(
+      state,
+      keptKey("teams", oid),
+      adapter.parseMessage(activity).formatted
+    );
   }
   const offered = await state.setIfNotExists(
     `door:teams:sign-in:${oid}`,
@@ -636,9 +644,9 @@ const heldInDirectory = async (
 };
 
 /**
- * Someone neither a sign-in nor the directory vouches for: the sign-in
- * link if Teams' roster has them as one of the client's own people,
- * otherwise the line for who they are.
+ * Someone neither a sign-in nor the directory vouches for, or who signed
+ * in and is no member yet: the sign-in link if Teams' roster has them as
+ * one of the client's own people, otherwise the line for who they are.
  */
 const notKnown = async (
   env: Env,
@@ -648,7 +656,9 @@ const notKnown = async (
   oid: string
 ): Promise<{ line?: DoorLine }> => {
   const line = await unknownLine(env, adapter, activity);
-  return line === "signIn" ? await newcomer(state, activity, oid) : { line };
+  return line === "signIn"
+    ? await newcomer(state, adapter, activity, oid)
+    : { line };
 };
 
 /** The line the door sends and nothing more, or the member a message is from. */
@@ -705,6 +715,9 @@ const letIn = async (
       const made = await memberFromDirectory(env, oid, person);
       if (made === null) {
         return { line: "removed" };
+      }
+      if (made === undefined) {
+        return await notKnown(env, state, adapter, activity, oid);
       }
       userId = made;
       break;
@@ -977,7 +990,11 @@ const slackGate = async (
     const reach = await stephenFor(env, writer.userId, "slack");
     return reach.reaches ? { userId: writer.userId } : { line: "notTurnedOn" };
   }
-  await keepFirstQuestion(state, keptKey("slack", event.user), event.text);
+  await keepFirstQuestion(
+    state,
+    keptKey("slack", event.user),
+    new SlackWords().toAst(event.text ?? "")
+  );
   return { link: true };
 };
 
@@ -1185,15 +1202,21 @@ export const channelResponse = async (
   if (!parsed.success || parsed.data.type !== "message") {
     return new Response(null, { status: 200 });
   }
-  // In a direct message, what they said, without a message their reply
-  // quotes (quoted-reply.ts): read so by the door and every handler after
-  // it. Only there, where `remember` may keep their words: in a group chat
-  // or channel the quote is the only copy the turn gets of what it answers.
+  // What they quote marked as such, and in a direct message without the
+  // message their reply quotes (quoted-reply.ts): read so by the door and
+  // every handler after it. In a group chat or channel that quote stays:
+  // the only copy the turn gets of what it answers.
+  const alone = parsed.data.conversation.conversationType === "personal";
   const text =
-    parsed.data.text === undefined ||
-    parsed.data.conversation.conversationType !== "personal"
-      ? parsed.data.text
-      : await withoutQuotedReply(parsed.data.text);
+    parsed.data.text === undefined
+      ? undefined
+      : await markedQuotes(
+          // Only there does the agent keep their words as their own.
+          alone
+            ? teamsWords(parsed.data.text, parsed.data.attachments ?? [])
+            : parsed.data.text,
+          { direct: alone }
+        );
   const activity = { ...parsed.data, text };
   const theirs =
     text === parsed.data.text
