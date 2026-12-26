@@ -2106,7 +2106,7 @@ describe("a chat Pi 1.4 wrote", () => {
   // Its code step called the code tool by its earlier name (`executeCode`),
   // which this code doesn't read as code: the reply shows no step, its
   // result stays under that call, which a page shows only under its step
-  // (web thread.tsx `resultsOf`), and every word is as it was.
+  // (web thread-rows.ts `rowsOf`), and every word is as it was.
   it("opens with every question and answer as written, the script it ran under the code tool's earlier name shown as no step", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);
