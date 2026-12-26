@@ -265,8 +265,8 @@ const typeRules: readonly {
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it
   // (core's staff/command.ts), and Grasp staff reading the deployment's
-  // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
-  // admin-kickoff.ts, staff/deck.ts).
+  // snapshot, its kickoff and its opportunity map (core's
+  // staff/snapshot.ts, staff/kickoff.ts, staff/deck.ts).
   { action: "admin.command", type: "action" },
   // Grasp's staff setting, from Grasp's admin, the model Grasp's AI runs
   // on for the client and its monthly limit (core's grasp-ai.ts): from
