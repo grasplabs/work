@@ -14,7 +14,7 @@ import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import type { CreateResult } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";
 import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
 import { giveCommand } from "../clients/commands.ts";
@@ -208,21 +208,25 @@ export const rotateSecretsFn = createServerFn({ method: "POST" })
  * holds (`onboarding.deliver_mail`), once staff changed the limit or
  * started its mail again: otherwise that mail waits for the next day. A
  * core that doesn't take it (not answering, its staff access off) sends
- * it then, as before; nothing else depends on it.
+ * it then, as before; nothing depends on it, so staff don't wait for it.
  */
-const deliverHeldMail = async (
+const deliverHeldMail = (
   staff: Pick<Staff, "email">,
   clientId: string
-): Promise<void> => {
-  const answer = await giveCommand(env, staff, {
-    clientId,
-    id: crypto.randomUUID(),
-    givenAgoMs: 0,
-    command: { type: "onboarding.deliver_mail", payload: {} },
-  });
-  if (answer.refused !== null) {
-    log.warn("client.mail_not_woken", { clientId, refused: answer.refused });
-  }
+): void => {
+  waitUntil(
+    (async () => {
+      const { refused } = await giveCommand(env, staff, {
+        clientId,
+        id: crypto.randomUUID(),
+        givenAgoMs: 0,
+        command: { type: "onboarding.deliver_mail", payload: {} },
+      });
+      if (refused !== null) {
+        log.warn("client.mail_not_woken", { clientId, refused });
+      }
+    })()
+  );
 };
 
 export const setMailCapFn = createServerFn({ method: "POST" })
@@ -233,7 +237,7 @@ export const setMailCapFn = createServerFn({ method: "POST" })
       ...data,
     });
     if (changed.changed === true) {
-      await deliverHeldMail(context.staff, data.clientId);
+      deliverHeldMail(context.staff, data.clientId);
     }
     return changed;
   });
@@ -246,7 +250,7 @@ export const setMailStoppedFn = createServerFn({ method: "POST" })
       ...data,
     });
     if (changed.changed === true && !data.stopped) {
-      await deliverHeldMail(context.staff, data.clientId);
+      deliverHeldMail(context.staff, data.clientId);
     }
     return changed;
   });

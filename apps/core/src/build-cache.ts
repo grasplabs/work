@@ -5,7 +5,7 @@ import {
   toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { waitUntil } from "cloudflare:workers";
 
 import { derivedHmacKey } from "./derived-keys.ts";

@@ -295,6 +295,8 @@ Across separate mutations, last write wins per patched field. When two people up
 
 Patch only the fields someone actually edited so concurrent edits to different fields both survive. `useForm` handles this automatically by sending required mutation arguments together with only the optional fields the person modified. Write editing mutations with the record ID and optional fields, then pass the received fields straight to `ctx.db.patch`.
 
+An argument the person empties is sent too: a nullable field as `null`, and other text as `""`. Make every optional argument they may clear `.nullable().optional()`, and its field in the table nullable, unless it is text that may be empty. Without `.nullable()`, a date, number, choice, relation or file, and text with a minimum or a format such as an email, can't be saved empty: the form says so at the field. The same holds for a form that creates a record and starts with an optional field filled in.
+
 ```ts server/edits.ts
 import { v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";

@@ -25,16 +25,13 @@ import type {
   AdminCommand,
   AdminCommandEnvelopeInput,
 } from "@grasp-os/shared/admin-command";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
 import type { ClientCore } from "./admin-call.ts";
-import { adminCallOf } from "./admin-call.ts";
+import { adminCallOf, errorCodeOf, signedCoreFetch } from "./admin-call.ts";
 
 /** How long the company's core may take to apply a command: drawing a piece of work again only queues it. */
 export const commandTimeoutMs = 30_000;
@@ -131,46 +128,20 @@ const refusalOf = (status: number, code: string | null): CommandRefusal => {
   return status === 401 || status === 403 ? "refused" : "not_answered";
 };
 
-/** Core's error code in an answer that isn't OK, if it gave one. */
-const codeOf = async (response: Response): Promise<string | null> => {
-  try {
-    const body: unknown = await response.json();
-    return z.object({ code: z.string() }).safeParse(body).data?.code ?? null;
-  } catch {
-    return null;
-  }
-};
-
-const encoder = new TextEncoder();
-
 /** Posts `envelope` to `core`, signed for commands: what it answered. */
 const postDirectly = async (
   core: ClientCore,
   envelope: AdminCommandEnvelopeInput,
   signal: AbortSignal
 ): Promise<CommandAnswer> => {
-  const body = JSON.stringify(envelope);
-  const key = await hkdfHmacKey(core.callSecret, adminCommandPurpose, ["sign"]);
-  const signature = toHex(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
-  );
-  const response = await core.address.fetch(
-    `${core.address.origin}${adminCommandPath}`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        [platformUpdateSignatureHeader]: signature,
-      },
-      body,
-      // Never followed: a redirect would send the signed command wherever
-      // it points. A 3xx isn't ok, so it reads as not answered.
-      redirect: "manual",
-      signal,
-    }
-  );
+  const response = await signedCoreFetch(core, {
+    path: adminCommandPath,
+    purpose: adminCommandPurpose,
+    request: envelope,
+    signal,
+  });
   if (!response.ok) {
-    return { refused: refusalOf(response.status, await codeOf(response)) };
+    return { refused: refusalOf(response.status, await errorCodeOf(response)) };
   }
   const answer = adminCommandAnswerSchema.safeParse(
     await response.json().catch(() => null)

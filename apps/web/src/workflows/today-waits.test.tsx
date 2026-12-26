@@ -22,7 +22,7 @@ import type { LaneNames } from "./today-lanes.tsx";
 
 // A run of Today that waits on the reader, as they open it: what its
 // decision asks and the answers it takes, as its decision's own page has
-// them (GRA-1988). Withheld, it says so and offers Reject alone; not
+// them (GRA-1988). Withheld, it says so and offers Decline alone; not
 // shown for now, it says so and takes no answer.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -166,14 +166,14 @@ const seen = () => {
   return {
     prompt: text.includes(prompt),
     withheldNote: text.includes(
-      "What this decision asks is withheld, so you can only reject it."
+      "What this decision asks is withheld, so you can only decline it."
     ),
     uncheckedNote: text.includes(
       "What this decision asks can't be shown right now, so it can't be answered yet. Try again in a moment."
     ),
     answers: [...document.querySelectorAll("button")]
       .map((button) => button.textContent.trim())
-      .filter((label) => label === "Approve" || label === "Reject"),
+      .filter((label) => label === "Approve" || label === "Decline"),
   };
 };
 
@@ -210,18 +210,18 @@ describe("a run of Today that waits on the reader", () => {
       prompt: true,
       withheldNote: false,
       uncheckedNote: false,
-      answers: ["Reject", "Approve"],
+      answers: ["Decline", "Approve"],
     });
   });
 
-  it("says what it asks is withheld and offers Reject alone", async () => {
+  it("says what it asks is withheld and offers Decline alone", async () => {
     await opened(() => todayWith("revoked"));
 
     expect(seen()).toStrictEqual({
       prompt: false,
       withheldNote: true,
       uncheckedNote: false,
-      answers: ["Reject"],
+      answers: ["Decline"],
     });
   });
 
@@ -236,7 +236,7 @@ describe("a run of Today that waits on the reader", () => {
     });
   });
 
-  it("reads Today again when a confirmed approval is refused, and shows what it asks withheld, Reject alone", async () => {
+  it("reads Today again when a confirmed approval is refused, and shows what it asks withheld, Decline alone", async () => {
     // The confirmation's delay and the seconds to undo it, on the test's
     // own clock.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -275,7 +275,7 @@ describe("a run of Today that waits on the reader", () => {
       prompt: false,
       withheldNote: true,
       uncheckedNote: false,
-      answers: ["Reject"],
+      answers: ["Decline"],
     });
   });
 

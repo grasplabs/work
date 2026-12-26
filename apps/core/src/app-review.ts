@@ -2,8 +2,8 @@ import { appCodeFiles } from "@grasp-os/compiler";
 import {
   declaredBinding,
   declaredBindings,
-  descriptorFromText,
   ownFiles,
+  readValueSchema,
 } from "@grasp-os/runtime/host";
 import type {
   AppManifest,
@@ -22,6 +22,7 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { canonicalText } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -66,7 +67,6 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
 import { fixturesFailedMessage } from "./migration-run.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
-import { jsonOf } from "./request-body.ts";
 import { takesStartFiles } from "./workflows/start-files.ts";
 
 // What is App-only about an App's draft, for its builders (`apps.review`,
@@ -103,9 +103,7 @@ const contractTakesFile = (contract: string): boolean => {
     return false;
   }
   try {
-    return takesStartFiles(
-      descriptorFromText(JSON.stringify(parsed.data.args))
-    );
+    return takesStartFiles(readValueSchema(parsed.data.args).descriptor);
   } catch {
     return false;
   }

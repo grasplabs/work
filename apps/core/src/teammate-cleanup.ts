@@ -51,7 +51,13 @@ const handoff = async (env: Env, job: Pending, now: number) => {
     )
     .run();
 };
-export const cleanupTeammates = async (env: Env, at: Date) => {
+/**
+ * Hands each teammate what it must erase of a person or an address, those due
+ * first. Answers how many handoffs last failed and are still owed, those a
+ * run doesn't reach for their back-off included: a run with nothing due must
+ * not read as if all went well.
+ */
+export const cleanupTeammates = async (env: Env, at: Date): Promise<number> => {
   const now = at.getTime();
   const { results } = await env.DB.prepare(
     "select teammate_id,kind,lookup,operation_id,attempts from teammate_erasures where phase='pending' and next_at<=? order by next_at,teammate_id limit 20"
@@ -65,4 +71,8 @@ export const cleanupTeammates = async (env: Env, at: Date) => {
     }
   };
   await Promise.all(Array.from({ length: 4 }, worker));
+  const failing = await env.DB.prepare(
+    "select count(*) as count from teammate_erasures where phase='pending' and attempts>0"
+  ).first<number>("count");
+  return failing ?? 0;
 };

@@ -95,7 +95,7 @@ const wordsOf = (node: unknown): string[] => {
 };
 
 /** What the plan says, as plain words, block after block. */
-export const planPreviewOf = (markdown: string): string =>
+const planPreviewOf = (markdown: string): string =>
   parseMarkdown(markdown)
     .children.map((block) => wordsOf(block).join(""))
     .filter((words) => words.trim() !== "")

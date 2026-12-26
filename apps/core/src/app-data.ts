@@ -1,5 +1,5 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { schemaFromDescriptor, schemaHash } from "@grasp-os/runtime/host";
+import { readValueSchema, schemaHash } from "@grasp-os/runtime/host";
 import type { ManifestTable } from "@grasp-os/runtime/host";
 import {
   appDataErrors,
@@ -721,15 +721,13 @@ const checkedRows = (
     field === null
       ? null
       : (read.columns.find((_column, at) => mapped.get(at) === field) ?? null);
-  const whole = schemaFromDescriptor(
-    JSON.stringify({
-      descriptorVersion: 1,
-      kind: "object",
-      presence: "required",
-      nullable: false,
-      fields: table.fields,
-    })
-  );
+  const whole = readValueSchema({
+    descriptorVersion: 1,
+    kind: "object",
+    presence: "required",
+    nullable: false,
+    fields: table.fields,
+  });
   const rows: StoreFields[] = [];
   for (const [index, cells] of read.rows.entries()) {
     const row = index + 1;

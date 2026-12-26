@@ -2,7 +2,7 @@
  * A D1 database's restore point: its Time Travel bookmark now, which a
  * person can restore the database to (`wrangler d1 time-travel restore
  * --bookmark`, or the API's `time_travel/restore`). The deployer takes one
- * before it migrates a client's database (src/hosting/operation.ts,
+ * before it migrates a client's database (src/hosting/operation/migrate.ts,
  * `snapshot`) and never restores one itself: a migration is never undone
  * (a release that changes a database is put right by a fix that rolls
  * forward), and only a person can tell whether data needs to go back.

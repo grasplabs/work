@@ -1,9 +1,12 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { homeBriefFormat } from "@grasp-os/shared/home-preferences";
+import {
+  homeBriefFormat,
+  briefItemIdPattern,
+} from "@grasp-os/shared/home-preferences";
 import type { HomeBrief } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema, identifierMaxLength } from "@grasp-os/shared/ids";
 import { listedNotifications } from "@grasp-os/shared/notifications";
-import { briefItemIdPattern, homeItemLimits } from "@grasp-os/shared/waiting";
+import { homeItemLimits } from "@grasp-os/shared/waiting";
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -214,46 +217,38 @@ const keepBriefFor = async (
   return published.itemIds;
 };
 
-/** Seeds a `brain_sync_sources` row for testing sync health and folder places. */
-const seedSyncSource = async ({
+/** Has connect read `connectionId`'s sync of `type` for the Brain, as it says it stands. */
+const seedReadAtConnect = async ({
   connectionId,
-  personId,
-  feed = "gmail",
-  place = "own",
-  kind = "mail",
-  lastSuccessAt = null,
-  lastError = null,
-  lastErrorAt = null,
-  dropped = false,
+  type = "google-workspace/gmail",
+  place = "",
+  readAt = null,
+  failures = 0,
 }: {
   connectionId: string;
-  personId: string | null;
-  feed?: string;
+  type?: string;
   place?: string;
-  kind?: "mail" | "event" | "file";
-  lastSuccessAt?: number | null;
-  lastError?: string | null;
-  lastErrorAt?: number | null;
-  dropped?: boolean;
+  /** When its last read that took everything began. */
+  readAt?: number | null;
+  /** How many reads in a row failed since. */
+  failures?: number;
 }) => {
   const now = Date.now();
-  await env.DB.prepare(
-    `INSERT INTO brain_sync_sources
-      (connection_id, feed, place, person_id, provider, listing, listing_open, due_at, last_success_at, last_error, last_error_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled)
-     VALUES (?, ?, ?, ?, 'google', 1, 0, ?, ?, ?, ?, 0, 0, 0, 0, ?, 0, ?, ?, 0, 0)`
-  )
+  await connectDb()
+    .prepare(
+      `INSERT INTO event_sources (id, connection_id, type, resource, poll_at, failures, read_at, created_at, updated_at, consumer)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'brain')`
+    )
     .bind(
+      crypto.randomUUID(),
       connectionId,
-      feed,
+      type,
       place,
-      personId,
       now,
-      lastSuccessAt,
-      lastError,
-      lastErrorAt,
+      failures,
+      readAt,
       now,
-      kind,
-      dropped ? 1 : 0
+      now
     )
     .run();
 };
@@ -1414,54 +1409,51 @@ describe("what waits", slow, () => {
         { connectionId: crmId, unreadAt: new Date(now).toISOString() },
       ],
     });
-    await seedSyncSource({
+    await seedReadAtConnect({ connectionId: missedId, readAt: now - 60_000 });
+    await seedReadAtConnect({
       connectionId: missedId,
-      personId: person.userId,
-      feed: "gmail",
-      kind: "mail",
-      lastSuccessAt: now - 60_000,
+      type: "google-workspace/calendar",
+      readAt: now + 1,
     });
-    await seedSyncSource({
+    // The last read of its mail failed, just after one that didn't.
+    await seedReadAtConnect({
       connectionId: caughtUpId,
-      personId: person.userId,
-      feed: "gmail",
-      kind: "mail",
-      lastSuccessAt: now + 1,
+      readAt: now + 1,
+      failures: 1,
     });
 
-    // Seed sync sources: stale on myConn (with Outlook folder place) and secondConn,
-    // plus failing on sharedConn and otherConn (neither may leak!).
-    await seedSyncSource({
+    // Not read for over an hour: an Outlook folder, and a Gmail whose
+    // calendar is read as ever. The last read of the drive failed, and
+    // so did those of the shared connection and the other person's.
+    const longAgo = now - homeBriefSyncStaleMs - 60_000;
+    await seedReadAtConnect({
       connectionId: myId,
-      personId: person.userId,
-      feed: "mail",
+      type: "microsoft-365/mail",
       place: outlookFolder,
-      kind: "mail",
-      lastSuccessAt: now - homeBriefSyncStaleMs - 60_000,
+      readAt: longAgo,
     });
-    await seedSyncSource({
+    await seedReadAtConnect({ connectionId: secondId, readAt: longAgo });
+    await seedReadAtConnect({
       connectionId: secondId,
-      personId: person.userId,
-      feed: "gmail",
-      kind: "mail",
-      lastSuccessAt: now - homeBriefSyncStaleMs - 60_000,
+      type: "google-workspace/calendar",
+      readAt: now,
     });
-    await seedSyncSource({
-      connectionId: sharedConn,
-      personId: null,
-      feed: "drive",
-      kind: "mail",
-      lastError: "sync.failed",
-      lastErrorAt: now,
+    await seedReadAtConnect({
+      connectionId: caughtUpId,
+      type: "google-workspace/drive",
+      readAt: longAgo,
+      failures: 3,
     });
-    await seedSyncSource({
-      connectionId: otherConn,
-      personId: other.userId,
-      feed: "gmail",
-      kind: "mail",
-      lastError: "sync.failed",
-      lastErrorAt: now,
-    });
+    await seedReadAtConnect({ connectionId: sharedConn, failures: 1 });
+    await seedReadAtConnect({ connectionId: otherConn, failures: 1 });
+    // What core keeps of the folder, by which its held mail is known.
+    await env.DB.prepare(
+      `INSERT INTO brain_sync_sources
+        (connection_id, feed, place, person_id, provider, listing, listing_open, last_success_at, added, changed, removed, relisting, relist_at, leaves_owed, dropped)
+       VALUES (?, 'mail', ?, ?, 'microsoft', 1, 0, ?, 0, 0, 0, 0, ?, 0, 0)`
+    )
+      .bind(myId, outlookFolder, person.userId, longAgo, now)
+      .run();
 
     const feed = await person.api.waiting.list();
     const briefTitles = feed.items
@@ -1474,21 +1466,71 @@ describe("what waits", slow, () => {
       ({ connectionId }) => connectionId === freshId
     )?.lastSuccessAt;
 
-    // A newer error marks myConn failing while keeping disambiguated account names.
+    // Failing, still under its account's name: one that connect can't read,
+    // and one whose items core couldn't keep.
+    await connectDb()
+      .prepare("UPDATE event_sources SET failures = 1 WHERE connection_id = ?")
+      .bind(secondId)
+      .run();
     await env.DB.prepare(
-      "UPDATE brain_sync_sources SET last_error = 'sync.provider_failed', last_error_at = ? WHERE connection_id = ? AND person_id = ?"
+      "UPDATE brain_sync_sources SET last_error = 'sync.provider_failed', last_error_at = ? WHERE connection_id = ?"
     )
-      .bind(now, myId, person.userId)
+      .bind(now, myId)
       .run();
     const failingFeed = await person.api.waiting.list();
+    // Connect lists the connections, then can't say how their syncs stand:
+    // what the last Look again missed may still be missing.
+    const { core } = await openRpc(person.session, {
+      coreEnv: {
+        ...env,
+        CONNECT: new Proxy(env.CONNECT, {
+          get: (target, name): unknown => {
+            if (name === "brainSyncStates") {
+              return async () => {
+                await Promise.reject(new Error("connect unreachable"));
+              };
+            }
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function"
+              ? (...args: unknown[]): unknown =>
+                  Reflect.apply(value, target, args)
+              : value;
+          },
+        }),
+      },
+    });
+    const unansweredFeed = await core.authenticate().waiting.list();
+    // One the provider's rate limit has held since before its first read,
+    // and one long quiet and read just now, whose newest page core failed
+    // to keep once.
+    await connectDb().batch([
+      connectDb()
+        .prepare(
+          "UPDATE event_sources SET failures = 0, read_at = NULL, limited_since = ? WHERE connection_id = ?"
+        )
+        .bind(longAgo, secondId),
+      connectDb()
+        .prepare("UPDATE event_sources SET read_at = ? WHERE connection_id = ?")
+        .bind(now, myId),
+    ]);
+    const heldFeed = await person.api.waiting.list();
 
     expect({
       briefTitles,
       issueAccounts,
       freshSince,
-      failingFirst: failingFeed.brief?.syncIssues.find(
-        ({ connectionId }) => connectionId === myId
-      )?.status,
+      failingThen: failingFeed.brief?.syncIssues
+        .slice(0, 2)
+        .map(({ connectionId, status }) => ({ connectionId, status })),
+      unanswered: new Map(
+        unansweredFeed.brief?.syncIssues.map(({ connectionId, status }) => [
+          connectionId,
+          status,
+        ])
+      ),
+      heldFirst: heldFeed.brief?.syncIssues
+        .filter(({ connectionId: id }) => id === secondId || id === myId)
+        .map(({ connectionId, status }) => ({ connectionId, status })),
     }).toStrictEqual({
       briefTitles: ["Kept mail thread"],
       issueAccounts: [
@@ -1514,7 +1556,17 @@ describe("what waits", slow, () => {
         },
       ],
       freshSince: null,
-      failingFirst: "failing",
+      failingThen: [
+        { connectionId: secondId, status: "failing" },
+        { connectionId: myId, status: "failing" },
+      ],
+      unanswered: new Map([
+        [missedId, "failing"],
+        [caughtUpId, "failing"],
+        [freshId, "failing"],
+        [myId, "failing"],
+      ]),
+      heldFirst: [{ connectionId: secondId, status: "failing" }],
     });
   });
 

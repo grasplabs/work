@@ -11,6 +11,7 @@ import type {
   ChannelSigningKeys,
 } from "@grasp-os/shared/channel-keys";
 import { log } from "@grasp-os/shared/log";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 // The keys a chat platform signs its requests to Grasp with, for core's
@@ -84,45 +85,17 @@ const unavailable = (reason: string): Error => {
 };
 
 /** The body's text, read up to the answer limit, counted as it arrives. */
-const readCapped = async (response: Response): Promise<string> => {
-  const { body } = response;
-  if (body === null) {
-    return "";
+const answerText = async ({ body }: Response): Promise<string> => {
+  let text: string | undefined;
+  try {
+    text = await boundedText(body, channelKeyLimits.answerBytes);
+  } catch {
+    throw unavailable("cut_off");
   }
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    let chunk: ReadableStreamReadResult<unknown>;
-    try {
-      // Each chunk is read in turn: the count decides whether to read on.
-      // oxlint-disable-next-line no-await-in-loop
-      chunk = await reader.read();
-    } catch {
-      throw unavailable("cut_off");
-    }
-    if (chunk.done) {
-      break;
-    }
-    const value: unknown = chunk.value;
-    total += value instanceof Uint8Array ? value.byteLength : 0;
-    if (
-      !(value instanceof Uint8Array) ||
-      total > channelKeyLimits.answerBytes
-    ) {
-      // oxlint-disable-next-line no-await-in-loop
-      await reader.cancel();
-      throw unavailable("too_large");
-    }
-    chunks.push(value);
+  if (text === undefined) {
+    throw unavailable("too_large");
   }
-  const bytes = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
+  return text;
 };
 
 /** `url`'s answer as JSON, asked without credentials, redirects refused. */
@@ -142,7 +115,7 @@ const fetchJson = async (url: URL): Promise<unknown> => {
     await response.body?.cancel();
     throw unavailable(`status_${response.status}`);
   }
-  const text = await readCapped(response);
+  const text = await answerText(response);
   try {
     return JSON.parse(text);
   } catch {

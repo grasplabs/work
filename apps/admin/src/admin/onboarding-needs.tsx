@@ -98,11 +98,8 @@ const placeOf = (need: Need): Place | null => {
       return { at: "workflows" };
     }
     // Settled outside the onboarding's sections: the overview lists them.
-    case "contract":
-    case "ending":
     case "overdue":
-    case "signin":
-    case "budget": {
+    case "jobs": {
       return null;
     }
     default: {
