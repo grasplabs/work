@@ -51,8 +51,14 @@ export const captureIdOf = async (
 ): Promise<string> =>
   `${captureGroupOf(connectionId).id}/${await sha256Hex(JSON.stringify([personId, action, itemId]))}`;
 
-/** Exactly `captureIdOf`'s shape: a connection, a SHA-256. */
-const captureKeyShape = /^(?<connectionId>[^/]+)\/[0-9a-f]{64}$/u;
+/**
+ * Exactly `captureIdOf`'s shape: a connection, a SHA-256. A capture kept
+ * while a forgotten item could still be allowed again has the number of
+ * times it was at its end: none is made now, but those kept are listed,
+ * and forgotten, as any other.
+ */
+const captureKeyShape =
+  /^(?<connectionId>[^/]+)\/[0-9a-f]{64}(?:\/[1-9][0-9]{0,8})?$/u;
 
 /**
  * The connection of `id`, a capture's key as `captureIdOf` makes it, or
