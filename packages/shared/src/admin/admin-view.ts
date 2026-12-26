@@ -2,22 +2,11 @@ import {
   agreementsOf,
   companyOf,
   contactsOf,
-  contractOf,
-  integrationsOf,
-  invoicesOf,
   membersOf,
-  monthOf,
-  seatsOf,
 } from "./admin-account.ts";
-import type {
-  AdminInvoice,
-  AgreementView,
-  ContractView,
-  IntegrationView,
-  MemberView,
-} from "./admin-account.ts";
+import type { AgreementView, MemberView } from "./admin-account.ts";
 import { asOf, isOpen, usageOf, valueOf } from "./admin-usage.ts";
-import type { Usage, Use, Value } from "./admin-usage.ts";
+import type { Usage, Value } from "./admin-usage.ts";
 import { logOf } from "./onboarding-admin-record.ts";
 import type { LogEvent } from "./onboarding-admin-record.ts";
 import { viewOf } from "./onboarding-admin.ts";
@@ -30,14 +19,13 @@ import type {
   Org,
   OrgState,
   OrgView,
-  Unknown,
 } from "./onboarding-admin.ts";
 import { present } from "./present.ts";
 
 /**
  * Everything the admin shows about one organization on one day: its onboarding, and around it the
- * company itself, its contract, who is in its platform, what it connected, what it costs in AI and
- * what its work is worth in hours. And across organizations: what they add up to. Pure.
+ * company itself, who is in its platform, what it costs in AI and what its work is worth in
+ * hours. And across organizations: what they add up to. Pure.
  */
 export interface AdminView extends OrgView {
   /** The day everything is counted up to. */
@@ -46,16 +34,10 @@ export interface AdminView extends OrgView {
   open: boolean;
   company: Company;
   contacts: Partial<Record<ContactRole, Contact>>;
-  contract: ContractView;
-  invoices: AdminInvoice[];
   agreements: AgreementView[];
   members: MemberView[];
-  seats: { used: number; of: number };
-  integrations: IntegrationView[];
   usage: Usage;
   value: Value;
-  /** What isn't known of the company yet: its contract and its work read as unknown, not as a draft or as none. */
-  unknown: Unknown;
 }
 
 /**
@@ -67,18 +49,14 @@ export const NEED_ORDER: readonly Need["kind"][] = [
   "paused",
   "go",
   "short",
-  "ending",
   "overdue",
   "blocked",
   "lead",
   "quiet",
   "transcript",
   "agreement",
-  "contract",
   "conflict",
   "ask",
-  "budget",
-  "signin",
   "split",
   "few",
   "read",
@@ -95,91 +73,32 @@ export const adminViewOf = (
   const view = viewOf(org, state);
   const day = asOf(view, today);
   const open = isOpen(view);
-  const contract = contractOf(org, state, day);
-  const members = membersOf(view, day, open);
-  const integrations = integrationsOf(view, day);
-  const usage = usageOf(view, day);
-
-  // What the company itself brings to Grasp's table, beside its onboarding.
-  const needs: Need[] = [...view.needs];
-  const unknown = org.real.unknown ?? { contract: false, works: false };
-  // A contract nobody has told the admin of yet is not one waiting to be signed.
-  if (contract.status !== "signed" && !unknown.contract) {
-    needs.push({
-      kind: "contract",
-      sent: contract.status === "sent" ? (contract.sent ?? null) : null,
-    });
-  }
-  if (contract.ending) {
-    needs.push({
-      kind: "ending",
-      until: contract.until,
-      days: contract.daysLeft,
-    });
-  }
-  for (const integration of integrations) {
-    if (integration.again && integration.asked === null) {
-      needs.push({ kind: "signin", integration });
-    }
-  }
-  // More AI than the contract covers: in the month that is running, or else in the last one that is over.
-  if (contract.status === "signed" && contract.aiIncluded > 0) {
-    let over: { month: string; use: Use } | null = null;
-    if (usage.thisMonth.spend > contract.aiIncluded) {
-      over = { month: monthOf(day), use: usage.thisMonth };
-    } else if (
-      usage.lastMonth &&
-      usage.lastMonth.use.spend > contract.aiIncluded
-    ) {
-      over = usage.lastMonth;
-    }
-    if (over) {
-      needs.push({
-        kind: "budget",
-        month: over.month,
-        spend: over.use.spend,
-        included: contract.aiIncluded,
-      });
-    }
-  }
 
   return {
     ...view,
-    needs: needs.toSorted(byUrgency),
+    needs: view.needs.toSorted(byUrgency),
     asOf: day,
     open,
     company: companyOf(org, state),
     contacts: contactsOf(org, state),
-    contract,
-    invoices: invoicesOf(org, contract, day),
     agreements: agreementsOf(org, state),
-    members,
-    seats: seatsOf(members, contract),
-    integrations,
-    usage,
-    value: valueOf(view, day),
-    unknown,
+    members: membersOf(view, day, open),
+    usage: usageOf(view, day),
+    value: valueOf(view),
   };
 };
 
-/** Something that happened at a company around its interviews: on its contract, its agreements and its platform. */
+/** Something that happened at a company around its interviews: its agreements and its platform. */
 export type AccountEvent = { on: string } & (
-  | { kind: "contractSent" }
-  | { kind: "contractSigned" }
-  | { kind: "contractStarts" }
   | { kind: "agreement"; paper: keyof Agreed }
-  | { kind: "connected"; name: string }
   /** People invited into the platform that day. */
   | { kind: "invited"; count: number }
   /** People who made their account that day. */
   | { kind: "joined"; count: number }
-  /** A workflow went live. */
-  | { kind: "live"; work: string }
 );
 
 /** How things that happened on the same day follow each other, the latest first. */
 const HISTORY_ORDER: (LogEvent | AccountEvent)["kind"][] = [
-  "live",
   "closed",
   "go",
   "talked",
@@ -188,41 +107,25 @@ const HISTORY_ORDER: (LogEvent | AccountEvent)["kind"][] = [
   "told",
   "joined",
   "invited",
-  "connected",
-  "contractStarts",
   "agreement",
   "conversation",
-  "contractSigned",
-  "contractSent",
 ];
 
 /**
  * Everything that happened at a company so far, the newest first: its interviews day by day, and
- * around them the contract, the agreements, what it connected, who was invited and came in, and
- * each workflow going live.
+ * around them the agreements, and who was invited and came in.
  */
 export const historyOf = (view: AdminView): (LogEvent | AccountEvent)[] => {
-  const { org, contract } = view;
   const events: (LogEvent | AccountEvent)[] = [...logOf(view)];
   const add = (event: AccountEvent) => {
     if (event.on <= view.asOf) {
       events.push(event);
     }
   };
-  if (present(contract.sent)) {
-    add({ kind: "contractSent", on: contract.sent });
-  }
-  if (contract.status === "signed" && present(contract.signed)) {
-    add({ kind: "contractSigned", on: contract.signed });
-    add({ kind: "contractStarts", on: contract.from });
-  }
   for (const agreement of view.agreements) {
     if (agreement.state === "signed" && present(agreement.on)) {
       add({ kind: "agreement", on: agreement.on, paper: agreement.what });
     }
-  }
-  for (const integration of view.integrations) {
-    add({ kind: "connected", on: integration.since, name: integration.name });
   }
   const members = view.members.filter((member) => member.state !== "removed");
   for (const [kind, of] of [
@@ -238,17 +141,6 @@ export const historyOf = (view: AdminView): (LogEvent | AccountEvent)[] => {
     }
     for (const [on, count] of days) {
       add({ kind, on, count });
-    }
-  }
-  for (const work of view.value.works) {
-    if (work.live && present(work.run?.since)) {
-      add({
-        kind: "live",
-        on: work.run.since,
-        work:
-          org.works.find((each) => each.id === work.evidence.id)?.name ??
-          work.evidence.id,
-      });
     }
   }
   return events.toSorted(
