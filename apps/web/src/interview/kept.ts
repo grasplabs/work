@@ -39,13 +39,6 @@ interface Kept {
   version: number;
   progress: InterviewProgress;
   /**
-   * The interview as core is known to hold it: as it opened, then as each
-   * save core kept, once what was to be approved with it was approved too.
-   * What the page shows as done (where a line goes) is read from this,
-   * never from `progress`, which holds what was asked for (GRA-1987).
-   */
-  held: InterviewProgress;
-  /**
    * The stay whose save is on its way (`stay`), or null: one of an earlier
    * stay, still on its way, holds up no save of this one.
    */
@@ -152,7 +145,6 @@ const askedToTakePart = new Set([
 const heldForNotice = (mine: Kept, message: string): void => {
   mine.toRead = true;
   mine.progress = { ...mine.progress, told: false };
-  mine.held = { ...mine.held, told: false };
   setSaveState({ state: "refused", message });
 };
 
@@ -177,7 +169,6 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
  */
 const takenOver = (mine: Kept, progress: InterviewProgress): void => {
   mine.progress = progress;
-  mine.held = progress;
   mine.completed ||= progress.person === "completed";
   mine.dirty = false;
   mine.again = false;
@@ -224,9 +215,6 @@ const saveOnce = async (mine: Kept): Promise<void> => {
   mine.version = answer.version;
   if (answer.saved) {
     mine.completed ||= sent.person === "completed";
-    if (!mine.approving) {
-      mine.held = sent;
-    }
     if (mine.dirty) {
       notify();
     } else {
@@ -297,7 +285,6 @@ const approveOnce = async (mine: Kept): Promise<void> => {
   settled();
   mine.failed = 0;
   if (answer.approved) {
-    mine.held = approving;
     setSaveState({ state: "saved" });
     return;
   }
@@ -541,7 +528,6 @@ export const holdInterview = ({
     kind,
     version,
     progress: progress ?? freshProgress,
-    held: progress ?? freshProgress,
     saving: null,
     sending: Promise.resolve(),
     completed: progress?.person === "completed",
@@ -674,25 +660,6 @@ export const onRefusedForGood = (
 /** The interview, as the page shows it. */
 export const useProgress = (): InterviewProgress =>
   useSyncExternalStore(subscribe, progressNow);
-
-/**
- * Whether a change is kept but not yet approved: what it moved counts
- * nowhere until it is (core takes the line back from where it went, and
- * counts it where it goes only once approved there).
- */
-export const useUnapproved = (): boolean =>
-  useSyncExternalStore(
-    subscribe,
-    () => kept !== null && kept.approving && !kept.dirty
-  );
-
-/** Whose interview the page holds (`kindNow`). */
-export const useKind = (): InterviewKind =>
-  useSyncExternalStore(subscribe, kindNow);
-
-/** The interview as core is known to hold it (`Kept.held`). */
-export const useHeld = (): InterviewProgress =>
-  useSyncExternalStore(subscribe, () => kept?.held ?? freshProgress);
 
 /** Where saving stands. */
 export const useSaveState = (): SaveState =>

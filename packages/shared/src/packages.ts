@@ -874,6 +874,9 @@ export const packageFileName = (entry: string): string =>
  */
 export const packageBuilderContract = 7;
 
+/** The header each answer names the version of the builder that made it in. */
+export const builderVersionHeader = "x-builder-version";
+
 /**
  * What a file of an approved package's build may be, by its extension,
  * and the media type core serves it as, exactly: a module, the code a

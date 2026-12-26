@@ -28318,10 +28318,6 @@ msgstr "L’équipe dans {field}"
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "Les entretiens et l’activité de l’équipe ont au moins un système en commun."
 
-#: src/apps/reset-test-data.tsx
-msgid "The test data wasn't reset. Try again."
-msgstr "Les données de test n’ont pas été réinitialisées. Réessayez."
-
 #: src/workflows/test-draft.tsx
 msgid "The test didn't finish"
 msgstr "Le test n’est pas allé au bout"

@@ -327,7 +327,6 @@ export const adminSuggestedServerSchema = z.object({
 /** What core doesn't hold yet: null. */
 const notYetHeld = z.null();
 
-/** Everything Grasp's admin reads of one client. */
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
@@ -462,6 +461,7 @@ export const adminGraspAiSchema = z.object({
 });
 export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
 
+/** Everything Grasp's admin reads of one client. */
 export const adminSnapshotSchema = z.object({
   /** Core's clock when it answered: what the admin counts days to. */
   now: isoTime,

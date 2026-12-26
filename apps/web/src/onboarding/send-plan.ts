@@ -1,4 +1,4 @@
-import { addDays, addWorkingDays } from "@grasp-os/shared/admin/org-record";
+import { addWorkingDays } from "@grasp-os/shared/admin/org-record";
 import type { PlanInput } from "@grasp-os/shared/onboarding";
 
 import { dayOnClock } from "../day-on-clock.ts";
@@ -42,24 +42,6 @@ const sendTime = "09:00";
 
 const isoDay = /^\d{4}-\d{2}-\d{2}$/u;
 const clockTime = /^\d{2}:\d{2}$/u;
-
-/** The days offered without a calendar: the next working day, the one after, and the Monday of next week. */
-export const dayChoices = (
-  today: string
-): { id: "tomorrow" | "after" | "week"; day: string }[] => {
-  const tomorrow = addWorkingDays(today, 1);
-  const after = addWorkingDays(today, 2);
-  // The first Monday that is not one of those two.
-  let week = addDays(today, 1);
-  while (new Date(`${week}T12:00:00Z`).getUTCDay() !== 1 || week <= after) {
-    week = addDays(week, 1);
-  }
-  return [
-    { id: "tomorrow", day: tomorrow },
-    { id: "after", day: after },
-    { id: "week", day: week },
-  ];
-};
 
 /** What the screen starts from: the next working day at nine, every team. */
 export const firstChoice = (today: string): SendChoice => ({
