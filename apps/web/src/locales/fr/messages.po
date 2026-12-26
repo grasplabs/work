@@ -32475,6 +32475,10 @@ msgstr "Qu’est-ce qui a le plus changé dans nos chiffres cette semaine, et po
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Qu’est-ce qui a changé cette semaine, et qu’est-ce qui attend une revue ?"
 
+#: src/drafts/share-with-team.tsx
+msgid "What changed: {changes}."
+msgstr "Modifications : {changes}."
+
 #: src/drafts/publish-popover.tsx
 msgid "What changes"
 msgstr "Ce qui change"
