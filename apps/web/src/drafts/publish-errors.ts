@@ -34,7 +34,7 @@ export type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
  * its answer, or core's refusal, for the page to say in its own words.
  * Outside components, as the React Compiler can't compile `try`.
  */
-export const settled = async <T>(
+export const askCore = async <T>(
   core: Pick<CoreConnection, "withSession">,
   action: (session: Session) => Promise<T>
 ): Promise<Settled<T>> => {

@@ -6,7 +6,12 @@ import type {
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
 import type { ListedConnection } from "@grasp-os/shared/connect";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import {
+  appIdSchema,
+  connectionIdSchema,
+  permissionIdSchema,
+} from "@grasp-os/shared/ids";
+import type { Permission } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { Button } from "@grasp-os/ui/components/button";
@@ -56,7 +61,16 @@ const billing: ListedConnection = {
 const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
   const calls: string[] = [];
   /** Reads can lose their connection or their access to the App. */
-  const state = { unreachable: false, unreadable: false, candidateReads: 0 };
+  const state = {
+    unreachable: false,
+    unreadable: false,
+    noConnections: false,
+    /** Asks for the billing connection, for what its version declares. */
+    asks: false,
+    candidateReads: 0,
+  };
+  let invoicesGranted = false;
+  let invoicesBound = false;
   let members: SubjectMember[] = [
     {
       type: "person",
@@ -107,6 +121,7 @@ const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
         app = { ...app, archived: false };
         return app;
       },
+      integrations: { list: async () => await Promise.resolve([]) },
       answerers: async () =>
         await Promise.resolve([{ id: "user-1", name: "Ada" }]),
       members: {
@@ -128,24 +143,46 @@ const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
         },
       },
     },
-    // The App may use one connection, which no catalog entry lists, and
-    // asks for nothing more.
+    // The App may use one connection, which no catalog entry lists, or,
+    // with `asks`, asked to.
     permissions: {
-      list: async (_subject: unknown, status?: string) =>
-        await Promise.resolve(
-          status === "requested"
-            ? []
-            : [
-                {
-                  object: { type: "connection", connectionId: billing.id },
-                  status: "granted",
-                },
-              ]
-        ),
+      list: async (): Promise<Permission[]> =>
+        await Promise.resolve([
+          {
+            id: permissionIdSchema.parse("permission-billing"),
+            subject: { type: "app", appId: app.id },
+            object: {
+              type: "connection",
+              connectionId: connectionIdSchema.parse(billing.id),
+            },
+            actions: ["list_invoices"],
+            binding: "INVOICES",
+            status: state.asks && !invoicesGranted ? "requested" : "active",
+            requestedBy: "user-1",
+            requestedAt: "2026-11-01T09:00:00.000Z",
+            requestedVia: null,
+            grantedBy: null,
+            grantedAt: null,
+            revokedBy: null,
+            revokedAt: null,
+            chat: null,
+          },
+        ]),
+      grant: async () => {
+        calls.push("grant");
+        invoicesGranted = true;
+        await Promise.resolve();
+        return { id: "permission-billing", status: "active" };
+      },
     },
     connections: {
-      list: async (): Promise<ListedConnection[]> =>
-        await Promise.resolve([billing]),
+      list: async (): Promise<ListedConnection[]> => {
+        await Promise.resolve();
+        if (state.noConnections) {
+          throw new Error("Grasp can't be reached right now.");
+        }
+        return [billing];
+      },
       catalog: async () => await Promise.resolve({ entries: [] }),
     },
     organization: {
@@ -168,11 +205,37 @@ const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
               state: "unbound",
               approval: null,
             },
+            ...(state.asks
+              ? [
+                  {
+                    alias: "invoices",
+                    kind: "connector" as const,
+                    contract: `connector.${billing.provider}@1`,
+                    actions: ["list_invoices"],
+                    operations: [],
+                    maxOutputTokens: null,
+                    state: invoicesBound
+                      ? ("served" as const)
+                      : ("unbound" as const),
+                    approval: null,
+                  },
+                ]
+              : []),
           ],
           undeclared: [],
         }),
+      approve: async () => {
+        calls.push("approve");
+        invoicesBound = true;
+        await Promise.resolve();
+        return { id: "approval-invoices" };
+      },
       pendingOf: async (): Promise<PendingBindings[]> =>
         await Promise.resolve([]),
+    },
+    workflowResources: {
+      appBindings: async () => await Promise.resolve([]),
+      list: async () => await Promise.resolve([]),
     },
   };
 };
@@ -207,8 +270,14 @@ const opened = async (
   section?: AppSettingsSection,
   role: Identity["role"] = "user"
 ) => {
-  const { apps, permissions, connections, organization, bindingApprovals } =
-    fake;
+  const {
+    apps,
+    permissions,
+    connections,
+    organization,
+    bindingApprovals,
+    workflowResources,
+  } = fake;
   const core = {
     withSession: async <T,>(
       action: (session: {
@@ -217,6 +286,7 @@ const opened = async (
         connections: typeof connections;
         organization: typeof organization;
         bindingApprovals: typeof bindingApprovals;
+        workflowResources: typeof workflowResources;
       }) => Promise<T>
     ): Promise<T> =>
       await action({
@@ -225,6 +295,7 @@ const opened = async (
         connections,
         organization,
         bindingApprovals,
+        workflowResources,
       }),
     // A section that didn't load reads again once core is back: never, here.
     connected: false,
@@ -321,6 +392,12 @@ const press = async (name: string): Promise<void> => {
   });
   await settled();
 };
+
+/** How many requests for access wait for an admin. */
+const waiting = (): number =>
+  document.querySelectorAll(
+    '[aria-label="Access waiting for an admin"] tbody tr'
+  ).length;
 
 /** The sections listed, each with where it links. */
 const sections = () =>
@@ -682,6 +759,51 @@ describe(AppSettings, () => {
       listed: used?.textContent.includes("Billing tracker"),
       none: used?.textContent.includes("doesn't use a connection yet"),
     }).toStrictEqual({ listed: true, none: false });
+  });
+
+  it("keeps the rest of Connections, and what may be added, when the connections can't be read", async () => {
+    const fake = fakeCore("builder");
+    fake.state.noConnections = true;
+    await opened(fake, "workspace", "connections", "builder");
+    const text = document.body.textContent;
+
+    expect({
+      refused: text.includes("Grasp can't be reached right now."),
+      catalog: text.includes("The catalog can’t be read right now"),
+      resources: document.querySelector('[aria-label="Resources"] h4')
+        ?.textContent,
+    }).toStrictEqual({ refused: true, catalog: false, resources: "ai" });
+  });
+
+  it("shows the App's workflows while the names of the rest are on their way", async () => {
+    const fake = fakeCore("builder");
+    fake.organization.teams = async () => {
+      const { promise } = Promise.withResolvers<never>();
+      return await promise;
+    };
+    await opened(fake, "workspace", "connections", "builder");
+
+    expect(
+      ["Workflows the App starts", "Resources"].map(
+        (name) =>
+          document.querySelector(`section[aria-label="${name}"]`) !== null
+      )
+    ).toStrictEqual([true, false]);
+  });
+
+  it("takes a request off those waiting once its resource is connected beside it", async () => {
+    const fake = fakeCore("builder");
+    fake.state.asks = true;
+    await opened(fake, "workspace", "connections", "admin");
+    const before = waiting();
+
+    await press("Connect Billing tracker");
+
+    expect({ before, calls: fake.calls, after: waiting() }).toStrictEqual({
+      before: 1,
+      calls: ["grant", "approve"],
+      after: 0,
+    });
   });
 
   it("offers a builder to save the App's version as a blueprint in General, and lists what it declares under Connections", async () => {
