@@ -11,6 +11,7 @@ import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
+import { person } from "./sealed-apps.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 import {
@@ -19,7 +20,6 @@ import {
   granted,
   identityOf,
   mailingWorkflow,
-  person,
   settledCode,
   started,
 } from "./workflow-calls.ts";

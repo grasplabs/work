@@ -83,7 +83,7 @@ const savedRoster = async (
 describe("team claims in the new Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
-  it("put together a team's claims and drawings from the lines shared with it alone: one only counted anonymously reaches no prompt, claim, drawing, page or recall (GRA-1987)", async () => {
+  it("put together a team's claims and drawings from the lines shared with it alone: one only counted anonymously reaches no prompt, claim, drawing, page or recall", async () => {
     const ids = await team([...everyone, "sam"], addressOf);
     await mapped(ids);
     await told(ids);
@@ -115,7 +115,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("take nothing from interviews approved before a line had a destination: seven who told, every line only counted anonymously, give the team nothing and ask no model for it (GRA-1987)", async () => {
+  it("take nothing from interviews approved before a line had a destination: seven who told, every line only counted anonymously, give the team nothing and ask no model for it", async () => {
     const ids = await team([...everyone, "sam"], addressOf);
     await mapped(ids);
     const { word, line } = markedLine("x1", "system");
@@ -167,7 +167,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       text.includes(word)
     );
 
-  it("take a lead's map out before the save that moves the line it came from to only counted anonymously commits, and draw it again from their shared lines alone, keeping no piece of the old one (GRA-1987)", async () => {
+  it("take a lead's map out before the save that moves the line it came from to only counted anonymously commits, and draw it again from their shared lines alone, keeping no piece of the old one", async () => {
     const { ids, max } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
@@ -233,7 +233,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("use nothing of a map once its team has no lead: a former lead's map, its line moved to only counted anonymously, reaches no interview, drawing or review (GRA-1987)", async () => {
+  it("use nothing of a map once its team has no lead: a former lead's map, its line moved to only counted anonymously, reaches no interview, drawing or review", async () => {
     const { ids } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();

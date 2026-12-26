@@ -407,13 +407,13 @@ describe("an App's functions", { timeout: 120_000 }, () => {
         notes.app,
         requestOf("notes.list", { pagination: {} }),
         "agent",
-        deadline,
-        undefined,
-        undefined,
         {
-          agentId: "agent-stand-in",
-          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-          chatId: chatIdSchema.parse(crypto.randomUUID()),
+          deadline,
+          agent: {
+            agentId: "agent-stand-in",
+            workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+            chatId: chatIdSchema.parse(crypto.randomUUID()),
+          },
         }
       );
       // An action that runs a query of the App's: nested in it.
@@ -1812,7 +1812,7 @@ describe("a call past its deadline", { timeout: 120_000 }, () => {
         args: {},
       }),
       "workflow",
-      Date.now() + 1000
+      { deadline: Date.now() + 1000 }
     );
     // Long enough for its write, had it gone through.
     await scheduler.wait(4000);

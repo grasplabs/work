@@ -5,7 +5,11 @@ import {
   chatMentionsMax,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
-import type { ChatChannel, ChatMake, ChatStop } from "@grasp-os/shared/chat";
+import type {
+  ChatChannel,
+  KeptChatMake,
+  ChatStop,
+} from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
@@ -71,7 +75,7 @@ export interface TurnChat {
  */
 export interface TurnListed {
   title: string;
-  make: ChatMake | null;
+  make: KeptChatMake | null;
 }
 
 /**
@@ -254,7 +258,7 @@ export const turnQuestion = (
     key,
   }: {
     subject: QuestionSubject | undefined;
-    make: ChatMake | null;
+    make: KeptChatMake | null;
     plan: boolean;
     key: string | undefined;
   }

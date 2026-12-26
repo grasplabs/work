@@ -762,9 +762,17 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
     const { plan: running } = await store.view();
     await noAlarm();
     await store.setPaused(true, system);
-    // Paused with the close ahead: the alarm waits for the day after it.
+    // Paused with the close ahead: once the alarm that delivers what the
+    // pause audited ran, it waits for the day after the close.
     await expect
-      .poll(alarmSet, { timeout: 10_000 })
+      .poll(
+        async () => {
+          await runHeldAlarm(store);
+          await holdAlarm();
+          return await alarmSet();
+        },
+        { timeout: 10_000 }
+      )
       .toBe(
         running === null
           ? null
