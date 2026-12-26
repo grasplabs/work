@@ -54,7 +54,7 @@ import type { Position } from "./positions.ts";
 export type CompilerOptions = Readonly<Record<string, unknown>>;
 
 /**
- * How App code is checked, as a tsconfig writes it. `build.ts` loads the
+ * How App code is checked, as a tsconfig writes it. `build-kit-types.ts` loads the
  * kit with the same options to collect the files a check reads, so both
  * must agree.
  */
@@ -171,7 +171,7 @@ export const appCodeTarget = serverTarget(
 const connectorTarget = serverTarget({}, new Set(sdkEntries));
 
 /**
- * What the check reads of the kit (build.ts `typeChunks`): the type
+ * What the check reads of the kit (build-kit-types.ts `typeChunks`): the type
  * chunks and the libraries they name, one file's UTF-8 after another in
  * one blob, where each is in it (`[offset, length]` by its path under
  * `/node_modules`), and where each module App code may import by name
