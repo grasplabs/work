@@ -9623,6 +9623,10 @@ msgid "Didn't start a run: it waited a day because too many emails came in."
 msgstr "Geen run gestart: de e-mail heeft een dag gewacht omdat er te veel e-mails binnenkwamen."
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
+msgstr "Geen run gestart: de e-mail heeft een dag gewacht en de workflow kon nog steeds geen run starten. Misschien ontbreekt een goedkeuring of instelling, of zijn er te veel runs nog niet klaar."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it was an automatic message."
 msgstr "Geen run gestart: het was een automatisch bericht."
 
@@ -32085,6 +32089,10 @@ msgstr "Wachten op je browser…"
 msgctxt "a filter of runs"
 msgid "Waiting on someone"
 msgstr "Wacht op iemand"
+
+#: src/workflows/trigger-arrivals.tsx
+msgid "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+msgstr "Wacht: de workflow kan nu geen run starten. Misschien ontbreekt een goedkeuring of instelling, of zijn er te veel runs nog niet klaar. Grasp probeert het opnieuw."
 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."
