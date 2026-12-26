@@ -9,7 +9,7 @@ import {
   connectionErrors,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorName, log } from "@grasp-os/shared/log";
+import { errorName } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -38,6 +38,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { logErasureOwed } from "./owed-erasures.ts";
 
 // The records the Brain kept from what agents read through a shared
 // connection (GRA-1831; the threat model and the decisions are on the
@@ -479,8 +480,8 @@ export const stepErasure = async (
  * all of them out of one `budget` of calls to the Brain's store for this
  * invocation (`brainCallsPerTick`): once it is spent, the rest wait for
  * the next run. One that fails is logged with its connection and its
- * error's name, and tried again at the clock's next run. The clock runs
- * it each minute. Answers how many failed.
+ * error's name (`logErasureOwed`), and tried again at the clock's next run. The
+ * clock runs it each minute. Answers how many failed.
  */
 export const completeOwedErasures = async (
   env: Env,
@@ -488,12 +489,15 @@ export const completeOwedErasures = async (
 ): Promise<number> => {
   const budget = given ?? { left: brainCallsPerTick };
   const owed = await drizzle(env.DB)
-    .select({ connectionId: connectionBrainErasures.connectionId })
+    .select({
+      connectionId: connectionBrainErasures.connectionId,
+      requestedAt: connectionBrainErasures.requestedAt,
+    })
     .from(connectionBrainErasures)
     .where(eq(connectionBrainErasures.erasing, true))
     .orderBy(asc(connectionBrainErasures.requestedAt));
   let failed = 0;
-  for (const { connectionId } of owed) {
+  for (const { connectionId, requestedAt } of owed) {
     if (budget.left <= 0) {
       break;
     }
@@ -503,7 +507,7 @@ export const completeOwedErasures = async (
     } catch (error) {
       // A restore of the Brain is a wait, not a failure.
       failed += isBrainRestoring(error) ? 0 : 1;
-      log.warn("brain.shared_reads.erasure_owed", {
+      logErasureOwed("brain.shared_reads.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });

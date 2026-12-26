@@ -7,15 +7,8 @@
  * its leads' and its works'), never anything someone wrote or said.
  */
 import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
-import { VISION_FIELDS } from "@grasp-os/shared/admin/interviews";
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
-import {
-  dateOn,
-  listenDays,
-  mayInvite,
-} from "@grasp-os/shared/admin/onboarding-admin";
 import type {
-  ContractState,
   KnowledgeSource,
   LinkState,
   Need,
@@ -24,8 +17,6 @@ import type {
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
-
-import { interviewDay } from "./standing.ts";
 
 const months = [
   "Jan",
@@ -85,7 +76,7 @@ const euroCents = new Intl.NumberFormat("en", {
 
 const wholeNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 
-/** A fee or a value: always in whole euros. */
+/** An amount in whole euros, however small. */
 export const euros = (amount: number): string => wholeEuros.format(amount);
 
 /** An amount in euros: to the cent while it is small, in whole euros from ten on. */
@@ -208,41 +199,6 @@ const wholePercent = new Intl.NumberFormat("en", {
 export const formatPercent = (share: number): string =>
   wholePercent.format(share);
 
-/** A positive allowance can be exceeded even when part of an estimate is missing. */
-export const allowanceUse = (
-  spend: number,
-  allowance: number,
-  partial: boolean
-) => {
-  const over = spend > allowance;
-  const amount = euro(allowance);
-  if (partial) {
-    return {
-      over,
-      value: over ? "Over allowance" : "Incomplete",
-      detail: over
-        ? `Priced usage alone exceeds ${amount}`
-        : `Unpriced usage prevents comparison with ${amount}`,
-    };
-  }
-  if (over) {
-    const excess = spend - allowance;
-    return {
-      over,
-      value: "Over allowance",
-      detail:
-        excess < 0.01
-          ? `Less than one cent above ${amount}`
-          : `${euro(excess)} over ${amount}`,
-    };
-  }
-  return {
-    over,
-    value: formatPercent(spend / allowance),
-    detail: `of ${amount} monthly allowance`,
-  };
-};
-
 /** "a, b and c". */
 export const formatList = (items: string[]): string =>
   new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(
@@ -258,7 +214,7 @@ export const stageWords: Record<Stage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreed",
-  connected: "Connected",
+  connected: "Naming the team leads",
   leads: "Team leads",
   interviews: "Interviews",
   open: "Grasp opens",
@@ -273,13 +229,6 @@ export const workflowWords: Record<WorkflowState, string> = {
   blocked: "Waiting for clarification",
 };
 
-/** Where a contract stands. */
-export const contractWords: Record<ContractState, string> = {
-  draft: "Draft",
-  sent: "Sent, unsigned",
-  signed: "Signed",
-};
-
 /** What each source of what Grasp knows about a company is (`knowledge-words.ts`). */
 export const knowledgeWords: Record<KnowledgeSource, string> = {
   vision: "First conversation and research",
@@ -291,105 +240,6 @@ export const knowledgeWords: Record<KnowledgeSource, string> = {
   everyoneHeard: "Team members interviewed",
   review: "Mapped workflows",
 };
-
-/** How many things the first conversation left open, to ask the sponsor. */
-const missingOf = (view: OrgView): number => {
-  const { vision } = view;
-  return vision === null
-    ? 0
-    : VISION_FIELDS.filter((field) => !vision.fields[field]).length;
-};
-
-const conversationLine = (view: OrgView): string => {
-  const { conversation } = view.state;
-  if (conversation === "none") {
-    return "Not uploaded yet";
-  }
-  if (conversation === "in") {
-    return "Uploaded, pending review";
-  }
-  // What it brought, field by field, stays in the company's own Grasp: with
-  // none of it here, nothing can be said to be missing or not.
-  if (view.vision === null) {
-    return "Reviewed";
-  }
-  const missing = missingOf(view);
-  return missing > 0
-    ? `Reviewed. ${missing} open ${plural(missing, "question", "questions")} for the sponsor`
-    : "Reviewed, complete";
-};
-
-const researchLine = (view: OrgView): string => {
-  const { org, state } = view;
-  if (state.research === "done") {
-    return org.research.some((finding) => (finding.conflict ?? "") !== "")
-      ? "Done. Conflicting details found"
-      : "Done";
-  }
-  return "Not started";
-};
-
-const agreedLine = (view: OrgView): string => {
-  const { agreed } = view.state;
-  if (mayInvite(agreed)) {
-    return "All agreements in place";
-  }
-  return agreed.council === "waiting"
-    ? "Awaiting works council decision"
-    : "Not signed yet";
-};
-
-const connectedLine = (view: OrgView): string => {
-  const { client } = view.state;
-  if (client === "none") {
-    return "Waiting on organization admin";
-  }
-  return client === "directory"
-    ? "Sign-in connected, team leads not assigned"
-    : "Sign-in connected, team leads assigned";
-};
-
-const leadsLine = (view: OrgView): string => {
-  if (!view.told) {
-    return "Links are sent once the team is notified";
-  }
-  const taking = view.teams.filter((team) => !team.off);
-  // Heard, not sent: a team's links can go out without its lead.
-  const leads = taking.filter((team) => team.heard !== null).length;
-  return `${leads} of ${taking.length} interviewed`;
-};
-
-const interviewsLine = (view: OrgView): string => {
-  const talked = view.counts.completed;
-  const days = listenDays(view.org);
-  if (view.closed) {
-    return `Closed. ${talked} of ${view.asked} interviewed`;
-  }
-  return view.told
-    ? `Day ${interviewDay(view) ?? days} of ${days}. ${talked} of ${view.asked} interviewed`
-    : `${days === 14 ? "Two weeks" : `${days} days`}, starting when the team is notified`;
-};
-
-const openLine = (view: OrgView): string => {
-  const { percent, threshold, opened, ready } = view.knowledge;
-  if (opened !== null) {
-    return `Open since ${formatDate(dateOn(view.org, opened))}`;
-  }
-  return ready
-    ? `${percent}% known. Ready to open`
-    : `${percent}% known. Opens at ${threshold}%`;
-};
-
-/** Where each step of an onboarding stands, in one line. */
-export const stageLines = (view: OrgView): Record<Stage, string> => ({
-  conversation: conversationLine(view),
-  research: researchLine(view),
-  agreed: agreedLine(view),
-  connected: connectedLine(view),
-  leads: leadsLine(view),
-  interviews: interviewsLine(view),
-  open: openLine(view),
-});
 
 const agreementLines: Record<
   Extract<Need, { kind: "agreement" }>["what"],
@@ -407,23 +257,11 @@ const waitsOn: Record<Settler, string> = {
   sponsor: "the sponsor",
 };
 
-const endingLine = (until: string, days: number): string => {
-  const on = formatDate(until);
-  if (days === 0) {
-    return `Contract ends today (${on}) with no renewal agreed.`;
-  }
-  if (days === 1) {
-    return `Contract ends tomorrow (${on}) with no renewal agreed.`;
-  }
-  return `Contract ends in ${days} days (${on}) with no renewal agreed.`;
-};
-
 /**
  * What needs someone at Grasp, said in a sentence. A finding the research
  * turned up is said without its words: they are free text, and the
  * overview shows only what the model counts and names.
  */
-// oxlint-disable-next-line complexity -- one line for each kind of need, as the prototype has them.
 export const needLine = (need: Need, view: OrgView): string => {
   switch (need.kind) {
     case "paused": {
@@ -459,9 +297,7 @@ export const needLine = (need: Need, view: OrgView): string => {
     }
     case "few": {
       const count = need.works.length;
-      return count === 1
-        ? "1 workflow had too few interviews before links closed."
-        : `${count} workflows had too few interviews before links closed.`;
+      return `${count} ${plural(count, "workflow", "workflows")} had too few interviews before links closed.`;
     }
     case "go": {
       return `${need.percent}% known, meeting the ${need.threshold}% opening threshold. Ready for Grasp to open access.`;
@@ -469,22 +305,8 @@ export const needLine = (need: Need, view: OrgView): string => {
     case "short": {
       return `Interviews closed at ${need.percent}%, below the ${need.threshold}% threshold. Decide whether to open with gaps marked.`;
     }
-    case "contract": {
-      return need.sent === null
-        ? "Contract is still in draft."
-        : `Contract sent on ${formatDate(need.sent)} is not signed yet.`;
-    }
-    case "ending": {
-      return endingLine(need.until, need.days);
-    }
-    case "signin": {
-      return `${need.integration.name} requires a new sign-in. Ask the organization admin to reconnect it.`;
-    }
     case "jobs": {
       return failingJobsLine(need.jobs);
-    }
-    case "budget": {
-      return `Estimated AI cost in ${formatMonth(need.month)} · ${allowanceUse(need.spend, need.included, false).detail}.`;
     }
     case "overdue": {
       const amount = money(need.amount, need.currency);
@@ -531,11 +353,7 @@ export const needKindLines: Record<Need["kind"], string> = {
   read: "Review interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
-  contract: "Contract not signed",
-  ending: "Contract ending without renewal",
-  signin: "Connectors needing sign-in",
   jobs: "Background jobs failing",
-  budget: "AI usage over contract limit",
   overdue: "Overdue invoices",
 };
 

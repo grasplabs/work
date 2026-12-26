@@ -5,7 +5,6 @@ import type {
   ClientStep,
   Company,
   ContactRole,
-  Contract,
   MemberRole,
   OrgRules,
   ResearchSource,
@@ -66,7 +65,6 @@ export type TrailEntry = { at: number } & (
   | { what: "reminded"; count: number }
   | { what: "threshold"; percent: number }
   | { what: "company"; field: keyof Company }
-  | { what: "contract"; field: keyof Contract }
   | { what: "contact"; role: ContactRole }
   | { what: "invited" | "removed" | "restored" | "resent"; member: string }
   | { what: "role"; member: string; role: MemberRole }

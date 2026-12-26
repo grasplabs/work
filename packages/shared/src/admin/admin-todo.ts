@@ -6,7 +6,7 @@ import { present } from "./present.ts";
 /**
  * What the stage an organization is at asks of Grasp, as a list to tick off: everything that has
  * to be in place before the next stage, done or not, with how far it is. What needs Grasp from
- * outside that stage (the contract, AI use, a sign-in that stopped) is kept apart. Pure.
+ * outside that stage (an overdue invoice) is kept apart. Pure.
  */
 
 export type Todo =
@@ -76,11 +76,7 @@ const NEED_STAGE: Record<Need["kind"], Stage | null> = {
   read: "interviews",
   go: "open",
   short: "open",
-  contract: null,
-  ending: null,
-  signin: null,
   jobs: null,
-  budget: null,
   overdue: null,
 };
 

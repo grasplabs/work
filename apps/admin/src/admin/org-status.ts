@@ -88,40 +88,36 @@ export type Party = "grasp" | "company";
  * Who each kind of need waits on. Grasp: its go or its call on opening
  * short, the first conversation, what that left open and what sources
  * disagree on, interviews to read, work heard from too few, resuming
- * paused interviews, background jobs that fail, and what AI use above the
- * contract means; a contract still being written is Grasp's to send. The
- * company: its agreements, a sent contract to sign, its leads and quiet
- * teams, a sign-in to redo, work its people describe in two ways or that
- * is two workflows, an invoice to pay, and what follows a contract that
- * ends.
+ * paused interviews, and background jobs that fail. The company: its
+ * agreements, its leads and quiet teams, work its people describe in two
+ * ways or that is two workflows, and an invoice to pay.
  */
-const needParties: Record<Need["kind"], Party> = {
-  go: "grasp",
-  short: "grasp",
-  transcript: "grasp",
-  ask: "grasp",
-  conflict: "grasp",
-  read: "grasp",
-  few: "grasp",
-  paused: "grasp",
-  jobs: "grasp",
-  budget: "grasp",
-  contract: "company",
-  agreement: "company",
-  lead: "company",
-  quiet: "company",
-  signin: "company",
-  blocked: "company",
-  split: "company",
-  overdue: "company",
-  ending: "company",
+export const partyOf = (need: Need): Party => {
+  switch (need.kind) {
+    case "go":
+    case "short":
+    case "transcript":
+    case "ask":
+    case "conflict":
+    case "read":
+    case "few":
+    case "paused":
+    case "jobs": {
+      return "grasp";
+    }
+    case "agreement":
+    case "lead":
+    case "quiet":
+    case "blocked":
+    case "split":
+    case "overdue": {
+      return "company";
+    }
+    default: {
+      return need satisfies never;
+    }
+  }
 };
-
-/** Who `need` waits on; a contract not sent yet still waits on Grasp. */
-export const partyOf = (need: Need): Party =>
-  need.kind === "contract" && need.sent === null
-    ? "grasp"
-    : needParties[need.kind];
 
 export const partyWords: Readonly<Record<Party, string>> = {
   grasp: "Waiting on Grasp",
@@ -130,8 +126,8 @@ export const partyWords: Readonly<Record<Party, string>> = {
 
 /**
  * Since when a need has waited, where that is known: the go since the
- * organization was ready, a short close since the interviews closed, a
- * sent contract since it went out. Null where nothing tells it.
+ * organization was ready, a short close since the interviews closed.
+ * Null where nothing tells it.
  */
 export const needSince = (
   need: Need,
@@ -143,9 +139,6 @@ export const needSince = (
   }
   if (need.kind === "short") {
     return interviewsEnd(snapshot);
-  }
-  if (need.kind === "contract" && need.sent !== null) {
-    return need.sent;
   }
   return null;
 };
@@ -179,19 +172,11 @@ export const needAction = (need: Need): string => {
     case "read": {
       return "Read the interviews";
     }
-    case "contract":
-    case "ending":
     case "overdue": {
       return "Open the contract";
     }
-    case "signin": {
-      return "Review connectors";
-    }
     case "jobs": {
       return "Open Setup";
-    }
-    case "budget": {
-      return "Review AI use";
     }
     case "blocked":
     case "split":

@@ -577,8 +577,14 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
   (prepared.confidence === "low" || prepared.confidence === "conflict") &&
   !hasDraft(prepared);
 
-/** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
-const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
+/**
+ * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
+ * digits, derived inside the person's own Workspace object via HMAC-SHA256
+ * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
+ * stores only the keyed digest.
+ */
+export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
+const briefItemId = z.string().regex(briefItemIdPattern);
 
 /**
  * Prepares cards of the person's own brief, each in a model call of its own.

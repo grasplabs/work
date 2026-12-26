@@ -19,7 +19,7 @@ import type {
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { withinTime } from "@grasp-os/shared/deadline";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
   readerProofMaxAgeMs,
@@ -83,6 +83,7 @@ import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hiddenAmong } from "../hidden-connectors.ts";
 import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { brainCallsPerTick } from "../shared-reads.ts";
 import { inDomains, plainPrincipalOf } from "../source-readers.ts";
@@ -519,9 +520,6 @@ const extractable: ReadonlySet<string> = new Set(Object.values(uploadTypes));
 const isExtractable = (type: string): type is UploadMediaType =>
   extractable.has(type);
 
-const bytesOf = (base64: string): Uint8Array =>
-  Uint8Array.from(atob(base64), (character) => character.codePointAt(0) ?? 0);
-
 interface SourceText {
   text: string;
   /** UTF-16 units before adding any headers or the item's title. */
@@ -570,7 +568,7 @@ const textOf = async (
       ({ markdown: body } = await extract({
         name: item.title,
         mediaType: contentType,
-        bytes: bytesOf(content.base64),
+        bytes: fromBase64(content.base64),
       }));
     } catch (error) {
       // A transient loader or sandbox failure says nothing about the
@@ -2831,11 +2829,14 @@ const completeSyncErasures = async (
   const db = drizzle(env.DB);
   spend(budget, 1);
   const disconnects = await db
-    .select({ connectionId: brainSyncDisconnects.connectionId })
+    .select({
+      connectionId: brainSyncDisconnects.connectionId,
+      requestedAt: brainSyncDisconnects.requestedAt,
+    })
     .from(brainSyncDisconnects)
     .where(eq(brainSyncDisconnects.erasing, true))
     .orderBy(asc(brainSyncDisconnects.requestedAt));
-  for (const { connectionId } of disconnects) {
+  for (const { connectionId, requestedAt } of disconnects) {
     // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
     const write = await takeErasure(db, budget, connectionId, leaseId);
     if (write === undefined) {
@@ -2856,7 +2857,7 @@ const completeSyncErasures = async (
         throw error;
       }
       owed.failed += isBrainRestoring(error) ? 0 : 1;
-      log.warn("brain.sync.erasure_owed", {
+      logErasureOwed("brain.sync.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });
