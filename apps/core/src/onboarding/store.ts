@@ -4673,8 +4673,9 @@ export class Onboarding extends CoreObject {
    * what Grasp knows of the company; 0 while it has no work yet.
    */
   worksKnown(): number {
-    const taking = this.#roster()?.teams.filter(({ off }) => !off) ?? [];
-    const all = taking.flatMap(({ id }) => this.#worksStanding(id));
+    const roster = this.#roster();
+    const taking = roster?.teams.filter(({ off }) => !off) ?? [];
+    const all = taking.flatMap(({ id }) => this.#worksStanding(id, roster));
     const known = all.filter(
       ({ known: { state } }) => state === "complete" || state === "variants"
     );
