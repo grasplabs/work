@@ -637,7 +637,8 @@ describe("lab participation", () => {
     });
     expect(document.body.textContent).toContain("Earlier results");
     await press("I agree and want to continue");
-    expect(document.body.textContent).toContain(
+    // An alert, as it comes with its words: a polite region would not be read out.
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       "We couldn’t save your agreement"
     );
     expect(document.body.textContent).not.toContain("Forgot something? Add it");

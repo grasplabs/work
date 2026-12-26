@@ -425,13 +425,14 @@ const Asking = ({
             <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
           </OrbPress>
         </div>
-        {talking || summing || loop.line === "" || shown === null ? null : (
-          <div
-            aria-live="polite"
-            key={loop.saying}
-            {...stylex.props(styles.question)}
-          >
-            {shown}
+        {talking || summing ? null : (
+          // There from the start, so a screen reader hears each line come into it.
+          <div aria-live="polite" {...stylex.props(styles.question)}>
+            {loop.line === "" || shown === null ? null : (
+              <div key={loop.saying} {...stylex.props(styles.question)}>
+                {shown}
+              </div>
+            )}
           </div>
         )}
         {talking && !summing && loop.line !== "" ? (
