@@ -27,14 +27,12 @@ import {
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,

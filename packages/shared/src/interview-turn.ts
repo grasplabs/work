@@ -1,55 +1,26 @@
 import { z } from "zod";
 
-import {
-  factTags,
-  interviewLimits,
-  interviewPhases,
-  voiceTags,
-} from "./interview-links.ts";
+import { factTags, interviewLimits } from "./interview-links.ts";
+import type { interviewPhases, voiceTags } from "./interview-links.ts";
 
-// What Stephen writes down in an interview, and the checks it goes through
+// What Stephen writes down in an interview, and the check it goes through
 // (`checkedTurn`): a fact whose words weren't said is left out, and why.
-// Core's notes step uses it after each answer of a live conversation
-// (core's onboarding/voice.ts). Ported from the prototype
-// (grasplabs/prototype, packages/grasp: src/lib/interview-turn.ts).
-
-/**
- * What just happened: the interview starts; they answered; they came back
- * after leaving; they shared a file; they stayed quiet after stopping
- * mid-sentence; they answered to lines read back to them; or they came
- * back after agreeing to it all, to add something.
- */
-export const interviewEvents = [
-  "start",
-  "answer",
-  "resume",
-  "file",
-  "nudge",
-  "readback",
-  "add",
-] as const;
-export type InterviewEvent = (typeof interviewEvents)[number];
+// The interview's page checks with it what the agent noted (the web app's
+// interview/notes.ts). How Stephen speaks is the ElevenLabs agent's own
+// prompt.
 
 /** What Stephen waits for after his line. */
-export const interviewWants = ["answer", "file", "readback", "end"] as const;
-export type InterviewWants = (typeof interviewWants)[number];
+export type InterviewWants = "answer" | "file" | "readback" | "end";
 
 export type InterviewPhase = (typeof interviewPhases)[number];
 export type FactTag = (typeof factTags)[number];
 export type VoiceTag = (typeof voiceTags)[number];
 
-/** The longest answer the models read; a longer one keeps its start and end (`answerOf`). */
+/** The longest answer someone may type. */
 export const turnAnswerMax = 4000;
-/** The longest line Stephen says: what his voice takes in one go. */
-export const sayMax = 560;
 
-/** What Stephen does next. */
+/** What he wrote down from what was just said. */
 export interface StephenTurn {
-  /** What he says. Empty when he says nothing: they stopped mid-sentence, or simply agreed. */
-  say: string;
-  tone: VoiceTag | null;
-  phase: InterviewPhase;
-  /** What he wrote down from what was just said. */
   facts: {
     tag: FactTag;
     text: string;
@@ -60,125 +31,17 @@ export interface StephenTurn {
   }[];
   /** Facts from before that what was just said puts right: a new text, or none to take it out. */
   changes: { id: string; text: string | null; record: string | null }[];
-  wants: InterviewWants;
-  /** They stopped mid-sentence: he waits for the rest. */
-  more: boolean;
-  /** They agreed to the lines read back. */
-  approved: boolean;
 }
 
-const isVoiceTag = (value: unknown): value is VoiceTag =>
-  voiceTags.some((tag) => tag === value);
-
-const phaseOf = (value: unknown): InterviewPhase | undefined =>
-  interviewPhases.find((phase) => phase === value);
-
-const wantsOf = (value: unknown): InterviewWants | undefined =>
-  interviewWants.find((wants) => wants === value);
-
 /** The most characters of the name of an area of their work, as Stephen notes it with a fact. */
-export const areaMax = 80;
+const areaMax = 80;
 /** The most characters of a kind of fact told back as it was sent: one it doesn't have is anything. */
 const tagMax = 40;
 
-const textOf = (value: unknown, most: number): string =>
-  typeof value === "string" ? value.trim().slice(0, most) : "";
+const textOf = (value: string, most: number): string =>
+  value.trim().slice(0, most);
 
-/** What stands where the middle of an answer was left out. */
-export const leftOut = " […] ";
-
-/**
- * An answer no longer than `most`. A longer one keeps its start and its
- * end, with a mark where the middle was left out: what someone puts right
- * comes last, and must never be the part that is lost.
- */
-export const answerOf = (said: string, most = turnAnswerMax): string => {
-  const trimmed = said.trim();
-  if (trimmed.length <= most) {
-    return trimmed;
-  }
-  const tail = Math.floor(most / 3);
-  const head = trimmed.slice(0, most - tail - leftOut.length).trimEnd();
-  return `${head}${leftOut}${trimmed.slice(-tail).trimStart()}`;
-};
-
-/**
- * Phrases Stephen never says, whatever the model wrote: praise of an
- * answer, filler, and claims to know how someone feels. A sentence with
- * one of them is left out of his line.
- */
-const banned = [
-  /\bgreat (?:question|answer|point)\b/iu,
-  /\b(?:good|excellent|awesome|amazing|perfect|fantastic|wonderful) (?:question|answer|point)\b/iu,
-  /\babsolutely\b/iu,
-  /\btotally\b/iu,
-  /\b(?:super|so|really|very) interesting\b/iu,
-  /\bi (?:completely|totally|fully) understand\b/iu,
-  /\bno worries\b/iu,
-  /\bi know (?:exactly )?how you feel\b/iu,
-  /\bas an ai (?:language )?model\b/iu,
-  /\b(?:goede|mooie|uitstekende) (?:vraag|antwoord)\b/iu,
-  /\bhelemaal goed\b/iu,
-  /\bsuper interessant\b/iu,
-  /\bik begrijp (?:het )?(?:helemaal|volledig)\b/iu,
-  /\b(?:gute|tolle|super) (?:frage|antwort)\b/iu,
-  /\b(?:excellente|bonne|très bonne) (?:question|réponse)\b/iu,
-  /\b(?:buena|excelente|gran) (?:pregunta|respuesta)\b/iu,
-];
-
-const sentenceEnd = /(?<=[.?!…])\s+/u;
 const spaces = /\s+/gu;
-
-const sentencesOf = (line: string): string[] =>
-  line.trim().split(sentenceEnd).filter(Boolean);
-
-/** The words a question starts with, in the languages he speaks. */
-const asks = [
-  "what|where|who|whom|whose|how|why|when|which",
-  "wat|waar|waarom|waarmee|waarin|waarvoor|waarop|waardoor|waarna|waarvan|waarheen|wie|hoe|hoeveel|wanneer|welke?",
-  "was|wo|wohin|woher|womit|wofür|wozu|wer|wem|wen|warum|wann|wieviele?|welche[rsmn]?",
-  "que|quoi|où|qui|comment|pourquoi|quand|combien|quel(?:le)?s?",
-  "qué|dónde|quién(?:es)?|cómo|cuándo|cuál(?:es)?|por qué|cuánt[oa]s?",
-].join("|");
-
-/**
- * Two questions joined into one sentence, as in "Who sends it back, and
- * why?": a question word, then a comma, "and", and a question word once
- * more, perhaps after a few words that lead in. Someone answers the
- * second, and the first is lost.
- */
-const joined = new RegExp(
-  String.raw`^(?<asked>(?:[^?,:]*[,:] )?¿?(?:${asks})(?=[\s,?'’])[^?]*?), (?:and|en|und|et|y) ¿?(?:${asks})(?=[\s,?'’])[^?]*?(?<mark>\s?\?)$`,
-  "iu"
-);
-
-/**
- * A line of Stephen's as he may say it: without a sentence that praises
- * or fills, with only its first question (one question a turn), and no
- * longer than his voice takes in one go.
- */
-export const asStephenSays = (line: string): string => {
-  const kept: string[] = [];
-  for (const sentence of sentencesOf(line.replaceAll(spaces, " "))) {
-    if (banned.some((phrase) => phrase.test(sentence))) {
-      continue;
-    }
-    const question = sentence.endsWith("?");
-    kept.push(
-      question ? sentence.replace(joined, "$<asked>$<mark>") : sentence
-    );
-    // What comes after his question isn't said: he asks, and then he stops.
-    if (question) {
-      break;
-    }
-  }
-  let said = kept.join(" ");
-  while (said.length > sayMax && kept.length > 1) {
-    kept.shift();
-    said = kept.join(" ");
-  }
-  return said.slice(0, sayMax);
-};
 
 /**
  * What the model that writes down what was said answers: the facts, and
@@ -337,8 +200,6 @@ const restartedIn = (answer: string, quote: string): boolean => {
   return said.some((word, from) => word === wanted[0] && matches(0, from, 0));
 };
 
-const looseObject = z.record(z.string(), z.unknown());
-
 /** Where a quote stands in what was said, whatever its capitals; none when the words aren't there. */
 export const spanOf = (
   said: string,
@@ -352,12 +213,6 @@ export const spanOf = (
   return at === -1 ? null : [at, at + wanted.length];
 };
 
-const asRecord = (value: unknown): Record<string, unknown> =>
-  looseObject.safeParse(value).data ?? {};
-
-const listOf = (value: unknown): unknown[] =>
-  Array.isArray(value) ? value : [];
-
 /** One answer of the person's, as a turn is checked against it. */
 export interface SaidAnswer {
   text: string;
@@ -366,17 +221,17 @@ export interface SaidAnswer {
 }
 
 /** How many of the person's last answers a fact's words may come from. */
-export const quoteAnswers = 3;
+const quoteAnswers = 3;
 
 /**
- * Why a fact the model wrote was left out of a turn, one reason each: a
+ * Why a fact the model wrote was left out, one reason each: a
  * kind he doesn't have, no words to read back, no quote of theirs, or a
  * quote that isn't in their last answers as they said them.
  */
 export type LeftOutWhy = "unknownTag" | "noText" | "noQuote" | "notSaid";
 
 /**
- * A fact left out of a turn, as the agent that wrote it is told back
+ * A fact left out, as the agent that wrote it is told back
  * (the web app's interview/notes.ts `toldBack`): its kind and its text as
  * it sent them, and why, so it never sends the same again. Told to that
  * agent only, never kept.
@@ -388,7 +243,7 @@ export interface LeftOutFact {
 }
 
 /** What a turn is checked against. */
-export interface TurnSaid {
+interface TurnSaid {
   /**
    * The person's answers, oldest first; the last is what they just said.
    * A fact's words may come from any of the last three (`quoteAnswers`):
@@ -398,27 +253,21 @@ export interface TurnSaid {
   answers: readonly SaidAnswer[];
   /** The ids of the facts so far. */
   known: readonly string[];
-  /** The part the interview was in, which it stays in when the model names none. */
-  phase: InterviewPhase;
 }
 
 /**
- * What the models gave back, checked against what was said, with the
- * facts that were left out and why. His line as he may say it, a tone he has,
- * and only facts whose words are really in what they said: nothing is
- * written down that the person didn't say. A typed answer holds the words
- * as they stand, but for capitals, quote marks and spaces; a spoken one is
- * as speech recognition heard it, so its spaces, hyphens, punctuation and
- * sounds for a pause do not count (`heardIn`), nor where they broke off and
- * started again (`restartedIn`). The one fact that needs no words is the
- * example they shared without saying anything.
+ * What the agent noted, checked against what was said, with the facts
+ * that were left out and why. Only facts whose words are really in what
+ * they said: nothing is written down that the person didn't say. A typed
+ * answer holds the words as they stand, but for capitals, quote marks and
+ * spaces; a spoken one is as speech recognition heard it, so its spaces,
+ * hyphens, punctuation and sounds for a pause do not count (`heardIn`),
+ * nor where they broke off and started again (`restartedIn`).
  */
 export const checkedTurn = (
-  value: unknown,
-  { answers, known, phase }: TurnSaid
+  noted: z.output<typeof notesSchema>,
+  { answers, known }: TurnSaid
 ): { turn: StephenTurn; left: LeftOutFact[] } => {
-  const body = asRecord(value);
-  const more = body.more === true;
   const answer = answers.at(-1)?.text ?? "";
   const recent = answers.slice(-quoteAnswers);
   const said = (quote: string): boolean =>
@@ -429,13 +278,11 @@ export const checkedTurn = (
     );
   const left: LeftOutFact[] = [];
   const facts: StephenTurn["facts"] = [];
-  for (const each of more ? [] : listOf(body.facts)) {
-    const fact = asRecord(each);
+  for (const fact of noted.facts) {
     const tag = factTags.find((known_) => known_ === fact.tag);
     const text = textOf(fact.text, interviewLimits.fact);
     const quote = textOf(fact.quote, interviewLimits.fact);
-    const area = textOf(fact.area, areaMax);
-    const shared = tag === "case" && answer.trim() === "";
+    const area = textOf(fact.area ?? "", areaMax);
     const leave = (why: LeftOutWhy): void => {
       left.push({ why, tag: textOf(fact.tag, tagMax), text });
     };
@@ -443,7 +290,7 @@ export const checkedTurn = (
       leave("unknownTag");
     } else if (text === "") {
       leave("noText");
-    } else if (said(quote) || shared) {
+    } else if (said(quote)) {
       facts.push({
         tag,
         text,
@@ -456,34 +303,16 @@ export const checkedTurn = (
       leave(quote === "" ? "noQuote" : "notSaid");
     }
   }
-  return {
-    turn: {
-      say: more ? "" : asStephenSays(textOf(body.say, 2000)),
-      tone: isVoiceTag(body.tone) ? body.tone : null,
-      phase: phaseOf(body.phase) ?? phase,
-      facts,
-      changes: listOf(body.changes).flatMap((each) => {
-        const change = asRecord(each);
-        const id = textOf(change.id, 20);
-        if (!known.includes(id)) {
-          return [];
-        }
-        const text = textOf(change.text, interviewLimits.fact);
-        return [
-          {
-            id,
-            text: text === "" ? null : text,
-            record:
-              text === ""
-                ? null
-                : textOf(change.record, interviewLimits.fact) || text,
-          },
-        ];
-      }),
-      wants: wantsOf(body.wants) ?? "answer",
-      more,
-      approved: body.approved === true,
-    },
-    left,
-  };
+  const changes = noted.changes.flatMap((change) => {
+    const id = textOf(change.id, 20);
+    if (!known.includes(id)) {
+      return [];
+    }
+    const text = textOf(change.text, interviewLimits.fact);
+    const record = textOf(change.record, interviewLimits.fact) || text;
+    return [
+      text === "" ? { id, text: null, record: null } : { id, text, record },
+    ];
+  });
+  return { turn: { facts, changes }, left };
 };

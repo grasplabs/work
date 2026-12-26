@@ -634,14 +634,15 @@ const useActionRows = (onPick: OnPick): ((app: ListedApp) => Row[]) => {
   const actions = useActions();
   const intentsOf = useIntentWords();
   return (app) => {
+    const { name } = app;
     const connect: Row = {
       value: `connect:${app.key}`,
-      label: t`Connect ${app.name}`,
+      label: t`Connect ${name}`,
       description: t`Then its actions are ready to add here.`,
       icon: CableIcon,
       opens: "away",
       words: [],
-      group: app.name,
+      group: name,
       go: () => {
         window.open(
           `/connectors/${encodeURIComponent(app.key)}`,
@@ -673,7 +674,7 @@ const useActionRows = (onPick: OnPick): ((app: ListedApp) => Row[]) => {
             said,
             ...intentsOf(`${humanized(action.action)} ${said}`),
           ],
-          group: app.name,
+          group: name,
           add: async () => {
             if (actions === undefined) {
               return;

@@ -1,6 +1,6 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
@@ -53,12 +53,6 @@ const AiProvidersPending = () => {
 };
 
 export const Route = createFileRoute("/_shell/settings/ai-providers")({
-  beforeLoad: ({ context: { identity } }) => {
-    if (!isAdmin(identity.role)) {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/settings/profile", replace: true });
-    }
-  },
   pendingComponent: AiProvidersPending,
   errorComponent: SettingsError,
   component: AiProvidersPage,

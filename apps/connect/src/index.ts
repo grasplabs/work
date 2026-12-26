@@ -96,7 +96,7 @@ import type {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import type { HrConnection, HrRead } from "@grasp-os/shared/hr";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorFields, log, withoutQueryValues } from "@grasp-os/shared/log";
 import type {
   NpmAdvisories,
   NpmMalwareReports,
@@ -107,19 +107,20 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
-import type { ClockRegistration } from "@grasp-os/workerflow/clock";
+import type {
+  ClockRegistration,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+import { checkAiProviderKey } from "./ai-key-check.ts";
 import {
   aiProviderRoutes,
-  checkAiProviderKey,
   listAiProviderKeys,
-  modelFetch,
-  modelSocket,
   removeAiProviderKey,
   saveAiProviderKey,
   updateAiProviderKey,
-} from "./ai-providers.ts";
+} from "./ai-provider-keys.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
 import {
@@ -203,6 +204,7 @@ import {
   keepToolList,
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
+import { modelFetch, modelSocket } from "./model-transport.ts";
 import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
 import {
   abandonFlow,
@@ -409,7 +411,7 @@ export default class Connect
   /**
    * Connect's health, and the one model request that can't go over RPC: a
    * realtime WebSocket core's gateway decided, to the provider's own URL
-   * with its grant (`modelSocket`, src/ai-providers.ts).
+   * with its grant (`modelSocket`, src/model-transport.ts).
    */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.has(aiGrantHeader)) {
@@ -436,6 +438,13 @@ export default class Connect
     using registration = await clock(this.env).ensureRegistered();
     const { armed, tasks } = registration;
     return { armed, tasks };
+  }
+
+  /** The tasks connect's clock runs, as they stand, for core's report of the ones that fail. */
+  async clockTasks(): Promise<ClockTaskState[]> {
+    // As data, as `ensureClock` hands on its answer.
+    using tasks = await clock(this.env).tasks();
+    return tasks.map((task) => ({ ...task }));
   }
 
   /**
@@ -807,9 +816,10 @@ export default class Connect
     return await webhookPost(this.env, post);
   }
 
-  // AI providers (src/ai-providers.ts): organization and personal keys,
-  // sealed here and never answered back, and every model request core's
-  // gateway decided, sent on with the credential its grant names.
+  // AI providers: organization and personal keys, sealed here and never
+  // answered back (src/ai-provider-keys.ts), and every model request
+  // core's gateway decided, sent on with the credential its grant names
+  // (src/model-transport.ts).
 
   async checkAiProviderKey(
     scope: unknown,
@@ -1394,9 +1404,10 @@ export default class Connect
         mailbox: progress.mailbox,
         ...versionAudited(progress),
       });
+      // The runtime logs what leaves connect uncaught: never the call's input.
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
-        : error;
+        : withoutQueryValues(error);
     }
     // Nothing is returned, or stored for a repeat, that the audit log
     // doesn't have: a side effect's answer is stored with its events. If

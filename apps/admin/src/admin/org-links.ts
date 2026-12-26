@@ -76,16 +76,30 @@ export const clearOrgLinks = async (
   await db.delete(orgLinks).where(eq(orgLinks.clientId, clientId));
 };
 
-/** Every organization's `link`, by id, where it has one. */
+/** Organization `clientId`'s links, null for each it doesn't have. */
 export const orgLinksOf = async (
   db: AdminDatabase,
-  link: OrgLink
-): Promise<Map<string, string>> => {
-  const column = orgLinks[link];
-  const rows = await db
-    .select({ id: orgLinks.clientId, value: column })
+  clientId: string
+): Promise<Record<OrgLink, string | null>> => {
+  const row = await db
+    .select({
+      stripeCustomerId: orgLinks.stripeCustomerId,
+      attioCompanyId: orgLinks.attioCompanyId,
+    })
     .from(orgLinks)
-    .where(isNotNull(column));
+    .where(eq(orgLinks.clientId, clientId))
+    .get();
+  return row ?? { stripeCustomerId: null, attioCompanyId: null };
+};
+
+/** The Stripe customer each linked organization is linked to, by the organization's id. */
+export const stripeLinks = async (
+  db: AdminDatabase
+): Promise<Map<string, string>> => {
+  const rows = await db
+    .select({ id: orgLinks.clientId, value: orgLinks.stripeCustomerId })
+    .from(orgLinks)
+    .where(isNotNull(orgLinks.stripeCustomerId));
   return new Map(
     rows.flatMap(({ id, value }) => (value === null ? [] : [[id, value]]))
   );

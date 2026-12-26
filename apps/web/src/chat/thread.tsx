@@ -147,8 +147,8 @@ import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
-import { turnsOf, workedFor } from "./turns.ts";
-import type { Turn } from "./turns.ts";
+import { stepsOf, turnsOf, workedFor } from "./turns.ts";
+import type { Stepped, Turn } from "./turns.ts";
 import {
   citedAnswer,
   siteOf,
@@ -565,25 +565,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       : t`Changing the app's definition`;
   };
 };
-
-/** What a reply took steps with: its tool calls and its code, as stored or being written. */
-type Stepped = Pick<ChatPartial, "code" | "tools">;
-
-/** One step of an answer, in the order the response made it. */
-type StepOf =
-  | { kind: "tool"; call: ChatToolCall }
-  | { kind: "code"; code: ChatCode };
-
-/** A response's steps in the order it made them: the calls of its tools before each code step, then those after its last. */
-const stepsOf = (reply: Stepped): StepOf[] =>
-  [...reply.code, undefined].flatMap((code, before) => [
-    ...reply.tools
-      .filter(({ codeBefore }) =>
-        code === undefined ? codeBefore >= before : codeBefore === before
-      )
-      .map((call): StepOf => ({ kind: "tool", call })),
-    ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
-  ]);
 
 /** `call` as it went out: of a web search, not what Grasp kept back of it. */
 const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
@@ -3051,7 +3032,7 @@ const ThreadRow = ({
 );
 
 /** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
-const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+const useThreadFacts = (messages: readonly ChatMessage[], running: boolean) => {
   const answerThinking = useAnswerThinking(messages, running);
   const turns = turnsOf(messages);
   return {
@@ -3227,7 +3208,7 @@ export const ChatThread = ({
   /** What the Soul does now. */
   const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
-  const said = useSaid(messages, running);
+  const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
   const { worked, recovered, built } = said;
   const { shown, doing, step } = progressOf(said.turns, partial, running);

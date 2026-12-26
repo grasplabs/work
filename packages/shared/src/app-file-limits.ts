@@ -172,8 +172,13 @@ const unpadded = (name: string): string =>
  * page (`activeExtensions`) ends in `.txt` as well.
  */
 export const madeFileNameOf = (name: string): string => {
+  // The page's own text, of any length: cut before it is cleaned, as
+  // `unpadded` takes ever longer over a long one.
   const cleaned = unpadded(
-    name.toWellFormed().replaceAll(allNotInFileName, "")
+    name
+      .slice(0, 5 * fileLimits.nameLength)
+      .toWellFormed()
+      .replaceAll(allNotInFileName, "")
   );
   // Cut to length first, and unpadded again: what is left is the
   // extension saved.
@@ -205,6 +210,17 @@ export type FileType = keyof typeof fileTypes;
 /** Whether `type` is one a file may be. */
 export const isFileType = (type: unknown): type is FileType =>
   typeof type === "string" && Object.hasOwn(fileTypes, type);
+
+/** The type a file called `name` is by its extension, if it is one a file may be. */
+export const fileTypeNamed = (name: string): FileType | undefined => {
+  const dot = name.lastIndexOf(".");
+  const extension = dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
+  return Object.keys(fileTypes)
+    .filter(isFileType)
+    .find((type) =>
+      fileTypes[type].extensions.some((known) => known === extension)
+    );
+};
 
 /** Whether a file of `type` and `size` bytes may be previewed in a frame. */
 export const isPreviewable = (type: FileType, size: number): boolean =>

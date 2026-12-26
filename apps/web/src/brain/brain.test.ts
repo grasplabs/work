@@ -121,10 +121,7 @@ describe(buildBrain, () => {
     ]);
   });
 
-  it("keeps statements out of the notes: each is a highlight in the source it was said in", () => {
-    expect(
-      brain.notes.some((candidate) => candidate.kind === "statement")
-    ).toBeFalsy();
+  it("names in a source the statements said in it", () => {
     expect(note("src-mortgage").statementIds).toStrictEqual(
       expect.arrayContaining(["st-lenders", "st-complete"])
     );
