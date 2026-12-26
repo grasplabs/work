@@ -80,14 +80,10 @@ export {
   descriptionMaxLength,
   connectorManifestSchema,
   connectorNameSchema,
-  eventPollResultSchema,
   generatedContracts,
   hostSchema,
   isPaid,
   isSuite,
-  mcpManifestSchema,
-  mcpServerAddress,
-  mcpServerKey,
   provenanceSchema,
   recordlessConnectors,
   redirectHostMatches,
@@ -96,20 +92,27 @@ export {
   shadowingConnectors,
   sharedMcpServers,
   storedConnectorManifestSchema,
+} from "./manifest.ts";
+export {
+  eventPollResultSchema,
   isWhole,
   syncPollResultSchemaOf,
-} from "./manifest.ts";
+} from "./poll-result.ts";
+export {
+  mcpManifestSchema,
+  mcpServerAddress,
+  mcpServerKey,
+} from "./mcp-manifest.ts";
 export type {
   ActionManifest,
   ConnectorManifest,
   ContractAction,
   EventManifest,
-  EventPollResult,
-  McpManifest,
   RecoveryMode,
   Route,
-  SyncPollResult,
 } from "./manifest.ts";
+export type { EventPollResult, SyncPollResult } from "./poll-result.ts";
+export type { McpManifest } from "./mcp-manifest.ts";
 export { readContractSchema } from "./contract-schema.ts";
 export type { ReadSchema } from "./contract-schema.ts";
 export type { DeclaredShapes, DeclaredSpec } from "./declared.ts";

@@ -11,10 +11,10 @@ import type {
   ConnectorCatalogInput,
   ConnectorManifest,
   EventManifest,
-  McpManifestInput,
   RecoveryMode,
   Route,
 } from "./manifest.ts";
+import type { McpManifestInput } from "./mcp-manifest.ts";
 import {
   accountAddressesMethod,
   clientManifestMaxBytes,
