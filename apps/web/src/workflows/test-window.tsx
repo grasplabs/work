@@ -34,7 +34,8 @@ import { formatList } from "../format.ts";
 import type { Test } from "./use-test.ts";
 
 // What a test's window is made of, beside its button or as a sheet on a
-// phone: its title and Close, what scrolls, and what stands by its buttons.
+// phone: its title and Close, what scrolls, and what stands by its buttons;
+// and how much room it has.
 
 /** How far what is cut off at the window's foot fades out. */
 const FADE = space["8"];

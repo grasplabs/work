@@ -24,8 +24,9 @@ import { usedParts } from "./test-samples.ts";
 import { filledIn } from "./test-values.ts";
 import { stepRecordAt } from "./workflow-edit.ts";
 
-// What a test came to, once it is over: what it returned or where it stopped,
-// and what was simulated on the way.
+// How a test stands, as its window's title says it, and what it came to once
+// it is over: what it returned or where it stopped, and what was simulated on
+// the way.
 
 const styles = stylex.create({
   note: {

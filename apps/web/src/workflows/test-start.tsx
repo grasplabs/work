@@ -26,7 +26,8 @@ import { numberText } from "./typed-number.ts";
 import type { Test } from "./use-test.ts";
 
 // What is filled in before a test: what it starts on, the value that decides
-// the way it goes, and what each step that reaches outside answers.
+// the way it goes, and what each step that reaches outside answers. And what
+// the button that tries another way after it says, in the same words.
 
 const styles = stylex.create({
   // The lines that open, as one list.

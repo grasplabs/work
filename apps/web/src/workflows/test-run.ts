@@ -26,7 +26,7 @@ export interface PastInput {
   at?: string | undefined;
 }
 
-/** What a test starts on: the example typed here, a sample email to one of its email triggers, or what recent runs started with, all of them or one. */
+/** What a test starts on: the example typed in its window, a sample email to one of its email triggers, or what recent runs started with, all of them or one. */
 export type On =
   | { kind: "example" }
   | { kind: "email"; start: EmailStart }
