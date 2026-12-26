@@ -1,26 +1,21 @@
 /**
  * What each entry of an organization's log says, in English, ported from
  * the prototype (grasplabs/prototype `components/admin/org-log.tsx`, its
- * `happened` and `done`). The entries are the model's (`logItemsOf`); this
+ * `happened`). The entries are the model's (`logItemsOf`); this
  * only says them. Names come along (people's, teams'), never anything
  * someone wrote or said.
  */
 import type {
   LogActor,
-  LogItem,
+  LogItemEvent,
   LogTopic,
 } from "@grasp-os/shared/admin/admin-log";
-import type { AccountEvent } from "@grasp-os/shared/admin/admin-view";
-import type { LogEvent } from "@grasp-os/shared/admin/onboarding-admin-record";
-import type { TrailEntry } from "@grasp-os/shared/admin/trail";
 
 import { agreementWords, counted } from "./words.ts";
 
 /** What an entry is about, as the log's filter names it. */
 export const topicWords: Record<LogTopic, string> = {
   interviews: "Interviews and links",
-  work: "Workflows and drawings",
-  people: "People and teams",
   agreements: "Agreements",
   platform: "The platform",
   setup: "Setting up",
@@ -34,31 +29,17 @@ export const actorWords: Record<LogActor, string> = {
   itself: "Grasp automation",
 };
 
-/** What happened around the company's interviews, said plainly: its agreements and platform. */
-const happenedAround = (event: AccountEvent): string => {
+/** What a log entry says. */
+export const logLine = (event: LogItemEvent): string => {
   switch (event.kind) {
+    case "added": {
+      return "Added this organization.";
+    }
     case "agreement": {
       return `In place: ${agreementWords[event.paper]}.`;
     }
-    case "invited": {
-      return event.count === 1
-        ? "1 person was invited into the platform."
-        : `${event.count} people were invited into the platform.`;
-    }
     case "joined": {
       return `${counted(event.count, "person", "people")} made their account.`;
-    }
-    default: {
-      return "";
-    }
-  }
-};
-
-/** What happened in the company's onboarding, said plainly. */
-const happenedIn = (event: LogEvent): string => {
-  switch (event.kind) {
-    case "conversation": {
-      return "The first conversation with the sponsor.";
     }
     case "told": {
       return `The organization notified its team. ${counted(event.leads, "team lead", "team leads")} got a link.`;
@@ -67,8 +48,7 @@ const happenedIn = (event: LogEvent): string => {
       return `${event.lead} completed the team lead interview. ${event.team.name} received ${counted(event.links, "invitation", "invitations")}.`;
     }
     case "reminded": {
-      const people = `${counted(event.count, "person", "people")} got the one reminder`;
-      return event.byHand ? `${people}, sent by hand.` : `${people}.`;
+      return `${counted(event.count, "person", "people")} got the one reminder.`;
     }
     case "talked": {
       return [
@@ -87,39 +67,7 @@ const happenedIn = (event: LogEvent): string => {
       return `The link closed. ${event.talked} of ${event.people} talked.`;
     }
     default: {
-      return "";
+      return event satisfies never;
     }
   }
-};
-
-/** The kinds of what happened around the interviews rather than in them. */
-const aroundKinds: ReadonlySet<string> = new Set<AccountEvent["kind"]>([
-  "agreement",
-  "invited",
-  "joined",
-]);
-
-const isAround = (event: LogEvent | AccountEvent): event is AccountEvent =>
-  aroundKinds.has(event.kind);
-
-/** What happened at the company, said plainly. */
-const happened = (event: LogEvent | AccountEvent): string =>
-  isAround(event) ? happenedAround(event) : happenedIn(event);
-
-/**
- * What a person at Grasp did by hand: here only what the admin records
- * that the prototype's trail has, adding the organization. Anything else
- * says nothing, and the log leaves it out.
- */
-const done = (entry: TrailEntry): string =>
-  entry.what === "made" ? "Added this organization." : "";
-
-/** What a log entry says; empty for one the log leaves out. */
-export const logLine = (item: LogItem): string => {
-  const { source } = item;
-  if (source.from === "company") {
-    return happened(source.event);
-  }
-  // The admin reads nothing the prototype's Worker noted: core's snapshot has no such events.
-  return source.from === "hand" ? done(source.entry) : "";
 };

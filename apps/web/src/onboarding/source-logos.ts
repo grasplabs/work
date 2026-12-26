@@ -6,9 +6,7 @@ import type { DocumentSource } from "./setup.ts";
 // (notion-icon) from the gilbarbara/logos set (CC0), as Stephen's settings
 // take Teams and Slack; microsoft-sharepoint, which that set lacks, from
 // theSVG (MIT). The trademarks stay with their owners; they are shown only
-// to name the place. Dropbox and Box from the same set. The HR platforms':
-// Personio, HiBob, Loket (its loket.nl badge) and Workday from theSVG (MIT); Nmbrs's mark from its own logo and
-// AFAS’s word traced from the logo artwork Ruben sent.
+// to name the place. Dropbox and Box from the same set.
 
 const logos: Readonly<Record<string, string>> = {
   sharepoint: "/logos/microsoft-sharepoint.svg",

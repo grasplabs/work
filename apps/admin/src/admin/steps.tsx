@@ -15,25 +15,19 @@
  * interviews are the Interviews'; each goes there. What the admin can't do
  * yet (starting the research) says so where its buttons would be. Nor is
  * the company's own link here: a link is a credential, and core never
- * sends one. And nothing anyone said is shown: not the first
- * conversation, not what the research found, only what the model counts.
+ * sends one. And nothing anyone said is shown, only what the
+ * model counts.
  */
-import {
-  dateOn,
-  mayInvite,
-  RESEARCH_SOURCES,
-} from "@grasp-os/shared/admin/onboarding-admin";
+import { dateOn, mayInvite } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgKnowledge,
   OrgView,
-  ResearchSource,
   Stage,
   StageStatus,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
-import { ChartBarList } from "@grasp-os/ui/components/chart";
 import {
   Item,
   ItemActions,
@@ -82,12 +76,7 @@ import { Kickoff } from "./kickoff.tsx";
 import { NeedsHere, stepNeeds } from "./onboarding-needs.tsx";
 import { OpportunityDeck } from "./opportunity-deck.tsx";
 import { sectionTo } from "./sections.ts";
-import {
-  counted,
-  formatDate,
-  knowledgeSourceWords,
-  stageWords,
-} from "./words.ts";
+import { counted, formatDate, stageWords } from "./words.ts";
 
 const styles = stylex.create({
   // The steps' tabs, then the open step's parts, a step further apart than the lines within each.
@@ -317,130 +306,89 @@ const Conversation = ({
 
 // ---- The research -------------------------------------------------------
 
-const sourceIcons: Record<ResearchSource, IconData> = {
-  register: BuildingIcon,
-  website: GlobeIcon,
-  news: FileDocIcon,
-  jobs: UsersIcon,
-  regulator: ScaleIcon,
-  reviews: MessageSquareIcon,
-};
-
-/** Each public place the research looks, and what it gives. */
-const sourceWords: Record<ResearchSource, { label: string; gives: string }> = {
-  register: {
+/** Each public place the research will look, and what it gives. */
+const researchPlaces: readonly {
+  label: string;
+  gives: string;
+  icon: IconData;
+}[] = [
+  {
     label: "Company register",
     gives: "Legal form, offices, industry and headcount.",
+    icon: BuildingIcon,
   },
-  website: {
+  {
     label: "Website",
     gives: "What the company sells, who it serves and which channels it uses.",
+    icon: GlobeIcon,
   },
-  news: {
+  {
     label: "Annual report and news",
     gives: "Strategy, growth, mergers and recent changes.",
+    icon: FileDocIcon,
   },
-  jobs: {
+  {
     label: "Job postings",
     gives: "Tools in use, team names and what each role does.",
+    icon: UsersIcon,
   },
-  regulator: {
+  {
     label: "Regulatory registers",
     gives: "Licences and regulators that define required steps.",
+    icon: ScaleIcon,
   },
-  reviews: {
+  {
     label: "Customer reviews",
     gives: "Recurring complaints that often point to bottlenecks.",
+    icon: MessageSquareIcon,
   },
-};
-
-/** Whether a place was looked up, as a Badge. */
-const LookedUp = ({ looked }: { looked: boolean }) =>
-  looked ? (
-    <Badge variant="success">Checked</Badge>
-  ) : (
-    <Badge>Not checked yet</Badge>
-  );
+  {
+    label: "Similar companies",
+    gives:
+      "Work companies like this typically do, and where it usually stalls.",
+    icon: FolderIcon,
+  },
+];
 
 /**
  * The research into the company, never into its people: six public
- * places and the library of what companies like it usually do, each
- * looked up or not. What a place gave is the research's own words, kept
- * in the company's Grasp; here only whether it was looked up, and whether
- * it disagrees with the company's own account.
+ * places and the library of what companies like it usually do. The admin
+ * can't start it yet, so none of them is checked.
  */
-const Research = ({ view }: { view: OrgView }) => {
-  const { org, state } = view;
-  const done = state.research === "done";
-  const looked = done
-    ? RESEARCH_SOURCES.filter((source) =>
-        org.research.some((each) => each.source === source)
-      ).length + (org.library === "" ? 0 : 1)
-    : 0;
-  const places = RESEARCH_SOURCES.length + 1;
-  return (
-    <Part aria-labelledby="research">
-      <SectionHeader
-        description={
-          state.conversation === "read" || done
-            ? `${looked} of ${places} sources checked. Public sources only, never individuals.`
-            : "Starts once Stephen has read the first conversation so he knows what to look for."
-        }
-        id="research"
-        title="Research"
-        variant="group"
-      />
-      <ItemGroup aria-labelledby="research" separated>
-        {RESEARCH_SOURCES.map((source) => {
-          const finding = org.research.find((each) => each.source === source);
-          const disagrees = done && (finding?.conflict ?? "") !== "";
-          return (
-            <Item key={source}>
-              <ItemMedia variant="icon">
-                <Icon icon={sourceIcons[source]} />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>{sourceWords[source].label}</ItemTitle>
-                <ItemDescription>
-                  {disagrees
-                    ? `${sourceWords[source].gives} ${
-                        state.passed.includes(source)
-                          ? "Conflicts with the organization’s account. Shared with the organization’s admin."
-                          : "Conflicts with the organization’s account. Their admin needs to confirm which is right."
-                      }`
-                    : sourceWords[source].gives}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                {disagrees ? <Badge variant="warning">Conflict</Badge> : null}
-                <LookedUp looked={done && finding !== undefined} />
-              </ItemActions>
-            </Item>
-          );
-        })}
-        <Item>
+const Research = ({ view }: { view: OrgView }) => (
+  <Part aria-labelledby="research">
+    <SectionHeader
+      description={
+        view.state.conversation === "read"
+          ? `0 of ${researchPlaces.length} sources checked. Public sources only, never individuals.`
+          : "Starts once Stephen has read the first conversation so he knows what to look for."
+      }
+      id="research"
+      title="Research"
+      variant="group"
+    />
+    <ItemGroup aria-labelledby="research" separated>
+      {researchPlaces.map(({ label, gives, icon }) => (
+        <Item key={label}>
           <ItemMedia variant="icon">
-            <Icon icon={FolderIcon} />
+            <Icon icon={icon} />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Similar companies</ItemTitle>
-            <ItemDescription>
-              Work companies like this typically do, and where it usually
-              stalls.
-            </ItemDescription>
+            <ItemTitle>{label}</ItemTitle>
+            <ItemDescription>{gives}</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <LookedUp looked={done && org.library !== ""} />
+            <Badge>Not checked yet</Badge>
           </ItemActions>
         </Item>
-      </ItemGroup>
-      <Text color="muted" size="xs">
-        Starting research and sending conflicts to the organization’s admin
-        aren’t available in the admin yet.
-      </Text>
-    </Part>
-  );
-};
+      ))}
+    </ItemGroup>
+    <Text color="muted" size="xs">
+      Starting research and sending conflicts to the organization’s admin aren’t
+      available in the admin yet.
+    </Text>
+  </Part>
+);
 
 // ---- What the company does itself ---------------------------------------
 
@@ -657,31 +605,6 @@ const Opens = ({
           ) : null}
         </div>
       </Part>
-      {knowledge.sources.length > 0 ? (
-        <Part aria-labelledby="fills">
-          <SectionHeader
-            description="Points earned from each source out of its maximum."
-            id="fills"
-            title="Knowledge breakdown"
-            variant="group"
-          />
-          <ChartBarList
-            aria-label="Knowledge breakdown"
-            config={{
-              points: { label: "Points" },
-              weight: { label: "Maximum" },
-            }}
-            data={knowledge.sources.map((each) => ({
-              place: knowledgeSourceWords[each.source],
-              points: each.points,
-              weight: each.weight,
-            }))}
-            nameKey="place"
-            sortOrder="none"
-            summary={`${knowledge.percent}% of required knowledge gathered across ${counted(knowledge.sources.length, "source", "sources")}.`}
-          />
-        </Part>
-      ) : null}
       {view.told && notKnown > 0 ? (
         <ItemGroup aria-label="Workflows still in progress">
           <Item asChild variant="outline">

@@ -1201,20 +1201,14 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * the chat is out of the person's ordinary list (`ChatsApi.list`) from the
  * start, also one a file starts: only its first question
  * (`ChatQuestion.about`) settles whom the chat is with. Like all a start
- * says, kept as the chat is made: a repeat changes none of it. Legacy
- * browser records and in-flight tabs from PR #4081 may still carry
- * `companyBrain`; accept and strip it on parse while keeping `ChatStart`
- * free of the retired field.
+ * says, kept as the chat is made: a repeat changes none of it.
  */
-export const chatStartSchema = z
-  .strictObject({
-    key: z.uuid(),
-    title: chatTitleSchema,
-    make: chatMakeSchema.optional(),
-    about: chatTeammateSchema.optional(),
-    companyBrain: z.boolean().optional(),
-  })
-  .transform(({ companyBrain: _legacy, ...start }) => start);
+export const chatStartSchema = z.strictObject({
+  key: z.uuid(),
+  title: chatTitleSchema,
+  make: chatMakeSchema.optional(),
+  about: chatTeammateSchema.optional(),
+});
 export type ChatStart = z.infer<typeof chatStartSchema>;
 
 /**
@@ -1287,23 +1281,17 @@ export const chatPlanSchema = z
         { message: "A plan makes at most one App and one workflow" }
       ),
     who: askLine(chatMakeLimits.whoLength),
-    // An App's plan may lack it only because transcripts from before plans had it are never rewritten.
     markdown: planMarkdownSchema.optional(),
   })
   .refine(({ parts, markdown }) => markdown === undefined || makesApp(parts), {
     message: "A plan of a workflow alone has no `markdown`",
     path: ["markdown"],
-  });
-export type ChatPlan = z.infer<typeof chatPlanSchema>;
-
-/** A plan as `proposePlan` takes it now: one that makes an App has its `markdown`. */
-export const chatProposedPlanSchema = chatPlanSchema.refine(
-  ({ parts, markdown }) => markdown !== undefined || !makesApp(parts),
-  {
+  })
+  .refine(({ parts, markdown }) => markdown !== undefined || !makesApp(parts), {
     message: "A plan with an App has the whole plan in `markdown`",
     path: ["markdown"],
-  }
-);
+  });
+export type ChatPlan = z.infer<typeof chatPlanSchema>;
 
 /** A plan the agent proposed: data, never commands, made only on Build it. */
 export interface ChatPlanned extends ChatPlan {

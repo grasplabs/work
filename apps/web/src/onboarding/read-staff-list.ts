@@ -30,7 +30,7 @@ const textOf = (bytes: ArrayBuffer): string => {
 export const readStaffList = async <T>(
   file: File,
   noTeam: string,
-  join: (read: StaffList["roster"]) => T
+  join: (read: StaffList) => T
 ): Promise<T | StaffListProblem> => {
   if (file.size > xlsxMost.bytes) {
     return "large";
@@ -40,7 +40,7 @@ export const readStaffList = async <T>(
     const rows = xlsxName.test(file.name)
       ? await xlsxRows(bytes)
       : csvRows(textOf(bytes));
-    return join(staffListOf(rows, noTeam).roster);
+    return join(staffListOf(rows, noTeam));
   } catch (error) {
     if (error instanceof StaffListError || error instanceof XlsxError) {
       return error.reason;

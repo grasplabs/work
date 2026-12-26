@@ -1,7 +1,6 @@
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import { chatToolEventsKept } from "@grasp-os/shared/chat";
 import type { ChatToolEvent } from "@grasp-os/shared/chat";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
@@ -162,24 +161,13 @@ const contextWithheldKey = "context-withheld";
 // source and don't change the rules for other destinations.
 const attachmentReadKey = "attachment-read";
 
-/** A held input depends on exactly the sources known when it was checked.
- * Run records age out and a single run may read more after asking. The
- * source rows only grow. Bind their distinct prefix by digest too, so a
- * restore or a change in SQLite row order can only refuse a release. */
-export interface SourceBoundary {
-  count: number;
-  digest: string;
+/**
+ * What a held input rests on: exactly the sources known when it was held,
+ * as run records age out and a run may read more after asking.
+ */
+interface PinnedSources {
+  sources: string[];
 }
-
-/** Stored hold evidence: explicit active sources, or a legacy prefix boundary. */
-export type PinnedSources = { sources: string[] } | SourceBoundary;
-
-export const boundaryOf = async (
-  sources: readonly string[]
-): Promise<SourceBoundary> => ({
-  count: sources.length,
-  digest: await sha256Hex(JSON.stringify(sources)),
-});
 
 /** The code runs of the chat whose object holds `db`. */
 export class ChatCodeRuns {
@@ -672,17 +660,7 @@ export class ChatCodeRuns {
         )
         .onConflictDoNothing()
         .run();
-      const pinned = this.#storage.kv.get<PinnedSources>(
-        `held-sources:connection:${held.id}`
-      );
-      let extra: string[] = [];
-      if (pinned !== undefined) {
-        if ("sources" in pinned) {
-          extra = Array.isArray(pinned.sources) ? pinned.sources : [];
-        } else {
-          extra = this.heldSources().slice(0, pinned.count);
-        }
-      }
+      const extra = this.sourcesFor(`connection:${held.id}`) ?? [];
       if (extra.length > 0) {
         this.#sources = undefined;
         this.#db
@@ -1010,20 +988,12 @@ export class ChatCodeRuns {
     }
   }
 
-  async sourcesFor(hold: string): Promise<string[] | null> {
-    const kept = this.#storage.kv.get<PinnedSources>(`held-sources:${hold}`);
-    if (kept === undefined) {
-      return null;
-    }
-    if ("sources" in kept) {
-      return Array.isArray(kept.sources) ? kept.sources : null;
-    }
-    const prefix = this.heldSources().slice(0, kept.count);
-    const current = await boundaryOf(prefix);
-    if (current.count === kept.count && current.digest === kept.digest) {
-      return prefix;
-    }
-    return null;
+  /** What `hold` rests on (`pinSources`); `null` when nothing was kept. */
+  sourcesFor(hold: string): string[] | null {
+    return (
+      this.#storage.kv.get<PinnedSources>(`held-sources:${hold}`)?.sources ??
+      null
+    );
   }
 
   /** Every source of every run of the chat, as kept. */

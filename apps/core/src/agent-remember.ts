@@ -38,7 +38,7 @@ import type { AdmittedSession } from "./models.ts";
 // (GRA-1920). Each shows a notice of every memory with a way to undo it:
 // the result's `details`, as `ChatSavedMemory`. In Grasp's app undoing
 // is `session.brainMemories.forget`; in a chat app it is the Undo on the
-// notice's card (channels/remembered.ts), through the same `forgetFor`.
+// notice's card (channels/undo.ts), through the same `forgetFor`.
 //
 // From the threat model on GRA-1743, only what the person said is their
 // word, checked twice before anything is saved, by the plan's own rule

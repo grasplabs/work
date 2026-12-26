@@ -1,12 +1,18 @@
 import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
-import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
-import { i18n } from "@lingui/core";
+import { speechPath } from "@grasp-os/shared/voice";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
+import {
+  allowSoon,
+  clipKeyOf,
+  clipsKept,
+  languageNow,
+  loudnessOf,
+} from "../voice/clips.ts";
 import { interviewCall, labInviteId } from "./api.ts";
 import { scheduleOf, wordsOf } from "./spoken.tsx";
 
@@ -22,12 +28,9 @@ import { scheduleOf, wordsOf } from "./spoken.tsx";
 // the line grows on screen as the rest comes. Where there is no sound (the
 // browser holds it back before a first press, the voice isn't set up, or
 // they chose to go without), the words light up at the pace of speech
-// instead, so a line is never lost. The onboarding's voice store
-// (`src/voice/`) does the same for the admin's pages; this follows its
-// design until the two become one.
-
-/** Where a line is said: `speechPath` in `@grasp-os/shared/voice`. */
-const speechPath = "/api/speech";
+// instead, so a line is never lost. The onboarding's own voice
+// (`src/voice/voice.ts`) says a line whole, and can be paused and told to
+// wait; what both need is in `src/voice/clips.ts`.
 
 /** How a line is said: one of the tones the voice takes. */
 export type Tone = (typeof voiceTags)[number];
@@ -37,17 +40,8 @@ export interface Voicing {
   tone: Tone | null;
 }
 
-/** How long a line waits for the browser to allow sound, in ms, before it is read silently. */
-const allowWaitMs = 400;
-
 /** How long one line may take to come. */
 const fetchTimeoutMs = 15_000;
-
-/**
- * How many lines are fetched ahead at once: the voice refuses many more.
- * The line being said never waits behind them.
- */
-const fetchesAtOnce = 2;
 
 /** When each word of a line is reached, in ms from its start, and how far the line is said then. */
 type Schedule = { after: number; reached: number }[];
@@ -74,35 +68,16 @@ const streamEventSchema = z.union([
   z.object({ failed: z.literal(true) }),
 ]);
 
-/**
- * A line's sound as it comes: the pieces there so far, in order, and
- * whether more may follow. Whoever plays it is told when it grows.
- */
-interface Sound {
-  parts: AudioBuffer[];
-  /** No more comes. */
-  done: boolean;
-  /** Told when a piece came, or that no more will. */
-  heard: Set<() => void>;
-}
-
 /** A line as fetched: its sound, when there is any, and when each word is said. */
 interface Clip {
-  /** Playable from its first piece on, while the rest still comes. */
-  audio: Sound | null;
-  /** When each word is reached: at the pace of speech, until the voice's own is known (`timed`). */
+  audio: AudioBuffer | null;
+  /** When each word is reached: as the voice says it, or at the pace of speech where that isn't known. */
   schedule: Schedule;
   /** How long it lasts read at the pace of speech, in ms. */
   length: number;
-  /** When each word is reached as the voice says it, once all of it was made; none when that never came. */
-  timed: Promise<Schedule | null>;
   /** Whether all of it came: one that broke off is asked for again next time. */
-  whole: Promise<boolean>;
+  whole: boolean;
 }
-
-/** Nothing more is known of a clip without sound. */
-const untimed = Promise.resolve(null);
-const brokenOff = Promise.resolve(false);
 
 let saidNow: SaidLine | null = null;
 const listeners = new Set<() => void>();
@@ -200,12 +175,6 @@ export const playTestSound = (): void => {
   }
 };
 
-/** The page's language, as the voice takes it. */
-const languageNow = () => {
-  const parsed = interviewLocaleSchema.safeParse(i18n.locale);
-  return parsed.success ? parsed.data : "en";
-};
-
 /** How long a text takes to read at the pace of speech, in ms. */
 const readingMs = (text: string): number => readingSeconds(text) * 1000;
 
@@ -214,8 +183,7 @@ const readingClip = (text: string): Clip => ({
   audio: null,
   schedule: scheduleOf(text, 0),
   length: readingMs(text),
-  timed: untimed,
-  whole: brokenOff,
+  whole: false,
 });
 
 /** When each word of `text` is reached, by when the voice says it; at the pace of speech where the words don't match. */
@@ -286,7 +254,7 @@ const joinedBytes = (pieces: Uint8Array[]): Uint8Array<ArrayBuffer> => {
 /**
  * A line as core's stream holds it: its audio, decoded once it is all
  * here, with the voice's own timing of its words. None when no sound came
- * at all, or the browser can't play it.
+ * at all.
  */
 const streamedClip = async (
   text: string,
@@ -295,34 +263,29 @@ const streamedClip = async (
 ): Promise<Clip | null> => {
   const reading = readingClip(text);
   const pieces: Uint8Array[] = [];
-  let timed: Schedule | null = null;
-  let all = false;
-  const sound: Sound = { parts: [], done: true, heard: new Set() };
+  let schedule: Schedule | null = null;
+  let whole = false;
   try {
     for await (const event of streamEvents(body)) {
       if ("audio" in event) {
         pieces.push(fromBase64(event.audio));
       } else if ("words" in event) {
-        all = true;
-        timed = scheduleBy(text, event.words);
+        whole = true;
+        schedule = scheduleBy(text, event.words);
       }
     }
-    if (pieces.length > 0) {
-      sound.parts.push(await made.decodeAudioData(joinedBytes(pieces).buffer));
-    }
   } catch {
-    // It broke off, or the browser can't play it: what came is said.
-    all = false;
+    // It broke off: what came is said.
+    whole = false;
   }
-  if (sound.parts.length === 0) {
+  if (pieces.length === 0) {
     return null;
   }
   return {
-    audio: sound,
-    schedule: reading.schedule,
+    audio: await made.decodeAudioData(joinedBytes(pieces).buffer),
+    schedule: schedule ?? reading.schedule,
     length: reading.length,
-    timed: Promise.resolve(timed),
-    whole: Promise.resolve(all),
+    whole,
   };
 };
 
@@ -356,100 +319,36 @@ const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
     }
     return (await streamedClip(text, response.body, made)) ?? reading;
   } catch {
-    // No connection: the words still light up.
+    // No connection, or audio the browser can't play: the words still light up.
     return reading;
   }
 };
 
-/** Lines fetched ahead, waiting their turn. */
-const queued: { key: string; start: () => void }[] = [];
-let fetching = 0;
-
-const nextFetch = (): void => {
-  for (const turn of queued.splice(0, Math.max(fetchesAtOnce - fetching, 0))) {
-    turn.start();
-  }
-};
-
-/** Runs `task` in its turn, or at once when `now`. */
-const inTurn = async (
-  key: string,
-  task: () => Promise<Clip>,
-  now: boolean
-): Promise<Clip> => {
-  const { promise, resolve } = Promise.withResolvers<Clip>();
-  const start = async (): Promise<void> => {
-    fetching += 1;
-    try {
-      resolve(await task());
-    } finally {
-      fetching -= 1;
-      nextFetch();
-    }
-  };
-  if (now || fetching < fetchesAtOnce) {
-    void start();
-  } else {
-    queued.push({
-      key,
-      start: () => {
-        void start();
-      },
-    });
-  }
-  return await promise;
-};
-
-/** A line waiting its turn to be fetched goes now: it is about to be said. */
-const hurry = (key: string): void => {
-  const at = queued.findIndex((each) => each.key === key);
-  const [turn] = at === -1 ? [] : queued.splice(at, 1);
-  turn?.start();
-};
-
-const clips = new Map<string, Promise<Clip>>();
-
-/** What a clip is kept by: its language, tone and words. */
-const clipKeyOf = (text: string, voicing: Voicing): string =>
-  [languageNow(), voicing.tone ?? "", text].join("|");
+/** The lines fetched: one that could not be heard, or broke off, is asked for again next time. */
+const clips = clipsKept<Clip>(({ whole }) => whole);
 
 /** A piece of the line being said is about to be heard: fetched now if it still waits its turn. */
 const hurryPiece = (said: Line, at: number): void => {
   const piece = said.pieces[at];
   if (piece !== undefined) {
-    hurry(clipKeyOf(piece.text, said.voicing));
+    clips.hurry(clipKeyOf(piece.text, said.voicing.tone));
   }
 };
 
 /**
- * A line fetched once per language, voice and tone; one that could not be
- * heard is asked for again next time. With `now`, it is about to be said,
- * and is fetched at once, not behind the lines fetched ahead.
+ * A line fetched once per language, voice and tone. With `now`, it is about
+ * to be said, and is fetched at once, not behind the lines fetched ahead.
  */
 const clipOf = async (
   text: string,
   voicing: Voicing,
   now: boolean
-): Promise<Clip> => {
-  const key = clipKeyOf(text, voicing);
-  const found = clips.get(key);
-  if (found !== undefined) {
-    if (now) {
-      hurry(key);
-    }
-    return await found;
-  }
-  const fetched = inTurn(key, async () => await fetchClip(text, voicing), now);
-  clips.set(key, fetched);
-  const got = await fetched;
-  // One that could not be heard, or broke off, is asked for again next time.
-  void (async () => {
-    if (!(await got.whole) && clips.get(key) === fetched) {
-      clips.delete(key);
-    }
-  })();
-  return got;
-};
+): Promise<Clip> =>
+  await clips.get(
+    clipKeyOf(text, voicing.tone),
+    async () => await fetchClip(text, voicing),
+    now
+  );
 
 /** Fetches a line ahead, so it follows the one being said without a gap. */
 export const prepare = (text: string, voicing: Voicing): void => {
@@ -508,84 +407,8 @@ interface Line {
 
 let lineId = 0;
 
-/** A sound being played: how to stop it. */
-interface Sounding {
-  stop: () => void;
-}
-let sounding: Sounding | null = null;
-
-/** How far ahead of the clock a piece is set to start, in seconds: enough for the browser to have it ready. */
-const leadSeconds = 0.03;
-
-/**
- * Plays a sound through `out` from its start, each piece set right after
- * the one before, and on as more of it comes; `over` once all of it is
- * played. Played from its very start, never from where its first word is
- * said: nothing is skipped. When the next piece is late, it goes on the
- * moment that comes.
- */
-const playSound = (
-  sound: Sound,
-  made: AudioContext,
-  out: AudioNode,
-  over: (mine: Sounding) => void
-): Sounding => {
-  const nodes = new Set<AudioBufferSourceNode>();
-  let set = 0;
-  let next = 0;
-  let stopped = false;
-  const mine: Sounding = {
-    stop: () => {
-      stopped = true;
-      // oxlint-disable-next-line no-use-before-define -- it stops being told of more
-      sound.heard.delete(more);
-      for (const node of nodes) {
-        try {
-          node.stop();
-        } catch {
-          // Already stopped.
-        }
-      }
-      nodes.clear();
-    },
-  };
-  const settle = (): void => {
-    const all = sound.done && set === sound.parts.length && nodes.size === 0;
-    if (!stopped && all) {
-      stopped = true;
-      // oxlint-disable-next-line no-use-before-define -- as above
-      sound.heard.delete(more);
-      over(mine);
-    }
-  };
-  const more = (): void => {
-    if (stopped) {
-      return;
-    }
-    for (const part of sound.parts.slice(set)) {
-      const node = made.createBufferSource();
-      node.buffer = part;
-      node.connect(out);
-      node.addEventListener(
-        "ended",
-        () => {
-          nodes.delete(node);
-          settle();
-        },
-        { once: true }
-      );
-      const at = Math.max(next, made.currentTime + leadSeconds);
-      node.start(at);
-      next = at + part.duration;
-      nodes.add(node);
-      set += 1;
-    }
-    settle();
-  };
-  sound.heard.add(more);
-  more();
-  return mine;
-};
+/** The sound being played. */
+let sounding: AudioBufferSourceNode | null = null;
 
 /** Who waits for the line being said to be over. */
 let ending: (() => void) | null = null;
@@ -593,7 +416,11 @@ let ending: (() => void) | null = null;
 const stopSound = (): void => {
   const playing = sounding;
   sounding = null;
-  playing?.stop();
+  try {
+    playing?.stop();
+  } catch {
+    // Already stopped.
+  }
 };
 
 /** The line ends, or is cut: its sound stops and whoever waits for it goes on. */
@@ -616,15 +443,6 @@ const finish = (id: number): void => {
 export const stopSpeaking = (): void => {
   lineId += 1;
   end();
-};
-
-/** Resumes the audio, but no longer than the browser takes when it allows it. */
-const allowSoon = async (made: AudioContext): Promise<void> => {
-  try {
-    await Promise.race([made.resume(), wait(allowWaitMs)]);
-  } catch {
-    // Held back: read silently.
-  }
 };
 
 /** Whether line `id` can be heard: false when the browser holds sound back. */
@@ -707,24 +525,15 @@ const playHeard = (
       return;
     }
     const since = performance.now() - began;
-    const placed = (timing: Schedule): Schedule =>
-      timing.map(({ after, reached }) => ({
+    schedule.push(
+      ...own.schedule.map(({ after, reached }) => ({
         after: since + after,
         reached: piece.from + reached,
-      }));
-    const from = schedule.length;
-    schedule.push(...placed(own.schedule));
+      }))
+    );
     shown();
     // The piece after it is needed next: it goes ahead of what is fetched ahead.
     hurryPiece(said, at + 1);
-    // Its words light up at the pace of speech until the voice's own timing is known: usually well before it is all said.
-    void (async () => {
-      const timing = await own.timed;
-      if (timing !== null && id === lineId) {
-        schedule.splice(from, own.schedule.length, ...placed(timing));
-        shown();
-      }
-    })();
     if (own.audio === null) {
       // This piece could not be had: its words light up at the pace of speech, and the next follows.
       void (async () => {
@@ -737,24 +546,33 @@ const playHeard = (
       return;
     }
     const startedAt = performance.now();
-    sounding = playSound(own.audio, made, out, (mine) => {
-      if (sounding !== mine) {
-        return;
-      }
-      sounding = null;
-      void (async () => {
-        // Its sound broke off before the end: the words it didn't say
-        // still light up at the pace of speech before the next begins.
-        const left = own.length - (performance.now() - startedAt);
-        if (!(await own.whole) && left > 0) {
-          await wait(left);
+    const playing = made.createBufferSource();
+    playing.buffer = own.audio;
+    playing.connect(out);
+    playing.addEventListener(
+      "ended",
+      () => {
+        if (sounding !== playing) {
+          return;
         }
-        if (id === lineId) {
-          // oxlint-disable-next-line no-use-before-define -- a piece ends, and the next begins
-          await onward(at + 1);
-        }
-      })();
-    });
+        sounding = null;
+        void (async () => {
+          // Its sound broke off before the end: the words it didn't say
+          // still light up at the pace of speech before the next begins.
+          const left = own.length - (performance.now() - startedAt);
+          if (!own.whole && left > 0) {
+            await wait(left);
+          }
+          if (id === lineId) {
+            // oxlint-disable-next-line no-use-before-define -- a piece ends, and the next begins
+            await onward(at + 1);
+          }
+        })();
+      },
+      { once: true }
+    );
+    sounding = playing;
+    playing.start();
   };
   const onward = async (at: number): Promise<void> => {
     const next = coming[at];
@@ -914,12 +732,7 @@ export const voiceLevel = (): number => {
   if (sounding === null || analyser === null) {
     return 0;
   }
-  analyser.getByteTimeDomainData(samples);
-  let sum = 0;
-  for (const sample of samples) {
-    sum += ((sample - 128) / 128) ** 2;
-  }
-  return Math.min(1, Math.sqrt(sum / Math.max(1, samples.length)) * 6);
+  return Math.min(1, loudnessOf(analyser, samples) * 6);
 };
 
 /**

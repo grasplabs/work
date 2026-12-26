@@ -1,8 +1,9 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 
 import { connectionStore } from "../connection-store.ts";
 import type { CoreConnection } from "../core-connection.ts";
-import { codeOf, failureText } from "../error-words.ts";
+import { failureText } from "../error-words.ts";
 import { readFiles } from "./files.ts";
 import { keep, ofTeammate } from "./kept.ts";
 import { tellDesks } from "./sync.ts";
@@ -69,7 +70,7 @@ export const send = async (
     set(core, {
       ...sending,
       status: "failed",
-      failure: { why: failureText(error), code: codeOf(error) },
+      failure: { why: failureText(error), code: errorCodeOf(error) },
     });
   }
 };

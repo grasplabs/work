@@ -19,7 +19,6 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
-  storedInChat,
   toolStep,
   returnedText,
 } from "./agent-chat.ts";
@@ -400,89 +399,6 @@ describe("Make something", { timeout: 120_000 }, () => {
       planned: [{ ...pagePlan, callId }],
       title: "Desk",
       app: "Desk",
-    });
-  });
-
-  it("shows and builds an App's plan a chat holds without Markdown, from before plans had it", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { stub, newChat } = await personalChatsOf(
-      builder.userId,
-      says("It's ready to try.")
-    );
-    const { chat } = await newChat();
-    const plan = { parts: pagePlan.parts, who: pagePlan.who };
-    const callId = `call_${crypto.randomUUID()}`;
-    await storedInChat(
-      stub,
-      chat.id,
-      builder.userId,
-      [
-        {
-          role: "user" as const,
-          content: [{ type: "text" as const, text: "Keep my questions." }],
-          timestamp: Date.now(),
-        },
-        {
-          role: "assistant" as const,
-          content: [
-            {
-              type: "toolCall" as const,
-              id: callId,
-              name: "proposePlan",
-              arguments: plan,
-            },
-          ],
-          api: "grasp",
-          provider: "grasp",
-          model: "grasp",
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              total: 0,
-            },
-          },
-          stopReason: "toolUse" as const,
-          timestamp: Date.now(),
-        },
-        {
-          role: "toolResult" as const,
-          toolCallId: callId,
-          toolName: "proposePlan",
-          content: [{ type: "text" as const, text: "Shown." }],
-          isError: false,
-          timestamp: Date.now(),
-        },
-      ].map((message) => ({ message }))
-    );
-
-    const shown = await messagesOf(stub, chat.id, builder.userId);
-    const made = await builder.api.chats.build(chat.id, {
-      plan: callId,
-      text: "Build it",
-      model,
-    });
-    await idle(builder, chat.id);
-
-    expect({
-      planned: shown.flatMap((message) =>
-        message.role === "assistant" && message.planned !== undefined
-          ? [message.planned]
-          : []
-      ),
-      app: made.app?.name,
-      workflow: made.workflow,
-    }).toStrictEqual({
-      planned: [{ ...plan, callId }],
-      app: "Desk",
-      workflow: undefined,
     });
   });
 

@@ -1414,13 +1414,9 @@ describe("the person's own press", setUpTime, () => {
     const card = turn.card.json;
     expect({
       mail: card.includes(inJson(say("checkMail", "en"))),
-      record: card.includes(
-        inJson(say("checkRecord", "en", { where: "mail" }))
-      ),
       press: pressOf(valueIn(turn.card, confirmAction)),
     }).toStrictEqual({
       mail: false,
-      record: false,
       press: { writes: turn.press },
     });
   });

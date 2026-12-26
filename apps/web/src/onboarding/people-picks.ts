@@ -7,6 +7,7 @@ import type { RosterPerson, RosterTeam } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
 import { folded } from "../folded.ts";
+import { slugOf } from "./staff-list.ts";
 
 // Who Stephen talks to, as the admin picks it on the leads step
 // (leads-step.tsx): everyone the directory or a staff list gave, each
@@ -281,13 +282,6 @@ const freeId = (base: string, taken: ReadonlySet<string>): string => {
   return id;
 };
 
-/** An id core takes: letters, digits, - and _ only, at most 60. */
-const slugOf = (text: string): string =>
-  folded(text)
-    .replaceAll(/[^a-z0-9]+/gu, "-")
-    .replaceAll(/^-|-$/gu, "")
-    .slice(0, 40) || "team";
-
 /** Why people could not be added: more than an onboarding takes. */
 export class TooManyPeopleError extends Error {
   constructor() {
@@ -336,7 +330,7 @@ export const withAdded = (
       there.add(known);
       continue;
     }
-    const id = freeId(`p-${slugOf(email)}`.slice(0, 60), taken);
+    const id = freeId(`p-${slugOf(email)}`, taken);
     taken.add(id);
     fresh.push({ id, name, email, team, title: "", away: false });
   }
