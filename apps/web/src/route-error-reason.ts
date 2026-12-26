@@ -1,4 +1,4 @@
-import { withReference } from "@grasp-os/shared/errors";
+import { errorCodeOf, withReference } from "@grasp-os/shared/errors";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
@@ -32,11 +32,7 @@ const reloadOnce = (error: unknown): void => {
  * Whether `error` is an answer from core (it has a code): never a file of
  * the page's own gone, whatever its words say.
  */
-const isCoded = (error: unknown): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  "code" in error &&
-  typeof error.code === "string";
+const isCoded = (error: unknown): boolean => errorCodeOf(error) !== undefined;
 
 /**
  * Why a route failed, in words for the person: core's reason with its

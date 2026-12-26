@@ -1,9 +1,9 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
 import { CoreTimeoutError } from "../core.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { tellDesks } from "./sync.ts";
 
@@ -19,7 +19,7 @@ const thenRead = async <T>(work: Promise<T>): Promise<T> => {
   try {
     done = await work;
   } catch (error) {
-    if (codeOf(error) === "teammate.conflict") {
+    if (errorCodeOf(error) === "teammate.conflict") {
       await tellDesks();
     } else if (!(error instanceof CoreTimeoutError)) {
       void tellDesks();
@@ -48,7 +48,7 @@ export const useChange = () => {
       async (session) => await thenRead(work(session)),
       (reason, error) => {
         setFailure(
-          codeOf(error) === "teammate.conflict"
+          errorCodeOf(error) === "teammate.conflict"
             ? t`This changed in the meantime. Check it and try again.`
             : reason
         );

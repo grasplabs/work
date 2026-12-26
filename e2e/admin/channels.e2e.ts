@@ -27,14 +27,6 @@ const seed = async (
   return seededSchema.parse(await response.json());
 };
 
-/**
- * Opens `path` once its page is hydrated: the admin renders on the
- * server first, and a click before its scripts ran sends the form natively.
- */
-const visit = async (page: Page, path: string): Promise<void> => {
-  await page.goto(path, { waitUntil: "networkidle" });
-};
-
 /** A channel's part on Platform, named by its heading. */
 const channel = (page: Page, name: "Edge" | "Beta" | "Stable") =>
   page.getByRole("region", { name, exact: true });
@@ -45,7 +37,7 @@ const promote = async (
   name: "Beta" | "Stable",
   releaseId: string
 ): Promise<void> => {
-  await visit(page, "/platform");
+  await page.goto("/platform");
   const panel = channel(page, name);
   await panel
     .getByRole("combobox", { name: `Release for ${name}` })
@@ -81,7 +73,7 @@ const stableUpToDate = async (
   await expect(async () => {
     const ticked = await request.post("/__e2e/tick");
     expect(ticked.status()).toBe(204);
-    await visit(page, "/platform");
+    await page.goto("/platform");
     await expect(
       channel(page, "Stable").getByRole("meter", {
         name: "Organizations up to date",
@@ -101,8 +93,9 @@ test("staff promote a release from Edge to Beta to Stable, and its company takes
   request,
 }) => {
   const { clientId, releaseId } = await seed(request);
-  await visit(page, "/platform");
+  await page.goto("/platform");
   // Stable takes only what Beta had: the new release isn't offered yet.
+  await expect(channel(page, "Stable")).toBeVisible();
   await expect(
     channel(page, "Stable").getByRole("combobox", {
       name: "Release for Stable",
@@ -113,12 +106,12 @@ test("staff promote a release from Edge to Beta to Stable, and its company takes
   await promote(page, "Stable", releaseId);
 
   await stableUpToDate(page, request);
-  await visit(page, setupOf(clientId, "releases"));
+  await page.goto(setupOf(clientId, "releases"));
   await expect(
     page.getByRole("definition").filter({ hasText: releaseId }).first()
   ).toBeVisible();
   // The promotions are on record, newest first.
-  await visit(page, "/platform");
+  await page.goto("/platform");
   await expect(
     page
       .getByRole("region", { name: "Recent changes" })
@@ -139,7 +132,7 @@ test("staff set Stable back to the release it had, and its company goes back to 
   await promote(page, "Stable", previousReleaseId);
 
   await stableUpToDate(page, request);
-  await visit(page, setupOf(clientId, "releases"));
+  await page.goto(setupOf(clientId, "releases"));
   await expect(
     page.getByRole("definition").filter({ hasText: previousReleaseId }).first()
   ).toBeVisible();

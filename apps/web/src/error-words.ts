@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import {
+  errorCodeOf,
   internalErrors,
   requestIdOf,
   withReference,
@@ -646,12 +647,6 @@ const fieldOf = (error: unknown, key: string): unknown =>
     ? Reflect.get(error, key)
     : undefined;
 
-/** The code a refusal carries, if it has one. */
-export const codeOf = (error: unknown): string | undefined => {
-  const code = fieldOf(error, "code");
-  return typeof code === "string" ? code : undefined;
-};
-
 /**
  * What the page says for a refusal of code `code`, in the reader's
  * language; `fallback`, core's own message, for a code it has no words for.
@@ -692,7 +687,7 @@ export const isUnplannedText = (sentence: string): boolean =>
  * already; a longer one is read no further than that.
  */
 const serviceWordsIn = (error: unknown): string | undefined => {
-  if (codeOf(error) !== "connect.action_failed") {
+  if (errorCodeOf(error) !== "connect.action_failed") {
     return undefined;
   }
   const output = fieldOf(fieldOf(error, "details"), "output");
@@ -711,7 +706,7 @@ export const errorMessage = (
   error: unknown,
   reader: Reader = "any"
 ): string => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   if (code === "teammate.file_limit") {
     const name = fieldOf(fieldOf(error, "details"), "name");
     if (typeof name === "string") {

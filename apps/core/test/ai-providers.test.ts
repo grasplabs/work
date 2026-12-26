@@ -98,6 +98,7 @@ import {
   platformAnthropicKey,
   platformOpenAiKey,
 } from "./connect-providers.ts";
+import { consoleLines } from "./console-lines.ts";
 import { afterHold } from "./grasp-ai-holds.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
@@ -1471,11 +1472,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
   describe("an organization's own keys", () => {
     it("keeps a key only in connect, sealed, and never logs, stores or answers it in core", async () => {
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-      ];
+      const lines = consoleLines();
       const key = newKey();
       const { admin: by } = await admin();
 
@@ -1500,17 +1497,13 @@ describe("AI providers", { timeout: 60_000 }, () => {
         sealed.results,
         await coreDatabaseText(),
         await allEvents(),
-        spies.map((spy) => spy.mock.calls),
+        lines,
       ]);
       expect(everywhere).not.toContain(key);
     });
 
     it("checks a key with its provider before keeping it: a refused one is kept nowhere, and its refusal quotes nothing", async () => {
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-      ];
+      const lines = consoleLines();
       const { admin: by } = await admin();
       const kept = newKey();
       await by.api.aiProviders.add({ provider: "openai", key: kept });
@@ -1565,7 +1558,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         sealed.results,
         await coreDatabaseText(),
         await allEvents(),
-        spies.map((spy) => spy.mock.calls),
+        lines,
       ]);
       expect(everywhere).not.toContain(wrong);
       expect(everywhere).not.toContain(forbidden);
@@ -2401,11 +2394,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     it("answers a save the database refuses as a failure that quotes nothing of what was written", async () => {
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-      ];
+      const lines = consoleLines();
       const key = newKey();
       const marker = "QUOTED:";
       const { admin: by } = await admin();
@@ -2429,7 +2418,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const everywhere = JSON.stringify([
         String(failure),
         failure instanceof Error ? failure.message : null,
-        spies.map((spy) => spy.mock.calls),
+        lines,
         await coreDatabaseText(),
       ]);
       // The key, or its mask as written (`…` and its last four): four hex

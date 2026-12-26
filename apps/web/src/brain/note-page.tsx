@@ -10,7 +10,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { LeavingLink } from "../chat/answer-words.tsx";
-import { escapeMarkdown } from "./brain-markdown.ts";
+import { escapedLabel, escapeMarkdown } from "../markdown-text.ts";
 import { mentionParts } from "./brain.ts";
 import type { Note } from "./brain.ts";
 import { PageProperties } from "./page-properties.tsx";
@@ -113,7 +113,7 @@ const noteText = (note: Note, byId: ReadonlyMap<string, Note>): string => {
       .map((part) =>
         typeof part === "string"
           ? escapeMarkdown(part)
-          : `[${escapeMarkdown(part.label)}](/brain/${encodeURIComponent(part.id)})`
+          : `[${escapedLabel(part.label)}](/brain/${encodeURIComponent(part.id)})`
       )
       .join("");
   return [escapeMarkdown(note.summary), ...(note.article ?? []).map(linked)]

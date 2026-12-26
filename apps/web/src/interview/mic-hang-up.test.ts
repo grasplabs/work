@@ -20,6 +20,7 @@ import { hangUp, micProblem, micStream, reachMic } from "./mic.ts";
 // - Asked for again after it was let go of, and given the old question's
 //   answer, which was let go of.
 // - Asked for twice at once, two questions put up.
+// - Given, and its browser sign left on, though the page can't listen to it.
 
 /** A track of a microphone given: whether it was stopped. */
 const trackOf = () => ({ enabled: true, stop: vi.fn<() => void>() });
@@ -79,6 +80,7 @@ describe("the microphone let go of while it is asked for", () => {
   afterEach(() => {
     hangUp();
     Reflect.deleteProperty(navigator, "mediaDevices");
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -98,6 +100,33 @@ describe("the microphone let go of while it is asked for", () => {
       stopped: [1, 1],
       held: null,
       problem: null,
+    });
+  });
+
+  it("lets go of all of a microphone given when nothing can listen to it", async () => {
+    vi.spyOn(
+      FakeAudioContext.prototype,
+      "createMediaStreamSource"
+    ).mockImplementation(() => {
+      throw new Error("Nothing to listen with.");
+    });
+    const closed = vi.spyOn(FakeAudioContext.prototype, "close");
+    const reached = reachMic();
+    const tracks = [trackOf(), trackOf()];
+    asked[0]?.resolve(streamOf(tracks));
+
+    expect({
+      reached: await reached,
+      stopped: tracks.map(({ stop }) => stop.mock.calls.length),
+      closed: closed.mock.calls.length,
+      held: micStream(),
+      problem: micProblem() !== null,
+    }).toStrictEqual({
+      reached: false,
+      stopped: [1, 1],
+      closed: 1,
+      held: null,
+      problem: true,
     });
   });
 

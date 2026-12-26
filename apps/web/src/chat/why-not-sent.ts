@@ -1,11 +1,15 @@
-import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import {
+  errorCodeOf,
+  requestIdOf,
+  withReference,
+} from "@grasp-os/shared/errors";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import { CoreTimeoutError } from "../core.ts";
-import { codeOf, failureText } from "../error-words.ts";
+import { failureText } from "../error-words.ts";
 
 /** The refusals whose own words ask for what is done already, or beside them (trying again), said without it. */
 const refusals: ReadonlyMap<string | undefined, MessageDescriptor> = new Map([
@@ -36,7 +40,7 @@ const causeOf = (error: unknown): MessageDescriptor | undefined => {
   if (error instanceof CoreDroppedError) {
     return msg`Grasp can't be reached right now.`;
   }
-  return refusals.get(codeOf(error));
+  return refusals.get(errorCodeOf(error));
 };
 
 /**

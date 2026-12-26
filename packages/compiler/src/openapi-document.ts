@@ -113,13 +113,6 @@ type Role =
   | "scheme"
   | "schema";
 
-/**
- * Checks the parts of `document` the generator reads, following each
- * reference among them. A part reached twice in one role (a shared
- * schema, a recursive one) is checked once. `upgraded` says where the
- * document was upgraded to OpenAPI 3.1 from 2.0, whose parts it moved: a
- * place is then named as it is in the upgraded document.
- */
 /** The schemas a schema's references went through to reach it, nearest first. */
 type Chain = { readonly node: object; readonly up: Chain } | undefined;
 

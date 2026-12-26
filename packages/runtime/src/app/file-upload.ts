@@ -7,9 +7,9 @@ import {
 } from "@grasp-os/shared/app-file-limits";
 import type { FileType } from "@grasp-os/shared/app-file-limits";
 
-import { freshKey, refusal, retryDelay, sleep } from "./client-shared.ts";
+import { freshKey, refusal, sleep } from "./client-shared.ts";
 import type { UploadState } from "./file-answers.ts";
-import { attempts, codeOf, isLost, retryCapMs } from "./file-requests.ts";
+import { attempts, codeOf, isLost, waitAfterLoss } from "./file-requests.ts";
 import type { ChannelInit, FileRequests } from "./file-requests.ts";
 import type { TransferProgress } from "./file-transport.ts";
 
@@ -155,7 +155,7 @@ const transfer = async (
             throw error;
           }
           // oxlint-disable-next-line no-await-in-loop -- backing off, then resuming
-          await sleep(retryDelay(lost, retryCapMs), cancel);
+          await sleep(waitAfterLoss(error, lost), cancel);
           try {
             const before = holds.size;
             // oxlint-disable-next-line no-await-in-loop -- resumed from what core holds

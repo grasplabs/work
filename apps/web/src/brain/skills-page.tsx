@@ -37,6 +37,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
+import { folded } from "../folded.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -54,6 +55,7 @@ import {
 import { SkillCard, SkillCardGrid } from "./skill-card/skill-card.tsx";
 import type { SkillCardAction } from "./skill-card/skill-card.tsx";
 import {
+  nameOf,
   SkillDocDialog,
   SharesOf,
   InUseLine,
@@ -255,14 +257,6 @@ const shelvesOf = (
   })),
 });
 
-/** A skill's name, whatever it is. */
-const nameOf = (entry: LibrarySkill): string => {
-  if (entry.kind === "proposal") {
-    return entry.proposal.name;
-  }
-  return entry.kind === "request" ? entry.request.name : entry.skill.name;
-};
-
 /** Where the text of an own or a company skill is kept once read: by its version, so a new one is read again. */
 const textKey = (scope: "own" | "company", name: string, version: number) =>
   `${scope}:${name}@${version}`;
@@ -325,9 +319,9 @@ const matches = (
   const description =
     descriptionOf(entry, text?.state === "ready" ? text.data : undefined) ?? "";
   const name = nameOf(entry);
-  return `${name}\n${skillTitleOf(name)}\n${description}`
-    .toLocaleLowerCase()
-    .includes(needle);
+  return folded(`${name}\n${skillTitleOf(name)}\n${description}`).includes(
+    needle
+  );
 };
 
 /** The library's tabs, in order. */
@@ -565,7 +559,7 @@ const Library = ({
   const { i18n, t } = useLingui();
   const [tab, setTab] = useState<Tab>("all");
   const searched = query.trim();
-  const needle = searched.toLocaleLowerCase();
+  const needle = folded(searched);
   const found = (entries: LibrarySkill[]) =>
     entries.filter((entry) => matches(entry, needle, texts));
   const tabs = tabsOf(shelves, admin, i18n);

@@ -45,7 +45,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemDetail,
-  ItemGrid,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -200,42 +199,17 @@ const LinkStands = ({ one }: { one: PersonView }) => (
   </span>
 );
 
-/** Before anyone is on the list: the teams the sponsor named, if any, by name and size. */
-export const NoTeams = ({ view }: { view: OrgView }) => {
-  const named = view.vision?.teams ?? [];
-  return (
-    <div {...stylex.props(styles.part)}>
-      <Empty align="start" size="sm">
-        <EmptyHeader>
-          <EmptyDescription>
-            {named.length > 0
-              ? "The teams as the sponsor named them. The real teams, with everyone in them, come with the company’s own list."
-              : "Nobody is on the list yet. The company’s admin shares its staff list in their onboarding."}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-      {named.length > 0 ? (
-        <ItemGrid aria-label="The teams as the sponsor named them">
-          {named.map((each) => {
-            const count = each.people ?? 0;
-            return (
-              <Item key={each.name} variant="outline">
-                <ItemContent>
-                  <ItemTitle>{each.name}</ItemTitle>
-                  <ItemDescription>
-                    {count > 0
-                      ? `About ${counted(count, "person", "people")}, as the sponsor said.`
-                      : "How many people is not known yet."}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-            );
-          })}
-        </ItemGrid>
-      ) : null}
-    </div>
-  );
-};
+/** Before anyone is on the list. */
+export const NoTeams = () => (
+  <Empty align="start" size="sm">
+    <EmptyHeader>
+      <EmptyDescription>
+        Nobody is on the list yet. The company’s admin shares its staff list in
+        their onboarding.
+      </EmptyDescription>
+    </EmptyHeader>
+  </Empty>
+);
 
 /** People whose name has what was searched in it, each opening their team. */
 const Found = ({

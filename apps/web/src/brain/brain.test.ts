@@ -307,6 +307,12 @@ describe("the inventory", () => {
     );
   });
 
+  it("says what the brain holds as one list, joined as the language does", () => {
+    expect(words(noteIn(ws, "company"), "In the brain")).toMatch(
+      /^\d+ teams?, \d+ statements?,? and \d+ pieces? of work$/u
+    );
+  });
+
   it("says how many questions are still open, and nothing under Added for a document without statements", () => {
     expect(words(noteIn(ws, "company"), "Still open")).toMatch(
       /^\d+ questions?$/u
