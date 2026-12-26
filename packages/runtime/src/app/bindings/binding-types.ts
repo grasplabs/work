@@ -1,7 +1,6 @@
 import type { BrainOperation } from "../../common/brain-types.ts";
 import type { ValueDescriptor } from "../../common/value-descriptor.ts";
 import type { AnySchema } from "../../common/value-schema.ts";
-import type { FilesOperation } from "../client/file-link-references.ts";
 import type {
   BoundWorkflowDecision,
   BoundWorkflowEvent,
@@ -10,6 +9,7 @@ import type {
   ConnectorAction,
   ConnectorContract,
 } from "./connector-contracts.ts";
+import type { FilesOperation } from "./file-link-references.ts";
 
 /** The kinds of binding an action reaches through `ctx`. */
 export type ActionBindingKind = "model" | "connectors" | "brain";

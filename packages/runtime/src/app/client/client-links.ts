@@ -1,9 +1,9 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 
 import { namePattern } from "../../common/declaration.ts";
+import type { LinksReference } from "../bindings/file-link-references.ts";
 import { readRejection } from "./call-answers.ts";
 import { clientError, GraspError } from "./client-error.ts";
-import type { LinksReference } from "./file-link-references.ts";
 
 // The session client's links: `client.links.open`,
 // which asks the trusted host to open a URL through a links resource the

@@ -4,9 +4,9 @@ import type {
 } from "@grasp-os/shared/app-file-limits";
 import { isPlainObject } from "@grasp-os/shared/json";
 
+import type { FilesReference } from "../bindings/file-link-references.ts";
 import { readRejection } from "./call-answers.ts";
 import { clientError, GraspError } from "./client-error.ts";
-import type { FilesReference } from "./file-link-references.ts";
 import { readFileRef, readFilesReference } from "./file-references.ts";
 import type { Declaring, FileRef } from "./file-references.ts";
 import type { FileTransport, TransferProgress } from "./file-transport.ts";

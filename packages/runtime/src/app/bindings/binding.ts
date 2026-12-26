@@ -6,8 +6,6 @@ import { namePattern } from "../../common/declaration.ts";
 import { descriptorOf } from "../../common/sealed-descriptors.ts";
 import type { AnySchema } from "../../common/value-schema.ts";
 import type { Infer, InferInput } from "../../common/value-types.ts";
-import { filesOperations } from "../client/file-link-references.ts";
-import type { FilesOperation } from "../client/file-link-references.ts";
 import { workflowReferenceLimits } from "../workflows/workflow-references.ts";
 import {
   checkedAlias,
@@ -44,6 +42,8 @@ import type {
   ConnectorAction,
   ConnectorContract,
 } from "./connector-contracts.ts";
+import { filesOperations } from "./file-link-references.ts";
+import type { FilesOperation } from "./file-link-references.ts";
 
 // `binding`: how an App says what it needs outside itself. Seven kinds,
 // each listed under its own key of the App's `bindings` (app.ts):

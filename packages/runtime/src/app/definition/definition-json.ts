@@ -18,7 +18,7 @@ import type {
   ValueDescriptor,
 } from "../../common/value-descriptor.ts";
 import { AppDefinitionError } from "../app-definition-error.ts";
-import { filesOperations } from "../client/file-link-references.ts";
+import { filesOperations } from "../bindings/file-link-references.ts";
 import { canRegisterAt } from "../functions/app-functions.ts";
 import type { AppDefinition, DefinedWorkflow } from "./definition-types.ts";
 import {

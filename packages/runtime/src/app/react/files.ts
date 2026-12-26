@@ -2,13 +2,13 @@ import { isFileType, isPreviewable } from "@grasp-os/shared/app-file-limits";
 import type { FileDescription } from "@grasp-os/shared/app-file-limits";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import type { FilesReference } from "../bindings/file-link-references.ts";
 import { clientInternals } from "../client/client-core.ts";
 import type { GraspClient } from "../client/client-core.ts";
 import { clientError } from "../client/client-error.ts";
 import type { GraspError } from "../client/client-error.ts";
 import { fileFailure } from "../client/client-files.ts";
 import type { FileView, UploadOptions } from "../client/client-files.ts";
-import type { FilesReference } from "../client/file-link-references.ts";
 import { readFileRef } from "../client/file-references.ts";
 import type { Declaring, FileRef } from "../client/file-references.ts";
 import { useClient } from "./provider.ts";

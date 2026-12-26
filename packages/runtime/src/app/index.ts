@@ -8,7 +8,7 @@
 // package (its `exports`) stays beside this one.
 // - page/: only in an App's page, in its frame. react/ and forms/ are what
 //   the page's own code calls there, and client/ the session client under
-//   them, whose names and types the host reads too.
+//   them, which the host and an App's tests use too.
 // - isolate/: in the isolate an App's server code runs in, around it.
 // - host/: only in the host (core), which reads what an App says of itself
 //   here, never by running it.
@@ -88,7 +88,7 @@ export type {
   FilesOperation,
   FilesReference,
   LinksReference,
-} from "./client/file-link-references.ts";
+} from "./bindings/file-link-references.ts";
 export type {
   AnyFunctionReference,
   FunctionArgs,

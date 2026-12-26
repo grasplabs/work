@@ -2,9 +2,12 @@ import { isPlainObject } from "@grasp-os/shared/json";
 
 import { namePattern } from "../../common/declaration.ts";
 import type { FileValue } from "../../common/value-types.ts";
+import { filesOperations } from "../bindings/file-link-references.ts";
+import type {
+  FilesOperation,
+  FilesReference,
+} from "../bindings/file-link-references.ts";
 import { clientError } from "./client-error.ts";
-import { filesOperations } from "./file-link-references.ts";
-import type { FilesOperation, FilesReference } from "./file-link-references.ts";
 
 /** A reference to one of the App's files: holding it grants nothing. */
 export type FileRef = FileValue;
