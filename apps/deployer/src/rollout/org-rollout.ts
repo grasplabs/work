@@ -60,17 +60,19 @@ import { clientDeploys } from "../db/schema.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { runOperationPhase } from "../hosting/operation.ts";
+import type { Stopped } from "../hosting/operation.ts";
 import {
   detailOf,
   detailOfReason,
+  recordUnstarted,
+} from "../hosting/operation/failure.ts";
+import { startClientRelease } from "../hosting/operation/start.ts";
+import {
   operationErrorCode,
   provisionOf,
-  recordUnstarted,
-  runOperationPhase,
-  startClientRelease,
   stepReached,
-} from "../hosting/operation.ts";
-import type { Stopped } from "../hosting/operation.ts";
+} from "../hosting/operation/state.ts";
 import { claimRun, takeAttempt } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import {

@@ -59,17 +59,35 @@ describe("the admin's own hostname", () => {
     const requests = [
       await asStaff("https://ops.grasp.test/_serverFn/anything"),
       await asStaff("https://ops.grasp.test/mcp"),
-      await asStaff("https://ops.grasp.test/mcp", { method: "POST" }),
-      await asStaff("https://ops.grasp.test/", { method: "POST" }),
-      await asStaff(`https://${adminHost}/`, { method: "POST" }),
+      await asStaff("https://ops.grasp.test/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+      // From the page's own site, so the request itself is taken.
+      await asStaff("https://ops.grasp.test/", {
+        method: "POST",
+        headers: { origin: "https://ops.grasp.test" },
+      }),
+      await asStaff(`https://${adminHost}/`, {
+        method: "POST",
+        headers: { origin: `https://${adminHost}` },
+      }),
     ];
     const answers = await Promise.all(
       requests.map(async (request) => {
         const response = await answer(request);
-        return response.headers.get("location");
+        return [response.status, response.headers.get("location")];
       })
     );
-    expect(answers).toStrictEqual(requests.map(() => null));
+    expect(answers).toStrictEqual([
+      [403, null],
+      // The MCP takes POST alone, from a client that says what it accepts.
+      [405, null],
+      [406, null],
+      [200, null],
+      [200, null],
+    ]);
   });
 
   it("moves nothing without ADMIN_HOST", async () => {
@@ -77,7 +95,7 @@ describe("the admin's own hostname", () => {
       await asStaff("https://ops.grasp.test/ask"),
       ""
     );
-    expect(response.status).not.toBe(302);
+    expect(response.status).toBe(200);
   });
 
   it("tells nobody Access doesn't vouch for where the admin is", async () => {

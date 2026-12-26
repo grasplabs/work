@@ -373,7 +373,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       });
       return { ...seen, events };
     });
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await onboardingStore(env).interviewBrief();
     const view = adminKickoffViewSchema.parse(result.body);
     const states = Object.fromEntries(
       view.fields.map(({ field, state }) => [field, state])
@@ -439,7 +439,7 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
         answer: "Nederlands en Engels",
       });
     });
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await onboardingStore(env).interviewBrief();
     expect({
       answered: events.map(({ action, actor }) => ({ action, actor })),
       read: read.map(({ action, actor }) => ({ action, actor })),

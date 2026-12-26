@@ -45,13 +45,14 @@ export const commandInputSchema = z.object({
    */
   id: z.uuid(),
   /**
-   * A retry's issue time, as the admin issued it the first time
-   * (`GivenAnswer.issuedAt`); none for a new command, which the admin
-   * issues now. Core counts on a command never being issued again
-   * (src/admin-command.ts), and the admin's clock, not the browser's,
-   * is the one core's holds it to.
+   * How long ago the page first gave it, in ms by its own clock: none for a
+   * new one, and a retry's is what keeps the admin from issuing it anew,
+   * whether or not anything came back the first time. The admin's clock,
+   * not the browser's, is the one core holds a command to, so the page says
+   * how long and never when. Core counts on a command never being issued
+   * again (its src/admin-command.ts).
    */
-  issuedAt: z.iso.datetime().optional(),
+  givenAgoMs: z.number().nonnegative(),
   command: adminCommandSchema,
 });
 
@@ -191,23 +192,17 @@ export const envelopeOf = (
   issuedAt,
 });
 
-/** A command's answer, with when it was issued, for the page to give again if it went unanswered. */
-export interface GivenAnswer extends CommandAnswer {
-  issuedAt: string;
-}
-
 /** What `staff` asked of client `clientId`'s onboarding, delivered: applied, or why not. */
 export const giveCommand = async (
   env: Env,
   staff: Pick<Staff, "email">,
   input: z.input<typeof commandInputSchema>
-): Promise<GivenAnswer> => {
-  const { clientId, id, command, ...retry } = commandInputSchema.parse(input);
-  const issuedAt = retry.issuedAt ?? new Date().toISOString();
-  const answer = await deliverCommand(
+): Promise<CommandAnswer> => {
+  const { clientId, id, command, givenAgoMs } = commandInputSchema.parse(input);
+  const issuedAt = new Date(Date.now() - givenAgoMs).toISOString();
+  return await deliverCommand(
     env,
     clientId,
     envelopeOf(staff, { id, issuedAt }, command)
   );
-  return { ...answer, issuedAt };
 };

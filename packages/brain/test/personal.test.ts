@@ -38,6 +38,7 @@ import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
 import { readableIds } from "./entity-helpers.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { drawsOf } from "./seeded-draws.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
@@ -443,15 +444,6 @@ const longTextOf = (side: number): string =>
 
 /** The sources the split-pack test adds a second version of. */
 const revised = (index: number): boolean => index % 7 === 3;
-
-/** Numbers below `n` from `seed`, the same each run (a linear congruential generator). */
-const seeded = (seed: number): ((n: number) => number) => {
-  let state = seed;
-  return (n) => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state % n;
-  };
-};
 
 describe("a person's own store", () => {
   beforeEach(() => {
@@ -983,7 +975,7 @@ describe("a person's own store", () => {
   // shared store is hidden from the other, with more no one reads. Their
   // packs must be the same, source names aside.
   it("packs what it and the shared store find as one store holding both would", async () => {
-    const random = seeded(1762);
+    const random = drawsOf(1762);
     /** A reader, what they alone read here by, and their sources' prefix. */
     interface Setup {
       reader: Reader & { person: string };
@@ -1372,8 +1364,14 @@ describe("a person's own store", () => {
     // every call until it can (erasure.ts `replayStep`).
     await env.BRAIN_OBJECTS.put(`${await ownPrefix()}erasures/unreadable`, "");
     await kill(own());
+    const logged = vi.spyOn(console, "error");
 
     await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
+    // Said to staff by the error's name alone.
+    expect(logged.mock.calls).toContainEqual([
+      { event: "brain.own_tick_failed", errorName: "Error" },
+    ]);
+    logged.mockRestore();
     await expect(alarmOf(own())).resolves.not.toBeNull();
     const first = await own().accessEpoch(me());
     await expect(own().accessEpoch(me())).resolves.not.toBe(first);

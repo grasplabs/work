@@ -1106,6 +1106,7 @@ describe("a sync source's index", () => {
           (run.wokeAs !== "before" && run.wokeAs !== "after")
       )
     ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 
@@ -1859,7 +1860,7 @@ describe("a sync source's index", () => {
             ["relist_since", null],
             ["relist_turn", 0],
             ["relist_failures", 0],
-            ["relist_cut", 0],
+            ["listing_cut", 0],
             ["relist_after", null],
             ["all_verified", 0],
             ["last_listing_empty", 0],
@@ -2042,6 +2043,7 @@ describe("a sync source's index", () => {
           (run.wokeAs !== "before" && run.wokeAs !== "after")
       )
     ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 

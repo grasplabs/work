@@ -180,7 +180,6 @@ const quoteMinLength = 4;
 /** The most teams kept from one kickoff. */
 const teamsMax = 30;
 
-/** A team as the company named it: with a capital, however it came up in a sentence. */
 /**
  * A team as the company named it, kept only when the transcript (`said`,
  * as `plain` made it) names it: with a capital, however it came up in a
@@ -589,7 +588,7 @@ const briefHeadings: Record<VisionField, string> = {
 export const kickoffBrief = (
   reading: KickoffReading | null,
   answers: Partial<Record<VisionField, string>>,
-  without: readonly VisionField[] = []
+  without: readonly VisionField[]
 ): string => {
   const parts = visionFields.flatMap((field) => {
     if (without.includes(field)) {

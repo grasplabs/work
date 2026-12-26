@@ -34,7 +34,7 @@ describe("connect's provisioning probe", () => {
       SYNC_INDEX: down(env.SYNC_INDEX, "namespace 9c4e17 is unbound"),
       CALL_WRITES: down(env.CALL_WRITES, "namespace 5d82b1 is unbound"),
     }).probeBindings();
-    const logged = JSON.stringify(warnings.mock.calls);
+    const { calls } = warnings.mock;
     warnings.mockRestore();
 
     expect(answer).toStrictEqual({
@@ -43,10 +43,8 @@ describe("connect's provisioning probe", () => {
       SYNC_INDEX: false,
       CALL_WRITES: false,
     });
-    expect(logged).not.toContain("7e21c0");
-    expect(logged).not.toContain("3a9f44");
-    expect(logged).not.toContain("9c4e17");
-    expect(logged).not.toContain("5d82b1");
+    expect(calls).toHaveLength(4);
+    expect(JSON.stringify(calls)).not.toMatch(/7e21c0|3a9f44|9c4e17|5d82b1/u);
   });
 
   it("names the version answering, from its version metadata", async () => {

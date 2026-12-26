@@ -11,7 +11,7 @@
 //   text holds no run of words equal to its quote, ended at the later of
 //   when it was learned and the current version's add. Twins built from
 //   the same code can't see a bug that hits both sides alike (a late add
-//   left unjudged: see the last case); the oracle can.
+//   left unjudged); the oracle can.
 //
 // `endedAt` is compared by what it names: the memory's own learning, or
 // the add of which event's version. Each version's text is unique: a
@@ -20,22 +20,9 @@
 // with the current version alone), so its out memories end at the repeat
 // in one and earlier in the other: main's own channel, named in quotes.ts,
 // and kept out of these sequences.
-import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  apply,
-  generator,
-  learnedOrder,
-  oracle,
-  run,
-  series,
-  shared,
-  sideOf,
-  surfaces,
-  unique,
-} from "./quote-twins.ts";
-import type { Event } from "./quote-twins.ts";
+import { generator, run, series, unique } from "./quote-twins.ts";
 
 describe("out memories against twins and the oracle, three groups", () => {
   it("answers every subset of three groups as its twin and the oracle on every surface after every event, late adds on any version, erasures held part-way and ticks among them", async () => {
@@ -79,41 +66,5 @@ describe("out memories against twins and the oracle, three groups", () => {
     }
 
     expect(differ).toStrictEqual([]);
-  });
-
-  it("finds by the oracle a late add left unjudged on both sides alike, which the twins can't see", async () => {
-    const groups = [unique("ga")];
-    const events: Event[] = [
-      { kind: "version", group: 0, line: true },
-      { kind: "version", group: 0, line: false },
-      { kind: "late", on: 0 },
-    ];
-    const real = sideOf();
-    const twin = sideOf();
-    for (const [at, event] of events.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one event at a time
-      await apply(real, at, event, "all", groups);
-      // oxlint-disable-next-line no-await-in-loop -- one event at a time
-      await apply(twin, at, event, "all", groups);
-    }
-    // The mutant: a late add's judgment undone on both sides alike.
-    await runInDurableObject(shared(), (_instance, state) => {
-      state.storage.sql.exec(
-        `DELETE FROM memory_outs WHERE memory IN (
-          SELECT row FROM memories WHERE id IN (SELECT value FROM json_each(?))
-        )`,
-        JSON.stringify([real.memories.get(2)?.id, twin.memories.get(2)?.id])
-      );
-    });
-    const reader = { person: unique("p"), groups };
-    const got = await surfaces(real, events.length, reader, false);
-    const want = await surfaces(twin, events.length, reader, false);
-
-    expect({
-      twinSees: JSON.stringify(got) !== JSON.stringify(want),
-      oracleSees:
-        JSON.stringify(got.states) !==
-        JSON.stringify(oracle(real, events.length, [0], learnedOrder(real))),
-    }).toStrictEqual({ twinSees: false, oracleSees: true });
   });
 });

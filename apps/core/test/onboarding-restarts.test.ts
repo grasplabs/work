@@ -234,7 +234,7 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     const now = new Date(testDayStartsAt).toISOString();
     const account = await accountOf(link);
     const store = onboardingStore(env);
-    const gate = await store.transcriptionOnLink(account, now);
+    const gate = await store.listeningOnLink(account, now);
     if (!gate.ok) {
       throw new Error(gate.code);
     }
