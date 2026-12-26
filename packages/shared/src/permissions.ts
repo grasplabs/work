@@ -732,7 +732,7 @@ export type Authority = z.infer<typeof authoritySchema>;
  * Where an App, agent or independent workflow works: a chat, an App, a run
  * of an independent workflow
  * (`workflowRun`, core's workflows/resource-calls.ts), or the Home of the
- * person it acts for (`home`, core's home-calls.ts). The host sets it, like
+ * person it acts for (`home`, core's home/calls.ts). The host sets it, like
  * the authority.
  */
 const chatContextSchema = chatRefSchema.extend({ type: z.literal("chat") });

@@ -28,7 +28,7 @@ interface __BaseEnv_Env {
   /** On-prem, the secret of the install's own Google app (src/auth/config.ts). */
   GOOGLE_CLIENT_SECRET?: string;
   /**
-   * The change that made this version (src/platform-updates.ts): JSON,
+   * The change that made this version (src/builtins/platform-updates.ts): JSON,
    * `{by, what, release, at}`, set by the admin on every version it
    * deploys.
    */

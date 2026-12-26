@@ -46,7 +46,7 @@ import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
 import { connectionOfSource } from "./source-connections.ts";
-import { live, standing } from "./teammate-access.ts";
+import { live, standing } from "./teammates/access.ts";
 import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).

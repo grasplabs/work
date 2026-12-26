@@ -35,14 +35,14 @@ import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
   refreshHomeFirst,
-} from "../src/home-auto-refresh.ts";
+} from "../src/home/auto-refresh.ts";
 import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
-} from "../src/home-brief-cache.ts";
-import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
-import { daysAround, makeHomeBrief } from "../src/home-brief.ts";
-import type { MadeHomeBrief } from "../src/home-brief.ts";
+} from "../src/home/brief-cache.ts";
+import type { HomeBriefThreadDecision } from "../src/home/brief-cache.ts";
+import { daysAround, makeHomeBrief } from "../src/home/brief.ts";
+import type { MadeHomeBrief } from "../src/home/brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
@@ -57,7 +57,7 @@ import { openRpc, outcome, signedIn, signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 import { connectDb } from "./test-env.ts";
 
-// A person's Home brief (home-brief.ts, home-rpc.ts, workspace.ts
+// A person's Home brief (home/brief.ts, home/rpc.ts, workspace.ts
 // `claimHomeBrief`), made when they press for one from the facts their own
 // mail and calendar syncs keep, and kept in their own Workspace object.
 // The ways it can fail, attacks included, first:
@@ -3113,7 +3113,7 @@ describe("a person's Home brief", slow, () => {
     const { entries = [], sources = [] } = all.view.brief ?? {};
 
     expect({
-      // A brief and what home-rpc.ts reads around it (home-brief.ts
+      // A brief and what home/rpc.ts reads around it (home/brief.ts
       // `briefReads`), and what forty shared connections add: no extra read of
       // the Brain (fewer, since unchanged threads hit the cache and skip
       // reading mail texts and calling the model), and of connect no new call

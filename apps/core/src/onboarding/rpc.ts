@@ -77,7 +77,7 @@ import { onboardingStore } from "./store-stub.ts";
 // in with the company's sign-in, whoever holds it; GRA-1790). At the end it
 // settles the steps people told two ways and nobody could explain, never
 // told who said which. What only Grasp's staff do is a command from
-// Grasp's admin (admin-command.ts). The admin also shares documents,
+// Grasp's admin (staff/command.ts). The admin also shares documents,
 // each read at once (documents.ts). Everything that comes in is checked
 // against the shared schemas before the store sees it. Who works where
 // can also come from the organization's directory, read in the admin's
@@ -180,7 +180,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   ): Promise<OnboardingView> {
     return await withPerson(this.#check, async (person) => {
       requireAdmin(person);
-      const { readDirectoriesNow } = await import("../directory-people.ts");
+      const { readDirectoriesNow } = await import("../directory/people.ts");
       const { eraseOwedClaimsQuietly } = await import("./brain-bridge.ts");
       const parsed = onboardingErrors.parse(
         "onboarding.invalid",

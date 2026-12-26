@@ -126,7 +126,7 @@ const idp = mockIdp();
 /** Grasp's staff member the admin's commands come from, as the audit log records them. */
 const staffActor = { type: "staff", userId: commandStaff, via: "console" };
 
-/** The organization's AI as Grasp's admin reads it (core's ai-status-report.ts). */
+/** The organization's AI as Grasp's admin reads it (core's staff/ai-status-report.ts). */
 const aiStatusReport = async () => {
   const body = JSON.stringify({ sentAt: new Date().toISOString() });
   const response = await routed(aiStatusReportPath, {

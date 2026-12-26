@@ -9,7 +9,7 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../brain/index.ts";
-import { eraseOpportunitiesOn } from "../opportunities.ts";
+import { eraseOpportunitiesOn } from "../opportunities/opportunities.ts";
 import { opinionSource } from "./company-opinions.ts";
 import { drawingText, routineFacts } from "./routine.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -68,7 +68,7 @@ import { claimSource } from "./team-claims.ts";
 // erasure follows.
 //
 // What no longer stands is erased with `eraseSource`, directly: at once
-// after anything that takes an interview out (interview-rpc.ts, admin-command.ts,
+// after anything that takes an interview out (interview-rpc.ts, staff/command.ts,
 // person-erasure.ts), and on core's clock until done
 // (`settleOnboardingBrain`). An add that lands after the erasure is
 // refused by the closed key.

@@ -4,7 +4,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -18,6 +17,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   addOwedInterviews,

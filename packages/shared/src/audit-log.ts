@@ -264,9 +264,9 @@ const typeRules: readonly {
   { action: "admin.brain.read", type: "read" },
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it
-  // (core's admin-command.ts), and Grasp staff reading the deployment's
+  // (core's staff/command.ts), and Grasp staff reading the deployment's
   // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
-  // admin-kickoff.ts, admin-deck.ts).
+  // admin-kickoff.ts, staff/deck.ts).
   { action: "admin.command", type: "action" },
   // Grasp's staff setting, from Grasp's admin, the model Grasp's AI runs
   // on for the client and its monthly limit (core's grasp-ai.ts): from
@@ -438,8 +438,8 @@ const typeRules: readonly {
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
   // A directory's groups matched to teams, and its departments linked
-  // (core's directory-groups.ts, directory-teams.ts); and the directory's
-  // people read (directory-people.ts).
+  // (core's directory/groups.ts, directory/teams.ts); and the directory's
+  // people read (directory/people.ts).
   { action: "directory.people_read", type: "read" },
   { action: "directory", type: "config" },
   // A builder's or admin's instruction files, saved.

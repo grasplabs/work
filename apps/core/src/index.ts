@@ -17,7 +17,7 @@ export class AppPreview extends lazyObject(
   "AppPreview"
 ) {}
 export class Teammate extends lazyObject(
-  async () => await import("./teammate.ts"),
+  async () => await import("./teammates/teammate.ts"),
   "Teammate"
 ) {}
 export class DraftWatch extends lazyObject(
@@ -29,11 +29,11 @@ export class ConnectorDraft extends lazyObject(
   "ConnectorDraft"
 ) {}
 export class Clock extends lazyObject(
-  async () => await import("./clock.ts"),
+  async () => await import("./clock/clock.ts"),
   "Clock"
 ) {}
 export class WorkflowClock extends lazyObject(
-  async () => await import("./workflow-clock.ts"),
+  async () => await import("./clock/workflow-clock.ts"),
   "WorkflowClock"
 ) {}
 export class AuditLog extends lazyObject(
@@ -41,7 +41,7 @@ export class AuditLog extends lazyObject(
   "AuditLog"
 ) {}
 export class Builtins extends lazyObject(
-  async () => await import("./builtins.ts"),
+  async () => await import("./builtins/builtins.ts"),
   "Builtins"
 ) {}
 export class Onboarding extends lazyObject(
@@ -100,6 +100,6 @@ export default {
     await handleEmail(message, env, ctx);
   },
   // No `scheduled`: core's maintenance runs on the client's clock, its own
-  // alarm (src/clock.ts), since a Workers for Platforms user Worker can't
+  // alarm (src/clock/clock.ts), since a Workers for Platforms user Worker can't
   // have a clock.
 } satisfies ExportedHandler<Env>;

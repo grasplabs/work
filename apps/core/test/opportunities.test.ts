@@ -17,7 +17,7 @@ import {
   listOpportunities,
   restoreOpportunity,
   proposerOf,
-} from "../src/opportunities.ts";
+} from "../src/opportunities/opportunities.ts";
 import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

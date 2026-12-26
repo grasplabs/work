@@ -6,8 +6,8 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch } from "../audit-outbox.ts";
 import { eraseSources, runSource } from "../brain/origins.ts";
-import { sweptBoth, sweptNothing } from "../cleanup.ts";
-import type { Swept } from "../cleanup.ts";
+import { sweptBoth, sweptNothing } from "../clock/cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   workflowResourceParams,
   workflowStartReceipts,

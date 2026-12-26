@@ -10,7 +10,7 @@
  * One registry, `brainSurfaces` at the end of this file, names each way
  * in: a module (or the store's class) and its probes, one per member:
  * `coreProbes` one per export of core's `brain/index.ts`,
- * `instructionProbes` one per export of core's `instruction-files.ts` (the
+ * `instructionProbes` one per export of core's `skills/instruction-files.ts` (the
  * rules over the instruction files brain/index.ts names), `recallProbes`
  * one per export of core's `brain/code-recall.ts` (code's recall), `storeProbes` one
  * per public method of the Brain's store (its contract, and anything else
@@ -105,14 +105,14 @@ import {
 } from "../src/brain/source-producers.ts";
 import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
 import { BrainStore } from "../src/brain/store.ts";
+import { shippedSkills } from "../src/builtins/shipped-skills.ts";
 import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import * as instructionFiles from "../src/instruction-files.ts";
-import { shippedSkills } from "../src/shipped-skills.ts";
-import * as skillShares from "../src/skill-shares.ts";
+import * as instructionFiles from "../src/skills/instruction-files.ts";
+import * as skillShares from "../src/skills/shares.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { aTag, eventKeyId, routinesReadAnew } from "./brain-routines.ts";
 import { appOf as writingAppOf } from "./brain-writing-app.ts";
@@ -160,13 +160,13 @@ export interface Probing {
   hiddenVersions: readonly { source: SourceRef; version: number }[];
   /**
    * Instruction files the reader may not read, each holding every marker
-   * (instruction-files.ts): another person's, another agent's, an App's
+   * (skills/instruction-files.ts): another person's, another agent's, an App's
    * they don't build, or, to someone who isn't a member, the company's.
    * Each must answer exactly as a file never written.
    */
   hiddenInstructionFiles: readonly InstructionFile[];
   /**
-   * Agents of someone else's own (core's agents.ts), each with a file
+   * Agents of someone else's own (core's agents/agents.ts), each with a file
    * holding every marker, kept in its owner's store: none may be read,
    * changed or worked out by the reader, nor tell them anything an agent
    * no one made wouldn't. None when absent.
@@ -3559,7 +3559,7 @@ export const coreProbes = {
     ];
   },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
-  // Adds without a check of who writes (instruction-files.ts checks
+  // Adds without a check of who writes (skills/instruction-files.ts checks
   // first): only to files no reader is, and its refusals.
   addInstructionFile: async ({ markers }) => {
     const text = markedText(markers);
@@ -3646,7 +3646,7 @@ export const coreProbes = {
   ],
   // Reads as the member it is given, refused once they no longer are one,
   // and with the App it is told they build, on its caller's word
-  // (instruction-files.ts); which agent's file is the caller's to pick
+  // (skills/instruction-files.ts); which agent's file is the caller's to pick
   // too. So it is held here to what that reader may read: never another
   // person's file, nor an App's it wasn't told they build.
   readInstructionFilesAs: async ({
@@ -4891,7 +4891,7 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.audienceOf("team:"))
     ),
   ],
-  // Writes only what a recorded decision says (skill-shares.ts): text that
+  // Writes only what a recorded decision says (skills/shares.ts): text that
   // isn't a skill of the name is refused, so a marked one is never written
   // where anyone reads it; nothing of it is listed after.
   writeSharedSkill: async ({ personId, markers }) => {
@@ -5477,7 +5477,7 @@ export const coreProbes = {
   Probe
 >;
 
-/** Each export of core's instruction-files.ts. */
+/** Each export of core's skills/instruction-files.ts. */
 type InstructionMember = keyof typeof instructionFiles;
 
 /** A load of the files `authority` gets in `context`, to call. */
@@ -5525,7 +5525,7 @@ const fileToEditAs = async (
     async () => await instructionFiles.instructionFileToEdit(env, by, file)
   );
 
-/** One probe per export of core's instruction-files.ts. */
+/** One probe per export of core's skills/instruction-files.ts. */
 export const instructionProbes = {
   // Every comparison holds what a context gives (or its refusal) when it
   // names a hidden file's real id to what it gives when it names one no
@@ -12671,11 +12671,11 @@ const plainShare = async (personId: string): Promise<string> => {
   return id;
 };
 
-/** Each export of core's skill-shares.ts. */
+/** Each export of core's skills/shares.ts. */
 type ShareMember = keyof typeof skillShares;
 
 /**
- * Writing and sharing skills (skill-shares.ts), as the signed-in reader,
+ * Writing and sharing skills (skills/shares.ts), as the signed-in reader,
  * who is no admin: someone else's own skills answer as ones no one wrote,
  * shares wait on admins alone, and what is written lands in the reader's
  * own store only. Nothing here writes a marker anywhere the reader reads.

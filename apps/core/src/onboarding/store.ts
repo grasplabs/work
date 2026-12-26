@@ -6534,7 +6534,7 @@ export class Onboarding extends CoreObject {
   /**
    * The roster as Grasp's staff read it: what each team does as its lead's
    * map drew it, where it did (`mappedDoes`), else as the admin described
-   * it. Staff's alone (admin-snapshot.ts); never a member's, never the
+   * it. Staff's alone (staff/snapshot.ts); never a member's, never the
    * Brain's (GRA-1748).
    */
   rosterAsMapped(): Roster | null {
@@ -6986,7 +6986,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * When the kickoff came in and how much of it is known, for Grasp's
-   * admin (admin-snapshot.ts): null before it is in. No word of it, nor its
+   * admin (staff/snapshot.ts): null before it is in. No word of it, nor its
    * file's name, leaves the store.
    */
   kickoffFacts(): { at: string; known: number } | null {
@@ -7700,7 +7700,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What Grasp's admin reads of the links and interviews (admin-snapshot.ts),
+   * What Grasp's admin reads of the links and interviews (staff/snapshot.ts),
    * by person: each link's times, and each interview as numbers. What was
    * said is read here, inside the store, and only its counts leave it.
    */
@@ -10815,7 +10815,7 @@ export class Onboarding extends CoreObject {
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
    * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
-   * over everyone who gave one (opportunities.ts), never as anyone's. A count someone gave as the
+   * over everyone who gave one (opportunities/opportunities.ts), never as anyone's. A count someone gave as the
    * whole team's is not one of these.
    */
   async ownCountsOfWorkflows(): Promise<Record<string, OwnCount[]>> {

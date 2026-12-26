@@ -22,7 +22,7 @@ import {
   outboxedWhere,
 } from "../audit-outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   connectorTriggerHolds,
   permissions,

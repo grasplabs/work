@@ -34,7 +34,7 @@ import {
   reconcileSkills,
   retireSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import {
   chatObjectOf,
   chatOf,

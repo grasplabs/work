@@ -21,7 +21,7 @@ import {
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { teammatesNow } from "../teammate-access.ts";
+import { teammatesNow } from "../teammates/access.ts";
 import { workflowDiagram } from "../workflow-diagram.ts";
 import type { StepApps } from "../workflow-diagram.ts";
 

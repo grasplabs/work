@@ -3,7 +3,7 @@ import { z } from "zod";
 import { graspChatsBlockedWhys, providerTroubles } from "./ai-providers.ts";
 import { platformAiFeatures } from "./platform-ai.ts";
 
-// What the admin reads of a client's AI (core's ai-status-report.ts), for
+// What the admin reads of a client's AI (core's staff/ai-status-report.ts), for
 // its Setup: the providers its organization connected, its default
 // model's first, and how each one's calls last fared, as the model
 // gateway noted them from real calls (`providerHealth`); and what Grasp's

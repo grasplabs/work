@@ -132,9 +132,9 @@ import {
   storeAttachment,
   removeAttachments,
   readAttachments,
-} from "./home-attachments.ts";
-import type { ReplyFiles } from "./home-attachments.ts";
-import type { AutoRefreshOutcome } from "./home-auto-refresh.ts";
+} from "./home/attachments.ts";
+import type { ReplyFiles } from "./home/attachments.ts";
+import type { AutoRefreshOutcome } from "./home/auto-refresh.ts";
 import {
   homeBriefAutoMinIntervalMs,
   homeBriefMailWindowMs,
@@ -142,7 +142,7 @@ import {
   homeCardClaimMs,
   homeCardStateOf,
   keptPreparedSchema,
-} from "./home-brief-cache.ts";
+} from "./home/brief-cache.ts";
 import type {
   AutoBriefClaim,
   HomeBriefThreadDecision,
@@ -150,12 +150,12 @@ import type {
   HomeFollowUpDone,
   HomeSourceRead,
   KeptPrepared,
-} from "./home-brief-cache.ts";
+} from "./home/brief-cache.ts";
 import {
   homeSourceUses,
   homeThreadKeys,
   withoutHomeSources,
-} from "./home-sources.ts";
+} from "./home/sources.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
@@ -278,7 +278,7 @@ export const searchHitsMax = 50;
 
 /**
  * How long a run's claim to make a person's Home brief holds: longer than
- * a run may take (home-brief.ts), so only a run that stopped without
+ * a run may take (home/brief.ts), so only a run that stopped without
  * letting go (its Worker went) leaves one that lapses, and the person can
  * press again then.
  */
@@ -2843,7 +2843,7 @@ export class Workspace extends CoreObject {
   /**
    * The Home choices kept here and their version: no row before the first
    * save (version 0), which core reads as every connection the person may
-   * use (home-choices.ts `homeChoicesOf`). Kept choices that can't be read are
+   * use (home/choices.ts `homeChoicesOf`). Kept choices that can't be read are
    * refused (`home.preferences_unreadable`, with the version kept, which a
    * save then replaces), never read as other than what was saved.
    */
@@ -2892,7 +2892,7 @@ export class Workspace extends CoreObject {
   ): Promise<string | null> {
     this.#ownPersonal(personId);
     const { gmailSignature, requireSignatureRead } =
-      await import("./home-calls.ts");
+      await import("./home/calls.ts");
     const now = Date.now();
     const cached = this.#signatures.get(connectionId);
     if (cached && cached.expires > now) {
@@ -2911,7 +2911,7 @@ export class Workspace extends CoreObject {
   /**
    * What `personId` chose for their Home, as kept (`home_preferences`),
    * and its version (`#keptHomePreferences`). Which connections of these
-   * they can still use is the caller's to check (home-rpc.ts).
+   * they can still use is the caller's to check (home/rpc.ts).
    */
   homePreferences(personId: string): HomePreferencesView {
     this.#ownPersonal(personId);
@@ -2945,14 +2945,14 @@ export class Workspace extends CoreObject {
    * before another saved changes nothing (`home.preferences_changed`).
    * Choices kept that can't be read are replaced by a save that names
    * their version. That each connection is one they can use, and that
-   * they are still a member, is the caller's to check (home-rpc.ts).
+   * they are still a member, is the caller's to check (home/rpc.ts).
    *
    * A save that changes which connections Home may read is audited as
    * `by`'s (`home.connections.changed`), in the write's transaction, with
    * how many were added and removed, never the topics, which are the
    * person's own words. One that changes only topics is not: how their
    * own Home looks, which nobody else reads. Before the first save Home
-   * read `shown`, the connections core showed them as on (home-choices.ts
+   * read `shown`, the connections core showed them as on (home/choices.ts
    * `homeChoicesOf`): a first save is weighed against those.
    */
   saveHomePreferences(
@@ -3863,7 +3863,7 @@ export class Workspace extends CoreObject {
    * statement, so of two presses at once only one runs. A claim older
    * than `homeBriefClaimMs` is a run that stopped without letting go (its
    * Worker went), and is taken over. Whether they are still a member is
-   * the caller's to check (home-rpc.ts).
+   * the caller's to check (home/rpc.ts).
    */
   async claimHomeBrief(personId: string, claim: string): Promise<boolean> {
     await this.#reconcileHome(personId);
@@ -3980,7 +3980,7 @@ export class Workspace extends CoreObject {
 
   /**
    * Refreshes `personId`'s Home by `modelId`, for the clock's run
-   * (home-auto-refresh.ts): here, so each person's refresh is an invocation
+   * (home/auto-refresh.ts): here, so each person's refresh is an invocation
    * of its own, with its own D1 queries and subrequests.
    */
   async refreshHome(
@@ -3989,7 +3989,7 @@ export class Workspace extends CoreObject {
     now: Date
   ): Promise<AutoRefreshOutcome> {
     this.#ownPersonal(personId);
-    const { autoRefreshHomeBrief } = await import("./home-auto-refresh.ts");
+    const { autoRefreshHomeBrief } = await import("./home/auto-refresh.ts");
     return await autoRefreshHomeBrief(
       withOwnObject(this.env, this.ctx, this),
       personId,
@@ -4179,7 +4179,7 @@ export class Workspace extends CoreObject {
    * Deletes the brief the run that held `claim` made, if it is still the
    * brief kept, and nothing else: not a brief another run made since, nor
    * a claim one holds. Once core can't read whether `personId`'s erasure
-   * was recorded as that run kept it (home-refresh.ts), so they make it again.
+   * was recorded as that run kept it (home/refresh.ts), so they make it again.
    * Only in their own object; refused nowhere else, even while it is being
    * erased.
    */
@@ -4216,7 +4216,7 @@ export class Workspace extends CoreObject {
   /**
    * Deletes what `parts` name of `personId`'s Home: their choices, with the
    * language they have it in, their brief or both. Once core finds their
-   * erasure was recorded as it wrote them (home-refresh.ts), so a write
+   * erasure was recorded as it wrote them (home/refresh.ts), so a write
    * that landed after this object was emptied leaves nothing of them. Only
    * in their own object; refused nowhere else, even while it is being
    * erased.

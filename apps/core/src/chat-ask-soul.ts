@@ -28,7 +28,7 @@ import { describeRun, resultLimits } from "./code-mode.ts";
 import { conversation, workspace } from "./durable-objects.ts";
 import { readableSources } from "./history-access.ts";
 import { noUsage } from "./models.ts";
-import { soulsOf } from "./teammate-access.ts";
+import { soulsOf } from "./teammates/access.ts";
 
 // One chat of a person's has another of their Souls do a part of its work,
 // and gets the answer back in the same turn. The Soul works in a chat of its

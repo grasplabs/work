@@ -30,7 +30,7 @@ const daysBetween = (from: string, to: string): number =>
 /**
  * The onboarding as the admin shows it, from what core holds, at `now`:
  * from its view and gate, or from the admin snapshot, which carries both
- * (admin-summary.ts).
+ * (staff/summary.ts).
  */
 export const summaryOf = (
   view: Pick<OnboardingView, "roster" | "plan" | "agreed" | "paused">,

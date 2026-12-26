@@ -11,7 +11,7 @@ import {
   unshippedBuiltins,
 } from "../src/app-blueprints.ts";
 import { teammateObject } from "../src/durable-objects.ts";
-import { createProfile } from "../src/teammate-access.ts";
+import { createProfile } from "../src/teammates/access.ts";
 import { says } from "./agent-chat.ts";
 import { landingAt } from "./d1-landing.ts";
 import {

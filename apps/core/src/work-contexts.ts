@@ -81,7 +81,7 @@ export const requireWorkContext = async (
     throw contextInvalid();
   }
   // A person's Home is always there: only the platform's assistant works on
-  // it, for them alone (home-calls.ts).
+  // it, for them alone (home/calls.ts).
   if (context.type === "home") {
     if (subject.agentId !== chatAgentId) {
       throw contextInvalid();

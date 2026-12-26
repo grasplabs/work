@@ -39,7 +39,7 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as a drain of connect's outbox takes them
-// (audit-drains.ts), and that is where this tells the owners of the triggers listening there, as core
+// (clock/audit-drains.ts), and that is where this tells the owners of the triggers listening there, as core
 // lists them for connect (`triggerListeners`: the owners of the connector
 // triggers listening there; a waiting run's binding tells no one). What could go wrong, and what stops it:
 //

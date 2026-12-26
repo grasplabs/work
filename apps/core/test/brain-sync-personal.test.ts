@@ -15,8 +15,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { ownSyncedReaderAs, recallAs } from "../src/brain/index.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   isReadCall,

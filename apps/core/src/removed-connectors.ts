@@ -12,7 +12,7 @@ import { inList } from "./db/d1.ts";
 // added it to by hand, where nobody could take it off any more, as the
 // catalog no longer names it, while it still counted to the App's limit.
 // Both go before connect's record of the removal leaves its outbox
-// (audit-drains.ts). What an agent may use stays (`agent_apps`): an agent
+// (clock/audit-drains.ts). What an agent may use stays (`agent_apps`): an agent
 // with no app left there may use any, so taking away its last would give
 // it more; the row names an ID no later connector gets. Permissions are on
 // connections, and end as they do at any disconnect.

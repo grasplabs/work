@@ -8,12 +8,12 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 
 import { approveBinding } from "../src/binding-approvals.ts";
-import { createEventSource } from "../src/event-sources.ts";
 import {
   emailReplyContract,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
+import { createEventSource } from "../src/event-sources.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   ensureReleaseContract,

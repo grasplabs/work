@@ -86,7 +86,7 @@ import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
-import { createProfile } from "./teammate-access.ts";
+import { createProfile } from "./teammates/access.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in

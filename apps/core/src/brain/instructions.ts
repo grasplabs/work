@@ -30,12 +30,12 @@ import { checked, idSchema, whileNotRestoring } from "./validation.ts";
 // and an agent's), each a source of its own under `instructions:`, kept
 // whole and versioned, never indexed, so recall never returns one. Who
 // may read each in the Brain: a person's file, and the file of an agent
-// of their own (agents.ts), that person, in their own store alone
+// of their own (agents/agents.ts), that person, in their own store alone
 // (`keptIn`; the shared store refuses it); an App's, the App's group,
 // which core puts in a reader only once they passed the builder check;
 // the company's and the company's agents', the company. Which of them
 // reaches which chat or run, and who may write each, is
-// instruction-files.ts's rule; the functions here only name them for the
+// skills/instruction-files.ts's rule; the functions here only name them for the
 // Brain.
 
 /** An App's group: only for a reader who builds the App. */
@@ -92,7 +92,7 @@ export type InstructionFile = z.infer<typeof placedFileSchema>;
 /**
  * `input` as an instruction file named on the wire, checked whole:
  * refused with `permission.invalid` when it isn't one, an owner among
- * what it names. For instruction-files.ts, which checks who may write a
+ * what it names. For skills/instruction-files.ts, which checks who may write a
  * file, and places an agent's, before it is added.
  */
 export const instructionFileOf = (
@@ -175,7 +175,7 @@ export interface InstructionFileVersion {
  * export, refused with `brain.restoring`, to be made again later.
  * `change` is as `addSource`'s.
  *
- * For instruction-files.ts only, which checks who may write `file` first:
+ * For skills/instruction-files.ts only, which checks who may write `file` first:
  * nothing here does.
  */
 export const addInstructionFile = async (
@@ -231,11 +231,11 @@ const instructionFilesSchema = z.array(placedFileSchema).max(currentReadMax);
  * Refused once they are no longer a member, as read now: a caller may have
  * asked connect since it last read them.
  *
- * For instruction-files.ts, which picks the files a context gets and
+ * For skills/instruction-files.ts, which picks the files a context gets and
  * passes `builtApp` only once they passed its builder check: that is
  * taken here on the caller's word, so no other code may pass it. And for
  * agent-app-access.ts, which reads an agent's file, never an App's, for
- * someone who may change the agent, as instruction-files.ts lets them.
+ * someone who may change the agent, as skills/instruction-files.ts lets them.
  */
 export const readInstructionFilesAs = async (
   env: BrainEnv & ReaderEnv,

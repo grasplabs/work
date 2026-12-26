@@ -11,7 +11,7 @@ import {
   emailReplyContract,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
 import { ensureReleaseContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";

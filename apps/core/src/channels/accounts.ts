@@ -26,7 +26,7 @@ import { z } from "zod";
 import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { forgetChatApps } from "../channel-threads.ts";
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import { personOf } from "../connections.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";

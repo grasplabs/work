@@ -11,7 +11,7 @@ import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 
-// What a new Soul works by, from a few short answers (src/soul-playbook.ts,
+// What a new Soul works by, from a few short answers (src/teammates/playbook.ts,
 // whose threats these hold), through the Souls' own API, with only the model
 // provider scripted.
 

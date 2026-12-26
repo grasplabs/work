@@ -14,7 +14,7 @@ import type { SoulObservation, SoulRuleName } from "./soul-rules.ts";
 import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
 import { answerFor } from "./teammate-review.ts";
 
-// Stephen's eval, for the replies of Souls (src/teammate.ts): invented mails
+// Stephen's eval, for the replies of Souls (src/teammates/teammate.ts): invented mails
 // (fixtures/soul-cases.ts), each through the Souls' API, the Brain and the
 // model gateway, with only the model provider scripted. The careful writer
 // gives the good reply only from what reached it, so the run proves that the

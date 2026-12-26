@@ -21,8 +21,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { connectStatesWithinMs, syncForStaff } from "../src/brain/sync.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   noticesPerBatch,
   noticeSources,

@@ -48,10 +48,10 @@ import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
 import { companyDayZone } from "./company-day.ts";
 import { allInOrder } from "./in-order.ts";
-import { instructionFilesFor } from "./instruction-files.ts";
-import type { InstructionContext } from "./instruction-files.ts";
 import type { AdmittedSession } from "./models.ts";
 import { quotedPromptText } from "./prompt-text.ts";
+import { instructionFilesFor } from "./skills/instruction-files.ts";
+import type { InstructionContext } from "./skills/instruction-files.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn
@@ -720,7 +720,7 @@ const turnSkills = async (
 
 /**
  * What the model reads this turn besides the question: the instruction
- * files of where it works (instruction-files.ts, read now, so an edit
+ * files of where it works (skills/instruction-files.ts, read now, so an edit
  * counts from the next turn), the skills it may use, from the Brain,
  * and how to answer on the chat platform it came through, if any. Each
  * read on its own, so all at once; a refusal said in this order.

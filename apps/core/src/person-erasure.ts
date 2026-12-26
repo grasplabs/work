@@ -32,8 +32,8 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { dropOwnAgentsOf } from "./agent-builder.ts";
-import { dropAgentWakesFor } from "./agent-wakes.ts";
+import { dropOwnAgentsOf } from "./agents/agent-builder.ts";
+import { dropAgentWakesFor } from "./agents/agent-wakes.ts";
 import { auditLog } from "./audit-log.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { isRemoved, removedSql, removedUser } from "./auth/auth.ts";
@@ -98,7 +98,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { forgetDirectoryPeople } from "./directory-ties.ts";
+import { forgetDirectoryPeople } from "./directory/ties.ts";
 import {
   appPreview,
   channelConversation,
@@ -397,7 +397,7 @@ const brain: ErasureStep = {
     // Their asks to share a skill, with the text a waiting one holds, and
     // the names of the skills they deleted. A decision on an ask of theirs
     // is the company's (or its team's), and keeps its text: the Brain follows it all the
-    // same (skill-shares.ts). Who decided anything goes too, if it was
+    // same (skills/shares.ts). Who decided anything goes too, if it was
     // them: the decision stays, unnamed.
     await db.batch([
       db.delete(skillShares).where(eq(skillShares.requestedBy, userId)),
@@ -745,11 +745,11 @@ const channels: ErasureStep = {
         .where(eq(chatWorkflowOffers.userId, userId)),
       ...theirInvitations,
       db.delete(notifications).where(eq(notifications.personId, userId)),
-      // What they set aside of their feed (waiting-rpc.ts), by item ID, and any pending Home refresh mark.
+      // What they set aside of their feed (decisions/waiting-rpc.ts), by item ID, and any pending Home refresh mark.
       db.delete(homeItemState).where(eq(homeItemState.userId, userId)),
       db.delete(homeBriefDue).where(eq(homeBriefDue.userId, userId)),
       db.delete(teamMembers).where(eq(teamMembers.userId, userId)),
-      // What an admin pinned of their teams (directory-teams.ts), whatever
+      // What an admin pinned of their teams (directory/teams.ts), whatever
       // their removal cleaned up before.
       db.delete(teamPins).where(eq(teamPins.userId, userId)),
       // The cards still to be pressed of their requests, then the requests.
@@ -980,7 +980,7 @@ const brainSources: ErasureStep = {
 /**
  * What the teammates they worked with hold of them, by their ID and by the
  * address that was theirs: each teammate's object is handed the job of
- * scrubbing it (`teammate_erasures`, teammate-cleanup.ts), so one that
+ * scrubbing it (`teammate_erasures`, teammates/cleanup.ts), so one that
  * doesn't answer holds up neither the other areas nor another teammate.
  * Complete once each one is done, a page of hand-overs at a time; pending
  * until then, with nothing counted as failed until it is stuck

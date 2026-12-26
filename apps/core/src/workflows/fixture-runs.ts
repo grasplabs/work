@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { Release } from "../app-releases.ts";
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import { appTestRuns } from "../db/core/schema.ts";
 import {
   boundWorkflowOf,

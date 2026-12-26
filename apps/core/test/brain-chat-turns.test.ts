@@ -25,7 +25,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
@@ -53,6 +52,7 @@ import {
 } from "../src/brain/source-producers.ts";
 import { chatTurnOf } from "../src/chat-source-keys.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { Workspace } from "../src/workspace.ts";

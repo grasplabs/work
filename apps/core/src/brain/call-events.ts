@@ -6,7 +6,7 @@ import type { ObservedStep } from "./index.ts";
 
 // The tool calls made through Grasp, as the Brain's events (GRA-1763):
 // every call connect carries out is in its audit outbox as a
-// `connection.call` event, which core drains (audit-drains.ts), so each
+// `connection.call` event, which core drains (clock/audit-drains.ts), so each
 // call a person's agent or App made for them becomes a step of theirs,
 // which core keeps for their teams (`recordEvents`). What
 // is kept of a call, and what not:

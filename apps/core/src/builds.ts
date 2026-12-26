@@ -54,7 +54,7 @@ import {
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
-import type { Swept } from "./cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import { appPackageModules, packageTypesOf } from "./packages/build.ts";
 import type {
   PackageBuildEnv,

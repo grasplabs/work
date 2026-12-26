@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
 
-// Asking core for Grasp's admin snapshot (src/admin-snapshot.ts) as the
+// Asking core for Grasp's admin snapshot (src/staff/snapshot.ts) as the
 // admin does, or as anyone else might try to: what the snapshot's tests
 // and those of what it carries read it with.
 

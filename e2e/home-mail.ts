@@ -42,7 +42,7 @@ const callSchema = z.tuple([
 ]);
 
 // A mail on a person's Home with its reply ready, as a brief that was made
-// leaves them (core's home-brief.ts, home-drafts.ts): on a mailbox of the
+// leaves them (core's home/brief.ts, home/drafts.ts): on a mailbox of the
 // person's own, in their own Workspace object. The local stack reaches no
 // mailbox to sync, and what the models make of a mail is core's own tests'.
 
@@ -114,7 +114,7 @@ const inWorkspace = async (
   await executeInObject("Workspace", `person:${person.userId}`, queries);
 };
 
-/** A reply ready to `recipients`, as the draft `revision`, kept as core does: with what it rests on (home-brief-cache.ts `keptPreparedSchema`), here nothing. */
+/** A reply ready to `recipients`, as the draft `revision`, kept as core does: with what it rests on (home/brief-cache.ts `keptPreparedSchema`), here nothing. */
 const reply = (
   revision: string,
   recipients: HomeRecipients

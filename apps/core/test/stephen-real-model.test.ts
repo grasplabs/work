@@ -67,7 +67,7 @@ const realModel =
 
 const idp = mockIdp();
 
-/** Longer than the gateway gives both of a reply's calls (src/teammate-writing.ts). */
+/** Longer than the gateway gives both of a reply's calls (src/teammates/writing.ts). */
 const soulPatience = 300_000;
 
 const openDesk = soulDeskOf(idp, {

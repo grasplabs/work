@@ -89,7 +89,7 @@ const putModel = async ({
 describe("core's embedder", () => {
   it("answers a question by the model core ships, from MODEL_FILES, after the clock's warm-up, which throws nothing", async () => {
     const question = "Wat staat er op de factuur?";
-    // The clock warms it once each time it starts (clock.ts).
+    // The clock warms it once each time it starts (clock/clock.ts).
     await expect(warmQuestionEmbedder(env)).resolves.toBeUndefined();
 
     const {

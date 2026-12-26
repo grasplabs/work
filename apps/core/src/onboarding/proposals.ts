@@ -1,7 +1,7 @@
 import type { StandingDrawing } from "./store.ts";
 
 /**
- * What Grasp proposes for a team's routine (GRA-1750, opportunities.ts),
+ * What Grasp proposes for a team's routine (GRA-1750, opportunities/opportunities.ts),
  * as the onboarding asks it: each drawing that stands with no proposal
  * kept is owed one, and the store's alarm asks it as work of its own, one
  * at a time, claimed before it is asked and tried again after a minute,

@@ -85,7 +85,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { Subscription } from "./subscription.ts";
-import { refuse, rightsOf } from "./teammate-access.ts";
+import { refuse, rightsOf } from "./teammates/access.ts";
 import {
   createWorkflowResource,
   requireWorkflowRole,
@@ -162,7 +162,7 @@ const refOf = (userId: string, chatId: ChatId): ChatRef => ({
  */
 const heldDecisionsMax = 8;
 
-/** Refuses `person` a Soul of their own, as `teammates.create` does (teammates-rpc.ts). */
+/** Refuses `person` a Soul of their own, as `teammates.create` does (teammates/rpc.ts). */
 const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
   const { canCreate } = await rightsOf(env, person.userId);
   if (person.staff || person.guest || !canCreate) {

@@ -22,10 +22,6 @@ import { recordSource, uploadSource } from "../src/brain/origins.ts";
 import { recordAccess } from "../src/brain/record-access.ts";
 import { forModel } from "../src/brain/search.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import {
-  checkCompanyEvidence,
-  readCompanyEvidence,
-} from "../src/company-evidence.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -33,6 +29,10 @@ import {
   readableSources,
   brainVersionRead,
 } from "../src/history-access.ts";
+import {
+  checkCompanyEvidence,
+  readCompanyEvidence,
+} from "../src/home/company-evidence.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";
 import { conversationSearch } from "./conversation-search.ts";

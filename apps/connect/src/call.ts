@@ -379,7 +379,7 @@ const asksFirst = (
   visits: readonly string[]
 ): boolean => visits.length > 0 || agentSpends(claims, tool);
 
-/** Whether the call is made on its person's own Home (core's home-calls.ts). */
+/** Whether the call is made on its person's own Home (core's home/calls.ts). */
 const onHome = ({ origin }: CapabilityClaims): boolean =>
   origin.context.type === "home";
 

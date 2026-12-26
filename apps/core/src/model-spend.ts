@@ -38,7 +38,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { nanosPerDollar } from "./model-prices.ts";
-import { ownerName } from "./teammate-access.ts";
+import { ownerName } from "./teammates/access.ts";
 
 // The overview includes estimates. Grasp AI admission counts reported
 // spend plus outstanding holds instead, with no user or internal key costs.

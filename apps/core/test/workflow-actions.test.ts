@@ -4,7 +4,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins/start.ts";
 import {
   chatOf,
   codeResults,

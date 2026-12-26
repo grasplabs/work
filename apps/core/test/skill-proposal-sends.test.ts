@@ -3,14 +3,14 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { alarmHostOf, eraseSource, workBrain } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { skillDeletions } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { proposalRunsFor } from "../src/skill-proposals.ts";
+import { proposalRunsFor } from "../src/skills/proposals.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,

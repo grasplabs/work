@@ -572,7 +572,7 @@ export const retryAccessRevocations = async (env: Env): Promise<number> => {
  * what a Brain grant recalled of the team (app-access.ts), a shared
  * connection whose audience is the team (app-provenance.ts); so every App
  * looks again, as for an admin's demotion. The one way a team left
- * revokes: the directory's (directory-teams.ts) and Better Auth's
+ * revokes: the directory's (directory/teams.ts) and Better Auth's
  * endpoints alike (`teamAccessMayHaveDropped`).
  */
 export const teamLeftRevocations = (

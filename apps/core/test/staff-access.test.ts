@@ -5,10 +5,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
+import { approvalContract } from "../src/builtins/release-contracts.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins/start.ts";
 import { grantPermission, listPermissions } from "../src/permissions.ts";
 import { retryErasures } from "../src/person-erasure.ts";
-import { approvalContract } from "../src/release-contracts.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { mockIdp } from "./idp.ts";
 import {

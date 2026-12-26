@@ -10,12 +10,12 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   readSourceVersionAs,
   recallAs,
   workBrain,
 } from "../src/brain/index.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { connectStartsOver } from "./brain-sync-libraries-world.ts";
 import {
   budget,

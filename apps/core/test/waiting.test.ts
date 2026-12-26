@@ -11,9 +11,9 @@ import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { homeBriefSyncStaleMs } from "../src/decisions/waiting-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { homeBriefSyncStaleMs } from "../src/waiting-rpc.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { endEarlierChatGrants, outlook, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -41,7 +41,7 @@ import {
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// What waits on a person, in one feed (waiting-rpc.ts). Its threat model
+// What waits on a person, in one feed (decisions/waiting-rpc.ts). Its threat model
 // comes first: an item reaches someone it doesn't wait on (another
 // person's held write, a permission request for someone who can't grant
 // it); a verdict given through the feed reaches past the checks of its

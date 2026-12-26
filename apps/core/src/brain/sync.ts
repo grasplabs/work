@@ -81,7 +81,7 @@ import type { InsertedRow } from "../db/insert-where.ts";
 import { workspace } from "../durable-objects.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hiddenAmong } from "../hidden-connectors.ts";
-import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
+import { hasMailHistory, mailBodyMax } from "../home/mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
 import { logErasureOwed } from "../owed-erasures.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";

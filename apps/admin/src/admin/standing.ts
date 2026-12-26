@@ -1,5 +1,5 @@
 /**
- * Where an organization stands, from its summary (core's admin-summary.ts,
+ * Where an organization stands, from its summary (core's staff/summary.ts,
  * counts and dates only): the phase of its onboarding, whether it is at
  * risk, and its standing in one word, for Home and, from the snapshot by
  * the same rule, an organization's own page. Pure.

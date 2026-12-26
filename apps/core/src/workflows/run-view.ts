@@ -98,7 +98,7 @@ export const scopeOf = (
 
 /**
  * Every run of `workflows`, whoever it acts for: the company's own counts
- * (core's admin-summary.ts), never a person's view.
+ * (core's staff/summary.ts), never a person's view.
  */
 export const everyRun = (workflows: readonly string[]): RunScope => ({
   workflows,

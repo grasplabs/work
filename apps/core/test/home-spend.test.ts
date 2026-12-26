@@ -5,10 +5,10 @@ import { z } from "zod";
 
 import { companyDayOf } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
-import { homeCardClaimMs } from "../src/home-brief-cache.ts";
-import { daysAround } from "../src/home-brief.ts";
-import { prepareCards } from "../src/home-drafts.ts";
+import { autoRefreshHomeBrief } from "../src/home/auto-refresh.ts";
+import { homeCardClaimMs } from "../src/home/brief-cache.ts";
+import { daysAround } from "../src/home/brief.ts";
+import { prepareCards } from "../src/home/drafts.ts";
 import {
   activeSmallModel,
   homeModelCall,
@@ -16,8 +16,8 @@ import {
   HomeSpentError,
   projectedSpendOf,
   soulsShareOf,
-} from "../src/home-spend.ts";
-import type { HomeCaller } from "../src/home-spend.ts";
+} from "../src/home/spend.ts";
+import type { HomeCaller } from "../src/home/spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -31,7 +31,7 @@ import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 
-// What a person's Home spends on a working day (home-spend.ts), each call
+// What a person's Home spends on a working day (home/spend.ts), each call
 // costing what one of that size does at list price (home-mail-harness.ts).
 // The ways it can fail: a usual day of mail runs out of its share, so mails
 // wait with no reply ready; Home goes on by itself past its share; or a

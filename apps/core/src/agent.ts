@@ -717,7 +717,7 @@ export interface TurnInstructionFile {
   text: string;
 }
 
-/** One of the person's own Souls, as `soulsOf` reads it (teammate-access.ts). */
+/** One of the person's own Souls, as `soulsOf` reads it (teammates/access.ts). */
 export interface SoulNamed {
   id: Key["teammateId"];
   name: string;
@@ -742,7 +742,7 @@ const soulsSection = (souls: readonly SoulNamed[] = []): string | null =>
 export interface TurnContext {
   /** User message only. Never part of the system prompt. */
   connected?: string;
-  /** The chat's instruction files for this turn (instruction-files.ts). */
+  /** The chat's instruction files for this turn (skills/instruction-files.ts). */
   instructions?: readonly TurnInstructionFile[];
   /** Escaped prompt and the original statements checked before web search. */
   profile?: { text: string; statements: readonly string[] };

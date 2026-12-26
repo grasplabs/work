@@ -6,14 +6,14 @@
   "type": "module",
   "imports": {
     "#blueprints": {
-      "types": "./src/blueprints.d.ts",
+      "types": "./src/builtins/blueprints.d.ts",
       "default": "./dist/blueprints.js"
     },
     "#blueprints-digest": {
-      "types": "./src/blueprints-digest.d.ts",
+      "types": "./src/builtins/blueprints-digest.d.ts",
       "default": "./dist/blueprints-digest.js"
     },
-    "#shipped-skills": "./src/release-skills.ts",
+    "#shipped-skills": "./src/builtins/release-skills.ts",
     "#agent-docs": {
       "types": "./src/agent-docs.d.ts",
       "default": "./dist/agent-docs.js"

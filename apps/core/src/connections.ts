@@ -83,8 +83,11 @@ import {
   listAgentDetails,
   listOwnAgents,
   readAgentDetails,
-} from "./agent-builder.ts";
-import { listAgentDocuments, removeAgentDocument } from "./agent-documents.ts";
+} from "./agents/agent-builder.ts";
+import {
+  listAgentDocuments,
+  removeAgentDocument,
+} from "./agents/agent-documents.ts";
 import {
   auditedBatch,
   keepAuditEvent,
@@ -94,7 +97,6 @@ import { providerIds, signInConfig } from "./auth/config.ts";
 import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain/origins.ts";
 import { fenceDisconnect } from "./brain/sync.ts";
-import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
   readConnectionAudiences,
   recheckConnectionSources,
@@ -137,6 +139,7 @@ import {
   rememberPersonalAccount,
 } from "./source-readers.ts";
 import { routeMember } from "./staff-audit.ts";
+import { listAppRequests, requestApp } from "./staff/catalog-requests.ts";
 import {
   readStephenReach,
   setStephenPlace,
@@ -907,7 +910,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * kind, disconnects each account and audits it
    * (connect's src/connector-removal.ts). What core keeps by the connector
    * or its connections follows from connect's record of it
-   * (audit-drains.ts), but that its shared connections' records in the
+   * (clock/audit-drains.ts), but that its shared connections' records in the
    * Brain are closed before this answers, as at a disconnect
    * (`closeOnDisconnect`): every one connect names, also for a connector it
    * removed already, so asking again closes what failed to close here.

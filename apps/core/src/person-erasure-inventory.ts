@@ -85,7 +85,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   // What was written, and the pins it rests on (who said a memory among
   // them), goes with the owner it was written for, erased or gone
-  // (teammate.ts, `cleanup`). Where what it rests on is erased, it goes as
+  // (teammates/teammate.ts, `cleanup`). Where what it rests on is erased, it goes as
   // soon as someone opens the draft, which asks the Brain for that evidence
   // again each time; until then nobody reads it (`#erased`).
   "teammate.drafts": { erased: "teammates" },
@@ -144,12 +144,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "team ids never to be made again, no person",
   },
   // Everyone the directory listed at its last daily read, by the
-  // provider's ID of them (directory-people.ts, GRA-2056): a person's rows
+  // provider's ID of them (directory/people.ts, GRA-2056): a person's rows
   // go with their accounts, and the keyed hash of each ID that stays
   // keeps the read from writing them again.
   "core.directory_people": { erased: "identity" },
   // Which members' team each department of the directory fills
-  // (directory-teams.ts): a department and a team, no person.
+  // (directory/teams.ts): a department and a team, no person.
   "core.directory_departments": {
     none: "a department's name and a team's id, no person",
   },
@@ -162,7 +162,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // What an admin pinned of a member's teams: deleted with their removal,
   // and again by the erasure's channels step.
   "core.team_pins": { erased: "removal" },
-  // The directory's groups admins mapped to teams (directory-groups.ts):
+  // The directory's groups admins mapped to teams (directory/groups.ts):
   // a group and a team, no person; who mapped it is in the audit log.
   "core.directory_group_teams": {
     none: "a directory group's id and name and a team's id, no person",
@@ -255,7 +255,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // names no one; who asked to erase it, an admin's act on the company's.
   "core.connection_brain_reads": noPerson,
   // What Grasp proposes for a team's routine, and which an admin
-  // dismissed, by routine and evidence (opportunities.ts): ids, a form,
+  // dismissed, by routine and evidence (opportunities/opportunities.ts): ids, a form,
   // step numbers and systems, never who. Who dismissed is in the audit log.
   "core.opportunity_proposals": noPerson,
   // The aggregate estimate and linked workflow version name no person.
@@ -319,10 +319,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The names of the skills they deleted for good: theirs alone.
   "core.skill_deletions": { erased: "brain" },
   "core.notifications": { erased: "channels" },
-  // What a person set aside of their Home feed (waiting-rpc.ts), by item ID.
+  // What a person set aside of their Home feed (decisions/waiting-rpc.ts), by item ID.
   "core.home_item_state": { erased: "channels" },
   // Queue of people whose personal mail/calendar changed and are due for a
-  // debounced background Home brief refresh (home-auto-refresh.ts), by user ID alone.
+  // debounced background Home brief refresh (home/auto-refresh.ts), by user ID alone.
   "core.home_brief_due": { erased: "channels" },
   // What they asked Stephen.
   "core.stephen_requests": { erased: "channels" },
@@ -399,7 +399,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // An outside system's events, an event source's or a connection's, may
   // name people anywhere in their data, under no key of ours: each is
   // deleted within a day (workflows/event-waits.ts), with its source, and
-  // once its connection is disconnected (audit-drains.ts). A personal
+  // once its connection is disconnected (clock/audit-drains.ts). A personal
   // connection's events are its owner's (their mail, their files): their
   // data isn't here but in the owner's own Workspace object
   // (`workspace.kept_event_payloads`); here only each one's ID, type,
@@ -1068,7 +1068,7 @@ export const reviewedPersonColumns: Readonly<
   "core.stephen_requests": ["person_id"],
   "core.team_members": ["user_id"],
   // The member a row is tied to; `account_id` names the person too, by
-  // the provider's ID, and goes with them as well (directory-ties.ts).
+  // the provider's ID, and goes with them as well (directory/ties.ts).
   "core.directory_people": ["user_id"],
   "core.team_pins": ["user_id"],
   "core.teams": ["member_count"],
@@ -1147,7 +1147,7 @@ export const reviewedPersonColumns: Readonly<
   // Its subject is an App or a workflow, never a person.
   "workspace.chats": ["person_id", "subject_id", "subject_kind"],
   // The claim of the run that made the kept brief: a random ID
-  // (home-rpc.ts), never a person. The brief itself is its person's alone,
+  // (home/rpc.ts), never a person. The brief itself is its person's alone,
   // in their own object, and goes with it (`workspace` above).
   "workspace.home_briefs": ["made_by"],
   "chat.held_app_calls": ["person_id"],

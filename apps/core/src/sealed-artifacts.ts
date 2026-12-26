@@ -4,8 +4,8 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { sweptBoth, sweptNothing } from "./cleanup.ts";
-import type { Swept } from "./cleanup.ts";
+import { sweptBoth, sweptNothing } from "./clock/cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import { sdkArtifactRefs, sdkArtifacts } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 

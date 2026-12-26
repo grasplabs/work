@@ -26,10 +26,13 @@ import {
 } from "../src/app-blueprints.ts";
 import { draftOf } from "../src/app-drafted.ts";
 import { startAppBinding } from "../src/app-workflow-bindings.ts";
-import { blueprintsDigestText } from "../src/builtin-digest.ts";
-import { builtins, fingerprintOf } from "../src/builtins-start.ts";
-import { installBuiltins, loadBuiltinRelease } from "../src/builtins.ts";
-import type { Release } from "../src/builtins.ts";
+import {
+  installBuiltins,
+  loadBuiltinRelease,
+} from "../src/builtins/builtins.ts";
+import type { Release } from "../src/builtins/builtins.ts";
+import { blueprintsDigestText } from "../src/builtins/digest.ts";
+import { builtins, fingerprintOf } from "../src/builtins/start.ts";
 import { appOf } from "./app-definitions.ts";
 import { commitApp, grantReviewed, racingDb } from "./apps.ts";
 import { gateVerdict } from "./draft-verdicts.ts";
@@ -43,7 +46,7 @@ import { storedGrant } from "./stored-grants.ts";
 import { testBinding } from "./test-env.ts";
 
 // The built-in blueprints: blueprints that ship with each release,
-// installed on the first request (src/builtins.ts) as blueprints like any
+// installed on the first request (src/builtins/builtins.ts) as blueprints like any
 // other (src/app-blueprints.ts). These tests start from the ways that can
 // fail: a built-in isn't listed, or can't be created from, as any
 // blueprint is; it leaves an App behind that anyone finds, changes, runs,

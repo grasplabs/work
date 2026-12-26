@@ -67,12 +67,12 @@ import {
   readStoredChoice,
   routeMatchesRef,
 } from "./ai-model-choice.ts";
-import { drainConnectOutboxSoon } from "./audit-drains.ts";
 import {
   auditedBatch,
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
+import { drainConnectOutboxSoon } from "./clock/audit-drains.ts";
 import { orgSettings, providerHealth } from "./db/core/schema.ts";
 import { catalogModelsOf, parseModelRef } from "./model-catalog.ts";
 import { canStart, quoteModel } from "./model-meter.ts";

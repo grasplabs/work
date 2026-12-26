@@ -18,7 +18,7 @@ import { z } from "zod";
 
 import { organizationName } from "../brain/rpc.ts";
 import { models } from "../models.ts";
-import { listOpportunities } from "../opportunities.ts";
+import { listOpportunities } from "../opportunities/opportunities.ts";
 import { platformAi } from "../platform-ai.ts";
 import { promptJsonOf } from "../prompt-text.ts";
 import { staffAccessOn } from "../staff-access.ts";

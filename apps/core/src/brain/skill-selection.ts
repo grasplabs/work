@@ -27,8 +27,8 @@ import { z } from "zod";
 
 import { keepAuditEvent } from "../audit-outbox.ts";
 import type { Member } from "../auth/identity.ts";
-import { shippedNames, shippedSkills } from "../shipped-skills.ts";
-import type { ShippedSkill } from "../shipped-skills.ts";
+import { shippedNames, shippedSkills } from "../builtins/shipped-skills.ts";
+import type { ShippedSkill } from "../builtins/shipped-skills.ts";
 import {
   pickedSkillAtSchema,
   addShippedSkill,
@@ -94,7 +94,7 @@ export type {
 //   so a release changing the text mid-task changes nothing the task read.
 // - Writing: Grasp's by the release's install, here; the company's and a
 //   team's only by an admin's approval of a person's share, and a person's
-//   own by that person alone, both in skill-shares.ts. Agents only read.
+//   own by that person alone, both in skills/shares.ts. Agents only read.
 
 /**
  * Puts each of `skills` (this release's, unless a test passes others) into
@@ -113,7 +113,7 @@ export type {
  *   release;
  * - one that fails otherwise (the Brain out of reach) is logged by its
  *   place, and the install answers incomplete, so the next one compares
- *   it again (builtins.ts stores the release's fingerprint only once the
+ *   it again (builtins/builtins.ts stores the release's fingerprint only once the
  *   install is complete).
  *
  * Audited once, as the system: which release (its version, when the
@@ -123,7 +123,7 @@ export type {
  * it restores an export): that one is tried again by the next install. A
  * skill the Brain refuses as invalid doesn't make it `false`: it can't
  * succeed in this release, and is logged and audited instead. The release's
- * install on the first request runs it (builtins.ts).
+ * install on the first request runs it (builtins/builtins.ts).
  */
 export const installShippedSkills = async (
   env: Env,
@@ -237,7 +237,7 @@ const cardOf = (skill: SkillListed): SkillCard =>
 
 /**
  * Who reads a listing or a skill: every chat, App and workflow, or Home
- * alone (home-skills-resolve.ts). `home.only` limits a skill to Home;
+ * alone (home/skills-resolve.ts). `home.only` limits a skill to Home;
  * `home.exclude` limits it away from Home while leaving it for chat.
  */
 type SkillsAudience = "everywhere" | "home";
@@ -400,7 +400,7 @@ export const chatSkillsFor = async (
 export interface HomeSkillCard {
   card: SkillCard;
   home: HomeSkillMeta;
-  /** The person's own Soul it stands for (home-skills-resolve.ts); none for a skill. */
+  /** The person's own Soul it stands for (home/skills-resolve.ts); none for a skill. */
   soul?: HomeSoul;
 }
 

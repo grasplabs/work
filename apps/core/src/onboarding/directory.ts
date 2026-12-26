@@ -34,7 +34,7 @@ import { startOnboardingConnection, workingFirst } from "./connections.ts";
 
 /**
  * The directory connection the onboarding and the daily read
- * (directory-people.ts) read: one of the organization's own tenant, a
+ * (directory/people.ts) read: one of the organization's own tenant, a
  * working one before one that needs reconnecting, the newest first.
  * Another tenant's (the deployment's sign-in moved since) is never read.
  */

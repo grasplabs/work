@@ -39,7 +39,7 @@ export const answersIn = ({
   draftId: string;
 }): string => ofTeammate(teammateId, `answers ${draftId}`);
 
-/** The questions in `missing`, as core joins them (its teammate-writing.ts). */
+/** The questions in `missing`, as core joins them (its teammates/writing.ts). */
 export const questionsIn = (missing: string | null): string[] =>
   missing === null
     ? []

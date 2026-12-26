@@ -10,7 +10,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";

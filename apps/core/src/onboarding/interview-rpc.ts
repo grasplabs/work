@@ -67,7 +67,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //   with them, and their link answers as one that never was (L10).
 // - A lost device (L9): nothing to do; they sign in on another one. Staff
 //   give a new start from Grasp's admin when an interview went wrong
-//   (admin-command.ts).
+//   (staff/command.ts).
 // - Floods (L11): the router limits the connection's upgrades
 //   (`RPC_RATE_LIMIT`) and the farewells (`INTERVIEW_RATE_LIMIT`), each
 //   connection counts its calls before anything is looked up

@@ -15,7 +15,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { firstAgentId } from "../src/agents.ts";
+import { firstAgentId } from "../src/agents/agents.ts";
 import {
   authorize,
   grantPermission,

@@ -6,8 +6,12 @@
 import { sentLine } from "@grasp-os/shared/pasted-mail";
 import { describe, expect, it } from "vite-plus/test";
 
-import { pricesNamed, quote, withoutOwnPrices } from "../src/teammate-quote.ts";
-import type { QuoteLine } from "../src/teammate-quote.ts";
+import {
+  pricesNamed,
+  quote,
+  withoutOwnPrices,
+} from "../src/teammates/quote.ts";
+import type { QuoteLine } from "../src/teammates/quote.ts";
 
 const file = (text: string, name = "prices.csv") => ({
   name,

@@ -15,8 +15,8 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { lookUp } from "../src/teammate-lookup.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
+import { lookUp } from "../src/teammates/lookup.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   connectBefore,

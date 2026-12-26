@@ -33,7 +33,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Member } from "./auth/identity.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
-import type { Swept } from "./cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import {
   agentHeldStarts,
   workflowResources,

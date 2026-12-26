@@ -22,7 +22,7 @@ import {
   workspace,
 } from "../src/durable-objects.ts";
 import { monthSpend, spendMonth } from "../src/model-spend.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   soulsAsConsole,

@@ -21,7 +21,6 @@ import {
   readableWorkflows,
   runsWithReadableSources,
 } from "../src/app-provenance.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
@@ -44,6 +43,7 @@ import { runRemovalsMax, runSource } from "../src/brain/origins.ts";
 import { withheldRunsOf } from "../src/brain/run-access.ts";
 import { removeLostRunSources } from "../src/brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
   auditOutboxRejected,

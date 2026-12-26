@@ -10,7 +10,7 @@ import { auditedBatch } from "../audit-outbox.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
-import { accountNaming, entra, entraPersonOf } from "../directory-ties.ts";
+import { accountNaming, entra, entraPersonOf } from "../directory/ties.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
 import { mayAct, organizationId } from "./auth.ts";
 import { directoryProviderId, signInConfig } from "./config.ts";
@@ -47,7 +47,7 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 //   their first sign-in brings their address.
 //
 // The daily read makes its people members by the same statements
-// (directory-people.ts), each listed person it places in a team.
+// (directory/people.ts), each listed person it places in a team.
 
 /**
  * The domain of the address a member made from the directory has until

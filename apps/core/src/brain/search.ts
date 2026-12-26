@@ -32,7 +32,7 @@ import {
 } from "../history-access.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { markPrivateRead } from "../private-reads.ts";
-import { soulsOf } from "../teammate-access.ts";
+import { soulsOf } from "../teammates/access.ts";
 import {
   asQuestion,
   memoryTypes,

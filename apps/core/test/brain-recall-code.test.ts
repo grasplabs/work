@@ -32,7 +32,6 @@ import { resetAppData } from "../src/app-schema.ts";
 import { updateApp } from "../src/app-settings.ts";
 import { setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import {
@@ -53,6 +52,7 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { uploadToBrain } from "../src/brain/uploads.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { permissionsOpenTo } from "../src/permissions-open.ts";
 import { requestPermission, revokePermission } from "../src/permissions.ts";

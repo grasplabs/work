@@ -689,7 +689,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     const create = (title: string): string =>
       requestFor(served, "notes.create", { title }, crypto.randomUUID());
     const before = await resultOf(frame.call(create("Before the ban")));
-    // Banned as the directory's read bans someone (directory-suspensions.ts).
+    // Banned as the directory's read bans someone (directory/suspensions.ts).
     await env.DB.prepare(
       "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
     )

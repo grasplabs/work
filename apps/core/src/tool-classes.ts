@@ -521,7 +521,7 @@ const toolChoiceGate = (
     throw connectErrors.create("connect.tool_paid");
   }
   // A choice says what the chat's agent may do. On their own Home the
-  // owner reads and presses themself (home-calls.ts), so a suite's tool
+  // owner reads and presses themself (home/calls.ts), so a suite's tool
   // nobody chose runs there; one they set to Never doesn't.
   const unchosenOnHome = onHome && choice === undefined && toSuite(owner);
   if (!unchosenOnHome && (choice === undefined || choice === "never")) {
