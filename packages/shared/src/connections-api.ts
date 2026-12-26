@@ -240,12 +240,12 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * request is returned.
    */
   requestApp: (request: AppRequestInput) => Promise<AppRequest>;
-  /** The apps people asked for, latest first, at most {@link appRequestsListed}. */
+  /** The apps people asked for, latest first, at most `appRequestsListed`. */
   appRequests: () => Promise<AppRequest[]>;
   /**
    * The revokes at a provider connect couldn't make (stuck, or given up),
    * for the company's admins to make by hand. Admins only, each read by
-   * Grasp staff on record. At most {@link revocationsListed}.
+   * Grasp staff on record. At most `revocationsListed`.
    */
   revocationsByHand: () => Promise<RevocationToDo[]>;
   /** Every class the company turns on or off, and for whom. Admins only. */
