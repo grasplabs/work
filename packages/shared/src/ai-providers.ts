@@ -1054,15 +1054,15 @@ export interface AiProviderConnectApi {
   /**
    * Seals and keeps a key for `scope`, replacing the matching provider (or
    * matching custom endpoint `id`), and records it for the audit log in the
-   * same write, in `by`'s name. With `replaces` (`AiProviderKeyCheck`), only
-   * over that revision, or over none: a key saved or removed since stays as
-   * it is (`ai_key.changed`).
+   * same write, in `by`'s name. Only over the revision `replaces` names
+   * (`AiProviderKeyCheck`), or over none: a key saved or removed since stays
+   * as it is (`ai_key.changed`).
    */
   saveAiProviderKey: (
     scope: AiProviderScope,
     request: AiProviderKeySave,
     by: AuditActor,
-    replaces?: string | null
+    replaces: string | null
   ) => Promise<AiProviderKey>;
   /**
    * Updates an OpenAI-compatible endpoint's label or output limit without

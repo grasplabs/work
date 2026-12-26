@@ -23,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
-import { realEmail } from "./auth/directory-members.ts";
+import { placeholderDomain, realEmail } from "./auth/directory-members.ts";
 import { members, teamMembers, teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
@@ -284,7 +284,7 @@ const likeLiteral = (text: string): string =>
 const letterOrDigit = /[\p{L}\p{N}]/gu;
 
 /** The placeholder addresses of members who never signed in: never searched. */
-const placeholderPattern = "%@directory.invalid";
+const placeholderPattern = `%${placeholderDomain}`;
 
 /** The directory's reads, for a member: `find`, `search` and `team`. */
 const directoryReads: Readonly<

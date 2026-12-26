@@ -106,7 +106,7 @@ export const pageTests = [
   "test/decisions.test.ts",
   "test/decision-confirmations.test.ts",
   "test/decision-deadlines.test.ts",
-  "test/saved-builds.test.ts",
+  "test/draft-check-builds.test.ts",
   "test/app-gate.test.ts",
   "test/workflow-overview.test.ts",
   "test/email-trigger-messages.test.ts",

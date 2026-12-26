@@ -29,6 +29,7 @@
 import { SlackAdapter } from "@chat-adapter/slack";
 import { platformNameSchema } from "@grasp-os/shared/channel-accounts";
 import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
+import { fromHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 import { z } from "zod";
@@ -40,10 +41,6 @@ const toleranceSeconds = 5 * 60;
 
 const signaturePattern = /^v0=(?<mac>[0-9a-f]{64})$/u;
 const timestampPattern = /^\d{1,12}$/u;
-
-/** Bytes from lowercase hex. */
-const hexBytes = (hex: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(hex.match(/../gu) ?? [], (pair) => Number.parseInt(pair, 16));
 
 /** Why a Slack request was refused, as the log says it. */
 type Refusal = "unconfigured" | "signature" | "timestamp" | "mac";
@@ -59,9 +56,10 @@ const refusalOf = async (
   if (secret === undefined || secret === "") {
     return "unconfigured";
   }
-  const mac = signaturePattern.exec(
+  const sent = signaturePattern.exec(
     request.headers.get("x-slack-signature") ?? ""
   )?.groups?.mac;
+  const mac = sent === undefined ? undefined : fromHex(sent);
   if (mac === undefined) {
     return "signature";
   }
@@ -82,7 +80,7 @@ const refusalOf = async (
   const signed = await crypto.subtle.verify(
     "HMAC",
     key,
-    hexBytes(mac),
+    mac,
     new TextEncoder().encode(`v0:${timestamp}:${body}`)
   );
   return signed ? undefined : "mac";

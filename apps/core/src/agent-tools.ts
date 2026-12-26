@@ -5,6 +5,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
 import { definitionToolNames } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
 import { fileKey } from "./agent-builds.ts";
@@ -17,12 +18,7 @@ import type { Capability, CapabilityCall, Know } from "./agent-capabilities.ts";
 import { runRefusal } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
-import {
-  describeRun,
-  describeText,
-  resultLimits,
-  sourceHash,
-} from "./code-mode.ts";
+import { describeRun, describeText, resultLimits } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 
 // The chat's capabilities as pi tools (GRA-1470), one per capability
@@ -80,7 +76,7 @@ export const callAs = async (
   const source = JSON.stringify({ tool, input });
   const runId = await runs.open({
     toolCallId,
-    sourceHash: await sourceHash(source),
+    sourceHash: await sha256Hex(source),
     sourceChars: source.length,
   });
   // Stopping the turn closes the run at once, as it ends a code run: a

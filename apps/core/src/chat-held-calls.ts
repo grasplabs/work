@@ -46,7 +46,7 @@ export interface HeldAppCallInput {
   requestHash: string;
 }
 
-/** A held App call, as its Workspace keeps it, with when it lapses. */
+/** A held App call, as its chat's object keeps it, with when it lapses. */
 export interface HeldAppCallRow extends HeldAppCallInput {
   id: string;
   chatId: string;
