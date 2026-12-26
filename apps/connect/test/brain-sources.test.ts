@@ -1722,6 +1722,7 @@ describe("the Brain's sources", () => {
   it("reads the content of a relist's page core took, a note new since the listing included, and none once core rejects it as the read goes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     await runs(personal, 3);
     await pastRelistTime(personal);
     notePages.first = { ids: ["n1", "n2", "n4"], next: "2" };
@@ -1781,6 +1782,7 @@ describe("the Brain's sources", () => {
       "3": { ids: ["n3"], next: null },
     };
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     await runs(personal, 4);
     await pastRelistTime(personal);
     const relist = [];
@@ -1959,6 +1961,7 @@ describe("the Brain's sources", () => {
   it("tells a first listing's end though its last page holds nothing, never a page of changes that holds nothing, and a relist that saw nothing as a gap, deleting nothing", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     notePages["2"] = { ids: [], next: null };
     const listing = await runs(personal, 3);
     notePages = {};
