@@ -4,8 +4,9 @@ import type { Json } from "@grasp-os/shared/json";
 import { isJsonArray } from "./input-schema.ts";
 import { allWordsOf, plainName } from "./name-words.ts";
 
-// The web addresses a call's input names. Such a read may send the input to
-// whoever an address names, so connect holds it (tool-rules.ts).
+// The web addresses a call's input names. A read that names one may send the
+// input to whoever it names, so connect holds such a read of a remote server
+// by a chat's agent, unless its person typed the address (tool-rules.ts).
 
 /**
  * Input property words, matched where a word starts (`websiteUrl`,
