@@ -166,11 +166,13 @@ const failingHeads = (bucket: R2Bucket): unknown =>
   );
 
 /**
- * Holds the store's writes of versions' files from now on: `reached`
- * once one waits, which writes when `release` is called.
+ * Holds the store's writes (or, by `held`, its reads) of versions' files
+ * from now on: `reached` once one waits, which goes on when `release` is
+ * called.
  */
-const holdFileWrites = async (
-  store: Store
+const holdFiles = async (
+  store: Store,
+  held: "put" | "get" = "put"
 ): Promise<{ reached: Promise<"reached">; release: () => void }> => {
   const reached = Promise.withResolvers<"reached">();
   const released = Promise.withResolvers<"released">();
@@ -180,7 +182,7 @@ const holdFileWrites = async (
       r2Calls.map((name) => [
         name,
         async (...args: unknown[]) => {
-          if (name === "put" && String(args[0]).includes("/sources/")) {
+          if (name === held && String(args[0]).includes("/sources/")) {
             reached.resolve("reached");
             await released.promise;
           }
@@ -1211,7 +1213,7 @@ describe("a person's own store", () => {
 
   // Partial failure: an add under way as the erasure runs writes after it.
   it("is not erased while an add under way may still write a file, and is once it has ended", async () => {
-    const { reached, release } = await holdFileWrites(own());
+    const { reached, release } = await holdFiles(own());
     const adding = Promise.allSettled([add(own(), "Late file", theirs())]);
     await reached;
 
@@ -1229,6 +1231,115 @@ describe("a person's own store", () => {
     await expect(keysUnder(await ownPrefix())).resolves.toStrictEqual([
       `${await ownPrefix()}erased`,
     ]);
+  });
+
+  it("answers a read that waited for a file as it was erased whole with nothing", async () => {
+    const text = "---\nname: wombat\ndescription: Digs.\n---\nDig.";
+    const { source, version } = await own().addInstructions({
+      source: "skill:person:wombat",
+      change: "1",
+      text,
+      access: theirs(),
+    });
+    // As an earlier release kept a skill: its card not read yet.
+    await runInDurableObject(own(), (_instance, state) => {
+      state.storage.sql.exec("UPDATE skill_cards SET title = NULL");
+    });
+    const reader = me();
+    const { reached, release } = await holdFiles(own(), "get");
+    const reading = Promise.all([
+      own().readVersion({ source, version, reader }),
+      own().readCurrent({ sources: [source], reader }),
+      own().listSkillCards({ prefixes: ["skill:"], reader }),
+    ]);
+    await reached;
+    await eraseWhole();
+    release();
+
+    await expect(reading).resolves.toStrictEqual([
+      null,
+      [],
+      { skills: [], more: false },
+    ]);
+  });
+
+  it("answers a read that waited for an access check as it was erased whole with nothing", async () => {
+    const kept = await add(own(), "Wombat", theirs());
+    const reached = Promise.withResolvers<"reached">();
+    const released = Promise.withResolvers<"released">();
+    await runInDurableObject(own(), (instance) => {
+      Reflect.set(instance, "personalAccess", {
+        prefixes: [{ prefix: "test:" }],
+        withheld: async () => {
+          reached.resolve("reached");
+          await released.promise;
+          return new Set<string>();
+        },
+      });
+    });
+    const reader = me();
+    const { source } = kept;
+    const repeated = async () => {
+      using copies = await own().repeatedSources({
+        reader: { person, groups: [] },
+        prefix: "test:",
+      });
+      return await copies.next();
+    };
+    const reading = Promise.all([
+      own().readVersion({ ...kept, reader }),
+      own().listVersions({ source, reader }),
+      own().currentVersionRefs({ sources: [source], reader }),
+      own().listSources({ prefixes: ["test:"], reader }),
+      own().selectSkillCards({
+        task: "Dig",
+        prefixes: ["test:"],
+        reader,
+        shipped: [],
+        overrides: [],
+        held: [],
+      }),
+      repeated(),
+    ]);
+    await reached.promise;
+    await eraseWhole();
+    released.resolve("released");
+
+    await expect(reading).resolves.toStrictEqual([
+      null,
+      { versions: [], more: false },
+      [],
+      { sources: [], more: false },
+      { skills: [], overrides: [] },
+      [],
+    ]);
+  });
+
+  it("gives no more of its person's repeated questions once erased whole between two pages", async () => {
+    await Promise.all(
+      Array.from(
+        { length: 3 },
+        async (_, index) =>
+          await own().addSource({
+            group: `test:${index}`,
+            source: `test:${index}/1`,
+            change: "1",
+            text: "How much leave do I have left this year?",
+            access: theirs(),
+          })
+      )
+    );
+    const request = { reader: { person, groups: [] }, prefix: "test:" };
+    using read = await own().repeatedSources(request);
+    using left = await own().repeatedSources(request);
+    const before = await read.next();
+    await eraseWhole();
+    const after = await Promise.all([read.next(), left.next()]);
+
+    expect({ before: before.length, after }).toStrictEqual({
+      before: 3,
+      after: [[], []],
+    });
   });
 
   it("wakes itself while it has work, and sleeps once it has none", async () => {
@@ -2640,7 +2751,7 @@ describe("a group in a person's own store", () => {
     const group = newGroup();
     await addIn(group, "1", "Wombat earlier");
     const text = "Wombat in flight";
-    const { reached, release } = await holdFileWrites(own());
+    const { reached, release } = await holdFiles(own());
     const adding = Promise.allSettled([called(addIn(group, "2", text))]);
     await reached;
     const store = own();
