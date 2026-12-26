@@ -27370,6 +27370,10 @@ msgstr "Die Antwort und wer sie gegeben hat, werden endgültig entfernt. Die Fra
 msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 msgstr "Die App kann es nicht mehr nutzen, und Aktionen, die darauf warten, werden abgebrochen. Verbinden Sie es erneut, um es zu nutzen."
 
+#: src/apps/data-model-changes.tsx
+msgid "The App changed in the meantime. Check again what this does."
+msgstr "Die App wurde inzwischen geändert. Prüfen Sie noch einmal, was diese Änderung bewirkt."
+
 #: src/error-words.ts
 msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
 msgstr "Die App wurde geändert, seit dieser Plan geschrieben wurde. Prüfen Sie, was sich geändert hat, und genehmigen Sie den Plan dann erneut."

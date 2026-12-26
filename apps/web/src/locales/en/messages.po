@@ -27370,6 +27370,10 @@ msgstr "The answer, and who gave it, are taken away for good. The question stays
 msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 msgstr "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 
+#: src/apps/data-model-changes.tsx
+msgid "The App changed in the meantime. Check again what this does."
+msgstr "The App changed in the meantime. Check again what this does."
+
 #: src/error-words.ts
 msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
 msgstr "The app changed since this plan was written. Check what changed, then approve the plan again."

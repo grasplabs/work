@@ -27370,6 +27370,10 @@ msgstr "Het antwoord, en wie het gaf, worden definitief weggehaald. De vraag bli
 msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 msgstr "De app kan het niet meer gebruiken, en acties die erop wachten worden geannuleerd. Koppel het opnieuw om het te gebruiken."
 
+#: src/apps/data-model-changes.tsx
+msgid "The App changed in the meantime. Check again what this does."
+msgstr "De App is intussen gewijzigd. Bekijk nog eens wat deze wijziging doet."
+
 #: src/error-words.ts
 msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
 msgstr "De app is gewijzigd sinds dit plan is geschreven. Bekijk wat er is gewijzigd en keur het plan daarna opnieuw goed."

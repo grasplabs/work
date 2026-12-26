@@ -165,6 +165,7 @@ export interface SchemaChangePlan {
    * that takes it.
    */
   readonly checks: readonly (PlannedField & {
+    readonly kind: ValueDescriptor["kind"];
     readonly answer: FrozenJson | null;
     readonly answered: boolean;
     readonly absent: boolean;
@@ -323,6 +324,7 @@ const planLacking = (
     plan.checks.push({
       table: name,
       field,
+      kind: type.kind,
       answer: given ?? null,
       answered: given !== undefined,
       absent,
