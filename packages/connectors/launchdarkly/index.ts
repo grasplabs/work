@@ -5,6 +5,10 @@ export default defineConnector({
   // evaluation costs, as AI runs (its pricing page), and that is no read.
   id: "launchdarkly",
   name: "LaunchDarkly",
-  catalog: { category: "Developer tools", tags: ["Feature flags"] },
+  catalog: {
+    category: "Developer tools",
+    tags: ["Feature flags"],
+    region: "US",
+  },
   mcp: { url: "https://mcp.launchdarkly.com/mcp", registration: "dcr" },
 });

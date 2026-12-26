@@ -5,6 +5,6 @@ export default defineConnector({
   // own server, connect.us.deskbird.com/mcp, and an entry holds one address.
   id: "deskbird",
   name: "deskbird",
-  catalog: { category: "Other" },
+  catalog: { category: "Other", region: "EU" },
   mcp: { url: "https://connect.deskbird.com/mcp", registration: "dcr" },
 });

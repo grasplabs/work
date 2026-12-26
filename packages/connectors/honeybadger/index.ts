@@ -5,6 +5,10 @@ export default defineConnector({
   // and an entry holds one address.
   id: "honeybadger",
   name: "Honeybadger",
-  catalog: { category: "Developer tools", tags: ["Error monitoring"] },
+  catalog: {
+    category: "Developer tools",
+    tags: ["Error monitoring"],
+    region: "US",
+  },
   mcp: { url: "https://mcp.honeybadger.io/mcp", registration: "dcr" },
 });

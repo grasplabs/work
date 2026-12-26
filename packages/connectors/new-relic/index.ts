@@ -7,7 +7,11 @@ export default defineConnector({
   // metered as compute, and doesn't say which aren't.
   id: "new-relic",
   name: "New Relic",
-  catalog: { category: "Developer tools", tags: ["Observability"] },
+  catalog: {
+    category: "Developer tools",
+    tags: ["Observability"],
+    region: "US",
+  },
   mcp: {
     url: "https://mcp.newrelic.com/mcp/",
     registration: "dcr",

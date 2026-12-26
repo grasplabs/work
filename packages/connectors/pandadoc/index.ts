@@ -5,6 +5,10 @@ export default defineConnector({
   // have their own, mcp.pandadoc.eu, and an entry holds one address.
   id: "pandadoc",
   name: "PandaDoc",
-  catalog: { category: "Signing", tags: ["Documents", "E-signature"] },
+  catalog: {
+    category: "Signing",
+    tags: ["Documents", "E-signature"],
+    region: "US",
+  },
   mcp: { url: "https://mcp.pandadoc.com/v1/mcp", registration: "dcr" },
 });
