@@ -19,7 +19,8 @@ import type { MemberColumns } from "../sharing.ts";
 import { staffAccessOnSql } from "../staff-access.ts";
 import { providerIds, signInConfig } from "./config.ts";
 
-// Who is a member of the organization now, as SQL: apart from auth.ts,
+// Who is a member of the organization now, as SQL, and the two reads that
+// ask one of these alone (`isRemoved`, `mayNotAct`). Apart from auth.ts,
 // which reaches the access revocations and loads the sign-in library, so
 // the access checks those read, and any other, need neither.
 

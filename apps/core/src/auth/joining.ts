@@ -35,8 +35,9 @@ import {
 
 // Who becomes a member of the organization as they sign in, and as what:
 // a new member (`ensureMember`), and one the directory made before they
-// ever signed in (`adoptDirectoryMember`). Whether they may come in at all
-// is decided before, in auth.ts.
+// ever signed in (`adoptDirectoryMember`). auth.ts asks the gate before
+// and after; `ensureMember` itself keeps out anyone erased, banned or
+// removed.
 
 /**
  * Makes a configured admin (deployment config, from Grasp's admin) an admin
