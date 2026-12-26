@@ -3452,10 +3452,11 @@ export const ChatThread = ({
               </MessageScrollerViewport>
               <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
+            {/* In the provider, so it starts again with the log it reads. */}
+            <QuoteSelection logId={logId} onQuote={onQuote} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>
-      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };
