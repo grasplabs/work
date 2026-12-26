@@ -72,7 +72,7 @@ export interface Recorder {
   saved: () => Promise<boolean>;
 }
 
-/** Measures of the talk, cumulative across visits. All but `begin` do nothing until it was called. */
+/** Measures of the talk, cumulative across visits. All but `begin` do nothing until it was called, or an earlier visit's were restored. */
 export interface Metrics {
   begin: (width: number) => void;
   /** The conversation is heard again; `speaking` when Stephen talks. */

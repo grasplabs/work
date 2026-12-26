@@ -73,7 +73,7 @@ interface CoreReach {
 }
 
 /** The research lab: its own interview API and what it does as the conversation runs. */
-export interface LabReach {
+interface LabReach {
   lab: InterviewApi;
   inviteId: string;
   /** Its consent's version. */
