@@ -299,7 +299,7 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
           ? "Limit unavailable"
           : `Requests ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)} budget`}
       </span>
-      {graspAi !== null && graspAi.limit > 0 && nearLimit(own) ? (
+      {graspAi !== null && nearLimit(graspAi) ? (
         <Badge variant="warning">
           {graspAi.spent >= graspAi.limit ? "Limit reached" : "Near limit"}
         </Badge>

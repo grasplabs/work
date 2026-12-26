@@ -245,11 +245,12 @@ export interface RemovedPeoplePage {
 }
 
 /**
- * The organization's members, over `/rpc`, for admins only (never Grasp
- * staff), but for inviting a guest, which builders may too: offboarding. Removing someone is for good: every session they
- * have ends, their open connections close on their next call, their
- * personal connections are disconnected, and signing in again doesn't
- * bring them back.
+ * The organization's members, over `/rpc`, for admins only, Grasp's
+ * staff among them but for erasing a person (`erase`), and for builders
+ * too to invite a guest: offboarding. Removing someone is for good:
+ * every session they have ends, their open connections close on their
+ * next call, their personal connections are disconnected, and signing in
+ * again doesn't bring them back.
  */
 export interface MembersApi {
   list: () => Promise<Member[]>;
@@ -303,12 +304,12 @@ export interface MembersApi {
    */
   erasure: (userId: string) => Promise<ErasurePreview>;
   /**
-   * Erases the removed person with `userId` (GRA-903): each area the
-   * preview names (`ErasurePreview.areas`) goes; their name and ID stay on
-   * the company's records, so what they did stays traceable. `name` must be
-   * their name exactly as the preview showed it; a guest's, who has none,
-   * their address. Asking again while it runs, or after, answers where it
-   * stands.
+   * Erases the removed person with `userId` (GRA-903), for one of the
+   * company's own admins, never Grasp's staff: each area the preview names
+   * (`ErasurePreview.areas`) goes; their name and ID stay on the company's
+   * records, so what they did stays traceable. `name` must be their name
+   * as the preview showed it (`isNameTyped`); a guest's, who has none, their
+   * address. Asking again while it runs, or after, answers where it stands.
    */
   erase: (userId: string, name: string) => Promise<Erasure>;
   /**
@@ -413,3 +414,15 @@ export const memberErrors = defineErrorFamily({
   "member.release_erasing":
     "Their data is still being erased. Try again in a minute.",
 });
+
+/** `name` as a page shows it: a run of spaces as one, each accented letter as one character. */
+const asShown = (name: string): string =>
+  name.normalize("NFC").replaceAll(/\s+/gu, " ").trim();
+
+/**
+ * Whether `typed` is `name` as a page shows it, letter for letter: a
+ * directory's name may hold two spaces, or an accent of its own, that
+ * nobody can see to type. A name that shows as nothing is never typed.
+ */
+export const isNameTyped = (typed: string, name: string): boolean =>
+  asShown(name) !== "" && asShown(typed) === asShown(name);

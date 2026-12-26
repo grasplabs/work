@@ -1,5 +1,6 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 
+import { kindKeys } from "./descriptor-keys.ts";
 import { seal } from "./descriptor-seal.ts";
 import { ValueDefinitionError, valueLimits } from "./value-descriptor.ts";
 import type { ValueDescriptor } from "./value-descriptor.ts";
@@ -14,30 +15,6 @@ import type { AnySchema } from "./value-schema.ts";
 
 /** The keys every descriptor has. */
 const baseKeys = new Set(["descriptorVersion", "kind", "presence", "nullable"]);
-
-/** The keys each kind adds; a descriptor with any other key is refused. */
-const kindKeys: Readonly<Record<string, readonly string[]>> = {
-  array: ["item", "min", "max"],
-  boolean: [],
-  duration: [],
-  enum: ["values"],
-  file: [],
-  id: ["tableName", "onDelete"],
-  json: [],
-  literal: ["value"],
-  model: [],
-  money: [],
-  null: [],
-  number: ["integer", "min", "max"],
-  object: ["fields"],
-  person: [],
-  record: ["value"],
-  schedule: [],
-  string: ["trim", "email", "datetime", "date", "url", "segment", "min", "max"],
-  template: [],
-  timestamp: [],
-  union: ["members"],
-};
 
 /** Refuses a descriptor that isn't one, as read here or from its text. */
 // Typed where it is declared: only then does a call narrow what follows it.
@@ -54,10 +31,7 @@ export interface Budget {
 /** The keys of a descriptor's kind, once every key it has is one of them. */
 const knownKind = (input: Record<string, unknown>): string => {
   const { kind } = input;
-  const ownKeys =
-    typeof kind === "string" && Object.hasOwn(kindKeys, kind)
-      ? kindKeys[kind]
-      : undefined;
+  const ownKeys = typeof kind === "string" ? kindKeys.get(kind) : undefined;
   if (typeof kind !== "string" || ownKeys === undefined) {
     return refuseDescriptor("The descriptor's kind isn't one this SDK knows.");
   }
@@ -138,7 +112,9 @@ export const readDescriptor = (
 
 /**
  * The schema a descriptor of unknown origin describes, read whole
- * (`readDescriptor`) within one descriptor's budget.
+ * (`readDescriptor`) within one descriptor's budget. For data already parsed
+ * or built by the reader's own code; a host reads what others wrote from its
+ * text (`schemaFromDescriptor`).
  */
 export const readValueSchema = (descriptor: unknown): AnySchema =>
   schemaOf(readDescriptor(descriptor, 1, { nodes: 0 }));

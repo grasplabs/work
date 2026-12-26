@@ -1,11 +1,10 @@
 /**
  * The record of one organization, as one list, the newest first, ported
  * from the prototype (grasplabs/prototype `components/admin/org-log.tsx`):
- * what happened at the company (the contract and the agreements, the first
- * conversation, the day the team was told, who talked, what was connected,
- * who came in, each workflow going live), and what a person at Grasp did by
- * hand in this admin. The entries are the model's (`logItemsOf`, `logDays`,
- * `logHours`).
+ * what happened at the company (the agreements, the first conversation,
+ * the day the team was told, who talked, who came in), and what a person
+ * at Grasp did by hand in this admin. The entries are the model's
+ * (`logItemsOf`, `logDays`, `logHours`).
  *
  * Made for looking something up in a long log: it says first what the log
  * holds and what it doesn't (`Scope`); it can be narrowed by a stretch of
@@ -130,7 +129,6 @@ const topicSections: Record<LogTopic, FollowSection> = {
 
 /** The entries followed up elsewhere than what they are about says, by their kind. */
 const kindSections: Readonly<Record<string, FollowSection | undefined>> = {
-  connected: "integrations",
   asked: "integrations",
   made: "setup",
   go: "steps",
@@ -138,9 +136,9 @@ const kindSections: Readonly<Record<string, FollowSection | undefined>> = {
 };
 
 /**
- * The section where staff follow an entry up: what was connected in
- * Connectors, the organization's adding in its Setup, members in Details,
- * the go in Steps; anything else by what it is about.
+ * The section where staff follow an entry up: the organization's adding
+ * in its Setup, members in Details, the go in Steps; anything else by
+ * what it is about.
  */
 const sectionOf = (item: LogItem): FollowSection => {
   const { source } = item;

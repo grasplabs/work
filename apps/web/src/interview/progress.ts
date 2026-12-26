@@ -15,7 +15,6 @@ import type {
 import { spanOf } from "@grasp-os/shared/interview-turn";
 import type {
   FactTag,
-  InterviewEvent,
   InterviewPhase,
   InterviewWants,
   StephenTurn,
@@ -110,7 +109,7 @@ export const budgetMinutes = 20;
  */
 export const timeUpSecondsLeft = 150;
 
-/** The most minutes a turn may say, as core reads them (`interviewTurnRequestSchema`). */
+/** The most minutes a turn may say, as core reads them (`voiceOpenSchema`). */
 const mostMinutes = 240;
 
 /**
@@ -132,11 +131,26 @@ export const leftFor = (progress: InterviewProgress): InterviewProgress =>
     ? { ...progress, person: "incomplete" }
     : progress;
 
-/** Back on the link after stopping. */
-export const resumed = (progress: InterviewProgress): InterviewProgress =>
-  progress.person === "incomplete"
-    ? { ...progress, person: "progress" }
+/**
+ * Back on the link after stopping. Completed with something core doesn't
+ * hold as agreed to (the page closed, or its connection dropped, before
+ * that reached core), it is stopped where it was before they agreed: summed
+ * up, to agree to (page.tsx `atEnd`).
+ */
+export const resumed = (progress: InterviewProgress): InterviewProgress => {
+  if (progress.person === "incomplete") {
+    return { ...progress, person: "progress" };
+  }
+  const unagreed = progress.facts.some(
+    ({ agreed, out }) => agreed !== true && out !== true
+  );
+  return progress.person === "completed" && unagreed
+    ? { ...progress, person: "incomplete", phase: "readback", adding: false }
     : progress;
+};
+
+/** `text` as long as core keeps a line: a save with a longer one is refused, for good. */
+const lineOf = (text: string): string => text.slice(0, interviewLimits.line);
 
 /** One more line in the conversation, as long as the interview holds more. */
 export const withLine = (
@@ -145,7 +159,13 @@ export const withLine = (
 ): InterviewProgress =>
   progress.lines.length >= interviewLimits.lines
     ? progress
-    : { ...progress, lines: [...progress.lines, line] };
+    : {
+        ...progress,
+        lines: [...progress.lines, { ...line, text: lineOf(line.text) }],
+      };
+
+/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
+const repeatMin = 12;
 
 /**
  * A line heard in a live session (live.ts): the agent hears an answer in
@@ -153,9 +173,6 @@ export const withLine = (
  * of the same speaker is the same line, its words after the others; after
  * the other's, it is a line of its own.
  */
-/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
-const repeatMin = 12;
-
 export const withSpoken = (
   progress: InterviewProgress,
   line: InterviewLine,
@@ -245,14 +262,14 @@ const withoutEmpty = (fact: InterviewFact): InterviewFact => {
 
 /**
  * What the notes brought after an answer: what he marked in what was just
- * said, what he wrote down, what he put right, and where the interview is now.
+ * said, what he wrote down, and what he put right.
  * `answered` is the line his marks go on: the last thing the person said,
  * as it stands in the conversation. In the read-back, what is new is
  * pinned to the part on screen (`pin`).
  */
 export const afterTurn = (
   progress: InterviewProgress,
-  turn: Pick<StephenTurn, "facts" | "changes" | "phase" | "wants">,
+  turn: StephenTurn,
   {
     answered,
     pin,
@@ -319,8 +336,6 @@ export const afterTurn = (
     ...progress,
     lines,
     facts: [...changed, ...added].map(withoutEmpty),
-    phase: turn.phase,
-    wants: turn.wants,
   };
 };
 
@@ -354,10 +369,11 @@ export const withLineText = (
       return line;
     }
     const { marks, ...rest } = line;
+    const now = { ...rest, text: lineOf(text) };
     const kept = (marks ?? []).filter(
-      ({ quote }) => spanOf(text, quote) !== null
+      ({ quote }) => spanOf(now.text, quote) !== null
     );
-    return kept.length > 0 ? { ...rest, text, marks: kept } : { ...rest, text };
+    return kept.length > 0 ? { ...now, marks: kept } : now;
   }),
 });
 
@@ -404,7 +420,9 @@ export const feedbackWords = (feedback: string): string | undefined => {
 };
 
 /** The event a conversation starts with, by where it stands: the first line, back to add something, an answer never answered, or coming back. */
-export const openingEvent = (progress: InterviewProgress): InterviewEvent => {
+export const openingEvent = (
+  progress: InterviewProgress
+): "start" | "add" | "answer" | "resume" => {
   if (progress.lines.length === 0) {
     return "start";
   }

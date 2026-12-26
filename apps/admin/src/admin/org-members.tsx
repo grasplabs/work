@@ -1,6 +1,6 @@
 /**
  * Everyone in the company's platform, a tab of its Details, as the product
- * lists people: how many seats are taken and where its members stand in a
+ * lists people: how many members it has and where they stand in a
  * few figures, then each member a row (a card on a phone) with their
  * email, where they stand and their role; a row writes to them. Staff find
  * someone by name, email, title or role, and narrow the list to where
@@ -199,10 +199,10 @@ const FindMembers = ({
   </div>
 );
 
-/** An organization's Members: its seats and where its people stand, then each of them. */
+/** An organization's Members: how many there are and where they stand, then each of them. */
 export const OrgMembers = () => {
   const { view } = useOrganization();
-  const { members, seats } = view;
+  const { members } = view;
   const [query, setQuery] = useState("");
   const [stands, setStands] = useState<StandsFilter>("all");
   if (members.length === 0) {
@@ -238,16 +238,7 @@ export const OrgMembers = () => {
   return (
     <div {...stylex.props(styles.parts)}>
       <StatGroup aria-label="Its members" columns={2}>
-        <Stat
-          // A contract not known yet gives no number of seats either.
-          change={
-            view.unknown.contract
-              ? "No contract known yet"
-              : `of ${seats.of} on its contract`
-          }
-          label="Seats taken"
-          value={String(seats.used)}
-        />
+        <Stat label="Members" value={String(members.length)} />
         <Stat
           change={notIn.length === 0 ? "Everyone" : notIn.join(", ")}
           label="In Grasp"

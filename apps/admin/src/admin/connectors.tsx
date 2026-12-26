@@ -5,12 +5,11 @@
  * connections as a table (a card each on a phone), those that need a look
  * first, and its people's own counted by app. Once the lists are long, a
  * search finds an app in all of them, and a choice shows only what needs
- * a look (src/admin/connector-find.tsx). Only what its core's snapshot sends
- * (`integrations`): names only where the company's connections name who
- * connected them, people's own as counts. A company that hasn't signed
- * in has nothing connected; a core whose connect didn't answer sends
- * none, and the page says so. The apps it
- * asked Grasp to add are the admin's own record, shown either way.
+ * a look (src/admin/connector-find.tsx). Only what its core's snapshot
+ * sends (`integrations`): names only where the company's connections name
+ * who connected them, people's own as counts. A core whose connect didn't
+ * answer sends none, and the page says so. The apps it asked Grasp to add
+ * are the admin's own record, shown either way.
  */
 import type {
   AdminAppAsked,
@@ -19,10 +18,8 @@ import type {
 } from "@grasp-os/shared/admin-snapshot";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -288,9 +285,7 @@ const Connected = ({
     rows = (
       <Empty align="start" size="sm">
         <EmptyHeader>
-          <EmptyDescription>
-            No apps connected yet beyond sign-in.
-          </EmptyDescription>
+          <EmptyDescription>No shared connections yet.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -300,7 +295,7 @@ const Connected = ({
   return (
     <Part aria-labelledby="connected">
       <SectionHeader
-        description="Sign-in, document storage, and workflow apps for this organization. Connections needing attention appear first."
+        description="Shared connections of this organization, such as document storage and workflow apps. Connections needing attention appear first."
         id="connected"
         size="sm"
         title="Organization connections"
@@ -548,41 +543,24 @@ const Reported = ({
 };
 
 /**
- * The Connectors page: before the company signed in, nothing; from a core
- * that doesn't report them, why; else its figures and parts.
+ * The Connectors page: that its core couldn't read its connections, or
+ * its figures and parts.
  */
 export const Connectors = () => {
-  const { view, admin } = useOrganization();
+  const { admin } = useOrganization();
   const { integrations, asked } = admin.snapshot;
-  if (view.state.client === "none" || integrations === null) {
-    const none = view.state.client === "none";
+  if (integrations === null) {
     return (
       <div {...stylex.props(styles.parts)}>
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={CableIcon} variant="icon" />
-            <EmptyTitle level={2}>
-              {none ? "Nothing connected yet" : "Connections are not reported"}
-            </EmptyTitle>
+            <EmptyTitle level={2}>Connections couldn’t be read</EmptyTitle>
             <EmptyDescription>
-              {none
-                ? "This organization starts by configuring sign-in during onboarding. Other apps can be connected once team leads are named. Waiting on the organization admin."
-                : "This workspace may need an update to report app connections."}
+              This organization’s Grasp couldn’t read its connections just now.
+              Try again in a moment.
             </EmptyDescription>
           </EmptyHeader>
-          {none ? null : (
-            <EmptyContent>
-              <Button asChild size="sm" variant="outline">
-                <Link
-                  to="/organizations/$clientId/setup"
-                  params={{ clientId: admin.client.id }}
-                  search={{ tab: "releases" }}
-                >
-                  Check release in Setup
-                </Link>
-              </Button>
-            </EmptyContent>
-          )}
         </Empty>
         <AskedOfGrasp asked={asked} />
       </div>

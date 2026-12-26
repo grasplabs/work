@@ -87,7 +87,6 @@ describe("audit event types", () => {
     expect(
       [
         "app.artifact.refused",
-        "app.output.classified",
         "app.created",
         "app.archived",
         "app.link_removed",
@@ -97,7 +96,7 @@ describe("audit event types", () => {
         "app.notification.sent",
         "app.resource_binding.approved",
       ].map((action) => typeOf(action))
-    ).toStrictEqual(["action", ...Array.from({ length: 9 }, () => "config")]);
+    ).toStrictEqual(["action", ...Array.from({ length: 8 }, () => "config")]);
   });
 
   it("files a schedule's start refused for good and the schedule stopped as actions, and starting it again as configuration", () => {
@@ -273,6 +272,7 @@ describe("audit event types", () => {
     expect(
       [
         "skill.share.requested",
+        "skill.share.withdrawn",
         "skill.share.approved",
         "skill.share.declined",
         "skill.share.added",
@@ -282,6 +282,7 @@ describe("audit event types", () => {
         "skill.retire_superseded",
       ].map((action) => typeOf(action))
     ).toStrictEqual([
+      "action",
       "action",
       "decision",
       "decision",

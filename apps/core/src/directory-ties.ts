@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { directoryProviderId, providerIds } from "./auth/config.ts";
-import { keptMember } from "./auth/membership-sql.ts";
+import { keptMember, memberMayAct, notBanned } from "./auth/membership-sql.ts";
 import { accounts, directoryPeople } from "./db/core/schema.ts";
 import { entraSubject } from "./erased-people.ts";
 
@@ -96,6 +96,60 @@ export const namingAccount = (kind: DirectoryKind): SQL =>
       ? [kind.signInProvider]
       : [kind.signInProvider, kind.madeProvider]
   );
+
+/**
+ * That an account names the person of `kind` with provider ID `id`, as SQL:
+ * the one rule for whether Grasp knows them already, whoever asks. The ID
+ * in whatever case, by the index with `lower()` (`signedInAs`).
+ */
+export const accountNaming = (kind: DirectoryKind, id: SQL | string): SQL =>
+  sql`${namingAccount(kind)} AND lower(${kind.signedInAs}) = lower(${id})`;
+
+/** Whom Grasp has under an Entra object ID, and how they stand. */
+export interface EntraPerson {
+  userId: string;
+  /**
+   * A member who may act; someone an admin removed or the directory
+   * suspended; or neither: someone who signed in and is no member yet, in
+   * the middle of their first sign-in or having come for an interview alone.
+   */
+  standing: "member" | "banned" | "none";
+  /** Whether they signed in, not the directory alone naming them. */
+  signedIn: boolean;
+}
+
+/**
+ * Whom Grasp has under the Entra object ID `oid` (`accountNaming`), null for
+ * nobody: the member, where an account of someone who is none names it too.
+ */
+export const entraPersonOf = async (
+  env: Pick<Env, "DB">,
+  oid: string
+): Promise<EntraPerson | null> => {
+  const active = memberMayAct(accounts.userId);
+  const banned = sql`NOT ${notBanned(accounts.userId)}`;
+  const signedIn = sql`${accounts.providerId} = ${entra.signInProvider}`;
+  const [row] = await drizzle(env.DB)
+    .select({
+      userId: accounts.userId,
+      active: sql<number>`${active}`,
+      banned: sql<number>`${banned}`,
+      signedIn: sql<number>`${signedIn}`,
+    })
+    .from(accounts)
+    .where(accountNaming(entra, oid))
+    .orderBy(sql`${active} DESC`, sql`${banned} DESC`, sql`${signedIn} DESC`)
+    .limit(1);
+  if (row === undefined) {
+    return null;
+  }
+  const notMember = row.banned === 1 ? "banned" : "none";
+  return {
+    userId: row.userId,
+    standing: row.active === 1 ? "member" : notMember,
+    signedIn: row.signedIn === 1,
+  };
+};
 
 /**
  * The member tied to the row being written (both sides compared through

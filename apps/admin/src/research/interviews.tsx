@@ -57,6 +57,7 @@ import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { Dispatch, ReactElement, ReactNode, SetStateAction } from "react";
 
+import { Choice } from "../admin/choice.tsx";
 import { DataRows } from "../admin/data-rows.tsx";
 import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
@@ -64,7 +65,6 @@ import { EmptyPart } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
 import { matches } from "../admin/search-words.ts";
 import { formatDate, plural } from "../admin/words.ts";
-import { Choice } from "./choice.tsx";
 import { InterviewDetail } from "./detail.tsx";
 import { Invite } from "./invite.tsx";
 import { loadResearch, loadSetup, useRefresh } from "./load.ts";
