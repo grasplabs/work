@@ -33,7 +33,7 @@ import {
   workflowResourceRuns,
 } from "../db/core/schema.ts";
 import {
-  answerableBy,
+  answerableByNow,
   resourceDecisionPending,
   stillOpen,
 } from "../decisions/decisions.ts";
@@ -539,12 +539,11 @@ const listedRuns = async (
 
 /**
  * For each of the runs `runIds`, the latest of its open decisions `by` may
- * answer now (`answerableBy`), if any: one read of their decisions by run
- * (`workflow_decisions_resource_run_step_idx`), its status unary-plussed
- * off the organization-wide status index.
+ * answer now (`answerableByNow`), if any: one read of their decisions by run
+ * (`workflow_decisions_resource_run_step_idx`), its status unary-plussed off
+ * the organization-wide status index.
  */
 const answerableDecisions = async (
-  env: Env,
   db: Db,
   by: Member,
   runIds: readonly string[],
@@ -557,21 +556,20 @@ const answerableDecisions = async (
     .select({
       id: workflowDecisions.id,
       runId: workflowDecisions.resourceRunId,
-      deciders: workflowDecisions.deciders,
     })
     .from(workflowDecisions)
     .where(
       and(
         sql`${workflowDecisions.resourceRunId} IN ${listOf(runIds)}`,
         sql`+${workflowDecisions.status} = 'open'`,
-        gt(workflowDecisions.expiresAt, now)
+        gt(workflowDecisions.expiresAt, now),
+        answerableByNow(db, by.userId)
       )
     )
     .orderBy(desc(workflowDecisions.openedAt), desc(workflowDecisions.id));
-  const answerable = await answerableBy(env, by, open);
   const byRun = new Map<string, string>();
   for (const { id, runId } of open) {
-    if (runId !== null && answerable.has(id) && !byRun.has(runId)) {
+    if (runId !== null && !byRun.has(runId)) {
       byRun.set(runId, id);
     }
   }
@@ -616,7 +614,7 @@ export const listAllRuns = async (
     row.group === "waiting" ? [row.id] : []
   );
   const [answering, queues, sources] = await Promise.all([
-    answerableDecisions(env, db, by, waitingIds, now),
+    answerableDecisions(db, by, waitingIds, now),
     // A run waiting for a decision says so; one that goes on otherwise
     // may be held for its AI provider.
     aiWaitsByRun(

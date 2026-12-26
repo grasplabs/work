@@ -272,6 +272,7 @@ describe("audit event types", () => {
     expect(
       [
         "skill.share.requested",
+        "skill.share.withdrawn",
         "skill.share.approved",
         "skill.share.declined",
         "skill.share.added",
@@ -281,6 +282,7 @@ describe("audit event types", () => {
         "skill.retire_superseded",
       ].map((action) => typeOf(action))
     ).toStrictEqual([
+      "action",
       "action",
       "decision",
       "decision",

@@ -30,8 +30,8 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { IdentityCard } from "./identity-card.tsx";
 import type { IdentityCardFact } from "./identity-card.tsx";
+import { useOrganizationLogo } from "./organization-logo.ts";
 import { OwnWords } from "./section.tsx";
-import { useOrganizationLogo } from "./workspace-name.tsx";
 
 // The organization's card, at the head of Settings › Workspace, on the
 // library's Identity card: a cover across the top, the logo over its lower
@@ -39,7 +39,7 @@ import { useOrganizationLogo } from "./workspace-name.tsx";
 // deployment decides as small tags.
 //
 // The logo is the well itself: a press or a dropped picture saves it
-// (workspace-name.tsx), and the well says what went wrong with it. Edit opens the name in a Dialog, saved with Save or Enter; core's
+// (organization-logo.ts), and the well says what went wrong with it. Edit opens the name in a Dialog, saved with Save or Enter; core's
 // reason for refusing it shows under the field. Someone who is not one of the organization's
 // admins sees it all, and changes nothing.
 
@@ -185,7 +185,9 @@ export const OrgCard = ({
   if (domains !== "") {
     facts.push({ id: "domains", icon: MailIcon, label: domains });
   }
-  facts.push({ id: "region", icon: GlobeIcon, label: t`European Union` });
+  if (organization.dataRegion === "eu") {
+    facts.push({ id: "region", icon: GlobeIcon, label: t`European Union` });
+  }
   return (
     <IdentityCard
       {...(canChange

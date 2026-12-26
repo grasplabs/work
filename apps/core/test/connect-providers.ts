@@ -140,21 +140,6 @@ export const hibobControlUrl = "https://hibob-control.test/people";
 export const directoryGranted =
   "openid profile email User.Read User.Read.All Group.ReadBasic.All";
 
-/** Grasp's Entra app for the documents' connection, as set on connect. */
-export const documentsClient = clients.microsoftDocuments;
-
-/**
- * Where tests set what the admin's OneDrive holds, for the documents'
- * reads: POST `{ files }`, each `{ id, name, base64 }`, at its top. Graph
- * answers them as `/me/drive/root/children` and `/me/drive/items/{id}`,
- * and SharePoint serves each one's bytes from its download link.
- */
-export const documentsControlUrl = "https://graph-control.test/documents";
-
-/** What the documents' Entra app is granted, as Entra's token answer says. */
-export const documentsGranted =
-  "openid profile email User.Read Files.Read.All Sites.Read.All";
-
 /**
  * A grant of what the consent at `url` asked for, which connect holds a
  * suite's consent to (the classes on need it), and `rights` besides.
@@ -737,6 +722,9 @@ const slackAnswer = async (request, url) => {
   if (method === "auth.test") {
     return Response.json({ ok: true, user_id: ${JSON.stringify(slackApp.botUserId)}, bot_id: "BSTEPHEN", team_id: "TACME" });
   }
+  if (method === "chat.postMessage" && fields.channel.startsWith("DUNINSTALLED")) {
+    return Response.json({ ok: false, error: "token_revoked" });
+  }
   if (method === "chat.postMessage") {
     return Response.json({ ok: true, channel: fields.channel, ts: String(Date.now() / 1000) });
   }
@@ -848,37 +836,6 @@ const deletedGraph = (url) => {
     ...(link === null ? {} : { "@odata.nextLink": link }),
   });
 };
-const documents = { files: [] };
-/** The admin's OneDrive, as the documents' reads ask Graph for it, and SharePoint serves its files. */
-const documentsGraph = (url) => {
-  const item = (file) => ({
-    id: file.id,
-    name: file.name,
-    size: atob(file.base64).length,
-    lastModifiedDateTime: "2026-10-01T09:00:00Z",
-    file: { mimeType: "application/octet-stream" },
-  });
-  if (url.hostname === "acme-my.sharepoint.com" && url.pathname.startsWith("/download/")) {
-    const file = documents.files.find(({ id }) => "/download/" + id === url.pathname);
-    return file === undefined
-      ? new Response("Not found", { status: 404 })
-      : new Response(Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0)));
-  }
-  if (url.pathname === "/v1.0/sites" && url.searchParams.get("search") === "*") {
-    return Response.json({ value: [] });
-  }
-  if (url.pathname === "/v1.0/me/drive/root/children") {
-    return Response.json({ value: documents.files.map(item) });
-  }
-  const file = documents.files.find(({ id }) => url.pathname === "/v1.0/me/drive/items/" + id);
-  if (file !== undefined) {
-    return Response.json({
-      ...item(file),
-      "@microsoft.graph.downloadUrl": "https://acme-my.sharepoint.com/download/" + file.id + "?tempauth=signed",
-    });
-  }
-  return undefined;
-};
 const osv = (${osvFake.toString()})();
 const aiProviders = (${aiProvidersFake.toString()})();
 /** What no fake here served, in order (\`unplannedUrl\`). */
@@ -973,10 +930,6 @@ const handler = {
       }
       return Response.json({ employees: hibob.employees });
     }
-    if (request.method === "POST" && url.href === ${JSON.stringify(documentsControlUrl)}) {
-      Object.assign(documents, await request.json());
-      return new Response(null, { status: 204 });
-    }
     if (url.origin + url.pathname === ${JSON.stringify(sharePointControlUrl)}) {
       return await sharePointLibraries.control(request);
     }
@@ -1002,12 +955,6 @@ const handler = {
     }
     if (url.hostname === "graph.microsoft.com") {
       const answered = await stephenGraph.answer(request, url);
-      if (answered !== undefined) {
-        return answered;
-      }
-    }
-    if ((url.hostname === "graph.microsoft.com" || url.hostname === "acme-my.sharepoint.com") && request.method === "GET") {
-      const answered = documentsGraph(url);
       if (answered !== undefined) {
         return answered;
       }
@@ -1439,14 +1386,11 @@ const handler = {
     const digest = base64Url(
       new Uint8Array(await crypto.subtle.digest("SHA-256", verifier))
     );
-    // The directory's or the documents' own app, or the one for every other connection.
+    // The directory's own app, or the one for every other connection.
     const forDirectory = form.get("client_id") === ${JSON.stringify(directoryClient.id)};
-    const forDocuments = form.get("client_id") === ${JSON.stringify(documentsClient.id)};
     const client = forDirectory
       ? ${JSON.stringify(directoryClient)}
-      : forDocuments
-        ? ${JSON.stringify(documentsClient)}
-        : ${JSON.stringify(connectClient)};
+      : ${JSON.stringify(connectClient)};
     if (form.get("client_secret") !== client.secret || digest !== challenge) {
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
@@ -1467,16 +1411,14 @@ const handler = {
       refresh_token: "refresh." + subject,
       expires_in: 3600,
       id_token: [encoded({ alg: "RS256" }), encoded(claims), "signature"].join("."),
-      // The test's grant; else the directory's or the documents' app's, or
+      // The test's grant; else the directory's app's, or
       // what the consent asked for.
       scope:
         granted !== ${JSON.stringify(asAsked)}
           ? atob(granted)
           : forDirectory
             ? directory.granted ?? ${JSON.stringify(directoryGranted)}
-            : forDocuments
-              ? ${JSON.stringify(documentsGranted)}
-              : atob(asked),
+            : atob(asked),
     });
   },
 };

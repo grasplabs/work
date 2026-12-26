@@ -6,10 +6,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatList } from "../format.ts";
 import { humanized } from "./canvas/step-words.ts";
 import { givenFields, isOptional, unchosenIn } from "./early-ends.ts";
-import { AddButton } from "./field-parts.tsx";
+import { AddButton, Missing } from "./field-parts.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { ValueEditor, isDetails } from "./value-editor.tsx";
 import type { OnValue } from "./value-editor.tsx";
@@ -137,15 +136,11 @@ export const EarlyEndField = ({
   const shared = { data, locked, onLeave };
   const fields = givenFields(returns);
   const missing = unchosenIn(result, returns);
-  const names = formatList(
-    missing.map((name) => (name === "" ? label : humanized(name)))
+  const needed = (
+    <Missing
+      labels={missing.map((name) => (name === "" ? label : humanized(name)))}
+    />
   );
-  const needed =
-    missing.length === 0 ? null : (
-      <Text color="muted" size="sm">
-        {t`Still needed before it can run: ${names}.`}
-      </Text>
-    );
   const details = isDetails(result) ? result : {};
   // One value, or one Grasp wrote that these details wouldn't show whole.
   if (

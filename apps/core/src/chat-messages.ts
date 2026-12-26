@@ -66,7 +66,7 @@ import {
 } from "./agent-messages.ts";
 import { contextWindowOf, modelFailureOf } from "./models.ts";
 
-// A chat's transcript as pi keeps it (workspace.ts), shown as the person
+// A chat's transcript as pi keeps it (chat-transcript.ts), shown as the person
 // reads it: their questions, the agent's answers with the code it ran and
 // what the model thought before them, and each code step's result. The
 // agent's instructions, and the APIs and the memory it was shown, stay out.
@@ -479,7 +479,7 @@ const endOf = ({
 
 /**
  * What core names the messages it writes itself by, as their provider,
- * API and model (workspace.ts): no model wrote them, so they used nothing.
+ * API and model: no model wrote them, so they used nothing.
  */
 export const coreMessageProvider = "grasp";
 

@@ -81,7 +81,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 
 import { useCopy } from "../copy.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -101,6 +101,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { RefusedBadge, SourceActivity } from "./event-source-activity.tsx";
 import { SettingsCard, SettingsStack } from "./section.tsx";
+import { useOpenings } from "./use-openings.ts";
 import { WebhooksHeader } from "./webhooks-header.tsx";
 
 // Workflows › Webhooks, for the organization's own admins: the event
@@ -719,44 +720,32 @@ const SourceInspector = ({
   );
 };
 
-/**
- * A new source, in two steps of one dialog: its name, after its sender;
- * then what to give the sender, the secret shown this once. Kept mounted
- * above the list, so a read of the list after it, failed or empty, never
- * takes the secret away.
- */
-const AddSource = ({
-  open,
-  onOpenChange,
+/** What to give a new source's sender: its URL, and its secret, shown this once. */
+interface MadeSource {
+  url: string;
+  secret: string;
+}
+
+/** A new source's name, after its sender, asked for in its dialog: `onMade` once it is made. */
+const NewSourceForm = ({
   onChanged,
+  onMade,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   onChanged: () => Promise<void>;
+  onMade: (made: MadeSource) => void;
 }) => {
   const { t } = useLingui();
+  const formId = useId();
   const { busy, failure, run } = useCoreAction();
   const [name, setName] = useState("");
-  const [made, setMade] = useState<{ url: string; secret: string }>();
-  // Which opening of the form a reply belongs to: one that comes after its
-  // form was closed is dropped, so a secret shows only in the form that
-  // asked for it, never in one opened later.
-  const opening = useRef(0);
-  const close = (): void => {
-    opening.current += 1;
-    onOpenChange(false);
-    setName("");
-    setMade(undefined);
-  };
   const add = async (): Promise<void> => {
-    const asked = opening.current;
     const created = await run(
       async (session) =>
         await session.workflowResources.sources.create({ name: name.trim() })
     );
-    if (created !== undefined && asked === opening.current) {
+    if (created !== undefined) {
       const token = created.source.delivery?.token;
-      setMade({
+      onMade({
         url: token === undefined ? "" : urlOf(token),
         secret: created.secret,
       });
@@ -764,73 +753,109 @@ const AddSource = ({
     await onChanged();
   };
   return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t`Add a webhook`}</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <form
+          aria-label={t`Add a webhook`}
+          id={formId}
+          onSubmit={(submitted) => {
+            submitted.preventDefault();
+            void add();
+          }}
+          {...stylex.props(styles.form)}
+        >
+          <Field data-invalid={failure === undefined ? undefined : true}>
+            <FieldLabel>{t`Name`}</FieldLabel>
+            <Input
+              maxLength={80}
+              onValueChange={setName}
+              placeholder="Stripe"
+              required
+              value={name}
+            />
+            <FieldError match="valueMissing">
+              {t`Enter a name for the sender.`}
+            </FieldError>
+            {failure === undefined ? null : (
+              <FieldError match>{failure}</FieldError>
+            )}
+          </Field>
+        </form>
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose>{t`Cancel`}</DialogClose>
+        <Button disabled={busy} form={formId} type="submit">
+          {t`Next`}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};
+
+/**
+ * A new source, in two steps of one dialog: its name, after its sender;
+ * then what to give the sender, the secret shown this once. Kept mounted
+ * above the list, so a read of the list after it, failed or empty, never
+ * takes the secret away.
+ */
+const AddSource = ({
+  openings: { open, opening, close },
+  onChanged,
+}: {
+  openings: ReturnType<typeof useOpenings>;
+  onChanged: () => Promise<void>;
+}) => {
+  const { t } = useLingui();
+  const [answered, setAnswered] = useState<MadeSource & { opening: number }>();
+  // A secret shows only in the opening that asked for it, never in a later
+  // one: what comes after its form was closed is never shown.
+  const made = open && answered?.opening === opening ? answered : undefined;
+  return (
     <Dialog
       // Once the secret shows, only Done takes it away: never a stray press beside it.
       dismissible={made === undefined}
       onOpenChange={(next) => {
         if (!next) {
+          setAnswered(undefined);
           close();
         }
       }}
       open={open}
     >
-      {made === undefined ? (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Add a webhook`}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <form
-              aria-label={t`Add a webhook`}
-              id="new-source"
-              onSubmit={(submitted) => {
-                submitted.preventDefault();
-                void add();
-              }}
-              {...stylex.props(styles.form)}
-            >
-              <Field data-invalid={failure === undefined ? undefined : true}>
-                <FieldLabel>{t`Name`}</FieldLabel>
-                <Input
-                  maxLength={80}
-                  onValueChange={setName}
-                  placeholder="Stripe"
-                  required
-                  value={name}
-                />
-                <FieldError match="valueMissing">
-                  {t`Enter a name for the sender.`}
-                </FieldError>
-                {failure === undefined ? null : (
-                  <FieldError match>{failure}</FieldError>
-                )}
-              </Field>
-            </form>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose>{t`Cancel`}</DialogClose>
-            <Button disabled={busy} form="new-source" type="submit">
-              {t`Next`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      ) : (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Give this to the sender`}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <SettingsStack>
-              <Snippet aria-label={t`Copy the URL`} value={made.url} />
-              <SecretOnce secret={made.secret} />
-              <Recipe secret={made.secret} url={made.url} />
-            </SettingsStack>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose variant="default">{t`Done`}</DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      )}
+      <DialogContent>
+        {made === undefined ? (
+          <NewSourceForm
+            key={opening}
+            onChanged={onChanged}
+            onMade={(source) => {
+              setAnswered((now) =>
+                now !== undefined && now.opening > opening
+                  ? now
+                  : { ...source, opening }
+              );
+            }}
+          />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t`Give this to the sender`}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <SettingsStack>
+                <Snippet aria-label={t`Copy the URL`} value={made.url} />
+                <SecretOnce secret={made.secret} />
+                <Recipe secret={made.secret} url={made.url} />
+              </SettingsStack>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose variant="default">{t`Done`}</DialogClose>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
     </Dialog>
   );
 };
@@ -854,7 +879,7 @@ export const EventSourcesSettings = ({
   // reading it again never takes the secret away unseen.
   const [secret, setSecret] = useState<string>();
   const [opened, setOpened] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const adding = useOpenings();
   // Beside the list where the page has room for both; in a Sheet otherwise.
   const holder = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(true);
@@ -876,7 +901,7 @@ export const EventSourcesSettings = ({
   const addButton = (
     <Button
       onClick={() => {
-        setAdding(true);
+        adding.show();
       }}
       size="sm"
       variant="outline"
@@ -946,7 +971,7 @@ export const EventSourcesSettings = ({
           secret={secret}
           title={t`The new secret`}
         />
-        <AddSource onChanged={changed} onOpenChange={setAdding} open={adding} />
+        <AddSource onChanged={changed} openings={adding} />
         {wide && open !== undefined ? (
           <div {...stylex.props(styles.split)}>
             {list}

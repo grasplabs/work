@@ -2951,7 +2951,7 @@ export class StoreHost {
 
   /**
    * Marks the tables `manifest` declares sensitive as the store's sensitive
-   * tables, for good, inside `#defineIn`'s transaction: the values their
+   * tables, for good, inside `#applyIn`'s transaction: the values their
    * history kept before are cleared in the same transaction, so a table
    * declared sensitive late keeps none of them.
    */

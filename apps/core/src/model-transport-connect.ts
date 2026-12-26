@@ -22,7 +22,7 @@ import type { ModelRef } from "./model-catalog.ts";
 import type { TransportRoute } from "./model-transport.ts";
 
 // The provider's own API, reached through connect, which holds every key
-// (connect's ai-providers.ts): a person's, the organization's, or Grasp's for
+// (connect's ai-provider-keys.ts): a person's, the organization's, or Grasp's for
 // platform features. Core runs pi's adapter for the provider's API as for
 // any route, with a fetch that hands each request, as the adapter made it,
 // to connect over the `CONNECT` service binding (`modelFetch`), with a
@@ -279,15 +279,7 @@ const cutOffBy = (
   });
 };
 
-/**
- * Hands one admitted request to connect with its grant, until `endsAt`,
- * which connect cuts it off at too, or until `signal` is aborted, when
- * connect is told to stop it, so a provider still thinking bills nothing
- * more, and its answer, should one come anyway, is cancelled unread. A
- * request connect couldn't
- * get an answer for throws; one it refused before sending comes back as
- * its refusal.
- */
+/** Whose key `target` names, as the grant connect checks says it. */
 const grantCredentialOf = (target: ConnectTarget) => {
   if (target.credential === "personal") {
     return {
@@ -307,6 +299,14 @@ const grantCredentialOf = (target: ConnectTarget) => {
   return { credential: "platform" as const };
 };
 
+/**
+ * Hands one admitted request to connect with its grant, until `endsAt`,
+ * which connect cuts it off at too, or until `signal` is aborted, when
+ * connect is told to stop it, so a provider still thinking bills nothing
+ * more, and its answer, should one come anyway, is cancelled unread. A
+ * request connect couldn't get an answer for throws; one it refused before
+ * sending comes back as its refusal.
+ */
 const sendThroughConnect = async (
   env: ConnectEnv,
   target: ConnectTarget,

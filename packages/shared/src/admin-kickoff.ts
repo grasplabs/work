@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fromBase64 } from "./encoding.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import {
   answerMaxLength,
@@ -172,8 +173,7 @@ export const bytesOfBase64 = (
     return undefined;
   }
   try {
-    const binary = atob(text);
-    return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+    return fromBase64(text);
   } catch {
     return undefined;
   }

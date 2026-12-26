@@ -507,7 +507,7 @@ const rosterConfirmedSchema = z.object({
 
 /**
  * What the new Brain was last given of the company's teams: under which of
- * its ids (`rosterBrainIdKey`), the key of that change (a count that only
+ * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
  * confirmed save gives the Brain the teams afresh.
@@ -7785,8 +7785,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team that didn't take part takes part from now on, as the company's
-   * list then says: its lead's link goes out first, by the plan. False for
-   * a team not on the list.
+   * list then says: it starts as a late one, its lead first (`#lateTeams`),
+   * and is due to be given to the Brain again. False for a team not on the
+   * list.
    */
   askIn(team: string, by: AuditActor): boolean {
     const [row] = this.#db
@@ -7798,12 +7799,18 @@ export class Onboarding extends CoreObject {
       return false;
     }
     if (row.off) {
+      const before = this.#roster();
       this.ctx.storage.transactionSync(() => {
         this.#db
           .update(teams)
           .set({ off: false })
           .where(eq(teams.id, team))
           .run();
+        const roster = this.#roster();
+        if (roster !== null) {
+          this.#lateTeams(before, roster, new Date().toISOString());
+        }
+        this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
       this.#deliverAudit();

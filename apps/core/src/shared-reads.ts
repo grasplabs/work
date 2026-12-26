@@ -9,7 +9,7 @@ import {
   connectionErrors,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorName, log } from "@grasp-os/shared/log";
+import { errorName } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -36,6 +36,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { logErasureOwed } from "./owed-erasures.ts";
 
 // The records the Brain kept from what agents read through a shared
 // connection (GRA-1831; the threat model and the decisions are on the
@@ -243,24 +245,26 @@ interface ErasureRequest {
  * through its connection, for one batch: its audience gone, the open
  * pages of Apps that may have read it told (`audienceRevocations`, the
  * rows kept second, for `tellKept`), and, unless one is under way or this
- * request started already, the next generation marked under way. The
- * statement after them sees whether it started (`changes()`). A request
- * started once never starts again, so a repeat erases nothing kept after
- * it ended.
+ * request started already, the next generation marked under way: each only
+ * while `holds`, for who asks. The statement after them sees whether it
+ * started (`changes()`). A request started once never starts again, so a
+ * repeat erases nothing kept after it ended.
  */
 const startStatements = (
   db: DrizzleD1Database,
-  { connectionId, request, actor, at }: ErasureRequest
+  { connectionId, request, actor, at }: ErasureRequest,
+  holds: SQL = sql`1`
 ) =>
   [
     db
       .delete(connectionAudiences)
-      .where(eq(connectionAudiences.connectionId, connectionId)),
+      .where(and(eq(connectionAudiences.connectionId, connectionId), holds)),
     // Once an audience went.
     audienceRevocations(db, sql`changes() > 0`),
-    db
-      .insert(connectionBrainErasures)
-      .values({
+    insertWhere(
+      db,
+      connectionBrainErasures,
+      {
         connectionId,
         generation: 1,
         erasing: true,
@@ -269,19 +273,20 @@ const startStatements = (
         requestedAt: at,
         erased: 0,
         closed: false,
-      })
-      .onConflictDoUpdate({
-        target: connectionBrainErasures.connectionId,
-        set: {
-          generation: sql`${connectionBrainErasures.generation} + 1`,
-          erasing: true,
-          request,
-          actor: JSON.stringify(actor),
-          requestedAt: at,
-          erased: 0,
-        },
-        setWhere: sql`${connectionBrainErasures.erasing} = 0 AND ${connectionBrainErasures.request} <> ${request}`,
-      }),
+      },
+      holds
+    ).onConflictDoUpdate({
+      target: connectionBrainErasures.connectionId,
+      set: {
+        generation: sql`${connectionBrainErasures.generation} + 1`,
+        erasing: true,
+        request,
+        actor: JSON.stringify(actor),
+        requestedAt: at,
+        erased: 0,
+      },
+      setWhere: sql`${connectionBrainErasures.erasing} = 0 AND ${connectionBrainErasures.request} <> ${request}`,
+    }),
   ] as const;
 
 /** The event that ends the erasure `row` served: by who asked, when they asked. */
@@ -474,8 +479,8 @@ export const stepErasure = async (
  * all of them out of one `budget` of calls to the Brain's store for this
  * invocation (`brainCallsPerTick`): once it is spent, the rest wait for
  * the next run. One that fails is logged with its connection and its
- * error's name, and tried again at the clock's next run. The clock runs
- * it each minute.
+ * error's name (`logErasureOwed`), and tried again at the clock's next run. The
+ * clock runs it each minute.
  */
 export const completeOwedErasures = async (
   env: Env,
@@ -483,11 +488,14 @@ export const completeOwedErasures = async (
 ): Promise<void> => {
   const budget = given ?? { left: brainCallsPerTick };
   const owed = await drizzle(env.DB)
-    .select({ connectionId: connectionBrainErasures.connectionId })
+    .select({
+      connectionId: connectionBrainErasures.connectionId,
+      requestedAt: connectionBrainErasures.requestedAt,
+    })
     .from(connectionBrainErasures)
     .where(eq(connectionBrainErasures.erasing, true))
     .orderBy(asc(connectionBrainErasures.requestedAt));
-  for (const { connectionId } of owed) {
+  for (const { connectionId, requestedAt } of owed) {
     if (budget.left <= 0) {
       return;
     }
@@ -495,7 +503,7 @@ export const completeOwedErasures = async (
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
       await stepErasure(env, connectionId, budget);
     } catch (error) {
-      log.warn("brain.shared_reads.erasure_owed", {
+      logErasureOwed("brain.shared_reads.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });
@@ -610,14 +618,21 @@ export const eraseBrainReads = async (
     "core"
   );
   const db = drizzle(env.DB);
-  const [, kept] = await auditedBatch(env, db, [
-    ...startStatements(db, {
-      connectionId: id.data,
-      request: requested.id,
-      actor,
-      at: new Date(requested.at),
-    }),
+  const [, kept, started] = await auditedBatch(env, db, [
+    ...startStatements(
+      db,
+      {
+        connectionId: id.data,
+        request: requested.id,
+        actor,
+        at: new Date(requested.at),
+      },
+      stillAdminSql(env, identity)
+    ),
     outboxedEventWhere(db, requested, sql`changes() > 0`),
   ]);
+  if (started.meta.changes === 0) {
+    await requireStillAdmin(env, identity);
+  }
   await tellKept(env, kept);
 };
