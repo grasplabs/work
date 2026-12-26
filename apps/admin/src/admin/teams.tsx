@@ -1,3 +1,21 @@
+/**
+ * The company's teams as Grasp knows them, ported from the prototype
+ * (grasplabs/prototype `components/admin/org-organization.tsx`,
+ * `org-team.tsx` and `organization-parts.ts`) and shown where the
+ * interviews are (the Teams tab of Interviews), composed as the product
+ * lists things: every team a row of a table (a card on a phone) with who
+ * leads it, where it stands, what needs a look and who talked; a row
+ * opens the team, with everyone in it, the work it does and where that
+ * work goes. Every figure is `organizationOf`'s (admin-organization.ts).
+ *
+ * Read only but for asking a team in, as the admin is: the prototype puts
+ * the list right here (a team or a person added, a lead named, a team
+ * left out), which the admin has no way to yet. A person opens nothing of
+ * their own: the prototype's dialog leads to what they said, which the
+ * admin never shows. Nor is where a piece of work goes said in the words
+ * of whoever said it, when it isn't one of the company's own teams.
+ */
+
 import { dateOn } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgView,
@@ -49,23 +67,6 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-/**
- * The company's teams as Grasp knows them, ported from the prototype
- * (grasplabs/prototype `components/admin/org-organization.tsx`,
- * `org-team.tsx` and `organization-parts.ts`) and shown where the
- * interviews are (the Teams tab of Interviews), composed as the product
- * lists things: every team a row of a table (a card on a phone) with who
- * leads it, where it stands, what needs a look and who talked; a row
- * opens the team, with everyone in it, the work it does and where that
- * work goes. Every figure is the shared model's (`organizationOf`).
- *
- * Read only but for asking a team in, as the admin is: the prototype puts
- * the list right here (a team or a person added, a lead named, a team
- * left out), which the admin has no way to yet. A person opens nothing of
- * their own: the prototype's dialog leads to what they said, which the
- * admin never shows. Nor is where a piece of work goes said in the words
- * of whoever said it, when it isn't one of the company's own teams.
- */
 import type {
   ChartTeam,
   Organization,

@@ -1,9 +1,10 @@
-import type { ListedAdmin } from "../clients/admin.ts";
 /**
  * The apps companies asked Grasp to add, as their cores say it (the
  * snapshot's `asked`, core's app requests): one per app across every
  * company, so an app asked for at three companies is listed once.
  */
+
+import type { ListedAdmin } from "../clients/admin.ts";
 import type { AskedApp as ToolApp } from "./admin-integrations.ts";
 
 /** One company's request for an app. */
