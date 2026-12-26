@@ -51,6 +51,8 @@ import {
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
+import { activeMember } from "./auth/auth.ts";
+import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { servesRecordedBinding } from "./binding-approvals.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
@@ -69,7 +71,12 @@ import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { triggerRequests } from "./permissions.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
-import { requireWorkflowRole, workflowRoles } from "./workflow-resources.ts";
+import {
+  requireStillBuilds,
+  requireWorkflowRole,
+  workflowRoles,
+} from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import { draftInput } from "./workflow-start-form.ts";
 import { acceptedInput, liveVersionOf } from "./workflow-starts.ts";
 import {
@@ -728,10 +735,12 @@ export const createTriggerResource = async (
       createdAt: now,
       // Always one of its own, never its name (email-addresses.ts).
       emailAddress: kind === "email" ? randomEmailAddress() : null,
-      // Only while the workflow is live: otherwise NULL, which fails the
-      // batch, so a deletion and a new trigger never both land.
+      // Only while the workflow is live and `by` still builds it: otherwise
+      // NULL, which fails the batch, so a deletion and a new trigger never
+      // both land.
       workflowResourceId: sql`(SELECT id FROM workflow_resources
-        WHERE id = ${workflow.id} AND deleted_at IS NULL)`,
+        WHERE id = ${workflow.id} AND deleted_at IS NULL
+          AND ${stillBuildsWorkflow(env, by.userId, workflow.id)})`,
       configHash,
       principalBinding: by.userId,
       ...fields,
@@ -764,6 +773,9 @@ export const createTriggerResource = async (
   try {
     await batch;
   } catch (error) {
+    if (notNullFailed(error, "trigger_resources.workflow_resource_id")) {
+      await requireStillBuilds(env, by, workflow.id);
+    }
     throw creationRefusal(error);
   }
   return {
@@ -1019,6 +1031,20 @@ export const triggersFollowing = async (
 };
 
 /**
+ * That `by` may still act on `trigger` as `requireTriggerManager` let
+ * them, as SQL, for the write it allowed. Who owns it never changes.
+ */
+const stillManages = (
+  env: Env,
+  by: Acting,
+  trigger: TriggerResource,
+  as: "manage" | "own"
+): SQL =>
+  as === "manage" && trigger.owner === by.userId
+    ? activeMember(env, by.userId)
+    : stillBuildsWorkflow(env, by.userId, trigger.workflowId);
+
+/**
  * Disables trigger `id` for `by`, who manages it, or enables it again for
  * its owner: disabled, it starts nothing more; runs it started go on. A
  * schedule trigger enabled again goes on from its next occurrence after
@@ -1040,50 +1066,51 @@ export const setTriggerEnabled = async (
     z.boolean(),
     wanted
   );
-  const trigger = await requireTriggerManager(
-    env,
-    by,
-    id,
-    enabled ? "own" : "manage"
-  );
+  const as = enabled ? "own" : "manage";
+  const trigger = await requireTriggerManager(env, by, id, as);
   const schedule =
     enabled && trigger.kind === "schedule"
       ? await scheduleOf(env, trigger.id)
       : undefined;
   const db = drizzle(env.DB);
-  // Each statement only while the trigger is live as it runs: one deleted
-  // since the check above (alone, or with its workflow) is left as it is.
-  const live = and(
-    eq(triggerResources.id, trigger.id),
-    isNull(triggerResources.deletedAt)
-  );
+  // Each statement only while the trigger is live and `by` may still act on
+  // it as it runs: one deleted since the check above (alone, or with its
+  // workflow) is left as it is.
+  const allowed = stillManages(env, by, trigger, as);
   const toggled = [
     db
       .update(triggerResources)
       .set({ enabled })
-      .where(and(live, eq(triggerResources.enabled, !enabled))),
+      .where(
+        and(
+          eq(triggerResources.id, trigger.id),
+          isNull(triggerResources.deletedAt),
+          eq(triggerResources.enabled, !enabled),
+          allowed
+        )
+      ),
     outboxedIfChanged(
       db,
       entry(by, enabled ? "trigger.enabled" : "trigger.disabled", trigger.id)
     ),
   ] as const;
-  /** Refuses as for a trigger that isn't there, once it is gone. */
-  const requireStillLive = async (): Promise<void> => {
-    const now = await db
-      .select({ id: triggerResources.id })
-      .from(triggerResources)
-      .where(live)
-      .get();
-    if (now === undefined) {
-      throw unavailable();
+  /** Refuses, as any call is now, whom a toggle changed nothing for. */
+  const requireAllowed = async (changes: number): Promise<void> => {
+    if (changes === 0) {
+      await requireTriggerManager(
+        env,
+        await actingNow(env, by),
+        trigger.id,
+        as
+      );
     }
   };
   if (schedule === undefined) {
-    await auditedBatch(env, db, toggled);
-    await requireStillLive();
+    const [written] = await auditedBatch(env, db, toggled);
+    await requireAllowed(written.meta.changes);
     return;
   }
-  await auditedBatch(env, db, [
+  const results = await auditedBatch(env, db, [
     // Before the trigger's own change, while it is still disabled, so
     // enabling one already enabled moves no occurrence on, unless its
     // schedule stopped.
@@ -1101,7 +1128,8 @@ export const setTriggerEnabled = async (
           eq(triggerSchedules.triggerId, trigger.id),
           sql`EXISTS (SELECT 1 FROM trigger_resources
             WHERE id = ${trigger.id} AND deleted_at IS NULL
-              AND (enabled = 0 OR ${triggerSchedules.nextAt} IS NULL))`
+              AND (enabled = 0 OR ${triggerSchedules.nextAt} IS NULL))`,
+          allowed
         )
       ),
     // Only for one already enabled: enabling a disabled one is audited
@@ -1114,7 +1142,7 @@ export const setTriggerEnabled = async (
     ),
     ...toggled,
   ]);
-  await requireStillLive();
+  await requireAllowed(results[2].meta.changes);
 };
 
 /**
@@ -1131,13 +1159,17 @@ export const deleteTriggerResource = async (
   const { deleted, revoked } = triggersDeleted(
     db,
     by,
-    eq(triggerResources.id, trigger.id)
+    sql`(${eq(triggerResources.id, trigger.id)}
+      AND ${stillManages(env, by, trigger, "manage")})`
   );
-  await auditedBatch(env, db, [
+  const [written] = await auditedBatch(env, db, [
     deleted,
     outboxedIfChanged(db, entry(by, "trigger.deleted", trigger.id)),
     ...revoked,
   ]);
+  if (written.meta.changes === 0) {
+    await requireTriggerManager(env, await actingNow(env, by), trigger.id);
+  }
 };
 
 /** What a trigger keeps, as `triggersWhere` reads it. */
@@ -1478,17 +1510,15 @@ export const updateTriggerResource = async (
     next.inputMapping !== row.inputMapping ||
     next.scheduleInput !== row.scheduleInput;
   const db = drizzle(env.DB);
-  const live = and(
-    eq(triggerResources.id, trigger.id),
-    isNull(triggerResources.deletedAt)
-  );
   const [changed] = await auditedBatch(env, db, [
     db
       .update(triggerResources)
       .set({ ...fields, configHash })
       .where(
         and(
-          live,
+          eq(triggerResources.id, trigger.id),
+          isNull(triggerResources.deletedAt),
+          stillManages(env, by, trigger, "own"),
           eq(triggerResources.configHash, row.configHash),
           sql`EXISTS (SELECT 1 FROM workflow_resources AS started
             WHERE started.id = ${workflow.id} AND started.deleted_at IS NULL
@@ -1540,14 +1570,8 @@ export const updateTriggerResource = async (
   if (changed.length > 0) {
     return;
   }
-  const still = await db
-    .select({ id: triggerResources.id })
-    .from(triggerResources)
-    .where(live)
-    .get();
-  throw still === undefined
-    ? unavailable()
-    : draftErrors.create("draft.conflict");
+  await requireTriggerManager(env, await actingNow(env, by), trigger.id, "own");
+  throw draftErrors.create("draft.conflict");
 };
 
 /** The live triggers `where` finds, oldest first. */

@@ -1,4 +1,7 @@
-import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
+import {
+  auditProvenanceMaxItems,
+  createAuditEvent,
+} from "@grasp-os/shared/audit";
 import {
   newSubjectMemberSchema,
   subjectMemberRefSchema,
@@ -11,7 +14,7 @@ import type {
 } from "@grasp-os/shared/subject-members";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { SQL } from "drizzle-orm";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, exists, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import {
@@ -19,8 +22,14 @@ import {
   hasSources,
   unreadableBy,
 } from "./app-provenance.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  outboxed,
+  outboxedEventWithDetailWhere,
+  outboxedIfChanged,
+} from "./audit-outbox.ts";
 import { activeMember } from "./auth/auth.ts";
+import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
@@ -37,8 +46,11 @@ import {
 import {
   nextGeneration,
   previousChanged,
+  requireStillBuilds,
   requireWorkflowRole,
+  workflowEntry,
 } from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import { sourceAudienceHolds } from "./workflow-source-access.ts";
 
 // Sharing a workflow, as an App is shared (app-members.ts): whom it is
@@ -181,7 +193,9 @@ export const shareWorkflowResource = async (
         // batch so neither the share nor its audit event lands.
         workflowResourceId: sql`(SELECT id FROM workflow_resources
           WHERE id = ${workflow.id} AND deleted_at IS NULL
-            AND policy_generation = ${workflow.policyGeneration} AND ${stillReadable})`,
+            AND policy_generation = ${workflow.policyGeneration}
+            AND ${stillBuildsWorkflow(env, by.userId, workflow.id)}
+            AND ${stillReadable})`,
         memberType: member.type,
         memberId: member.id,
         role,
@@ -216,7 +230,8 @@ export const shareWorkflowResource = async (
       // Even an unrelated share changes the generation. Recheck the
       // builder, recipients and sources once against the new policy.
       if (reconsider) {
-        return await shareWorkflowResource(env, by, id, input, false);
+        const now = await actingNow(env, by);
+        return await shareWorkflowResource(env, now, id, input, false);
       }
       throw workflowResourceErrors.create("workflow.params_conflict");
     }
@@ -255,28 +270,39 @@ export const unshareWorkflowResource = async (
     eq(workflowResourceMembers.memberType, member.type),
     eq(workflowResourceMembers.memberId, member.id)
   );
-  // The role it had, for the event, which only the deletion stores.
-  const row = await db
-    .select({ role: workflowResourceMembers.role })
-    .from(workflowResourceMembers)
-    .where(ofMember)
-    .get();
-  if (row === undefined) {
-    return;
-  }
-  await auditedBatch(env, db, [
-    db.delete(workflowResourceMembers).where(ofMember),
-    nextGeneration(db, workflow.id, previousChanged),
-    outboxedIfChanged(
+  const leaving = and(
+    ofMember,
+    stillBuildsWorkflow(env, by.userId, workflow.id)
+  );
+  const [, removed] = await auditedBatch(env, db, [
+    // First, while the role they had is there to read, and only for a
+    // share the next statement ends.
+    outboxedEventWithDetailWhere(
       db,
-      memberEntry(
-        by,
-        "workflow.member.removed",
-        { type: "workflow_resource", id: workflow.id },
-        { ...member, role: row.role }
+      createAuditEvent(
+        workflowEntry(by, "workflow.member.removed", workflow.id, {
+          memberType: member.type,
+          member: member.id,
+        }),
+        "core"
+      ),
+      {
+        role: sql`(SELECT ${workflowResourceMembers.role}
+          FROM ${workflowResourceMembers} WHERE ${ofMember})`,
+      },
+      exists(
+        db
+          .select({ id: workflowResourceMembers.memberId })
+          .from(workflowResourceMembers)
+          .where(leaving)
       )
     ),
+    db.delete(workflowResourceMembers).where(leaving),
+    nextGeneration(db, workflow.id, previousChanged),
   ]);
+  if (removed.meta.changes === 0) {
+    await requireStillBuilds(env, by, workflow.id);
+  }
 };
 
 /** A signed-in person's `workflowResources.members`. */

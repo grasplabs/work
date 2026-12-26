@@ -1,0 +1,331 @@
+import type { Identity } from "@grasp-os/shared/rpc";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  createTriggerResource,
+  deleteTriggerResource,
+  setTriggerEnabled,
+  updateTriggerResource,
+} from "../src/trigger-resources.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
+import {
+  shareWorkflowResource,
+  unshareWorkflowResource,
+} from "../src/workflow-members.ts";
+import { setWorkflowParams } from "../src/workflow-params.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
+import {
+  createWorkflowResource,
+  setWorkflowAskable,
+  setWorkflowProcess,
+  setWorkflowTitle,
+} from "../src/workflow-resources.ts";
+import { resetWorkflowState } from "../src/workflow-state.ts";
+import { setRole } from "./apps.ts";
+import { objectSchema } from "./json-workflow-apps.ts";
+import { racingDb } from "./racing-db.ts";
+import { failure, person } from "./sealed-apps.ts";
+import { auditedDuring, unique } from "./sign-in.ts";
+import { webhookConfig } from "./source-config.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
+
+// Every change of a workflow and its triggers, asked by someone whose
+// rights were taken away after their session was read: each write holds
+// the right itself, so none lands, whatever the session still says, and it
+// is refused as any call of theirs would be. A publish holds it too
+// (workflow-publish.test.ts).
+
+/** A definition with nothing to be given, and one parameter to set. */
+const definition = JSON.stringify({
+  $schema: workflowSchemaUrl,
+  args: objectSchema({}),
+  returns: objectSchema({ status: { kind: "string" } }),
+  result: { status: "done" },
+  params: {
+    greeting: {
+      label: "Greeting",
+      type: { kind: "string", default: "Hello" },
+      sensitive: false,
+    },
+  },
+  bindings: {},
+  steps: [idleStep],
+});
+
+const scheduleConfig = (cron: string) => ({
+  schedule: { cron, timeZone: "UTC" },
+  input: {},
+  missedOccurrences: "coalesce",
+});
+
+/** A workflow with one of everything its builders change. */
+const workflowWithEverything = async () => {
+  const owner = await person("builder");
+  const created = async () =>
+    await createWorkflowResource(env, owner, `held-${unique()}`);
+  // Unused: nothing keeps it from being deleted.
+  const [{ id }, unused] = await Promise.all([created(), created()]);
+  await publishDefinition(env, owner, id, definition);
+  const [shared, other] = await Promise.all([person("user"), person("user")]);
+  const member = { type: "person" as const, id: shared.userId };
+  await shareWorkflowResource(env, owner, id, { ...member, role: "user" });
+  const on = await createTriggerResource(env, owner, {
+    kind: "webhook",
+    workflowId: id,
+    config: await webhookConfig(),
+  });
+  const off = await createTriggerResource(env, owner, {
+    kind: "schedule",
+    workflowId: id,
+    config: scheduleConfig("0 6 * * *"),
+  });
+  await setTriggerEnabled(env, owner, off.id, false);
+  await env.DB.prepare(
+    "INSERT INTO workflow_state (workflow_resource_id, key, value, run_id, updated_at) VALUES (?, 'kept', '1', ?, ?)"
+  )
+    .bind(id, crypto.randomUUID(), Date.now())
+    .run();
+  return {
+    owner,
+    id,
+    unused: unused.id,
+    member,
+    other: { type: "person" as const, id: other.userId },
+    on: on.id,
+    off: off.id,
+  };
+};
+
+type Everything = Awaited<ReturnType<typeof workflowWithEverything>>;
+
+/** The rows of `table` whose `column` is one of `values`, in a set order. */
+const read = async (table: string, column: string, ...values: string[]) => {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM ${table} WHERE ${column} IN (${values.map(() => "?").join(", ")}) ORDER BY 1, 2, 3`
+  )
+    .bind(...values)
+    .all();
+  return results;
+};
+
+/** Everything the changes below write of `on`'s workflows. */
+const storedOf = async ({ id, unused, owner }: Everything) => {
+  const triggers = await read("trigger_resources", "workflow_resource_id", id);
+  const triggerIds = triggers.map((trigger) => String(trigger.id));
+  return {
+    workflows: await read("workflow_resources", "id", id, unused),
+    owned: await read("workflow_resources", "owner_id", owner.userId),
+    processes: await read(
+      "workflow_resource_processes",
+      "workflow_resource_id",
+      id
+    ),
+    params: await read("workflow_resource_params", "workflow_resource_id", id),
+    pauses: await read(
+      "workflow_resource_lifecycles",
+      "workflow_resource_id",
+      id
+    ),
+    members: await read(
+      "workflow_resource_members",
+      "workflow_resource_id",
+      id
+    ),
+    state: await read("workflow_state", "workflow_resource_id", id),
+    triggers,
+    schedules: await read("trigger_schedules", "trigger_id", ...triggerIds),
+    permissions: await read("permissions", "subject_id", ...triggerIds),
+  };
+};
+
+/** Each change of the workflow a builder of it may make, as `by` asks it. */
+const buildersChanges: Record<
+  string,
+  (by: Identity, on: Everything) => Promise<unknown>
+> = {
+  title: async (by, { id }) => await setWorkflowTitle(env, by, id, "Taken"),
+  process: async (by, { id }) => await setWorkflowProcess(env, by, id, "o2c"),
+  params: async (by, { id }) =>
+    await setWorkflowParams(env, by, id, {
+      values: { greeting: "Taken over" },
+      expectedRevision: 0,
+    }),
+  pause: async (by, { id }) => await pauseWorkflow(env, by, id),
+  resetState: async (by, { id }) => await resetWorkflowState(env, by, id),
+  share: async (by, { id, other }) =>
+    await shareWorkflowResource(env, by, id, { ...other, role: "user" }),
+  unshare: async (by, { id, member }) => {
+    await unshareWorkflowResource(env, by, id, member);
+  },
+  delete: async (by, { unused }) => {
+    await deleteWorkflowResource(env, by, unused);
+  },
+  createTrigger: async (by, { id }) =>
+    await createTriggerResource(env, by, {
+      kind: "schedule",
+      workflowId: id,
+      config: scheduleConfig("0 7 * * *"),
+    }),
+};
+
+/** What each of `changes` answers `by`, asked one at a time. */
+const answers = async (
+  changes: typeof buildersChanges,
+  by: Identity,
+  on: Everything
+): Promise<Record<string, string>> => {
+  const answered: Record<string, string> = {};
+  for (const [name, change] of Object.entries(changes)) {
+    // oxlint-disable-next-line no-await-in-loop -- one at a time
+    answered[name] = await failure(async () => await change(by, on));
+  }
+  return answered;
+};
+
+/** The same answer for each of `changes`. */
+const each = (changes: typeof buildersChanges, answer: string) =>
+  Object.fromEntries(Object.keys(changes).map((name) => [name, answer]));
+
+describe("a change of a workflow by someone whose rights were just taken away", () => {
+  it("lands for nobody demoted since their session was read, its owner or an admin", async () => {
+    const on = await workflowWithEverything();
+    // Two, as the organization keeps one.
+    const [admin] = await Promise.all([person("admin"), person("admin")]);
+    const before = await storedOf(on);
+    await setRole(on.owner.userId, "user");
+    await setRole(admin.userId, "builder");
+    const refused: Record<string, unknown> = {};
+    const audited = await auditedDuring(async () => {
+      refused.owner = await answers(buildersChanges, on.owner, on);
+      refused.admin = await answers(buildersChanges, admin, on);
+    });
+    expect({ refused, audited, stored: await storedOf(on) }).toStrictEqual({
+      refused: {
+        // Still theirs to see and start, no longer to build.
+        owner: each(buildersChanges, "role.forbidden"),
+        admin: each(buildersChanges, "workflow.resource_unavailable"),
+      },
+      audited: [],
+      stored: before,
+    });
+  });
+
+  it("resumes no paused workflow, and creates none", async () => {
+    const on = await workflowWithEverything();
+    await pauseWorkflow(env, on.owner, on.id);
+    const before = await storedOf(on);
+    await setRole(on.owner.userId, "user");
+    const changes: typeof buildersChanges = {
+      resume: async (by, { id }) => await resumeWorkflow(env, by, id),
+      create: async (by) =>
+        await createWorkflowResource(env, by, `held-${unique()}`),
+    };
+    let refused: unknown;
+    const audited = await auditedDuring(async () => {
+      refused = await answers(changes, on.owner, on);
+    });
+    expect({ refused, audited, stored: await storedOf(on) }).toStrictEqual({
+      refused: each(changes, "role.forbidden"),
+      audited: [],
+      stored: before,
+    });
+  });
+
+  it("changes no trigger for its owner who builds no more, nor for an admin who is none", async () => {
+    const on = await workflowWithEverything();
+    const [admin] = await Promise.all([person("admin"), person("admin")]);
+    const before = await storedOf(on);
+    await setRole(on.owner.userId, "user");
+    await setRole(admin.userId, "builder");
+    const owners: typeof buildersChanges = {
+      enable: async (by, { off }) => {
+        await setTriggerEnabled(env, by, off, true);
+      },
+      update: async (by, { off }) => {
+        await updateTriggerResource(env, by, off, scheduleConfig("0 8 * * *"));
+      },
+    };
+    const managers: typeof buildersChanges = {
+      disable: async (by, { on: trigger }) => {
+        await setTriggerEnabled(env, by, trigger, false);
+      },
+      delete: async (by, { on: trigger }) => {
+        await deleteTriggerResource(env, by, trigger);
+      },
+    };
+    const refused: Record<string, unknown> = {};
+    const audited = await auditedDuring(async () => {
+      refused.owner = await answers(owners, on.owner, on);
+      refused.admin = await answers(managers, admin, on);
+    });
+    expect({ refused, audited, stored: await storedOf(on) }).toStrictEqual({
+      refused: {
+        owner: each(owners, "role.forbidden"),
+        admin: each(managers, "workflow.trigger_unavailable"),
+      },
+      audited: [],
+      stored: before,
+    });
+  });
+
+  it("does nothing an owner may in any role once they are suspended", async () => {
+    const on = await workflowWithEverything();
+    const before = await storedOf(on);
+    await env.DB.prepare("UPDATE users SET banned = 1 WHERE id = ?")
+      .bind(on.owner.userId)
+      .run();
+    const changes: typeof buildersChanges = {
+      askable: async (by, { id }) => {
+        await setWorkflowAskable(env, by, id, true);
+      },
+      disable: async (by, { on: trigger }) => {
+        await setTriggerEnabled(env, by, trigger, false);
+      },
+      delete: async (by, { on: trigger }) => {
+        await deleteTriggerResource(env, by, trigger);
+      },
+    };
+    let refused: unknown;
+    const audited = await auditedDuring(async () => {
+      refused = await answers(changes, on.owner, on);
+    });
+    expect({ refused, audited, stored: await storedOf(on) }).toStrictEqual({
+      refused: each(changes, "role.forbidden"),
+      audited: [],
+      stored: before,
+    });
+  });
+
+  it("records the role an unshared member had as they were unshared", async () => {
+    const owner = await person("builder");
+    const { id } = await createWorkflowResource(env, owner, `held-${unique()}`);
+    const shared = await person("builder");
+    const member = { type: "person" as const, id: shared.userId };
+    await shareWorkflowResource(env, owner, id, { ...member, role: "user" });
+    const racing: Env = {
+      ...env,
+      // Made a builder of it right before the unshare lands.
+      DB: racingDb(async (db) => {
+        await db
+          .prepare(
+            "UPDATE workflow_resource_members SET role = 'builder' WHERE workflow_resource_id = ?"
+          )
+          .bind(id)
+          .run();
+      }),
+    };
+    const audited = await auditedDuring(async () => {
+      await unshareWorkflowResource(racing, owner, id, member);
+    });
+    expect(
+      audited.map(({ action, detail }) => ({ action, detail }))
+    ).toStrictEqual([
+      {
+        action: "workflow.member.removed",
+        detail: { memberType: "person", member: member.id, role: "builder" },
+      },
+    ]);
+  });
+});
