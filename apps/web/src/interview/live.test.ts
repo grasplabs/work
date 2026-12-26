@@ -709,15 +709,54 @@ describe("the live interview with the ElevenLabs agent", () => {
     asked.options.onModeChange?.({ mode: "listening" });
     await vi.advanceTimersByTimeAsync(3000);
     expect(asked.ends).toStrictEqual(["typeInstead"]);
-    expect(
-      [
-        "Ik wil liever typen.",
-        "I, I wanna type. I'm tired.",
-        "Uh, I wanna type. Please, let me type.",
-        "I want that type of report.",
-        "I'd like to write better reports.",
-      ].map(asksToType)
-    ).toStrictEqual([true, true, true, false, false]);
+  });
+
+  it.each([
+    "I wanna type instead, I'm tired of talking.",
+    "I, I wanna type. I'm tired.",
+    "Uh, I wanna type. Please, let me type.",
+    "I'm tired, can I type my answers instead?",
+    "I think I’d rather type instead of talking.",
+    "I actually want to type.",
+    "I prefer typing.",
+    "Hey Stephen, can I type instead?",
+    "Can I type instead, Stephen?",
+    "I'd rather type than talk.",
+    "Ik wil liever typen, ik ben moe.",
+    "I would prefer typing.",
+    "Oké, ik wil liever typen.",
+    "Ik wil toch liever typen dan praten.",
+    "Mag ik ook typen, alsjeblieft?",
+    "Ich möchte lieber tippen als sprechen.",
+    "Kann ich stattdessen tippen?",
+    "Hola, ¿puedo escribir en vez de hablar?",
+    "Quiero teclear, por favor.",
+    "Euh, je préfère taper au clavier.",
+    "Je veux taper au lieu de parler.",
+  ])("hears an ask to type in: %s", (said) => {
+    expect(asksToType(said)).toBeTruthy();
+  });
+
+  it.each([
+    "I want that type of report.",
+    "I'd like to write better reports.",
+    // Typing as a part of their work, which these interviews are about.
+    "I want to type the order into SAP.",
+    "When they call, I'll type it.",
+    "The scanner fails, so I'd rather type it.",
+    "I'd rather type, because the scanner is broken.",
+    "I'd rather not keep typing.",
+    "I like typing.",
+    "Ik wil niet meer typen.",
+    "Als het fout is, kan ik het typen.",
+    "Ich will die Rechnungen nicht mehr tippen.",
+    "Wenn die Mail kommt, kann ich tippen.",
+    "Cuando llega el pedido, puedo teclear.",
+    "Quand il appelle, je peux taper.",
+    // The ask itself, in a turn long enough to tell of their work.
+    "Most of my day goes to copying orders from mail into the system. I'd rather type.",
+  ])("hears no ask to type in: %s", (said) => {
+    expect(asksToType(said)).toBeFalsy();
   });
 
   it("ends as stopped for now when they said yes to stopping, however the call ends", async () => {

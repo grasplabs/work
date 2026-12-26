@@ -21,7 +21,7 @@ import {
   aiRefusedHeader,
   compatibleOutputTokensMax,
 } from "@grasp-os/shared/ai-providers";
-import type { AiProviderKeySave } from "@grasp-os/shared/ai-providers";
+import type { AiProviderAdd } from "@grasp-os/shared/ai-providers";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { signModelGrant } from "@grasp-os/shared/capability";
 import type { ModelGrantScope } from "@grasp-os/shared/capability";
@@ -1298,7 +1298,7 @@ describe("AI providers in connect", () => {
 
     /** A check of a new key at `provider`: whether it was proven, or why it was refused. */
     const checked = async (
-      provider: AiProviderKeySave["provider"],
+      provider: AiProviderAdd["provider"],
       key: string = newKey()
     ): Promise<boolean | string> => {
       try {
@@ -1318,7 +1318,7 @@ describe("AI providers in connect", () => {
     /** A check while the provider answers `answer`. */
     const answering = async (
       answer: () => Response,
-      provider: AiProviderKeySave["provider"] = "openai"
+      provider: AiProviderAdd["provider"] = "openai"
     ) => {
       nextAnswer = answer;
       return await checked(provider);

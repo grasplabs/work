@@ -95,7 +95,7 @@ import { organizationsOf, unansweredNote } from "./views.ts";
 /** Where the admin's MCP is served. */
 export const adminMcpPath = "/mcp";
 
-/** The most a request's body may be: a JSON-RPC message or a small batch. */
+/** The most a request's body may be: one JSON-RPC message. */
 const maxBodyBytes = 64 * 1024;
 
 /** The longest organization name or id a call's audit keeps. */
@@ -286,7 +286,13 @@ const plain = (
 const bodyOf = async (
   request: Request
 ): Promise<{ body: unknown } | { refused: Response }> => {
-  const text = await boundedText(request, maxBodyBytes);
+  let text: string | undefined;
+  try {
+    text = await boundedText(request.body, maxBodyBytes);
+  } catch {
+    // It took too long to arrive, or broke off.
+    return { refused: plain(408, "The request took too long to arrive.") };
+  }
   if (text === undefined) {
     return { refused: plain(413, "Too large.") };
   }

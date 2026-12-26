@@ -310,7 +310,7 @@ export const staffSnapshotOf = (
     failingJobs: snapshot.failingJobs,
     unknown: {
       contract: snapshot.contract === null,
-      // Core sends the work as it draws it, none before a lead named any.
+      // Core always sends it: empty before a lead named any.
       works: false,
     },
   };

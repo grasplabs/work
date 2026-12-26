@@ -8,9 +8,9 @@ import {
   aiKeyErrors,
   aiKeyIdSchema,
   aiKeyRevisionSchema,
+  aiProviderAddSchema,
   aiProviderHost,
   aiProviderIds,
-  aiProviderKeySaveSchema,
   aiProviders,
   aiProviderScopeSchema,
   aiProviderUpdateSchema,
@@ -302,7 +302,7 @@ const baseUrlOf = (
 /** Only an OpenAI-compatible endpoint has a base URL, label, and optional output limit. */
 const checkedBaseUrl = (
   env: Env,
-  request: z.output<typeof aiProviderKeySaveSchema>
+  request: z.output<typeof aiProviderAddSchema>
 ): string | null => {
   if (request.provider !== "openai-compatible") {
     return null;
@@ -428,7 +428,7 @@ const outboxedWhere = (
 
 /** A check and a save must agree on exactly where this key can go. */
 const candidateOf = (env: Env, request: unknown) => {
-  const parsed = aiProviderKeySaveSchema.safeParse(request);
+  const parsed = aiProviderAddSchema.safeParse(request);
   if (!parsed.success) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
@@ -1136,7 +1136,7 @@ const keyChecks = {
 
 /** A reply's JSON, read only to tell what it is; none when it is too long. */
 const answeredJson = async (response: Response): Promise<unknown> => {
-  const body = await boundedText(response, 2 * 1024 * 1024);
+  const body = await boundedText(response.body, 2 * 1024 * 1024);
   if (body === undefined) {
     return undefined;
   }

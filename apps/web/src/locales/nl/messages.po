@@ -3198,8 +3198,7 @@ msgstr "De toegang stopt als je deze chat verwijdert. Je bevestigt nog steeds wa
 msgid "Access for {name}"
 msgstr "Toegang voor {name}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Access for {providerLabel} is already waiting for approval."
 msgstr "Toegang voor {providerLabel} wacht al op goedkeuring."
 
@@ -5962,8 +5961,7 @@ msgstr "Gekoppeld aan"
 msgid "Brain"
 msgstr "Brein"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Brain access is already waiting for approval."
 msgstr "Toegang tot het Brein wacht al op goedkeuring."
 
@@ -7765,6 +7763,10 @@ msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Bevestigen"
 
+#: src/inbox/decision-confirmation.tsx
+msgid "Confirm that you decline"
+msgstr "Bevestig je afwijzing"
+
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
 msgstr "Bevestig wie alles op deze plekken kan lezen voordat je opslaat."
@@ -7772,10 +7774,6 @@ msgstr "Bevestig wie alles op deze plekken kan lezen voordat je opslaat."
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
 msgstr "Bevestig je goedkeuring"
-
-#: src/inbox/decision-confirmation.tsx
-msgid "Confirm your rejection"
-msgstr "Bevestig je afwijzing"
 
 #: src/brain/memory-document.tsx
 msgid "Confirmed"
@@ -8021,8 +8019,7 @@ msgctxt "state of one app"
 msgid "Connected"
 msgstr "Gekoppeld"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Connected {providerLabel}"
 msgstr "{providerLabel} gekoppeld"
 
@@ -8052,8 +8049,7 @@ msgstr "Gekoppeld voor jou"
 msgid "Connected providers"
 msgstr "Gekoppelde aanbieders"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Connected the Brain"
 msgstr "Brein gekoppeld"
 
@@ -8120,6 +8116,7 @@ msgstr "Verbindingen"
 msgid "Connections service"
 msgstr "Verbindingsdienst"
 
+#: src/apps/binding-connect.ts
 #: src/apps/resource-bindings.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Connector"
@@ -8612,7 +8609,7 @@ msgstr "Een webpagina kon niet worden geopend"
 msgid "Couldn't read a notification an App asked to send"
 msgstr "Kon een melding die een app wilde versturen niet lezen"
 
-#: src/apps/app-settings.tsx
+#: src/apps/app-read.tsx
 msgid "Couldn't refresh. This may be out of date."
 msgstr "Kon niet vernieuwen. Dit is misschien niet meer actueel."
 
@@ -9006,6 +9003,8 @@ msgid "Decline"
 msgstr "Afwijzen"
 
 #: src/inbox/decision-card.tsx
+#: src/inbox/decision-confirmation.tsx
+#: src/workflows/today-lanes.tsx
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Afwijzen"
@@ -9051,6 +9050,10 @@ msgstr "Een aan het bedrijf aangeboden agent afgewezen"
 #: src/inbox/decision-card.tsx
 msgid "Declined by {name} on {date}."
 msgstr "Afgewezen door {name} op {date}."
+
+#: src/workflows/today-lanes.tsx
+msgid "Declined in {left} s"
+msgstr "Afgewezen over {left} s"
 
 #: src/home/home-action-body.tsx
 #: src/home/home-held-write-body.tsx
@@ -12894,7 +12897,7 @@ msgid "Grasp can’t say how far it got just now. It goes on all the same."
 msgstr "Grasp kan nu niet zeggen hoe ver het is. Het gaat toch door."
 
 #: src/error-words.ts
-msgid "Grasp can't show what this asks, so you can only reject it."
+msgid "Grasp can't show what this asks, so you can only decline it."
 msgstr "Grasp kan niet tonen wat hier gevraagd wordt, dus je kunt het alleen afwijzen."
 
 #: src/error-words.ts
@@ -20561,7 +20564,7 @@ msgid "people’s decisions"
 msgstr "beslissingen van mensen"
 
 #: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
+msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or declines a step."
 msgstr "De percentages omvatten alle uitvoeringen die zijn gestart sinds het volgen begon. Een beoordeling telt één keer per uitvoering wanneer iemand een stap goedkeurt of afwijst."
 
 #: src/activity/type-labels.ts
@@ -22096,23 +22099,9 @@ msgstr "Register"
 msgid "Reject"
 msgstr "Afwijzen"
 
-#: src/inbox/decision-confirmation.tsx
-msgctxt "a workflow's decision"
-msgid "Reject"
-msgstr "Afwijzen"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "send a waiting item back to people"
-msgid "Reject"
-msgstr "Afwijzen"
-
 #: src/frame/ui-words.tsx
 msgid "Rejected"
 msgstr "Afgewezen"
-
-#: src/workflows/today-lanes.tsx
-msgid "Rejected in {left} s"
-msgstr "Afgewezen over {left} s"
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -22629,13 +22618,11 @@ msgstr "aangevraagd"
 msgid "Requested {date}"
 msgstr "Aangevraagd op {date}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Requested access to {providerLabel}"
 msgstr "Toegang aangevraagd tot {providerLabel}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Requested access to the Brain"
 msgstr "Toegang aangevraagd tot het Brein"
 
@@ -28318,10 +28305,6 @@ msgstr "Het team in {field}"
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "In de interviews en de activiteit van het team komt minstens één systeem overeen."
 
-#: src/apps/reset-test-data.tsx
-msgid "The test data wasn't reset. Try again."
-msgstr "De testgegevens zijn niet teruggezet. Probeer het opnieuw."
-
 #: src/workflows/test-draft.tsx
 msgid "The test didn't finish"
 msgstr "De test is niet afgerond"
@@ -29110,6 +29093,10 @@ msgstr "Deze wijziging zou een app die deze workflow gebruikt laten breken. Vraa
 msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
 msgstr "Deze wijziging zou workflows die deze app gebruiken laten breken. Vraag Grasp in de chat om te behouden wat ze nodig hebben."
 
+#: src/teammates/use-change.ts
+msgid "This changed in the meantime. Check it and try again."
+msgstr "Dit is intussen veranderd. Controleer het en probeer het opnieuw."
+
 #: src/error-words.ts
 msgid "This changed in the meantime. Load the page again."
 msgstr "Dit is intussen veranderd. Laad de pagina opnieuw."
@@ -29117,6 +29104,10 @@ msgstr "Dit is intussen veranderd. Laad de pagina opnieuw."
 #: src/teammates/checking.tsx
 msgid "This changed just now. Read it again before you send it."
 msgstr "Dit is net veranderd. Lees het nog eens voordat je het verstuurt."
+
+#: src/teammates/details.tsx
+msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
+msgstr "Dit is veranderd sinds je begon. Als je opslaat, komt jouw tekst ervoor in de plaats en blijft de andere bij Eerdere versies staan."
 
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."
@@ -29943,10 +29934,6 @@ msgstr "Deze run is al afgelopen."
 #: src/error-words.ts
 msgid "This run is already being paused, resumed or stopped. Wait a moment, then try again."
 msgstr "Deze run wordt al gepauzeerd, hervat of gestopt. Wacht even en probeer het dan opnieuw."
-
-#: src/error-words.ts
-msgid "This run is paused. Resume it to continue."
-msgstr "Deze run is gepauzeerd. Hervat hem om verder te gaan."
 
 #: src/error-words.ts
 msgid "This run is still busy with earlier steps. Try again when they finish."
@@ -30917,6 +30904,7 @@ msgstr "Probeer een kleinere pdf met selecteerbare tekst, of gebruik een tekst-,
 #: ../research/client/pages.tsx
 #: ../research/client/results.tsx
 #: src/apps/app-owner.tsx
+#: src/apps/app-read.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/own-export.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -32936,7 +32924,7 @@ msgid "What this decision asks can't be shown right now."
 msgstr "Wat deze beslissing vraagt, kan nu niet worden getoond."
 
 #: src/inbox/decision-confirmation.tsx
-msgid "What this decision asks is withheld, so you can only reject it."
+msgid "What this decision asks is withheld, so you can only decline it."
 msgstr "Wat deze beslissing vraagt, wordt achtergehouden. Je kunt haar daarom alleen afwijzen."
 
 #: src/error-words.ts
