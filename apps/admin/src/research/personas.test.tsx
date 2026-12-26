@@ -488,7 +488,7 @@ describe("personas", () => {
       () => [revisionTwo, revisionOne]
     );
     await press("Workflow · 2 facts");
-    await type(field("Search facts"), "REFUND");
+    await type(field("Search facts"), "RÉFUND");
     expect({
       found: page.main().includes("1 of 9 facts matches"),
       rows: topicRows(),

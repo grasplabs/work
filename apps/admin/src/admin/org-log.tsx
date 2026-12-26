@@ -76,6 +76,7 @@ import { useState } from "react";
 import { Choice } from "./choice.tsx";
 import { actorWords, logLine, topicWords } from "./log-words.ts";
 import { PagePart } from "./page-part.tsx";
+import { matches } from "./search-words.ts";
 import { sectionTo, sectionWords } from "./sections.ts";
 import { formatDate, plural, whole } from "./words.ts";
 
@@ -525,14 +526,8 @@ export const OrgLog = ({
     const days = spans.find((each) => each.value === span)?.days ?? null;
     return days === null ? null : daysBefore(view.asOf, days - 1);
   })();
-  const wanted = query.trim().toLowerCase();
-  const found = (each: Said): boolean =>
-    wanted === "" ||
-    [each.text, each.who, teamName(each.team)].some((words) =>
-      words.toLowerCase().includes(wanted)
-    );
-  const matches = (each: Said, skip?: Facet | "day"): boolean =>
-    found(each) &&
+  const kept = (each: Said, skip?: Facet | "day"): boolean =>
+    matches(query, [each.text, each.who, teamName(each.team)]) &&
     (since === null || each.item.on >= since) &&
     (skip === "day" || day === null || each.item.on === day) &&
     (skip === "topic" ||
@@ -544,16 +539,16 @@ export const OrgLog = ({
     (skip === "team" ||
       filters.team.length === 0 ||
       filters.team.includes(each.team));
-  const shown = all.filter((each) => matches(each));
+  const shown = all.filter((each) => kept(each));
   const narrowed =
-    wanted !== "" ||
+    query.trim() !== "" ||
     since !== null ||
     day !== null ||
     filters.topic.length + filters.actor.length + filters.team.length > 0;
   const listed = shown.slice(0, limit);
   /** How many entries `keep` keeps, among those the other choices keep. */
   const countOf = (facet: Facet, keep: (each: Said) => boolean): number =>
-    all.filter((each) => keep(each) && matches(each, facet)).length;
+    all.filter((each) => keep(each) && kept(each, facet)).length;
   /** The options of a facet that keep something, or are chosen. */
   const optionsOf = (
     facet: Facet,
@@ -646,7 +641,7 @@ export const OrgLog = ({
         <BusyChart
           day={day}
           items={all
-            .filter((each) => matches(each, "day"))
+            .filter((each) => kept(each, "day"))
             .map((each) => each.item)}
           onDay={(picked) => {
             setDay(picked);

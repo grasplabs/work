@@ -63,9 +63,10 @@ import {
   needWords,
   neededApps,
 } from "./connections.tsx";
-import { findFrom, FindBar, matches, NoneFound } from "./connector-find.tsx";
+import { findFrom, FindBar, NoneFound } from "./connector-find.tsx";
 import { appKey } from "./integrations-asked.ts";
 import { useOrganization } from "./organization.tsx";
+import { matches } from "./search-words.ts";
 import { formatDate, formatList, plural } from "./words.ts";
 
 const STACKED = "@media (width < 48rem)";
