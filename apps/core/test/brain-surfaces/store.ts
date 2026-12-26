@@ -66,8 +66,9 @@ import {
   askedOnTick,
 } from "./ticks.ts";
 
-// Probes of the Brain's store, one per public method; those on memories,
-// cards and vectors are in the store-*.ts files.
+// Probes of the Brain's store, one per public method; most of those on
+// memories and entities, and those on cards and vectors, are in the
+// store-*.ts files.
 
 /** A person's erasure in the shared store, as the Brain takes it. */
 const sharedErasureOf = (person: string, identifiers: unknown[]) => ({

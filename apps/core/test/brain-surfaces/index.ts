@@ -7,16 +7,13 @@
  * in what reached a model, and holds each answer to what the reader asked
  * only of hidden sources to the answer to words nothing holds.
  *
- * One registry, `brainSurfaces`, names each way in: a module (or the
- * store's class) and its probes, one per member, from the file here of
- * its name: an export of core's `brain/index.ts` (core.ts, and core-*.ts
- * for some of them), of `instruction-files.ts` (the rules over the
- * instruction files brain/index.ts names) or of `brain/code-recall.ts`
- * (code's recall); a public method of the Brain's store (its contract, and
- * anything else a holder of its namespace could call: store.ts, and
- * store-*.ts for some); or a method of an RPC the signed-in person calls
- * (`session.brainSources`). The other files hold what several of these
- * probe with, probe.ts first.
+ * One registry, `brainSurfaces`, names each way in: a module (or a class)
+ * and its probes, one per member: an export of a module of core, a public
+ * method of the Brain's store (its contract, and anything else a holder of
+ * its namespace could call), or a method of an RPC the signed-in person
+ * calls. Each surface's probes are in the file it is imported from here;
+ * core's and the store's have more in core-*.ts and store-*.ts. The other
+ * files hold what several of them probe with, probe.ts first.
  *
  * A member without a probe fails the type check and the harness; a module
  * of core that imports brain/index.ts fails lint unless brain-modules.ts

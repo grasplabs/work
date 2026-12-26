@@ -65,6 +65,6 @@ export const whollyHidden = (
 /** A moment past any a source is added at: a page after it starts at the newest. */
 export const pastAll = new Date(8.64e15);
 
-/** A store, as a probe ticks it: the shared one, or a person's own. */
+/** A person's own store, by its contract. */
 export const personalStore = (person: string): Brain =>
   personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), person);

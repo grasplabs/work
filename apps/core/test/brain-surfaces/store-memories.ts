@@ -7,7 +7,7 @@ import type { Answer, Probe } from "./probe.ts";
 import { store, keyOf, personalStore } from "./store-access.ts";
 import { versionChangeProbe } from "./version-change.ts";
 
-// Probes of the store's memories.
+// Probes of the store's memories and entities.
 
 /**
  * `change` without the moment it was read at, which every write moves,

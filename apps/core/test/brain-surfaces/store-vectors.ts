@@ -36,7 +36,8 @@ import { answer, stranger, unchecked, textOf, strangers } from "./probe.ts";
 import { sharedStub, keyOf, missingSource, store } from "./store-access.ts";
 import { quietModel, nextDay, noHandOvers, noEmbedders } from "./ticks.ts";
 
-// Probes of the store's vectors: recall by meaning, packing and scanning.
+// Probes of the store's vectors, recall by meaning, scanning and packing
+// them, and of `find` as core hands it on, packed (`packedProbes`).
 
 /** Dimensions of the vectors the vector probes put: few, so they're cheap. */
 const vectorDimensions = 64;
