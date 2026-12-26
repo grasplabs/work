@@ -21,7 +21,7 @@ import type { Said } from "./assistant/remember.ts";
 
 // What a Soul's reviewer tells it in its chat, kept for its replies: how it
 // writes from now on, a line of its playbook, or something about the one
-// person it writes to, kept beside the replies to them (teammate.ts
+// person it writes to, kept beside the replies to them (src/teammate.ts
 // `tell`). The model only proposes. What can go wrong, and what holds it:
 //
 // - A mail the chat read has it keep something. A call keeps nothing: only
@@ -168,7 +168,8 @@ export const proposeNoteTool = (
         output: [
           {
             type: "text" as const,
-            // Words taken away, or back again, can put what waits out of date (teammate.ts `tell`).
+            // Words taken away, or back again, can put what waits out of date
+            // (src/teammate.ts `tell`).
             text: `Shown on a card. Nothing changes before they press there, so never say it is done.${data.says === null ? "" : " Replies that wait for a check stay as they are, also after their yes, unless your playbook said this before: look for those that go against it, and name them by subject and reader, to be written again."}`,
           },
         ],

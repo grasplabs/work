@@ -4,9 +4,9 @@ import { WEEKS_PER_MONTH } from "./admin/hours.ts";
 import type { WorkflowDrawing } from "./brain.ts";
 
 // Grasp's thinking, shown in the brain while it answers (the chat agent's
-// `show_thinking` tool, apps/core/src/chat/assistant/thinking.ts): a step at a time,
-// each a short sentence of what Grasp does, the brain's notes it looks at,
-// and the shape the brain takes. Two shapes, each with its moves in order:
+// `show_thinking` tool, apps/core/src/chat/assistant/thinking.ts): a step at a
+// time, each a short sentence of what Grasp does, the brain's notes it looks
+// at, and the shape the brain takes. Two shapes, each with its moves in order:
 // whether the same pain hurts more than one team (the teams, what they
 // said, the teams that said the same pulled together), and where the
 // hours go (the workflows, each weighed by its hours a week, the ones that

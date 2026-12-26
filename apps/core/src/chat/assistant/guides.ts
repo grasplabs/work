@@ -55,7 +55,10 @@ const draftTools = new Set(
 const worksOnConnector = (code: string): boolean =>
   code.match(/\btools\.\w+/gu)?.some((tool) => draftTools.has(tool)) ?? false;
 
-/** Whether the chat's agent set out to write a connector: no chat's work lists one (chat/work.ts). */
+/**
+ * Whether the chat's agent set out to write a connector: no chat's work lists
+ * one (chat/work.ts).
+ */
 const wroteConnector = (history: readonly Message[]): boolean =>
   history.some(
     (message) =>

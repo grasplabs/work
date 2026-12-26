@@ -121,8 +121,9 @@ export const teamsOf = async (
 export type Member = Pick<Identity, "userId" | "role" | "teams" | "staff">;
 
 /**
- * Who acts: a member, or the chat's agent acting for one (chat/assistant/builds.ts)
- * with their role and rights, as `actor`, the audit log's name for it.
+ * Who acts: a member, or the chat's agent acting for one
+ * (chat/assistant/builds.ts) with their role and rights, as `actor`, the audit
+ * log's name for it.
  */
 export type Acting = Member & {
   actor?: AuditActor;

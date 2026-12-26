@@ -144,7 +144,10 @@ const answerOf = (
   return plan.answer(context);
 };
 
-/** Whether a code step's `result` says it waited on held calls (chat/assistant/code-mode.ts `held`). */
+/**
+ * Whether a code step's `result` says it waited on held calls
+ * (chat/assistant/code-mode.ts `held`).
+ */
 const waited = (result: string | undefined): boolean => {
   try {
     const parsed: unknown = JSON.parse(result ?? "");

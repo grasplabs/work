@@ -71,7 +71,8 @@ import type { Workspace } from "./workspace.ts";
 // - It asks twice. A due time is claimed in one write, which moves the
 //   next time on and names the new chat it will ask in. The chat, its
 //   start and its question all go by that name, so asking again after a
-//   crash finds what the first try did (chat/assistant/conversation.ts `askOnce`).
+//   crash finds what the first try did (chat/assistant/conversation.ts
+//   `askOnce`).
 // - Its answer stops short, as the AI is down or busy. Nobody is there to
 //   press Continue, so it is picked up where it stopped, as that does: no
 //   step runs twice, and nothing is asked again. Still with nobody there

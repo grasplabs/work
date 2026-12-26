@@ -21,16 +21,18 @@ import type { AgentScope } from "./assistant/scope.ts";
 //   what the shared store alone would hand over because of the person's
 //   own store, where everything only they may read is kept: a passage or
 //   a memory of it, or only which words it says were not found or that
-//   it was cut short (chat/assistant/turn-recall.ts, brain/index.ts `recallOwnedAs`). Even
-//   a fact in the person's profile marks the chat when search returns it;
-// - a team or personal skill, even just its selected card (chat/assistant/skills.ts);
+//   it was cut short (chat/assistant/turn-recall.ts, brain/index.ts
+//   `recallOwnedAs`). Even a fact in the person's profile marks the chat when
+//   search returns it;
+// - a team or personal skill, even just its selected card
+//   (chat/assistant/skills.ts);
 // - a version or memory the whole company cannot read, including
 //   what a search, a code recall, an uploader or an entity name rests
 //   on (brain/search.ts), and answers from Apps with Brain team grants
 //   anywhere in their provenance (chat/assistant/apps.ts);
 // - an answer read through the person's own personal connection (their
-//   mailbox, their drive: chat/assistant/connections.ts), or through a shared one
-//   whose audience isn't everyone (one team, or nobody: GRA-2322), a
+//   mailbox, their drive: chat/assistant/connections.ts), or through a shared
+//   one whose audience isn't everyone (one team, or nobody: GRA-2322), a
 //   call's or a confirmed held call's;
 // - an App's answer, when the App may read through such a connection
 //   (app-provenance.ts `sourcesOf`), as connect lets it for the person
@@ -51,8 +53,9 @@ import type { AgentScope } from "./assistant/scope.ts";
 // internal speaker, never a relation or a source. The same gap applies
 // to entries auto-saved by `remember`: the person may not realize a
 // detail was saved or expect it to be copied into an App. Web search
-// still checks the original statements (`readMatches` in chat/assistant/web.ts).
-// All personal recalls still call `markPrivateRead`, even for those facts.
+// still checks the original statements (`readMatches` in
+// chat/assistant/web.ts). All personal recalls still call `markPrivateRead`,
+// even for those facts.
 //
 // The mark is set, and audited once (`chat.private_read`), before what
 // marks it is handed over: nothing that holds it runs unmarked. It lasts
@@ -63,9 +66,9 @@ import type { AgentScope } from "./assistant/scope.ts";
 // `mustConfirmForOthers` is the one rule, read fresh on every call that
 // would write for others; the mark holds no read. It holds too, for good,
 // once a run of the chat handed over what it read from outside
-// (chat/assistant/chat-code-runs.ts `readOutside`: anything a run's result names in its
-// `readFrom`, a connection's answer, shared or not, or its words an App's
-// answer or the Brain carried), which may carry instructions nobody in
+// (chat/assistant/chat-code-runs.ts `readOutside`: anything a run's result
+// names in its `readFrom`, a connection's answer, shared or not, or its words
+// an App's answer or the Brain carried), which may carry instructions nobody in
 // the company wrote. A chat that used only the company's own data (its
 // Apps' own tables, its uploads, the person's words) isn't held, but for
 // a turn a routine asked (`AgentScope.unattended`), which is held whatever
@@ -78,7 +81,7 @@ import type { AgentScope } from "./assistant/scope.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, chat/held/starts.ts). Its reads aren't, marked or not:
+//   (connect's call.ts, held-starts.ts). Its reads aren't, marked or not:
 //   one goes only to the connection's vendor, who already sees what it
 //   answers, unless its input names a web address the person didn't
 //   type, which is held in every chat (connect's call.ts `visitsOf`).

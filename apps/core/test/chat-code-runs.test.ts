@@ -24,11 +24,11 @@ import { followChat, openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
 
-// A chat's code runs in the chat's own object (chat/assistant/chat-code-runs.ts): the
-// behaviour its Workspace's runs have (agent-code-run-leases.test.ts,
-// agent-code-output.test.ts, agent-code-runs-cut-short.test.ts,
-// agent.test.ts, chat-history.test.ts, chat-erased-recall.test.ts),
-// asserted again where they now live.
+// A chat's code runs in the chat's own object
+// (chat/assistant/chat-code-runs.ts): the behaviour its Workspace's runs have
+// (agent-code-run-leases.test.ts, agent-code-output.test.ts,
+// agent-code-runs-cut-short.test.ts, agent.test.ts, chat-history.test.ts,
+// chat-erased-recall.test.ts), asserted again where they now live.
 
 const idp = mockIdp();
 

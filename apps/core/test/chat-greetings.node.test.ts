@@ -3,8 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { isBareGreeting, isBareGreetingTurn } from "../src/chat/greetings.ts";
 
 // A chat's first question that only greets is answered at the model's
-// least effort (chat/assistant/conversation.ts `#greetingEffort`); anything that
-// asks for something keeps the model's own. Pure words, tested on their own.
+// least effort (chat/assistant/conversation.ts `#greetingEffort`); anything
+// that asks for something keeps the model's own. Pure words, tested on their
+// own.
 
 describe("a question that only greets", () => {
   it.each([

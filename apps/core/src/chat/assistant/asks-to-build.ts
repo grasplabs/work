@@ -1,7 +1,7 @@
 // Whether a question asks to build or change something in Grasp, told from
 // its words, in the languages Grasp speaks: what decides whether a chat
 // that did neither before starts with the docs' guides in its prompt
-// (chat-guides.ts). One read wrong costs tokens or a step, as the agent
+// (guides.ts). One read wrong costs tokens or a step, as the agent
 // reads the guides itself then, so this stays plain: no model is asked,
 // which the person would wait on.
 

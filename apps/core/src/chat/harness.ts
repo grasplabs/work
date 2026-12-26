@@ -125,7 +125,6 @@ import type {
   ChatCodeRuns,
   CodeRunOpening,
 } from "./assistant/chat-code-runs.ts";
-import { guidesFor } from "./assistant/chat-guides.ts";
 import { codeTimeoutMs, describeRun } from "./assistant/code-mode.ts";
 import type { OutsideRead } from "./assistant/code-mode.ts";
 import {
@@ -134,6 +133,7 @@ import {
   markIfNotEveryones,
 } from "./assistant/connections.ts";
 import type { TurnGuard } from "./assistant/conversation.ts";
+import { guidesFor } from "./assistant/guides.ts";
 import {
   isMessage,
   readAloneName,
@@ -204,10 +204,10 @@ import { turnStopError, turnStopReason } from "./turn.ts";
 // A chat's turns on pi-durable (GRA-1529), in the chat's own object
 // (session.ts): one Harness on the object's SQLite, its root
 // conversation the chat's. Each turn installs the chat agent's extension
-// (chat/assistant/chat-agent.ts) with what that turn runs with, behind the model gateway:
-// one provider, the turn's admitted model, through which every request
-// goes, summaries included, metered and audited as the chat's. pi stores
-// the transcript, compacts it, and picks a turn cut short up again.
+// (chat/assistant/chat-agent.ts) with what that turn runs with, behind the
+// model gateway: one provider, the turn's admitted model, through which every
+// request goes, summaries included, metered and audited as the chat's. pi
+// stores the transcript, compacts it, and picks a turn cut short up again.
 //
 // This object owns the chat's turn, in one record (`TurnDoc`): claimed by
 // `run` before anything is awaited, and refused while another is
@@ -219,8 +219,8 @@ import { turnStopError, turnStopReason } from "./turn.ts";
 // the capture; whether a turn runs its list hears from the chat's object
 // (`ChatHost.show`). Once
 // the chat holds a result it may no longer read, its context withholds it
-// (`withhold` in chat/assistant/chat-agent.ts) before its next turn, and after a turn the
-// guard stopped for it.
+// (`withhold` in chat/assistant/chat-agent.ts) before its next turn, and after
+// a turn the guard stopped for it.
 
 /**
  * What a chat's Harness needs of where it runs, and nothing else: on
@@ -312,8 +312,8 @@ export interface ChatHost {
 
 /**
  * The chat's own turn state, in its object beside pi: its code runs
- * (chat/assistant/chat-code-runs.ts), its turn's check, and the write it waits on
- * (chat/held/pending-write.ts).
+ * (chat/assistant/chat-code-runs.ts), its turn's check, and the write it waits
+ * on (chat/held/pending-write.ts).
  */
 export interface ChatOwn {
   keepEvent: (event: AuditEvent) => void;
@@ -335,7 +335,10 @@ export interface ChatOwn {
    * chat with it.
    */
   teammate: (personId: string) => Promise<ChatTeammate | undefined>;
-  /** The turn's agent wrote a plan, in call `callId`, over revision `over` of the chat's App's draft (binding.ts). */
+  /**
+   * The turn's agent wrote a plan, in call `callId`, over revision `over` of
+   * the chat's App's draft (binding.ts).
+   */
   planWritten: (callId: string, over: number) => void;
   /** Records runs committed as withheld in pi's context (`WithheldDoc`). */
   contextWithheld: (runs: readonly string[]) => void;
@@ -408,7 +411,10 @@ export interface TurnRequest {
     make?: KeptChatMake;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
-    /** The run its words rest on, where another chat of its person's asked it (chat/assistant/conversation.ts `#takeHanded`). */
+    /**
+     * The run its words rest on, where another chat of its person's asked it
+     * (chat/assistant/conversation.ts `#takeHanded`).
+     */
     handed?: string;
     /**
      * Asked in Plan mode (`ChatQuestion.planMode`): it reads what Plan
@@ -426,9 +432,9 @@ export interface TurnRequest {
   /**
    * The App or workflow its person had open beside the chat as they asked,
    * which the chat isn't about: told with the question in each request of
-   * the turn (chat/assistant/chat-agent.ts `viewingShown`), read again by name, for them,
-   * each time the turn is set up (`#setUp`). Kept here alone, for a restart
-   * of the turn, until it settles (`#settle`): never in an entry, so no
+   * the turn (chat/assistant/chat-agent.ts `viewingShown`), read again by name,
+   * for them, each time the turn is set up (`#setUp`). Kept here alone, for a
+   * restart of the turn, until it settles (`#settle`): never in an entry, so no
    * later turn and no summary has it.
    */
   viewing?: ChatSubject;
@@ -456,15 +462,16 @@ export interface TurnRequest {
    * Who is in a chat others share, as the turn was admitted for
    * (`chat_audiences`, kept from the platform's roster for the message):
    * with anyone Grasp can't name as a member in it, its recall reads
-   * nothing (chat/assistant/turn-recall.ts). None in one's own; a shared chat's turn
-   * without it recalls nothing.
+   * nothing (chat/assistant/turn-recall.ts). None in one's own; a shared chat's
+   * turn without it recalls nothing.
    */
   audience?: Audience;
   /**
    * Whether the answer reaches the person alone, so the recall before the
    * question may hold what only they may read (their own store,
-   * chat/assistant/turn-recall.ts): their own chat, in Grasp or their direct message on
-   * a chat app, in a turn they started (workspace.ts, `answersAlone`).
+   * chat/assistant/turn-recall.ts): their own chat, in Grasp or their direct
+   * message on a chat app, in a turn they started (workspace.ts,
+   * `answersAlone`).
    */
   personal: boolean;
   context: TurnContext;
@@ -591,8 +598,8 @@ const noteOf = (
 const queuedRequestPrefix = (turnId: string): string => `queued:${turnId}:`;
 
 /**
- * Most checks of a turn's drafts (`turnCheck`, chat/assistant/builds.ts): as the
- * agent's instructions stop it once the same error comes back three
+ * Most checks of a turn's drafts (`turnCheck`, chat/assistant/builds.ts): as
+ * the agent's instructions stop it once the same error comes back three
  * times, so a turn that can't fix its drafts spends no more on trying.
  */
 const maxTurnChecks = 3;
@@ -901,7 +908,10 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   checkpointWhen: () => true,
 });
 
-/** What a turn another chat of its person's asked came to, for that chat (ask-soul.ts). */
+/**
+ * What a turn another chat of its person's asked came to, for that chat
+ * (ask-soul.ts).
+ */
 interface AskedEnd extends JsonObject {
   /** What it cost, in US dollars. */
   usd: number;
@@ -980,8 +990,8 @@ const isAgentSetup = (request: TurnRequest) =>
 
 /**
  * What the turn's prompt and tools go by: its context, with what the chat
- * was started to make and the guides it needs (chat/assistant/chat-guides.ts), going by
- * `history`, the chat's context as the turn starts.
+ * was started to make and the guides it needs (chat/assistant/guides.ts), going
+ * by `history`, the chat's context as the turn starts.
  */
 const contextOf = (
   { context: turn, question }: TurnRequest,
@@ -1214,7 +1224,9 @@ const liveSchema = z.object({
     .optional(),
 });
 
-/** What a call of `readAlone` tells as it runs (chat/assistant/read-alone.ts). */
+/**
+ * What a call of `readAlone` tells as it runs (chat/assistant/read-alone.ts).
+ */
 const readingSchema = z.object({ read: z.number(), of: z.number() });
 
 /** How far the call that reads many files now is, by `live`; `null` while none says. */
@@ -1528,9 +1540,9 @@ const decidedLead =
  * write its code step held (`ChatHarness.#react`): its answer, as data,
  * in the shape a step's result gives held calls (chat/assistant/code-mode.ts
  * `describeRun`), redacted. An answer that rests on a read is a run of
- * its own (`ran`, chat/assistant/chat-agent.ts `runPart`), which rests on all its step's
- * run read too, with what it read from outside: withheld from the model
- * once the chat can no longer read anything either read, by a revocation
+ * its own (`ran`, chat/assistant/chat-agent.ts `runPart`), which rests on all
+ * its step's run read too, with what it read from outside: withheld from the
+ * model once the chat can no longer read anything either read, by a revocation
  * or an erasure alike. One that rests on none (declined, its day over, of
  * unknown outcome) is told as it is.
  */
@@ -1732,7 +1744,8 @@ export class ChatHarness {
         // pi's retry is on only until this Harness asks the model anything.
         settings: () => ({
           // A round of reads alone runs them together; any other call
-          // makes its round one call at a time (chat/assistant/chat-agent.ts `roundTools`).
+          // makes its round one call at a time (chat/assistant/chat-agent.ts
+          // `roundTools`).
           toolExecution: "parallel",
           // A question queued into a turn (`queueQuestion`) is answered after a
           // run that failed before it, as after one that answered: the
@@ -1922,10 +1935,11 @@ export class ChatHarness {
    * unsettled, here or as a restart left it, before anything is touched;
    * one for the same turn, as its Workspace makes when a call breaks,
    * answers as the first does. A turn whose code held a change for its
-   * person ends only once they decided it and its agent went on (chat/held/steps.ts
-   * `heldWaits`). `taken` is called once pi has its question (`#take`).
-   * `admitted`, the model its asker admitted for it (chat/assistant/conversation.ts
-   * `turn`), is passed through this turn's setup only.
+   * person ends only once they decided it and its agent went on
+   * (chat/held/steps.ts `heldWaits`). `taken` is called once pi has its
+   * question (`#take`). `admitted`, the model its asker admitted for it
+   * (chat/assistant/conversation.ts `turn`), is passed through this turn's
+   * setup only.
    */
   async run(
     request: TurnRequest,
@@ -2141,8 +2155,8 @@ export class ChatHarness {
   /**
    * Wraps turn `request` up from `ended`, how its runs ended so far: its
    * check of the drafts it wrote, each time it would answer having written
-   * since the last (chat/assistant/builds.ts): what fails goes back to it, to fix
-   * in this turn, until they pass or it answers without writing again, and
+   * since the last (chat/assistant/builds.ts): what fails goes back to it, to
+   * fix in this turn, until they pass or it answers without writing again, and
    * at most `maxTurnChecks` times in all (`checks`, kept across a question
    * queued into it): the third that fails ends the turn, its problems left
    * in the chat as they are. A stopped or failed run ends it, as it ends
@@ -2591,8 +2605,8 @@ export class ChatHarness {
    * set up and the brain recalled at once, as neither reads the other. The
    * recall is most of what the first request waits for, and its analysis
    * goes to the payer admitted. Its asker admitted the same model by the
-   * same rules just before (chat/assistant/conversation.ts `turn`), which is taken
-   * in place of admitting it again. A context that must withhold more
+   * same rules just before (chat/assistant/conversation.ts `turn`), which is
+   * taken in place of admitting it again. A context that must withhold more
    * does so first (`withhold`), before the recall reads it.
    */
   async #submit(
@@ -2759,9 +2773,9 @@ export class ChatHarness {
     // At least once: should the object reset before the submit below, the
     // turn asked again sets up and recalls again, a second recall run
     // audited as the first was. Who reads the answer decides what it may
-    // hand over (chat/assistant/turn-recall.ts). A refusal of the setup's is said first.
-    // A continue asks nothing new: its question's recall is in the context.
-    // Nor is anything recalled for a mail pasted to a teammate, unless
+    // hand over (chat/assistant/turn-recall.ts). A refusal of the setup's is
+    // said first. A continue asks nothing new: its question's recall is in the
+    // context. Nor is anything recalled for a mail pasted to a teammate, unless
     // something else is asked beside it: whoever writes its reply looks up
     // what it needs itself (teammate-writing.ts).
     const [, recall] = await allInOrder([
@@ -2960,8 +2974,8 @@ export class ChatHarness {
 
   /**
    * The one check of the chat's held write `id` before it is listed,
-   * shown, approved or sent (chat/assistant/conversation.ts `heldChecked`): it goes
-   * only while its turn's run is parked on exactly it, as pi's own record
+   * shown, approved or sent (chat/assistant/conversation.ts `heldChecked`): it
+   * goes only while its turn's run is parked on exactly it, as pi's own record
    * of the task that waits says (`#standing`), and the turn's guard
    * (`check.guard`) is clean.
    * - `running`: its turn still runs and may yet park on it (a code run
@@ -3207,8 +3221,8 @@ export class ChatHarness {
    * Whether the chat's last turn ended cut off (`cutOffIn`), with none
    * claimed since: what a continue picks up. Not while a change its code
    * held still waits for its person: nothing goes on before their decision
-   * (chat/assistant/chat-agent.ts `requestRefusal`), so their way on is its card; once
-   * decided, a continue reads the decision first.
+   * (chat/assistant/chat-agent.ts `requestRefusal`), so their way on is its
+   * card; once decided, a continue reads the decision first.
    */
   async cutOff(): Promise<boolean> {
     if (this.#active !== undefined || this.#write.get() !== undefined) {
@@ -3289,7 +3303,10 @@ export class ChatHarness {
     return this.#askTask()?.kind;
   }
 
-  /** The calls that sleep until a Soul they asked may be done (ask-soul.ts), each with the key it sleeps on. */
+  /**
+   * The calls that sleep until a Soul they asked may be done (ask-soul.ts),
+   * each with the key it sleeps on.
+   */
   #soulWaits(): { taskId: TaskId; key: string }[] {
     return Object.values(this.#tasks.tasks).flatMap((node) =>
       node.conversationId === this.#conversation.id &&
@@ -3444,10 +3461,10 @@ export class ChatHarness {
 
   /**
    * Whether the chat only waits on its person: it waits on a write
-   * (chat/held/pending-write.ts), and its run is parked on it, or none runs (one that
-   * ended before it parked). Neither the model nor code works for it then:
-   * its turn's watchdog lets it wait (`#watchdog`), its page and list read
-   * it as waiting, not working, and deleting the chat or erasing its
+   * (chat/held/pending-write.ts), and its run is parked on it, or none runs
+   * (one that ended before it parked). Neither the model nor code works for it
+   * then: its turn's watchdog lets it wait (`#watchdog`), its page and list
+   * read it as waiting, not working, and deleting the chat or erasing its
    * person declines it (chat/assistant/conversation.ts `deleteOutside`).
    */
   waitsOnPerson(): boolean {
@@ -3630,9 +3647,9 @@ export class ChatHarness {
    * the run answered the one before. A
    * restart between the two leaves them held, and the turn places them as
    * it goes on (`#placeHeld`). Nothing while a change its code held waits
-   * for the person (chat/held/pending-write.ts): its stop would stop the run that
-   * waits on the decision (chat/held/steps.ts `heldWaits`), which answers them
-   * once the person decided.
+   * for the person (chat/held/pending-write.ts): its stop would stop the run
+   * that waits on the decision (chat/held/steps.ts `heldWaits`), which answers
+   * them once the person decided.
    */
   async sendNow(turnId: string): Promise<void> {
     // The chat's turn, whether a `run` waits on it or a restart left it to
@@ -4045,8 +4062,8 @@ export class ChatHarness {
    *   on asks connect as it begins.
    * - Its run ended without waiting on it (stopped, failed; or pi ended
    *   the task that waited, cut off too often, and the turn's guard
-   *   stopped the run, chat/assistant/chat-agent.ts `requestRefusal`): what became of it,
-   *   once connect says, is a note its agent reads next.
+   *   stopped the run, chat/assistant/chat-agent.ts `requestRefusal`): what
+   *   became of it, once connect says, is a note its agent reads next.
    * Exactly once, by the note's request ID (`decidedNoteOf`); connect
    * keeps what became of the write itself.
    */
@@ -4220,8 +4237,8 @@ export class ChatHarness {
 
   /**
    * Whether this declined write `held` with its holder, false once it no
-   * longer waited there (chat/assistant/connections.ts `declineInConnect`). Throws
-   * `agent.held_not_cancelled` while its holder can't be reached.
+   * longer waited there (chat/assistant/connections.ts `declineInConnect`).
+   * Throws `agent.held_not_cancelled` while its holder can't be reached.
    */
   async #declined(
     held: PendingWriteRow,
@@ -4388,8 +4405,8 @@ export class ChatHarness {
   /**
    * What the chat cost so far, in US dollars, as pi keeps it with each answer
    * and result, through a restart too: its own model requests, those of a
-   * tool that asked a model itself (chat/assistant/read-alone.ts), and the chats it
-   * asked for a part of its work (ask-soul.ts).
+   * tool that asked a model itself (chat/assistant/read-alone.ts), and the
+   * chats it asked for a part of its work (ask-soul.ts).
    */
   async #spent(): Promise<number> {
     const { models: own, tools } = await this.#harness.usage(context);

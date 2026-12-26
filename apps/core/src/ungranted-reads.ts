@@ -12,7 +12,8 @@ import { readsOnly } from "./tool-classes.ts";
 // GRA-2219, GRA-2322; the plans and the threat models are on the issues).
 // Only a person's own chat has connections, in a turn they asked or one a
 // schedule or an event woke: a chat others share gets no
-// the `connections` API (chat/assistant/apis.ts `sharedApis`). In order, what holds:
+// the `connections` API (chat/assistant/apis.ts `sharedApis`). In order, what
+// holds:
 //
 // - A person's own personal connection (their mailbox, their drive): only
 //   in a turn of their own chat they asked there and then
@@ -36,8 +37,8 @@ import { readsOnly } from "./tool-classes.ts";
 //   the company turned off, still refuses it (`requireToolClassOn`); and
 //   everything after the call is a
 //   grant's: the chat marked before an answer is handed over, unless the
-//   connection is everyone's (chat/private-reads.ts), the read pinned with the run
-//   (`ungrantedRead`), kept in the Brain (connection-capture.ts), and
+//   connection is everyone's (chat/private-reads.ts), the read pinned with the
+//   run (`ungrantedRead`), kept in the Brain (connection-capture.ts), and
 //   every call audited by connect with the agent and the person it acts
 //   for.
 

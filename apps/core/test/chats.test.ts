@@ -169,9 +169,10 @@ const pageOf = async (cookie: string) => {
 
 /** Follows a chat, keeping every update. */
 /**
- * Whether `message` is the recall before a question (chat/assistant/turn-recall.ts names
- * its calls `recall_…`): a step of its own every turn shows, which these
- * tests of how a chat streams leave aside (turn-recall.test.ts holds it).
+ * Whether `message` is the recall before a question
+ * (chat/assistant/turn-recall.ts names its calls `recall_…`): a step of its own
+ * every turn shows, which these tests of how a chat streams leave aside
+ * (turn-recall.test.ts holds it).
  */
 const ofRecall = (message: ChatMessage): boolean =>
   (message.role === "result" && message.callId.startsWith("recall_")) ||

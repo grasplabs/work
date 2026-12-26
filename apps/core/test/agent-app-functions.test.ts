@@ -436,8 +436,8 @@ describe(
               binding: "OTHER",
             },
           ],
-          // Another of the agent's grants revoked closes the run (agent-
-          // scope.ts); the App's write grant stays.
+          // Another of the agent's grants revoked closes the run (
+          // chat/assistant/scope.ts); the App's write grant stays.
           during: async (_chat, [, otherGrant]) => {
             await untilNoted(notes, "started");
             await admin.api.permissions.revoke(otherGrant ?? "");

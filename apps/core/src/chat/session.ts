@@ -471,7 +471,10 @@ export class ChatSession extends ConversationObject {
   /** The list's last call (`#tellList`), which the next waits for. */
   #listing: Promise<void> | undefined;
 
-  /** The calls a press took: Build it, Make it, Change it (chat/held/taken-calls.ts). */
+  /**
+   * The calls a press took: Build it, Make it, Change it
+   * (chat/held/taken-calls.ts).
+   */
   readonly #taken = new ChatTakenCalls(this.ctx.storage.kv);
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -2414,8 +2417,8 @@ export class ChatSession extends ConversationObject {
     watcherHandlers.error(socket);
   }
 
-  // What the chat's agent and core ask of it (chat/assistant/conversation.ts), each
-  // the conversation's own, as this object declares it: what is reachable
+  // What the chat's agent and core ask of it (chat/assistant/conversation.ts),
+  // each the conversation's own, as this object declares it: what is reachable
   // over RPC is what this class declares, never the conversation's other
   // members.
 

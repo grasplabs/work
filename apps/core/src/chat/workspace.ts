@@ -2521,10 +2521,10 @@ export class Workspace extends CoreObject {
    * repeat: tells its own object first, which refuses everything from
    * then on, as it does once erased (session.ts `markDeleting`), so
    * nothing else runs, and the deletion is tried again, until it has;
-   * deletes what lives outside it (chat/assistant/conversation.ts `deleteOutside`:
-   * its Brain turns, held writes, grants and held starts), keeps its ID
-   * taken, erases what its agent kept, and then deletes its rows with its
-   * mark, in one transaction. One at a time for a chat.
+   * deletes what lives outside it (chat/assistant/conversation.ts
+   * `deleteOutside`: its Brain turns, held writes, grants and held starts),
+   * keeps its ID taken, erases what its agent kept, and then deletes its rows
+   * with its mark, in one transaction. One at a time for a chat.
    */
   async #finishDelete(id: ChatId): Promise<void> {
     const under = this.#finishing.get(id);

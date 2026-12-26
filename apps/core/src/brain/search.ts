@@ -42,13 +42,13 @@ import {
 import type { PinnedMemory, RecalledPack, SourceRef } from "./index.ts";
 
 // One search of the Brain for a chat (GRA-2203): the recall before a
-// question (chat/assistant/turn-recall.ts) and the model's own search (`searchBrain`,
-// chat/assistant/tools.ts) both search over everything the
+// question (chat/assistant/turn-recall.ts) and the model's own search
+// (`searchBrain`, chat/assistant/tools.ts) both search over everything the
 // turn may read (documents' passages and memories, the person's own store
 // beside the shared one where they read as themselves), and hand over
 // what they found the same way (`handOver`), in the same shape
-// (`forModel`). Kept apart from chat/assistant/turn-recall.ts so the tools reach it
-// without the chat's own modules.
+// (`forModel`). Kept apart from chat/assistant/turn-recall.ts so the tools
+// reach it without the chat's own modules.
 //
 // Use the Knowledge tab's rule for claims, drawings and routine facts.
 // The model gets a warning, never the supporting week or the people.
@@ -154,10 +154,10 @@ export const turnRecallMethod = "brain.recall";
  * facts sources disagree on, and what is missing. Everything the pack
  * holds, as it holds it: its budget was spent on exactly this. Data
  * alone, as a tool's result is: how to read it is said once, in the
- * system prompt (chat/assistant/agent.ts `preamble`), not in every result, where the
- * person reads it in the chat's step and every search pays for it again;
- * but for the old evidence warning, outside the budget's count of the text.
- * `souls` names whom a question was asked of (`soulsAskedIn`).
+ * system prompt (chat/assistant/agent.ts `preamble`), not in every result,
+ * where the person reads it in the chat's step and every search pays for it
+ * again; but for the old evidence warning, outside the budget's count of the
+ * text. `souls` names whom a question was asked of (`soulsAskedIn`).
  */
 export const forModel = (
   pack: RecalledPack,
@@ -224,7 +224,8 @@ export const forModel = (
 
 /**
  * What {@link forModel} answers, as \`searchBrain\` declares it: the
- * answer check (chat/assistant/capabilities.ts \`answered\`) holds every search to it.
+ * answer check (chat/assistant/capabilities.ts \`answered\`) holds every search
+ * to it.
  */
 export const searchAnswer = obj(
   {
@@ -409,8 +410,8 @@ export const handOver = async (
 export const searchBrainBudget = { tokens: 4000 } as const;
 
 /**
- * The model's own search of the Brain (`searchBrain`, chat/assistant/tools.ts), in
- * its run `scope`: the search the recall before a question makes
+ * The model's own search of the Brain (`searchBrain`, chat/assistant/tools.ts),
+ * in its run `scope`: the search the recall before a question makes
  * (`recallOwnedAs`), over everything the turn may read, documents'
  * passages and memories alike, for the model's own words, read as the
  * turn reads (`readsAs`): in the person's own chat, a turn they started,

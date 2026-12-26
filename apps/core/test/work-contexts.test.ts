@@ -24,9 +24,9 @@ import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 
-// Where an App or agent works (chat/assistant/work-contexts.ts): each context is its own
-// work's alone. These tests start from the ways that can fail: an agent
-// calls out from another agent's chat, from an App, or from a chat that
+// Where an App or agent works (chat/assistant/work-contexts.ts): each context
+// is its own work's alone. These tests start from the ways that can fail: an
+// agent calls out from another agent's chat, from an App, or from a chat that
 // doesn't exist; an App calls out from another App, or from one the
 // registry doesn't hold.
 

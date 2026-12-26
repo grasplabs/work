@@ -22,8 +22,8 @@ import type { QuestionMention } from "./assistant/agent.ts";
 
 // What a question mentions (`ChatQuestion.mentions`): what the person
 // picked with `/` or `@` as they wrote it, by ID, found here by name for the
-// note its agent reads beside it (`aboutNotes`, chat/assistant/agent.ts). What could go
-// wrong, and what stops it:
+// note its agent reads beside it (`aboutNotes`, chat/assistant/agent.ts). What
+// could go wrong, and what stops it:
 //
 // - A page names something the person may not see, to learn its name
 //   from the agent's answer or to point the agent at it: each is found as

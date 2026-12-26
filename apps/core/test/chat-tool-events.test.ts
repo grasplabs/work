@@ -76,7 +76,8 @@ const answered = async (follower: Follower) => {
 
 /**
  * Whether `callId` is a code step's, never the recall before a question
- * that every turn runs (chat/assistant/turn-recall.ts names its calls `recall_…`).
+ * that every turn runs (chat/assistant/turn-recall.ts names its calls
+ * `recall_…`).
  */
 const ofCode = (callId: string): boolean => !callId.startsWith("recall_");
 

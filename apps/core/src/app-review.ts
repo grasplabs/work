@@ -615,12 +615,12 @@ export const writeAppDraft = async (
 
 /**
  * Changes the definition in App `app`'s draft by `operation`, by `by`
- * themselves, as a chat's agent's definition tools do (chat/assistant/builds.ts,
- * `defineInDraft`), or writes it whole (`setDefinition`), audited as
- * theirs: only while they build the App and it isn't archived, and over
- * `revision`, the one they read (`draft.conflict` otherwise), as
- * `writeAppDraft`. With `preview`, saves nothing: what it would make of
- * the model, and the plan, to show before it is made.
+ * themselves, as a chat's agent's definition tools do
+ * (chat/assistant/builds.ts, `defineInDraft`), or writes it whole
+ * (`setDefinition`), audited as theirs: only while they build the App and it
+ * isn't archived, and over `revision`, the one they read (`draft.conflict`
+ * otherwise), as `writeAppDraft`. With `preview`, saves nothing: what it would
+ * make of the model, and the plan, to show before it is made.
  */
 export const defineDraft = async (
   env: Env,

@@ -272,8 +272,8 @@ const ownEvidenceChecked = async (
   // version erased or narrowed away from the company is no longer
   // readable; nor is a memory a person's erasure took, its writer retired
   // or took back (a share), or resting on a source erased or narrowed, as
-  // a chat's history decides it (chat/assistant/history-access.ts): someone who takes a
-  // memory back wants others to stop getting it (GRA-1985). One a newer
+  // a chat's history decides it (chat/assistant/history-access.ts): someone who
+  // takes a memory back wants others to stop getting it (GRA-1985). One a newer
   // memory ended stays. Paged by the Brain's check, 500 a call.
   const principalOf = (runId: string): string =>
     byId.get(runId)?.principal ?? "";

@@ -437,8 +437,8 @@ export const profileAs = async (
  * save replaced is current again, whatever happened since (the Brain's
  * `RetireRequest.undo`). Only a save's own Undo calls it: the
  * notice's in Grasp and on a chat app, and the retirement of a save whose
- * notice nobody saw (chat/assistant/unseen-memories.ts). `done` again for one they
- * retired before, so a retry never reads as not found. `nothing` alike
+ * notice nobody saw (chat/assistant/unseen-memories.ts). `done` again for one
+ * they retired before, so a retry never reads as not found. `nothing` alike
  * when there is no such memory (an erased one included), when it isn't
  * theirs, and when it has expired. Refused once they are no longer a
  * member.

@@ -25,8 +25,8 @@ import type { AgentApi, AgentScope } from "./scope.ts";
 // as every result is (`describeRun`): redacted, cut, with what it read
 // from, or nothing of a run a revocation closed. A script that made a
 // change waiting for the person ends with it, and its turn's run waits on
-// the person (chat/held/steps.ts `heldWaits`, chat/held/pending-write.ts): they decide,
-// and the model hears what became of it in the same run, which goes on.
+// the person (chat/held/steps.ts `heldWaits`, chat/held/pending-write.ts): they
+// decide, and the model hears what became of it in the same run, which goes on.
 
 /** What a script's run needs: whom it acts for, and the chat's runs. */
 export interface CodeRunDeps {
@@ -180,7 +180,10 @@ const described = (
   };
 };
 
-/** Whether `result` is the one a tool's own call built of run `runId` (tools.ts `callAs`). */
+/**
+ * Whether `result` is the one a tool's own call built of run `runId` (tools.ts
+ * `callAs`).
+ */
 const builtBy = (result: ToolExecutionResult, runId: string): boolean => {
   const { details } = result;
   return (

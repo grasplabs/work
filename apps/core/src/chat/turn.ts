@@ -449,9 +449,9 @@ export const liveTurnOf = (id: string): LiveTurn => ({
  * them as a member, read now
  * with their teams in one round trip, which its context reads once for
  * all of its setup (`turnContext`). A chat that holds all it may is its own
- * object's to refuse (chat/assistant/conversation.ts `requireRoom`). Read again for each turn, never kept
- * from one to the next; each of its requests asks again
- * (chat/assistant/conversation.ts `turnGuard`).
+ * object's to refuse (chat/assistant/conversation.ts `requireRoom`). Read again
+ * for each turn, never kept from one to the next; each of its requests asks
+ * again (chat/assistant/conversation.ts `turnGuard`).
  */
 export const memberTakingTurn = async (
   env: Env,

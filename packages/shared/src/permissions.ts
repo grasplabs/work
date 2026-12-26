@@ -273,7 +273,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CALL_WRITES",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
-  // One chat's agent (core's src/chat-session.ts).
+  // One chat's agent (core's src/chat/session.ts).
   "CHAT_SESSIONS",
   // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
   "CHANNEL_CONVERSATIONS",
@@ -342,8 +342,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "ROUTER_SECRET",
   "ROUTER_SECRET_PREVIOUS",
   // The runtime a Worker runs on: whether Code Mode's CPU limit is
-  // enforced (core's src/code-mode.ts), and whether a client's own
-  // connectors may be kept and approved (connect's src/client-connectors.ts).
+  // enforced (core's src/chat/assistant/code-mode.ts), and whether a client's
+  // own connectors may be kept and approved (connect's
+  // src/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",

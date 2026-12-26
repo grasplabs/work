@@ -83,7 +83,10 @@ const answeredWith = async (tab: Tab, text: string): Promise<void> => {
   );
 };
 
-/** The second check of a memory (chat/assistant/remember.ts) answers that it is theirs. */
+/**
+ * The second check of a memory (chat/assistant/remember.ts) answers that it is
+ * theirs.
+ */
 const theirs = says(JSON.stringify({ theirs: true }));
 
 /** The model keeps the person's wish for answers in Dutch, quoting it. */

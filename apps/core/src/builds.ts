@@ -74,8 +74,8 @@ import { sessionHost } from "./sandboxed.ts";
  * compiler, about a second. The compiler bounds a build's CPU, not how
  * long it takes, so this is what keeps a build that never answers from
  * holding a save, an open, a review or a preview. A chat's check builds
- * this way too (chat/assistant/builds.ts), in a code run that has 30 seconds and
- * runs the tests after the builds, so the wait leaves it room.
+ * this way too (chat/assistant/builds.ts), in a code run that has 30 seconds
+ * and runs the tests after the builds, so the wait leaves it room.
  */
 const buildWaitMs = 15_000;
 

@@ -1676,7 +1676,8 @@ describe("a chat with a teammate", slow, () => {
     const building = ["proposePlan", "readDocs", "searchDocs"];
     const builds = (request: SentRequest | undefined) => ({
       tools: building.filter((name) => toolsIn(request).includes(name)),
-      // Its instructions on what to read before it builds (chat/assistant/docs.ts).
+      // Its instructions on what to read before it builds
+      // (chat/assistant/docs.ts).
       docs: JSON.stringify(bodyOf(request).system).includes("readDocs"),
     });
     const parts = partsIn(first);

@@ -25,14 +25,14 @@ import type {
 export type { MemoryCaller } from "./audited.ts";
 
 // A person's memories for a caller acting for them (GRA-1743, threat model
-// on the issue): their own chat saving what they said (chat/assistant/remember.ts)
-// and their undo (brain/memories-rpc.ts), and on the Brain's Memories page
-// (GRA-1746) their settling of a fact sources disagree on, their
-// correction of a memory, and a memory they add there. What is saved is the person's
-// own word, readable by them alone (memories.ts says why), unless they
-// share it with a team of theirs or the company themselves (GRA-1815):
-// a new memory in the shared store, theirs staying as it is. Core sets
-// the caller, never the input.
+// on the issue): their own chat saving what they said
+// (chat/assistant/remember.ts) and their undo (brain/memories-rpc.ts), and on
+// the Brain's Memories page (GRA-1746) their settling of a fact sources
+// disagree on, their correction of a memory, and a memory they add there. What
+// is saved is the person's own word, readable by them alone (memories.ts says
+// why), unless they share it with a team of theirs or the company themselves
+// (GRA-1815): a new memory in the shared store, theirs staying as it is. Core
+// sets the caller, never the input.
 //
 // Audited in two steps: the attempt, with the person and the change, is
 // in the audit log before anything is written (a call the log can't take

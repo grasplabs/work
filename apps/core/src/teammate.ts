@@ -545,8 +545,8 @@ const unedited = (draft: Draft, gone: Gone): Draft => {
 /**
  * Whom what a chat reads of a draft is about, `also` of whoever's access or
  * edit is in its text: erasing one of them takes it from the chat
- * (chat/assistant/history-access.ts `erasedDrafts`). An address only as its keyed hash.
- * With the workflow whose data is in it, which its reader may read.
+ * (chat/assistant/history-access.ts `erasedDrafts`). An address only as its
+ * keyed hash. With the workflow whose data is in it, which its reader may read.
  */
 const aboutOf = (
   draft: Parties & Pick<Draft, "workflow">,

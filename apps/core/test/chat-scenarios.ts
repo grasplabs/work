@@ -110,9 +110,9 @@ export const ask = async (
 };
 
 /**
- * Whether `message` is the recall before a question (chat/assistant/turn-recall.ts names
- * its calls `recall_…`): a step every turn shows, which these tests leave
- * to turn-recall.test.ts.
+ * Whether `message` is the recall before a question
+ * (chat/assistant/turn-recall.ts names its calls `recall_…`): a step every turn
+ * shows, which these tests leave to turn-recall.test.ts.
  */
 const ofRecall = (message: ChatMessage): boolean =>
   (message.role === "result" && message.callId.startsWith("recall_")) ||

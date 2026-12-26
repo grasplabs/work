@@ -146,10 +146,10 @@ export const shownValues = (
 /**
  * Offers workflow `workflowId` with `input` to the person the chat's
  * agent acts for, as `scope` says, for the chat's answer to put on a card.
- * Only in a chat app's chat that is its agent's (chat/assistant/work-contexts.ts); only
- * a workflow they could start themselves whose owner lets people ask for
- * it, with input its live version's contract takes, few and short enough
- * for a card;
+ * Only in a chat app's chat that is its agent's
+ * (chat/assistant/work-contexts.ts); only a workflow they could start
+ * themselves whose owner lets people ask for it, with input its live version's
+ * contract takes, few and short enough for a card;
  * the card itself offers Start only where it shows every value whole
  * (cards.tsx `startOfferCard`). Starts nothing.
  */

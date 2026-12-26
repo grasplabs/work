@@ -108,7 +108,9 @@ import type { StartingAgent } from "./workflow-starts.ts";
 // - A start dropped unrecorded: an intent that doesn't read as one, a
 //   refused one, and one whose last attempt failed are each audited.
 
-/** The agent whose call of the App a start comes from (chat/assistant/apps.ts). */
+/**
+ * The agent whose call of the App a start comes from (chat/assistant/apps.ts).
+ */
 export type CallingAgent = StartingAgent;
 
 /** The chat and confirmed request behind a committed start or event. */

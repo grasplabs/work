@@ -223,7 +223,10 @@ const withdrawsQueued = (batches: readonly (readonly StorageWrite[])[]) =>
     )
   );
 
-/** Whether `chatId`'s person's list shows it working (chat/workspace.ts `running:<chat>`). */
+/**
+ * Whether `chatId`'s person's list shows it working (chat/workspace.ts
+ * `running:<chat>`).
+ */
 const listedRunning = async (chat: SetUp["chat"]): Promise<boolean> =>
   (await runInDurableObject(chat.stub, (_instance, state) =>
     state.storage.kv.get(`running:${chat.chat.id}`)
@@ -4406,7 +4409,8 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     // A stub of its own each time: one a restart broke answers nothing.
     const object = () => chatObjectOf(chat.stub, chat.chat.id);
     // What six opens a reset cut short leave, then a restart: the alarm
-    // that wakes it gives the turn up (chat/assistant/conversation.ts `#giveUp`).
+    // that wakes it gives the turn up (chat/assistant/conversation.ts
+    // `#giveUp`).
     await runInDurableObject(object(), async (_instance, state) => {
       state.storage.kv.put("failedOpens", 6);
       await state.storage.setAlarm(Date.now());

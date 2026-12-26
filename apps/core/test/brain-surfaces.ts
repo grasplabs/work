@@ -141,7 +141,8 @@ export interface Probing {
   personal: boolean;
   /**
    * Whether core's recalls are asked as the company alone (`company`), as
-   * a turn others read recalls (chat/assistant/turn-recall.ts), whatever `personal` says.
+   * a turn others read recalls (chat/assistant/turn-recall.ts), whatever
+   * `personal` says.
    */
   company?: true;
   /** A word in the reader's own source and in every marked one. */

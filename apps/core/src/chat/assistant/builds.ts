@@ -574,7 +574,7 @@ const writtenDiagnostics = (builds: Partial<GateBuilds>): DraftFailures => {
  * that revision ran into: a check fails while it has any problem. Builds
  * nothing here: the gate built the revision as it was written, and is
  * waited for while it builds; `page.build_slow` once its build outlasts
- * the build wait (builds.ts `buildWaitMs`), to check again in a moment,
+ * the build wait (src/builds.ts `buildWaitMs`), to check again in a moment,
  * never a check that fails with nothing to fix; `draft.conflict` once the
  * draft moved past `revision` before it built.
  */
@@ -1749,7 +1749,7 @@ export class BuildApi extends RunApi {
    * the preview's test store and with no resources. How the draft's code failed, if it did,
    * comes back as data; anything else (no draft, a refusal) is thrown.
    * Every draft holds its definition's config and schema from its first
-   * write (apps.ts, `applyChanges`), so every draft previews.
+   * write (src/apps.ts, `applyChanges`), so every draft previews.
    */
   async call(
     app: unknown,

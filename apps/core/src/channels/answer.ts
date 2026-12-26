@@ -9,7 +9,7 @@ import type { PostableCard } from "chat";
 import { z } from "zod";
 
 import { channelThreadOf } from "../channel-threads.ts";
-import type { ToolCall } from "../chat/assistant/chat-tool-events.ts";
+import type { ToolCall } from "../chat/assistant/tool-events.ts";
 import { keepAudience } from "../chat/audiences.ts";
 import { channelConversation } from "../durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";

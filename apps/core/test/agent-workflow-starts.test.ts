@@ -40,8 +40,8 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A chat's agent asking to start an independent workflow
-// (chat/assistant/workflows.ts, `start`; chat/held/starts.ts), from its threat model:
-// nothing runs until the person it acts for confirms it in Grasp, so a
+// (chat/assistant/workflows.ts, `start`; chat/held/starts.ts), from its threat
+// model: nothing runs until the person it acts for confirms it in Grasp, so a
 // start an instruction it read steered it to stays held; only that person
 // confirms, exactly what they were shown; the agent's own grant and the
 // person's role are both needed, held and confirmed; the same key in the

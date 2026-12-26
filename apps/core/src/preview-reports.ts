@@ -27,8 +27,8 @@ import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 //
 // A problem is text the draft's code wrote, or what the person typed into
 // the preview. It reaches the agent only as data in a check's result,
-// never as instructions (chat/assistant/builds.ts). A preview reads no real data
-// (draft-runs.ts: a store of test data, no resources), so it carries
+// never as instructions (chat/assistant/builds.ts). A preview reads no real
+// data (draft-runs.ts: a store of test data, no resources), so it carries
 // none.
 
 /** Most problems kept of one revision, warnings aside: the first ones. */

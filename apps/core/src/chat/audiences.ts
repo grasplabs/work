@@ -8,7 +8,8 @@ import { chatRefOf, ofChat } from "./ref.ts";
 // Who is in a chat others share (a group chat or channel on a chat
 // platform), as core keeps it before each turn from the platform's roster
 // (`chat_audiences`): core's own record, read by the Brain's recall in
-// such a chat (chat/assistant/turn-recall.ts, chat/assistant/history-access.ts).
+// such a chat (chat/assistant/turn-recall.ts,
+// chat/assistant/history-access.ts).
 
 /** Who is in a chat others share, as `chat_audiences` keeps them. */
 export interface Audience {

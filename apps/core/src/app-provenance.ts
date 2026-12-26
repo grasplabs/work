@@ -1227,7 +1227,8 @@ export const unreadableTeamsBy = (
 
 /**
  * Whether every App in `apps` has no team-restricted Brain grants and no
- * unresolved provenance (used by chat/assistant/history-access.ts `brainReadsAreCompanyWide`).
+ * unresolved provenance (used by chat/assistant/history-access.ts
+ * `brainReadsAreCompanyWide`).
  */
 export const appBrainReadsAreCompanyWide = async (
   env: Env,

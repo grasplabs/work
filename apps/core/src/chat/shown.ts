@@ -43,7 +43,10 @@ const entryIdSchema = z.custom<EntryId>(
 );
 const idOf = (id: number): EntryId => entryIdSchema.parse(id);
 
-/** A question's recall's call (chat/assistant/turn-recall.ts), as its entry keeps it. */
+/**
+ * A question's recall's call (chat/assistant/turn-recall.ts), as its entry
+ * keeps it.
+ */
 const questionRecallSchema = z.object({
   runId: z.string(),
   callId: z.string(),
@@ -282,8 +285,8 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 /**
  * Whether a run went on by itself from a response the model's limit cut
  * off, or that left steps of its list open, `later` the entries after it:
- * what it was told then (chat/assistant/chat-agent.ts `onYield`), pi's plain input, comes
- * before anything else of the turn or the next. pi keeps it in the
+ * what it was told then (chat/assistant/chat-agent.ts `onYield`), pi's plain
+ * input, comes before anything else of the turn or the next. pi keeps it in the
  * response's own commit, after the writes that waited in its queue (a note,
  * a summary). Unknown (`undefined`) while `later` holds neither.
  */

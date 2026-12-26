@@ -46,7 +46,10 @@ watched();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** A request that offers any of the agent's tools besides code (chat/assistant/tools.ts). */
+/**
+ * A request that offers any of the agent's tools besides code
+ * (chat/assistant/tools.ts).
+ */
 const dedicated =
   /"name":"(?<tool>createApp|readFile|writeFile|editFile|searchFiles|searchBrain|requestConnection|editWorkflow)"/u;
 

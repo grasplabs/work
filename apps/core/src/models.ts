@@ -543,8 +543,8 @@ const sessionShape = {
       z.strictObject({ platform: z.literal("provider_test") }),
       /**
        * Core's own reading of an agent's instructions for the apps it
-       * needs (chat/assistant/apps.ts), on the organization's models: the words of
-       * whoever manages the agent, made for them, counted as theirs. Only
+       * needs (chat/assistant/apps.ts), on the organization's models: the words
+       * of whoever manages the agent, made for them, counted as theirs. Only
        * core's own code makes such a call.
        */
       z.strictObject({ platform: z.literal("agent_builder") }),
@@ -4751,7 +4751,8 @@ const isPrivateWebChat = (scope: Omit<AgentScope, "runId">): boolean =>
  * `onWait` is told while one waits on a rate limit or another model
  * answers instead (`ModelWait`). `admitChat` and `loopOf` are the same
  * in two: the session admitted up front, then its loop, for a caller that
- * admits before it sets the loop up (a chat's turn, chat/assistant/conversation.ts).
+ * admits before it sets the loop up (a chat's turn,
+ * chat/assistant/conversation.ts).
  *
  * `await models(env).speak({ model, text, voice, language, purpose,
  * trigger, work }, signal)` has a speech model say a line, with Grasp's

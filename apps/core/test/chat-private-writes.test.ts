@@ -82,8 +82,8 @@ import { connectDb, testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
-// may read (GRA-1843, chat/private-reads.ts, chat/held/app-calls.ts), through real
-// turns: the Workspace, its ChatSession, the code's isolates, the
+// may read (GRA-1843, chat/private-reads.ts, chat/held/app-calls.ts), through
+// real turns: the Workspace, its ChatSession, the code's isolates, the
 // gateway, connect, the Brain and the App's sealed release are real; the
 // model provider is the fake behind connect. From the threat model on the
 // issue: a write that takes the person's own content where an App's

@@ -299,7 +299,10 @@ export const chatTurnPurpose = "chat.turn";
  */
 export const chatTitlePurpose = "chat.title";
 
-/** What reading one of a chat's many files is called for (chat/assistant/read-alone.ts). */
+/**
+ * What reading one of a chat's many files is called for
+ * (chat/assistant/read-alone.ts).
+ */
 export const chatReadAlonePurpose = "chat.read_alone";
 
 /** What counts as chat in the month's spend. */

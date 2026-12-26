@@ -167,8 +167,8 @@ const setup = profile.extend({
   ...soulDefinitionSchema.pick({ starter: true, playbook: true }).shape,
 });
 /**
- * A Soul the agent of a chat proposes (core's chat/assistant/propose-soul.ts): all
- * of a new one but its look, which the page gives it and the yes brings
+ * A Soul the agent of a chat proposes (core's chat/assistant/propose-soul.ts):
+ * all of a new one but its look, which the page gives it and the yes brings
  * (`soulYesSchema`), and what it may send outside the company, which is
  * never the agent's to say: a person checks it all, as of any new one.
  */

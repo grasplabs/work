@@ -68,8 +68,8 @@ const chatKeeps = async (
 
 /**
  * `sql`, skipping the blanking pi's storage does after a commit that
- * settled a script (chat/held/settled-calls.ts) while `skip` says so, as a restart
- * between that commit and the blanking does.
+ * settled a script (chat/held/settled-calls.ts) while `skip` says so, as a
+ * restart between that commit and the blanking does.
  */
 const blankingSkipped =
   (skip: () => boolean) =>
@@ -424,8 +424,8 @@ describe("a chat's script", () => {
     const object = chatObjectOf(chat.stub, chat.chat.id);
     /**
      * How many of pi's tasks of a script's calls keep the marker in the
-     * arguments they were given, where chat/held/settled-calls.ts blanks them: a pi
-     * that keeps them elsewhere fails this test, rather than switch the
+     * arguments they were given, where chat/held/settled-calls.ts blanks them:
+     * a pi that keeps them elsewhere fails this test, rather than switch the
      * blanking off unseen.
      */
     const given = async (): Promise<number> =>
@@ -556,7 +556,8 @@ describe("a chat's script", () => {
         );
         const before = given();
         // An open before found every task up to it settled: the open of
-        // pi's storage below looks at none of them (chat/held/settled-calls.ts).
+        // pi's storage below looks at none of them
+        // (chat/held/settled-calls.ts).
         hosted.kv.put("settled-calls-from", id + 1);
         const stored: unknown = JSON.parse(record);
         // SAFETY: pi's own record of the call, as it stored it, settled.

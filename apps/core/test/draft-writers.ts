@@ -10,8 +10,8 @@ import { testRunOpening } from "./agent-chat.ts";
 
 /**
  * The agent of `person`'s chat `chatId` writing a draft for them, in turn
- * `turnId` and code step `callId`, as chat/assistant/builds.ts writes one: as the
- * person, with their role and teams read now.
+ * `turnId` and code step `callId`, as chat/assistant/builds.ts writes one: as
+ * the person, with their role and teams read now.
  */
 export const agentWriting = async (
   person: { userId: string },
@@ -39,8 +39,8 @@ export const agentWriting = async (
 /**
  * The agent of `person`'s chat `chatId` writing `subject`'s draft in turn
  * `turnId`, from a code run of that turn's in code step `call-<turnId>`,
- * as chat/assistant/builds.ts writes one: its turn and step as the chat's object
- * names them (`codeRunOf`), which keeps the subject as the chat's work.
+ * as chat/assistant/builds.ts writes one: its turn and step as the chat's
+ * object names them (`codeRunOf`), which keeps the subject as the chat's work.
  */
 export const chatWriting = async (
   person: { userId: string },

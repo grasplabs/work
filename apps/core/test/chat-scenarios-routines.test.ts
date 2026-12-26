@@ -1899,8 +1899,8 @@ const askedSoul = async (
   };
 };
 
-// Made, changed and deleted by asking the Soul (src/chat/routine-proposals.ts, whose
-// threats these hold), from what the model calls to what its person has.
+// Made, changed and deleted by asking the Soul (src/chat/routine-proposals.ts,
+// whose threats these hold), from what the model calls to what its person has.
 describe("a routine asked for in a chat with its Soul", slow, () => {
   it("is kept once its person says yes to the card, exactly as it showed it, and not before", async () => {
     const ann = await member(idp);

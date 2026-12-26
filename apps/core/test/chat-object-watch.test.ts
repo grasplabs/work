@@ -119,7 +119,10 @@ const connectionsIn = (frame: Frame | undefined): string[] | undefined => {
   return read && "found" in read ? read.found.map(({ id }) => id) : undefined;
 };
 
-/** The read of a chat's connection requests (chat/connections.ts `chatRequests`). */
+/**
+ * The read of a chat's connection requests (chat/connections.ts
+ * `chatRequests`).
+ */
 const connectionsRead = /from "permissions" where .*"chat_id".*order by/su;
 
 /**

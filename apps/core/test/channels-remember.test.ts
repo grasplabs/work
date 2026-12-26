@@ -331,7 +331,8 @@ describe("the agent remembering in a person's Teams direct message", () => {
           type: "fact",
           statement,
           // Their words as the model reads them: each of those characters
-          // an escape (chat/assistant/remember.ts checks the quote against that).
+          // an escape (chat/assistant/remember.ts checks the quote against
+          // that).
           quote: String.raw`Depot ${depot} opens at seven\u{E0101}\u{E0142}\u{200B}`,
         }),
         checked(true),

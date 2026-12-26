@@ -1614,9 +1614,7 @@ export const sdkReleaseManifests = sqliteTable(
      * its server modules and its pages alike: what it loads only while
      * every one is in force, and what keeps a replaced approval in force
      * (packages/approvals.ts). Null for a release sealed before it was
-     * recorded, which bundles none: it loads whatever is revoked, and is
-     * taken as keeping every graph of its App, so none is withdrawn under
-     * it.
+     * recorded, which bundles none.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -2326,9 +2324,9 @@ export const runStateWriters = sqliteTable(
  * workflow-starts.ts): each of its sources still unwithheld then, with the
  * chat's scope, copied once as the start is admitted. Before anything
  * leaves the run, the host checks the chat's agent may still read them all
- * for its person (chat/assistant/history-access.ts, `readableSources`): a run is held to
- * what its input may carry. Goes with the run's details, unless a key of
- * its workflow's state names the run (`keptRunEvidence`).
+ * for its person (chat/assistant/history-access.ts, `readableSources`): a run
+ * is held to what its input may carry. Goes with the run's details, unless a
+ * key of its workflow's state names the run (`keptRunEvidence`).
  */
 export const runChatSources = sqliteTable(
   "run_chat_sources",
@@ -4159,9 +4157,9 @@ export const triggerSchedules = sqliteTable(
 
 /**
  * The starts of independent workflows a chat's agent asked for, held
- * until the person it acts for confirms them in Grasp (src/chat/held/starts.ts):
- * the workflow, whose version live as it is confirmed starts, the input
- * exactly as it would start (canonical
+ * until the person it acts for confirms them in Grasp
+ * (src/chat/held/starts.ts): the workflow, whose version live as it is
+ * confirmed starts, the input exactly as it would start (canonical
  * JSON, with its SHA-256), the agent, its person and its chat, and the
  * agent's key, scoped to the chat. One per chat and key: the agent asking
  * again is the same start. Decided once: confirmed (with the start it
@@ -5401,8 +5399,8 @@ export const chatTurns = sqliteTable(
     /**
      * Each tool it called, by name: `{ "<tool>": { "calls": n, "ms": t } }`,
      * `t` the sum of its calls' own times, a wait for a slot among the
-     * reads of one round included (chat/assistant/chat-agent.ts `readsAtOnce`): reads that
-     * ran together overlap, so `t` may pass the turn's.
+     * reads of one round included (chat/assistant/chat-agent.ts `readsAtOnce`):
+     * reads that ran together overlap, so `t` may pass the turn's.
      */
     tools: text({ mode: "json" })
       .$type<Record<string, { calls: number; ms: number }>>()
@@ -5424,8 +5422,8 @@ export const chatTurns = sqliteTable(
     compacted: integer({ mode: "boolean" }).notNull(),
     /**
      * Questions the person sent while the turn ran, which it took in and
-     * answered after its own (chat/harness.ts `queueQuestion`): its times and use
-     * cover them too.
+     * answered after its own (chat/harness.ts `queueQuestion`): its times and
+     * use cover them too.
      */
     queued: integer().notNull().default(0),
     /** Whether a restart cut it short and the chat's object took it up again: its times are then unknown. */

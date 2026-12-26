@@ -328,8 +328,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
   "core.agent_held_starts": { erased: "workspace" },
-  // A source is a pin (chat/assistant/history-access.ts): a memory's pin names other
-  // people by ID, its writer and the person whose word it is. Their
+  // A source is a pin (chat/assistant/history-access.ts): a memory's pin names
+  // other people by ID, its writer and the person whose word it is. Their
   // erasure removes neither; the IDs stay, as the company's records keep
   // an erased person's ID (D3).
   "core.run_chat_sources": {
@@ -553,8 +553,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // input and what became of it are connect's. Erasing the chat's object
   // leaves the action as it is (chat/harness.ts `abort` with `decline`
   // false): a deleted chat's is declined in connect before
-  // (chat/assistant/conversation.ts `deleteOutside`), and an erased person's goes
-  // with connect's own erasure of them (`erasePersonal`).
+  // (chat/assistant/conversation.ts `deleteOutside`), and an erased person's
+  // goes with connect's own erasure of them (`erasePersonal`).
   "chat.pending_write": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
   "chat.work": { erased: "workspace" },
@@ -659,12 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },

@@ -171,9 +171,9 @@ export const codeRuns = sqliteTable(
       OutsideTextNote[]
     >(),
     /**
-     * That the run held a write for its person (chat/assistant/chat-code-runs.ts
-     * `keepHeld`), for good: none of its calls after it runs, whatever
-     * became of the write.
+     * That the run held a write for its person
+     * (chat/assistant/chat-code-runs.ts `keepHeld`), for good: none of its
+     * calls after it runs, whatever became of the write.
      */
     heldWrite: integer("held_write", { mode: "boolean" })
       .notNull()
@@ -218,10 +218,11 @@ export const work = sqliteTable(
 );
 
 /**
- * That the chat waits on one write held for its person (chat/held/pending-write.ts):
- * one row at most, by its fixed key (`slot`), so the chat never waits on
- * two. The held action as connect holds it (`id`), and the turn, code
- * step and run that held it. What became of it is connect's alone.
+ * That the chat waits on one write held for its person
+ * (chat/held/pending-write.ts): one row at most, by its fixed key (`slot`), so
+ * the chat never waits on two. The held action as connect holds it (`id`), and
+ * the turn, code step and run that held it. What became of it is connect's
+ * alone.
  */
 export const pendingWrite = sqliteTable(
   "pending_write",

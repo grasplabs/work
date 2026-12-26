@@ -19,8 +19,8 @@ import { work } from "../db/chat/schema.ts";
 //   conflict, a limit, its run ended) leaves the subject listed, as one
 //   the agent set out to write: never one its person may not build,
 //   which is refused before. What Build it made is kept as it
-//   tells the chat (chat/assistant/conversation.ts), so one asked again keeps what
-//   a restart lost.
+//   tells the chat (chat/assistant/conversation.ts), so one asked again keeps
+//   what a restart lost.
 // - Bounded. One row per subject, the latest `chatWorkKept` only.
 // - Erased with the chat (the object's `deleteAll`). It names a subject by
 //   its ID alone: whoever reads it is told the name, if at all, by what

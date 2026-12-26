@@ -416,13 +416,19 @@ export interface RoutineRefusal {
   inARow: number;
 }
 
-/** This person's routines (chat/routines.ts): what each asks which of their Souls, and when. */
+/**
+ * This person's routines (chat/routines.ts): what each asks which of their
+ * Souls, and when.
+ */
 export const routines = sqliteTable("routines", {
   id: text().primaryKey(),
   teammateId: text("teammate_id").$type<Key["teammateId"]>().notNull(),
   name: text().notNull(),
   task: text().notNull(),
-  /** Of `task`, the words its person typed themselves (chat/routines.ts `typedInTask`). */
+  /**
+   * Of `task`, the words its person typed themselves (chat/routines.ts
+   * `typedInTask`).
+   */
   typed: text().notNull().default(""),
   days: text().$type<RoutineDays>().notNull(),
   /** Local time in `time_zone`, `08:00`. */

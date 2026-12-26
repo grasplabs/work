@@ -36,8 +36,8 @@ import { signedInApi } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // Grasp's thinking, shown in a card in its answer (`show_thinking`,
-// src/chat/assistant/thinking.ts): the chat's agent names teams, what they said and
-// workflows, and core takes only what is in the brain as the asker may
+// src/chat/assistant/thinking.ts): the chat's agent names teams, what they said
+// and workflows, and core takes only what is in the brain as the asker may
 // read it, kept with the answer as steps the page plays. The model
 // provider is faked behind the AI binding. The ways it can fail, tried
 // here:

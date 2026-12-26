@@ -104,8 +104,8 @@ describe("a chat's history", setUpTime, () => {
 
   // A run whose history pins a source no check names (a bare name, a
   // document key of no current form): nothing can show it readable, so it
-  // is withheld, as any pin no check confirms (chat/assistant/history-access.ts), never
-  // sent.
+  // is withheld, as any pin no check confirms
+  // (chat/assistant/history-access.ts), never sent.
   it("withholds a run whose history pins a source no check names from every later request, and audits it once", async () => {
     const person = await newPerson();
     const suffix = unique();

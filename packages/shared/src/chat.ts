@@ -697,8 +697,8 @@ const scriptOptionsLine = /^\s*\/\/ @options:/u;
 
 /**
  * What a script says it does: its first comment line (`// Counting this
- * month's invoices`, as core's chat/assistant/agent.ts `codeSection` asks), after pi's
- * line of options if it starts with one, without control and format
+ * month's invoices`, as core's chat/assistant/agent.ts `codeSection` asks),
+ * after pi's line of options if it starts with one, without control and format
  * characters; cut to
  * {@link chatCodeDescriptionMax} characters. Empty for a script that
  * starts with none, or as far as it has streamed in.
@@ -731,8 +731,8 @@ export interface ChatCode {
 
 /**
  * The agent's tools that change an App's definition (core's
- * chat/assistant/tools.ts), as their calls name them: the thread says of each that
- * it changed the App's definition.
+ * chat/assistant/tools.ts), as their calls name them: the thread says of each
+ * that it changed the App's definition.
  */
 export const definitionToolNames = [
   "addTable",
@@ -757,8 +757,8 @@ export const definitionToolNames = [
 
 /**
  * The agent's tools for what it does most and its docs tools (core's
- * chat/assistant/tools.ts and chat/assistant/docs.ts), as their stored calls name them: the
- * chat shows each call as one line.
+ * chat/assistant/tools.ts and chat/assistant/docs.ts), as their stored calls
+ * name them: the chat shows each call as one line.
  */
 export const dedicatedToolNames = [
   "readFile",
@@ -796,8 +796,8 @@ export type DedicatedToolName = (typeof dedicatedToolNames)[number];
 
 /**
  * A call of one of the agent's tools made for what it does most (core's
- * chat/assistant/tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
- * one line saying what it did, where a code step shows its code. Its
+ * chat/assistant/tools.ts: `writeFile`, `searchBrain`, …), which the thread
+ * shows as one line saying what it did, where a code step shows its code. Its
  * result is a `result` message by the same `callId`, as a code step's is.
  */
 export interface ChatToolCall {

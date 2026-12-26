@@ -26,7 +26,6 @@ import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocaleOf, channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
-import type { ToolCall } from "./chat/assistant/chat-tool-events.ts";
 import { declineInConnect } from "./chat/assistant/connections.ts";
 import {
   AgentConversation,
@@ -37,6 +36,7 @@ import type {
   Said,
   TurnOver,
 } from "./chat/assistant/conversation.ts";
+import type { ToolCall } from "./chat/assistant/tool-events.ts";
 import { retireUnseen } from "./chat/assistant/unseen-memories.ts";
 import { answersAlone } from "./chat/turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
@@ -1168,8 +1168,8 @@ export class ChannelConversation extends ConversationObject {
     );
   }
 
-  // Stephen's rules for its agent's code (chat/assistant/connections.ts), which a
-  // chat in Grasp has none of; the rest it shares (`ConversationObject`).
+  // Stephen's rules for its agent's code (chat/assistant/connections.ts), which
+  // a chat in Grasp has none of; the rest it shares (`ConversationObject`).
 
   async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {
     return await this.conversation.keepRead(...args);

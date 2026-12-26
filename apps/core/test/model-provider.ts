@@ -422,8 +422,9 @@ export interface FakeProvider {
   requests: SentRequest[];
   /**
    * Its replies to the analysis alongside a chat's recall before its
-   * question (src/chat/assistant/turn-recall.ts), in the order a test queues them, apart
-   * from its script. Without a scripted decision, search as written.
+   * question (src/chat/assistant/turn-recall.ts), in the order a test queues
+   * them, apart from its script. Without a scripted decision, search as
+   * written.
    */
   analysisReplies: ProviderReply[];
   /** Every request of a recall's analysis that reached it, oldest first. */

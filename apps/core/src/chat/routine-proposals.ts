@@ -268,7 +268,8 @@ export const answerBeforeApi: AgentApi = {
             if (chatId === null) {
               return noneBefore;
             }
-            // Its question's turn has the chat's own ID (entries.ts `ownTurnOf`).
+            // Its question's turn has the chat's own ID (entries.ts
+            // `ownTurnOf`).
             const said = await conversation(env, {
               workspaceId,
               chatId,
@@ -477,7 +478,10 @@ export const proposeRoutine = (
   reach: Reach,
   /** Counts the time it waited, which is no work of the turn's. */
   waited: (tx: Tx, ms: number) => Promise<void>,
-  /** Whether a brief holds what the chat read where its card would fold it away (chat/assistant/web.ts `hidesRead`). */
+  /**
+   * Whether a brief holds what the chat read where its card would fold it away
+   * (chat/assistant/web.ts `hidesRead`).
+   */
   hides: (brief: string) => Promise<boolean>
 ): ToolRegistration =>
   defineTool({

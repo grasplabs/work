@@ -115,7 +115,7 @@ const typeRules: readonly {
   { action: "agent.adopted", type: "config" },
   { action: "agent.declined", type: "config" },
   // An agent's apps: one added or taken off by hand (core's
-  // src/agent-apps.ts).
+  // src/chat/assistant/apps.ts).
   { action: "agent.app.changed", type: "config" },
   { action: "agent.reach.changed", type: "config" },
   { action: "agent.class.changed", type: "config" },
@@ -312,8 +312,9 @@ const typeRules: readonly {
   // a catalog or a run's status, or a call refused before it did anything.
   // Its calls that can change something (a connector call, an App's
   // export) record themselves under their own actions. The recall before a
-  // chat's question (method `brain.recall`, core's chat/assistant/turn-recall.ts) says
-  // what it read as (`reads`, `TurnRecallReads` in audit.ts).
+  // chat's question (method `brain.recall`, core's
+  // chat/assistant/turn-recall.ts) says what it read as (`reads`,
+  // `TurnRecallReads` in audit.ts).
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },
   { action: "web.search_failed", type: "read" },
@@ -520,7 +521,7 @@ const typeRules: readonly {
   { action: "workflow.call.checked", type: "permission" },
   // A run's start held for a person's word, admitted, refused or withdrawn,
   // and that person confirming or declining it (core's workflow-starts.ts,
-  // held-starts.ts).
+  // chat/held/starts.ts).
   { action: "workflow.start.confirmed", type: "decision" },
   { action: "workflow.start.declined", type: "decision" },
   { action: "workflow.start", type: "action" },

@@ -18,11 +18,14 @@ import { isRoutineKey } from "./entries.ts";
 // before each request to the model (harness.ts), never from the page
 // or from what an earlier read found. So a new playbook, a new owner, a
 // pause or an erasure counts from the next request. The chat keeps none of
-// it (chat/assistant/chat-agent.ts `teammateShown`): once someone may not read a
-// playbook, all their chat still holds of it is what the teammate itself
+// it (chat/assistant/chat-agent.ts `teammateShown`): once someone may not read
+// a playbook, all their chat still holds of it is what the teammate itself
 // said in its answers.
 
-/** A teammate as a chat with it is told of it (chat/assistant/agent.ts `teammateNoteText`). */
+/**
+ * A teammate as a chat with it is told of it (chat/assistant/agent.ts
+ * `teammateNoteText`).
+ */
 export interface ChatTeammate {
   id: Key["teammateId"];
   name: string;

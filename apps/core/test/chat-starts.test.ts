@@ -526,7 +526,10 @@ const unindexedAfter = async (someone: Person, chatId: string) =>
         .one().after
   );
 
-/** An answer a tenth of what a page of what was said holds (chat/transcript.ts `saidPageChars`), led by `word`. */
+/**
+ * An answer a tenth of what a page of what was said holds (chat/transcript.ts
+ * `saidPageChars`), led by `word`.
+ */
 const long = (word: string) =>
   `${word} ${"and the figures for the quarter look steady ".repeat(2300)}`.slice(
     0,

@@ -29,11 +29,8 @@ import { requireActs } from "../../stephen-reach.ts";
 import { ofChat } from "../ref.ts";
 import type { Capability } from "./capabilities.ts";
 import type { Rests } from "./chat-code-runs.ts";
-import {
-  toolReasonMaxChars,
-  toolSummaryEntriesMax,
-} from "./chat-tool-events.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import { toolReasonMaxChars, toolSummaryEntriesMax } from "./tool-events.ts";
 
 // What every API of a chat's code (apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that

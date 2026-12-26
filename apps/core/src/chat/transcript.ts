@@ -86,7 +86,10 @@ export interface ShownMessage {
   key?: string;
   /** For a question its person didn't type all of: what of it they did (routines.ts). */
   typed?: string;
-  /** For a question another chat of its person's asked: the run its words rest on (ask-soul.ts). */
+  /**
+   * For a question another chat of its person's asked: the run its words rest
+   * on (ask-soul.ts).
+   */
   handed?: string;
   /** For a response as it was just shown: how long it thought, as core timed it. */
   thinkingMs?: number;
@@ -166,8 +169,8 @@ export const shownAt = (message: ShownBody): number =>
 
 /**
  * A step's result as the chat shows it once what its run read was erased
- * (chat/assistant/conversation.ts `shownWithheld`): the line the model gets in its
- * place (`withheldResult`), which names no cause, its call, run and how it
+ * (chat/assistant/conversation.ts `shownWithheld`): the line the model gets in
+ * its place (`withheldResult`), which names no cause, its call, run and how it
  * ended kept; any other message as it is.
  */
 export const withheldCopy = (message: ShownBody): ShownBody =>

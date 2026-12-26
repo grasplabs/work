@@ -18,13 +18,13 @@ import {
 } from "../../db/chat/schema.ts";
 import { inList } from "../../db/d1.ts";
 import type { PendingWrite, PendingWriteRow } from "../held/pending-write.ts";
-import { toolCallSchema, toolEventOf } from "./chat-tool-events.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
 import { codeLimits } from "./code-mode.ts";
 import type { OutsideRead, codeRuntime } from "./code-mode.ts";
 import { outsideReadOf } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import type { CodeRunAdmission, CodeRunCall } from "./scope.ts";
+import { toolCallSchema, toolEventOf } from "./tool-events.ts";
+import type { ToolCall } from "./tool-events.ts";
 
 // A chat's code runs, kept in the chat's own object (chat/session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted

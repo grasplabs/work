@@ -234,7 +234,10 @@ const imagesIn = (body: unknown): [string, string][] => {
   );
 };
 
-/** What the bucket keeps of `person`'s files, of every chat (chat/file-store.ts). */
+/**
+ * What the bucket keeps of `person`'s files, of every chat
+ * (chat/file-store.ts).
+ */
 const keptInBucket = async ({ userId }: Person) => {
   const listed = await env.FILES.list({
     prefix: `chat-files/${personalWorkspaceId(userId)}/`,

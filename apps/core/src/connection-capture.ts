@@ -26,8 +26,8 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 // Capture (GRA-1730): what a chat's agent reads through its person's own
 // connection is kept in the Brain, an item a source, so every connected
 // system feeds it with nothing built per connector. Core relays every
-// call (chat/assistant/connections.ts) and captures there, after the agent has its
-// answer; connect and the Brain never call each other. The threat model
+// call (chat/assistant/connections.ts) and captures there, after the agent has
+// its answer; connect and the Brain never call each other. The threat model
 // and the decisions are on GRA-1730; in short:
 //
 // - Connect decides what may be kept (`ConnectResult.keep`): a read it

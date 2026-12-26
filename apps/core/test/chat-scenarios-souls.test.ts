@@ -39,8 +39,8 @@ import { guardNetwork } from "./network-guard.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
-// A Soul made by asking for one in a chat (src/chat/assistant/propose-soul.ts, whose
-// threats these hold), from what the model calls to what its person has.
+// A Soul made by asking for one in a chat (src/chat/assistant/propose-soul.ts,
+// whose threats these hold), from what the model calls to what its person has.
 
 const idp = mockIdp();
 guardNetwork();

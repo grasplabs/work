@@ -90,7 +90,10 @@ const thinkingOf = (message: ToolResultMessage): ThinkingStep | undefined => {
   return step.success ? step.data : undefined;
 };
 
-/** The steps a call of `showSteps` showed (chat/assistant/task.ts); none for any other result. */
+/**
+ * The steps a call of `showSteps` showed (chat/assistant/task.ts); none for any
+ * other result.
+ */
 const stepsOf = (message: ToolResultMessage): { steps?: ChatSteps } => {
   if (message.toolName !== showStepsName || message.isError) {
     return {};
@@ -115,8 +118,8 @@ export const savedOf = (
 
 /**
  * The connection or custom MCP proposal verified by core
- * (chat/assistant/propose-connector.ts), for the chat's inline card; none for any
- * other result, or one that failed.
+ * (chat/assistant/propose-connector.ts), for the chat's inline card; none for
+ * any other result, or one that failed.
  */
 const connectorProposalOf = (
   message: ToolResultMessage
@@ -132,7 +135,10 @@ const connectorProposalOf = (
   return proposal.success ? proposal.data : undefined;
 };
 
-/** What a Soul proposed to keep for its replies (teammate-notes.ts), for the chat's card, which only Grasp's own app has (`asking`). */
+/**
+ * What a Soul proposed to keep for its replies (teammate-notes.ts), for the
+ * chat's card, which only Grasp's own app has (`asking`).
+ */
 const noteOf = (
   message: ToolResultMessage,
   asking: boolean
@@ -144,7 +150,10 @@ const noteOf = (
   return proposal.success ? { note: proposal.data } : {};
 };
 
-/** The routine a Soul proposed and what the person said to it (routine-proposals.ts), for the chat's line. */
+/**
+ * The routine a Soul proposed and what the person said to it
+ * (routine-proposals.ts), for the chat's line.
+ */
 const routineOf = (message: ToolResultMessage): { routine?: RoutineAnswer } => {
   if (message.toolName !== proposeRoutineName || message.isError) {
     return {};
@@ -208,7 +217,10 @@ const returnedReplySchema = z
   })
   .pipe(z.object({ returned: chatReplySchema }));
 
-/** The reply a Soul wrote to a mail pasted in its chat (teammate-tools.ts), for the draft's own card there. */
+/**
+ * The reply a Soul wrote to a mail pasted in its chat (teammate-tools.ts), for
+ * the draft's own card there.
+ */
 export const replyOf = (
   message: ToolResultMessage,
   asking: boolean
@@ -258,9 +270,9 @@ const cutTexts = (value: unknown, chars: number): unknown => {
 };
 
 /**
- * The calls a response made of the agent's dedicated tools (chat/assistant/tools.ts),
- * as far as they have streamed in, each text of their input cut to
- * `chars` when given (while the response is written).
+ * The calls a response made of the agent's dedicated tools
+ * (chat/assistant/tools.ts), as far as they have streamed in, each text of
+ * their input cut to `chars` when given (while the response is written).
  */
 const toolsOf = (message: AssistantMessage, chars?: number): ChatToolCall[] =>
   message.content.flatMap((part, at) => {

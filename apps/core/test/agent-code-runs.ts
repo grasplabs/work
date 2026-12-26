@@ -137,7 +137,8 @@ export const runRecords = async (stub: WorkspaceStub, chatId: string) =>
     state.storage.sql
       .exec<Record<string, string | number | null>>(
         // Never the recall before a question, which every turn runs as a
-        // run of its own (chat/assistant/turn-recall.ts names its calls `recall_…`).
+        // run of its own (chat/assistant/turn-recall.ts names its calls
+        // `recall_…`).
         "SELECT id, tool_call_id, source_hash, source_chars, agent, compatibility_date, runtime, cpu_limit, status FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\' ORDER BY started_at"
       )
       .toArray()

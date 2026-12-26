@@ -79,7 +79,10 @@ import type { Typed } from "./transcript.ts";
 
 const threadsMax = 20;
 
-/** What a run read of a draft, as its history is checked by (chat/assistant/history-access.ts). */
+/**
+ * What a run read of a draft, as its history is checked by
+ * (chat/assistant/history-access.ts).
+ */
 const draftPins = (
   teammateId: Key["teammateId"],
   draftId: string,
@@ -390,7 +393,11 @@ const mailIn = (
 
 /** Most words that ask for a change: more is a text by itself. */
 const changeWordsMax = 40;
-/** Whether `text` can be a person's own word on a reply: in one line, with nobody's address, no question, and no mail greeting. Empty, it answered a question of the Soul's, and what it held isn't known (transcript.ts). */
+/**
+ * Whether `text` can be a person's own word on a reply: in one line, with
+ * nobody's address, no question, and no mail greeting. Empty, it answered a
+ * question of the Soul's, and what it held isn't known (transcript.ts).
+ */
 const isWord = (text: string): boolean => {
   const clean = stripIgnorables(text, "emoji").trim();
   return (

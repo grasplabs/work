@@ -655,8 +655,8 @@ export interface ReadablePlacedMemory extends PlacedMemory {
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is
  * never asked. For core to check what a chat once handed over before it
- * sends it again (chat/assistant/history-access.ts). Each is asked of the store it
- * names, and of no other: the shared one, or their own. Their own store
+ * sends it again (chat/assistant/history-access.ts). Each is asked of the store
+ * it names, and of no other: the shared one, or their own. Their own store
  * refusing answers none of its own; failing, it throws (`refusedOr`), as
  * what can't be checked is never taken as unreadable. Refused once they
  * are no longer a member. With `about`, of each store those about that

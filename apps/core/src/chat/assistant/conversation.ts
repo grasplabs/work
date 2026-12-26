@@ -131,7 +131,6 @@ import { ChatWorkRecord } from "../work.ts";
 import type { CodeRunEnd, QuestionSubject } from "./agent.ts";
 import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, Rests } from "./chat-code-runs.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
 import { codeRuntime } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import {
@@ -150,6 +149,7 @@ import {
   runRefusal,
 } from "./scope.ts";
 import type { AgentScope, CodeRunAdmission, CodeRunCall } from "./scope.ts";
+import type { ToolCall } from "./tool-events.ts";
 
 // A chat's agent as its object runs it (chat/session.ts composes it): its
 // turns on pi-durable (chat/harness.ts), what its code runs read, the App
@@ -1422,7 +1422,10 @@ export class AgentConversation {
     return call;
   }
 
-  /** What `personId`'s chat's words rest on, as it hands them to another chat of theirs (chat/ask-soul.ts). */
+  /**
+   * What `personId`'s chat's words rest on, as it hands them to another chat of
+   * theirs (chat/ask-soul.ts).
+   */
   async restsOn(personId: string): Promise<Rests> {
     await this.ownedBy(personId);
     return this.#restsOn();
@@ -1457,7 +1460,10 @@ export class AgentConversation {
     return call;
   }
 
-  /** The Souls of `chat`'s person, whom a turn there may ask for a part of its work (chat/ask-soul.ts). */
+  /**
+   * The Souls of `chat`'s person, whom a turn there may ask for a part of its
+   * work (chat/ask-soul.ts).
+   */
   async #soulsFor(chat: TurnChat) {
     return chat.via === "web" && answersAlone(chat)
       ? await soulsOf(this.#env, chat.personId, [])
@@ -3210,7 +3216,8 @@ export class AgentConversation {
     }
     const turnId = ownTurnOf(as.key);
     if (as.key !== undefined && turnId !== undefined) {
-      // Asked again after a restart lost whether it was (chat/routines.ts, chat/ask-soul.ts).
+      // Asked again after a restart lost whether it was (chat/routines.ts,
+      // chat/ask-soul.ts).
       await this.askOnce(
         chat,
         listed,
@@ -3813,8 +3820,8 @@ export class AgentConversation {
   }
 
   /**
-   * The chat's agent read what became of write `held`, or won't (chat-
-   * harness.ts `#heard`): its step shows as decided until the next
+   * The chat's agent read what became of write `held`, or won't (
+   * chat/harness.ts `#heard`): its step shows as decided until the next
    * question (`decidedKey`).
    */
   heard({ turnId, step, id }: PendingWriteRow): void {
@@ -4075,7 +4082,7 @@ export class AgentConversation {
           shared,
           audience,
           personal,
-          // What its prompt holds of the docs goes by it (chat-guides.ts).
+          // What its prompt holds of the docs goes by it (guides.ts).
           context: {
             ...context,
             worked: this.workedNow().length > 0,
@@ -4470,7 +4477,10 @@ export class AgentConversation {
     personId: string,
     runId: string,
     subject: ChatSubject,
-    /** The build of an approved plan's: its next write goes over this one (targets.ts). */
+    /**
+     * The build of an approved plan's: its next write goes over this one
+     * (targets.ts).
+     */
     built?: { approval: string; over: number; revision: number }
   ): Promise<void> {
     await this.ownedBy(personId);

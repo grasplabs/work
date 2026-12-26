@@ -162,11 +162,17 @@ export interface ChatAgent {
    * (`withheld`).
    */
   teammate?: () => Promise<string | undefined>;
-  /** The tool that reads several of the chat's files, each by itself (read-alone.ts), where it may carry some. */
+  /**
+   * The tool that reads several of the chat's files, each by itself
+   * (read-alone.ts), where it may carry some.
+   */
   readAlone?: ToolRegistration;
   /** What the tools above do as a call of theirs settles, after what every call's run does (`codeRunHooks`). */
   toolHooks: readonly HookRegistration[];
-  /** The tool that shows the turn's thinking in a card in its answer (thinking.ts), if it may. */
+  /**
+   * The tool that shows the turn's thinking in a card in its answer
+   * (thinking.ts), if it may.
+   */
   thinking?: ToolRegistration;
   web?: { prompt: string; tools: ToolRegistration[] } | undefined;
   /**
@@ -174,15 +180,24 @@ export interface ChatAgent {
    * (remember.ts): only in their own chat, in a turn they started.
    */
   remember?: ToolRegistration;
-  /** The tool that proposes a routine with the teammate the chat is with (chat/routine-proposals.ts), if it may. */
+  /**
+   * The tool that proposes a routine with the teammate the chat is with
+   * (chat/routine-proposals.ts), if it may.
+   */
   routine?: ToolRegistration;
-  /** The tool that asks another Soul of the person's for a part of the work (chat/ask-soul.ts), if it may. */
+  /**
+   * The tool that asks another Soul of the person's for a part of the work
+   * (chat/ask-soul.ts), if it may.
+   */
   askSoul?: ToolRegistration;
-  /** The tool that proposes what the teammate the chat is with keeps for its replies (chat/teammate-notes.ts), if it may. */
+  /**
+   * The tool that proposes what the teammate the chat is with keeps for its
+   * replies (chat/teammate-notes.ts), if it may.
+   */
   note?: ToolRegistration;
   /**
-   * The code runs whose results the chat may no longer send (chat/workspace.ts),
-   * asked before every model request and every compaction.
+   * The code runs whose results the chat may no longer send
+   * (chat/workspace.ts), asked before every model request and every compaction.
    */
   withheld: () => Promise<ReadonlySet<string>>;
   /**

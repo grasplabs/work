@@ -214,7 +214,10 @@ const objectOf = async (stub: WorkspaceStub, chatId: string) => {
       });
 };
 
-/** The conversation a conversation's object composes (chat/assistant/conversation.ts). */
+/**
+ * The conversation a conversation's object composes
+ * (chat/assistant/conversation.ts).
+ */
 export const conversationIn = (instance: object): AgentConversation =>
   // SAFETY: both conversation objects compose theirs as `conversation`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -341,7 +344,10 @@ const stops = new Set<string>([
 const isStop = (code: string | null): code is TurnStop =>
   code !== null && stops.has(code);
 
-/** The records of chat `chatId`'s turns in workspace `workspaceId` (chat/turn-records.ts). */
+/**
+ * The records of chat `chatId`'s turns in workspace `workspaceId`
+ * (chat/turn-records.ts).
+ */
 const turnRecordsOf = async (workspaceId: string, chatId: string) => {
   const { results } = await env.DB.prepare(
     "SELECT id, outcome, code FROM chat_turns WHERE workspace_id = ? AND chat_id = ?"
@@ -601,7 +607,10 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
     : "";
 };
 
-/** Tells `personId`'s chat `chatId` that they allowed request `id`, as `chat/connections.ts` does: its agent, then that it may go on. */
+/**
+ * Tells `personId`'s chat `chatId` that they allowed request `id`, as
+ * `chat/connections.ts` does: its agent, then that it may go on.
+ */
 export const toldAllowed = async (
   stub: WorkspaceStub,
   chatId: string,
@@ -620,7 +629,10 @@ export const toldAllowed = async (
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
-/** The kind of pi entry a stored message of each role is (chat/shown.ts `shownOf`). */
+/**
+ * The kind of pi entry a stored message of each role is (chat/shown.ts
+ * `shownOf`).
+ */
 const kindOf: Record<string, string> = {
   user: questionKind,
   assistant: "pi.assistant",
@@ -787,7 +799,10 @@ export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
   return kept;
 };
 
-/** How the notice of a turn's check begins (chat/assistant/builds.ts, `turnCheck`). */
+/**
+ * How the notice of a turn's check begins (chat/assistant/builds.ts,
+ * `turnCheck`).
+ */
 const turnCheckStart = "Grasp checked the drafts you wrote this turn";
 
 /** Every string in `value`, however deep. */
@@ -803,8 +818,8 @@ const stringsIn = (value: unknown): string[] => {
 
 /**
  * What each turn's check of the chat's drafts found, as the model read it
- * (chat/assistant/builds.ts, `turnCheck`): the drafts that failed, one entry for
- * each check that found something, as the last request to the model
+ * (chat/assistant/builds.ts, `turnCheck`): the drafts that failed, one entry
+ * for each check that found something, as the last request to the model
  * carried them. A notice is the turn's own, never one of the chat's
  * messages, so the request is where it shows.
  */
@@ -964,7 +979,10 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   );
 };
 
-/** A result as the model reads it, by field (chat/assistant/code-mode.ts `describeRun`). */
+/**
+ * A result as the model reads it, by field (chat/assistant/code-mode.ts
+ * `describeRun`).
+ */
 const resultSchema = z.strictObject({
   readFrom: z.array(z.string()).optional(),
   returned: z.unknown().optional(),
@@ -1021,7 +1039,8 @@ export const returnedText = (value: unknown): string =>
 
 /**
  * Whether a tool call is the recall before a question, which every turn
- * runs as a step of its own (chat/assistant/turn-recall.ts names its calls `recall_…`).
+ * runs as a step of its own (chat/assistant/turn-recall.ts names its calls
+ * `recall_…`).
  */
 const isRecall = (toolCallId: string): boolean =>
   toolCallId.startsWith("recall_");

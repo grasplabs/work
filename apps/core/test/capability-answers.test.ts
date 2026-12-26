@@ -41,8 +41,8 @@ import {
 
 // Every answer a capability gives is what its `returns` declares: pi's
 // code mode holds each tool's structured output to its schema, and core
-// logs one that drifts (chat/assistant/capabilities.ts `answered`) rather than fail
-// a call that may have written. So this test calls every capability the
+// logs one that drifts (chat/assistant/capabilities.ts `answered`) rather than
+// fail a call that may have written. So this test calls every capability the
 // chat's code may call, and every one the model calls as a tool, on its
 // success path through the real bridge and tools, and reads the same
 // check's log: a capability added without a call here fails it too. Each

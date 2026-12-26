@@ -37,7 +37,10 @@ export const routineKeyPrefix = "routine:";
 export const isRoutineKey = (key: string | undefined) =>
   key?.startsWith(routineKeyPrefix) === true;
 
-/** What the key of a part of the work another chat of the person's asks for starts with (ask-soul.ts), before the ID of its turn. */
+/**
+ * What the key of a part of the work another chat of the person's asks for
+ * starts with (ask-soul.ts), before the ID of its turn.
+ */
 export const askedKeyPrefix = "asked:";
 export const isAskedKey = (key: string | undefined) =>
   key?.startsWith(askedKeyPrefix) === true;

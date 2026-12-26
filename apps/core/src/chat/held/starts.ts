@@ -52,11 +52,11 @@ import type { AgentScope } from "../assistant/scope.ts";
 import { requireWorkContext } from "../assistant/work-contexts.ts";
 import { chatRefOf, ofChat } from "../ref.ts";
 
-// Starts of independent workflows a chat's agent asks for (agent-
-// workflows.ts, `start`), held until the person it acts for confirms them
-// in Grasp, as an agent's writes to outside systems are (GRA-51): a start
-// runs with its workflow's own grants, so nothing the agent read, however
-// it was steered, starts one without its person. Threat model, and how
+// Starts of independent workflows a chat's agent asks for (
+// chat/assistant/workflows.ts, `start`), held until the person it acts for
+// confirms them in Grasp, as an agent's writes to outside systems are (GRA-51):
+// a start runs with its workflow's own grants, so nothing the agent read,
+// however it was steered, starts one without its person. Threat model, and how
 // each is closed:
 //
 // - A start without its person: the agent's start only holds; the run

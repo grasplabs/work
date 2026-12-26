@@ -773,7 +773,10 @@ export interface TurnContext {
    * (chat/routine-proposals.ts).
    */
   routines?: Key["teammateId"] | "theirs";
-  /** Whether a routine asked this turn: it asks nobody anything, and may read what it answered the time before (chat/routine-proposals.ts). */
+  /**
+   * Whether a routine asked this turn: it asks nobody anything, and may read
+   * what it answered the time before (chat/routine-proposals.ts).
+   */
   routine?: true;
   /**
    * The person's own Souls at work a turn may ask for a part of its work
@@ -787,7 +790,7 @@ export interface TurnContext {
   worked?: boolean;
   /**
    * The docs' guides the turn's prompt holds whole, by their sections'
-   * names (chat-guides.ts): only in a chat that builds.
+   * names (guides.ts): only in a chat that builds.
    */
   guides?: ReadonlyMap<string, string>;
   /**
@@ -803,7 +806,10 @@ export interface TurnContext {
    * (`questionsLeft`).
    */
   make?: KeptChatMake;
-  /** Whether the person may be proposed a new Soul here (chat/teammate.ts `soulsIn`): only then is `proposeSoul` offered. */
+  /**
+   * Whether the person may be proposed a new Soul here (chat/teammate.ts
+   * `soulsIn`): only then is `proposeSoul` offered.
+   */
   souls?: true;
 }
 
@@ -939,7 +945,7 @@ const ownSections: typeof promptSections = [
 /**
  * The sections a chat came to need after its first turn: after every
  * other, pi's own included, so what it was told before stays as it was,
- * and cached (chat-guides.ts).
+ * and cached (guides.ts).
  */
 const joinedSections: typeof promptSections = [
   "guides-joined",

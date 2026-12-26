@@ -25,8 +25,8 @@ import { microsoftAnswers } from "./sample-microsoft.ts";
 //   Brain or chat can be answered one. Nothing is noted as read of a
 //   connection or written to the audit log. The switch beside every
 //   preview says a draft runs on made-up data, every answer the agent gets
-//   of a draft says so (chat/assistant/builds.ts `DraftCall.testData`), also of what
-//   the draft saved of them, and every name and address in them is an
+//   of a draft says so (chat/assistant/builds.ts `DraftCall.testData`), also of
+//   what the draft saved of them, and every name and address in them is an
 //   example's.
 // - Something private stands in them: they are code, the same for every
 //   client, made from the clock and the request alone.

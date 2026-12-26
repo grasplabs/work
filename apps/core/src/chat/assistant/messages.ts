@@ -31,18 +31,30 @@ export const proposeAddMcpName = "proposeAddMcp" satisfies DedicatedToolName;
 export const proposeConnectAppName =
   "proposeConnectApp" satisfies DedicatedToolName;
 
-/** The tool that reads several of the chat's files, each by itself (read-alone.ts). */
+/**
+ * The tool that reads several of the chat's files, each by itself
+ * (read-alone.ts).
+ */
 export const readAloneName = "readAlone" satisfies DedicatedToolName;
 
-/** The tools of a Soul's chat for its person's routines with it (chat/routine-proposals.ts). */
+/**
+ * The tools of a Soul's chat for its person's routines with it
+ * (chat/routine-proposals.ts).
+ */
 export const listRoutinesName = "listRoutines" satisfies DedicatedToolName;
 export const proposeRoutineName = "proposeRoutine" satisfies DedicatedToolName;
 /** And the tool of a routine's own turn, for what it answered the time before. */
 export const answerBeforeName = "answerBefore" satisfies DedicatedToolName;
 
-/** The tool that asks another Soul of the person's for a part of the work (chat/ask-soul.ts). */
+/**
+ * The tool that asks another Soul of the person's for a part of the work
+ * (chat/ask-soul.ts).
+ */
 export const askSoulName = "askSoul" satisfies DedicatedToolName;
-/** The tool by which a Soul proposes what to keep for its replies (chat/teammate-notes.ts). */
+/**
+ * The tool by which a Soul proposes what to keep for its replies
+ * (chat/teammate-notes.ts).
+ */
 export const proposeNoteName = "proposeNote" satisfies DedicatedToolName;
 
 /**

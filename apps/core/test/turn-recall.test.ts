@@ -325,7 +325,10 @@ const stringsIn = (value: unknown): string[] => {
   return [];
 };
 
-/** A question's recall part, as chat/assistant/chat-agent.ts `questionContent` writes it. */
+/**
+ * A question's recall part, as chat/assistant/chat-agent.ts `questionContent`
+ * writes it.
+ */
 const recallPart =
   /^<recall run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/recall>$/u;
 

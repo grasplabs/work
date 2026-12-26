@@ -1,9 +1,9 @@
 import { soulYesSchema, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { SoulMade } from "@grasp-os/shared/teammates";
 
-// The Souls made of what a chat proposed (chat/assistant/propose-soul.ts), each kept
-// in the chat's own object by the message whose card its person said yes on
-// (session.ts `makeSoul`): that card shows it from then on, in every
+// The Souls made of what a chat proposed (chat/assistant/propose-soul.ts), each
+// kept in the chat's own object by the message whose card its person said yes
+// on (session.ts `makeSoul`): that card shows it from then on, in every
 // tab and after a restart.
 
 type Kv = DurableObjectStorage["kv"];

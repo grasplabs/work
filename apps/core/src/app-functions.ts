@@ -111,8 +111,8 @@ interface FunctionCaller {
   /** What the invocation reads through its resources is noted here. */
   readonly sources?: InvocationSources;
   /**
-   * The agent whose call this is (a chat's code, chat/assistant/apps.ts): named on
-   * the workflows the call starts, and whose permission on the App a start
+   * The agent whose call this is (a chat's code, chat/assistant/apps.ts): named
+   * on the workflows the call starts, and whose permission on the App a start
    * it stages needs again when it is dispatched.
    */
   readonly agent?: CallingAgent;
