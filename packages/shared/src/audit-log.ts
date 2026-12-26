@@ -327,13 +327,15 @@ const typeRules: readonly {
   { action: "admin.kickoff.read", type: "read" },
   { action: "admin.opportunity_deck.read", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
-  // skill's name, never its text. A person asking; an admin's decision
+  // skill's name, never its text. A person asking, or withdrawing what waits
+  // by deleting the skill (how many, without an ID); an admin's decision
   // (approving or declining a share, retiring a company skill); and each
   // decision's one outcome, as core's reconciler recorded it from the
   // Brain: added or retired (with the version), or superseded by a later
   // decision before it could be. A decision without an outcome yet is on
   // its way: the clock reconciles it.
   { action: "skill.share.requested", type: "action" },
+  { action: "skill.share.withdrawn", type: "action" },
   { action: "skill.share.added", type: "action" },
   { action: "skill.share.superseded", type: "action" },
   { action: "skill.share", type: "decision" },
@@ -482,7 +484,7 @@ const typeRules: readonly {
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
-  // key (core's and connect's ai-providers.ts).
+  // key (core's ai-providers.ts, connect's ai-provider-keys.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },

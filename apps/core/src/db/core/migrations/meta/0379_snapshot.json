@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a80912ed-b202-4bc5-8755-44434abf9414",
+  "id": "ad2fafff-8b14-4417-9357-526c69d3318d",
   "prevId": "633ec11b-d646-4604-8bce-54a9ffc7d5b3",
   "tables": {
     "access_revocations": {
@@ -5469,6 +5469,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "held_for": {
+          "name": "held_for",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "settled": {
           "name": "settled",
           "type": "text",
@@ -9644,15 +9651,7 @@
           "autoincrement": false
         }
       },
-      "indexes": {
-        "sdk_release_manifests_seal": {
-          "name": "sdk_release_manifests_seal",
-          "columns": [
-            "seal_id"
-          ],
-          "isUnique": false
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "sdk_release_manifests_app_id_apps_id_fk": {
           "name": "sdk_release_manifests_app_id_apps_id_fk",
@@ -13719,13 +13718,6 @@
             "label"
           ],
           "isUnique": true
-        },
-        "workflow_resource_versions_seal": {
-          "name": "workflow_resource_versions_seal",
-          "columns": [
-            "seal_id"
-          ],
-          "isUnique": false
         }
       },
       "foreignKeys": {

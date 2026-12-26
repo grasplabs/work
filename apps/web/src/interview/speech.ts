@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
@@ -205,9 +206,6 @@ const languageNow = () => {
   return parsed.success ? parsed.data : "en";
 };
 
-const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
-
 /** How long a text takes to read at the pace of speech, in ms. */
 const readingMs = (text: string): number => readingSeconds(text) * 1000;
 
@@ -303,7 +301,7 @@ const streamedClip = async (
   try {
     for await (const event of streamEvents(body)) {
       if ("audio" in event) {
-        pieces.push(bytesOf(event.audio));
+        pieces.push(fromBase64(event.audio));
       } else if ("words" in event) {
         all = true;
         timed = scheduleBy(text, event.words);

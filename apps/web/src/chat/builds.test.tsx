@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -41,11 +41,13 @@ const appNamed = (id: string, name: string): App => ({
   createdAt: "2026-11-30T09:00:00.000Z",
 });
 
+const madeAt = "2026-11-30T09:00:00.000Z";
+
 /** What the chat worked on, as core lists it: by its ID alone. */
-const workOn = (id: string): ChatWork => ({
+const workOn = (id: string, updatedAt = madeAt): ChatWork => ({
   kind: "app",
   id,
-  updatedAt: "2026-11-30T09:00:00.000Z",
+  updatedAt,
   callId: "plan",
 });
 
@@ -58,8 +60,14 @@ const worked: readonly ChatWork[] = [workOn("app-desk"), workOn("app-removed")];
  */
 const fakeCore = (apps: App[]) => {
   const chatCalls: string[] = [];
+  const reads = { apps: 0 };
   const session = {
-    apps: { list: async () => await Promise.resolve(apps) },
+    apps: {
+      list: async () => {
+        reads.apps += 1;
+        return await Promise.resolve(apps);
+      },
+    },
     workflowResources: {
       list: async (): Promise<WorkflowResource[]> => await Promise.resolve([]),
     },
@@ -75,6 +83,7 @@ const fakeCore = (apps: App[]) => {
   };
   return {
     chatCalls,
+    reads,
     withSession: async <T,>(
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
@@ -93,19 +102,29 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** What the chat worked on, by name, as its page lists it. */
+/** Sends the page what the chat worked on now, as the chat's follow does. */
+let follow: (now: readonly ChatWork[]) => void = () => {};
+
+/** What the chat worked on, by name, as its page lists it, while its agent works. */
 const Page = () => {
-  const read = useChatBuilds("chat-1", false, worked);
+  const [now, setNow] = useState(worked);
+  useEffect(() => {
+    follow = setNow;
+  }, []);
+  const read = useChatBuilds("chat-1", true, now);
   return (
     <ul>
       {workOf(read).map(({ work, name }) => (
-        <li key={work.id}>{name}</li>
+        <li key={work.id}>{`${name} ${work.updatedAt}`}</li>
       ))}
     </ul>
   );
 };
 
-/** The names of what the chat worked on, as its page lists them. */
+const listed = (): (string | null)[] =>
+  [...document.querySelectorAll("li")].map(({ textContent }) => textContent);
+
+/** The names of what the chat worked on, as its page lists them once it is opened. */
 const namesOn = async (core: ReturnType<typeof fakeCore>) => {
   const router = createRouter({
     routeTree: createRootRoute({ component: Page }),
@@ -120,9 +139,7 @@ const namesOn = async (core: ReturnType<typeof fakeCore>) => {
     await router.load();
   });
   await settled();
-  return [...document.querySelectorAll("li")].map(
-    ({ textContent }) => textContent
-  );
+  return listed();
 };
 
 describe(useChatBuilds, () => {
@@ -143,6 +160,36 @@ describe(useChatBuilds, () => {
     expect({
       names: await namesOn(core),
       chatCalls: core.chatCalls,
-    }).toStrictEqual({ names: ["Desk"], chatCalls: [] });
+    }).toStrictEqual({ names: [`Desk ${madeAt}`], chatCalls: [] });
+  });
+
+  it("shows each write as it comes, and reads the lists again only once the agent works on another App", async () => {
+    const core = fakeCore([
+      appNamed("app-ledger", "Ledger"),
+      appNamed("app-desk", "Desk"),
+    ]);
+    await namesOn(core);
+    const later = "2026-11-30T09:05:00.000Z";
+    act(() => {
+      follow([workOn("app-desk", later), workOn("app-removed")]);
+    });
+    await settled();
+    const written = { names: listed(), reads: core.reads.apps };
+    act(() => {
+      follow([
+        workOn("app-desk", later),
+        workOn("app-removed"),
+        workOn("app-ledger", later),
+      ]);
+    });
+    await settled();
+
+    expect({
+      written,
+      another: { names: listed(), reads: core.reads.apps },
+    }).toStrictEqual({
+      written: { names: [`Desk ${later}`], reads: 1 },
+      another: { names: [`Desk ${later}`, `Ledger ${later}`], reads: 2 },
+    });
   });
 });

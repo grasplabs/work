@@ -1,6 +1,6 @@
 /**
  * Grasp Research's one database: the SQLite of its single `InterviewLab`
- * Durable Object (src/store.ts), which migrates itself as it starts. It
+ * Durable Object (src/interview-lab.ts), which migrates itself as it starts. It
  * holds the study's settings, its interviewer versions and personas, every
  * interview with its recordings' index, the anonymous benchmarks expired
  * interviews leave, the email rate limits and the staff access log. The

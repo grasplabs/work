@@ -4224,10 +4224,10 @@ export const agentHeldStarts = sqliteTable(
 /**
  * Where an event stands for a connector trigger, or a message for an email
  * trigger, that didn't start its run (src/workflows/connector-triggers.ts,
- * `startOnce`), by the trigger and the event's key: held back at its
- * hourly limit since `held_since` (`settled` null), or settled for it for
- * good: `dropped`, held past a day, or `refused`,
- * refused for good. A settled row is a tombstone, so the same event
+ * `startOnce`), by the trigger and the event's key: held back since
+ * `held_since` (`settled` null), at its hourly limit or for a refusal that
+ * may pass, or settled for it for good: `dropped`, held past a day, or
+ * `refused`, refused for good. A settled row is a tombstone, so the same event
  * delivered again for another trigger's sake is known and starts nothing
  * here. The clock sweeps both past their retention.
  */
@@ -4239,6 +4239,11 @@ export const connectorTriggerHolds = sqliteTable(
       .references(() => triggerResources.id),
     eventKey: text("event_key").notNull(),
     heldSince: timestamp("held_since").notNull(),
+    /**
+     * The code of the refusal it was last held back for, never an error's
+     * text; null for one held at the hourly limit only.
+     */
+    heldFor: text("held_for"),
     settled: text({ enum: ["dropped", "refused"] }),
     /**
      * Why it was refused, as one of `arrivalRefusals`, never an error's

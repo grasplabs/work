@@ -9446,7 +9446,6 @@ msgid "Detail of the event"
 msgstr "Detail van de gebeurtenis"
 
 #: src/activity/audit-event.tsx
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
@@ -9479,7 +9478,6 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Details"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
@@ -9499,13 +9497,11 @@ msgstr "Details van {name}"
 msgid "Details they see"
 msgstr "Details die ze zien"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Details: {name}"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
@@ -9625,6 +9621,10 @@ msgstr "Geen run gestart: de e-mail had te veel bijlagen, of er was geen ruimte 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it waited a day because too many emails came in."
 msgstr "Geen run gestart: de e-mail heeft een dag gewacht omdat er te veel e-mails binnenkwamen."
+
+#: src/workflows/trigger-arrivals.tsx
+msgid "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
+msgstr "Geen run gestart: de e-mail heeft een dag gewacht en de workflow kon nog steeds geen run starten. Misschien ontbreekt een goedkeuring of instelling, of zijn er te veel runs nog niet klaar."
 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it was an automatic message."
@@ -13080,10 +13080,6 @@ msgstr "Grasp kon je niet aanmelden. Probeer het opnieuw."
 #: src/frame/person-menu.tsx
 msgid "Grasp couldn't sign you out"
 msgstr "Grasp kon je niet afmelden"
-
-#: src/guest-sign-in.tsx
-msgid "Grasp couldn't sign you out. Try again."
-msgstr "Grasp kon je niet afmelden. Probeer het opnieuw."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp couldn't tell how this server signs in"
@@ -18931,10 +18927,6 @@ msgstr "Er is je nu niets voorgesteld."
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Er wordt niets gedeeld voordat je het hebt nagelezen en goedgekeurd."
 
-#: src/guest-sign-in.tsx
-msgid "Nothing is shared with you yet"
-msgstr "Er is nog niets met je gedeeld"
-
 #: src/routes/guest.tsx
 msgid "Nothing is shared with you yet."
 msgstr "Er is nog niets met je gedeeld."
@@ -19504,10 +19496,6 @@ msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen.
 #: src/workflows/step-inspector.tsx
 msgid "Only the event whose"
 msgstr "Alleen de gebeurtenis waarvan"
-
-#: src/routes/decisions.$decision.tsx
-msgid "Only the people this decision is from can answer it."
-msgstr "Alleen de mensen voor wie deze beslissing is, kunnen erop antwoorden."
 
 #: src/workflows/run-detail.tsx
 msgid "Only the person it ran for and the organization's admins see what it returned or why it failed."
@@ -25214,10 +25202,6 @@ msgstr "Opnieuw inloggen bij {app}"
 msgid "Sign in to {label} again"
 msgstr "Opnieuw inloggen bij {label}"
 
-#: src/routes/decisions.$decision.tsx
-msgid "Sign in to answer"
-msgstr "Log in om te antwoorden"
-
 #: src/error-words.ts
 msgid "Sign in to continue."
 msgstr "Log in om verder te gaan."
@@ -25247,7 +25231,6 @@ msgid "Sign in with your work account to open your interview."
 msgstr "Log in met je werkaccount om je interview te openen."
 
 #: src/frame/person-menu.tsx
-#: src/guest-sign-in.tsx
 #: src/interview/route.tsx
 #: src/routes/_shell.settings.security.tsx
 #: src/routes/guest.tsx
@@ -32108,6 +32091,10 @@ msgid "Waiting on someone"
 msgstr "Wacht op iemand"
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+msgstr "Wacht: de workflow kan nu geen run starten. Misschien ontbreekt een goedkeuring of instelling, of zijn er te veel runs nog niet klaar. Grasp probeert het opnieuw."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."
 msgstr "Wacht: er kwamen dit uur te veel e-mails binnen. Grasp probeert het opnieuw."
 
@@ -33601,6 +33588,10 @@ msgid "Withdrew a run's held start"
 msgstr "De tegengehouden start van een run ingetrokken"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "Het delen van een skill ingetrokken door de skill te verwijderen"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "Een versie van de eigen connector van het bedrijf ingetrokken"
 
@@ -34524,10 +34515,6 @@ msgstr "Jij hebt de controle:"
 #: src/drafts/share-with-team.tsx
 msgid "You’re seeing your version."
 msgstr "Je ziet jouw versie."
-
-#: src/guest-sign-in.tsx
-msgid "You’re signed in as a guest with {email}. What someone shares with you shows here."
-msgstr "Je bent als gast ingelogd met {email}. Wat iemand met je deelt, verschijnt hier."
 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."

@@ -1,9 +1,12 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { homeBriefFormat } from "@grasp-os/shared/home-preferences";
+import {
+  homeBriefFormat,
+  briefItemIdPattern,
+} from "@grasp-os/shared/home-preferences";
 import type { HomeBrief } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema, identifierMaxLength } from "@grasp-os/shared/ids";
 import { listedNotifications } from "@grasp-os/shared/notifications";
-import { briefItemIdPattern, homeItemLimits } from "@grasp-os/shared/waiting";
+import { homeItemLimits } from "@grasp-os/shared/waiting";
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

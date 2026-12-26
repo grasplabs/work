@@ -346,7 +346,7 @@ export const adminStephenSignalsSchema = z.object({
   busy: z.int().nonnegative(),
   /** Answers or lines the platform didn't take. */
   sendFailed: z.int().nonnegative(),
-  /** Of those, the ones the platform refused with 403: the app uninstalled. */
+  /** Of those, the ones the platform refused as the app was uninstalled. */
   uninstalled: z.int().nonnegative(),
   /**
    * Answer times, from the person's message to the answer posted, in
@@ -460,6 +460,16 @@ export const adminGraspAiSchema = z.object({
   models: z.array(adminGraspAiModelSchema),
 });
 export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
+
+/**
+ * A background job that fails run after run, or doesn't run on time: the
+ * name the code gives it, and how often it failed in a row.
+ */
+export const adminFailingJobSchema = z.object({
+  name: z.string().min(1).max(64),
+  failures: z.int().min(0),
+});
+export type AdminFailingJob = z.infer<typeof adminFailingJobSchema>;
 
 /** Everything Grasp's admin reads of one client. */
 export const adminSnapshotSchema = z.object({
@@ -590,6 +600,14 @@ export const adminSnapshotSchema = z.object({
    * core.
    */
   souls: adminSoulSignalsSchema.nullable().default(null),
+  /**
+   * The background jobs that don't do their work, core's and connect's; a
+   * clock that didn't answer as `core.clock` or `connect.clock`. A core
+   * older than the release that sends them answers without, read as none:
+   * the admin deploys before the cores it reads. Remove the default in the
+   * first release after this one is on every production core.
+   */
+  failingJobs: z.array(adminFailingJobSchema).default([]),
   /**
    * What the company's interview reviews come to (GRA-2604): totals only,
    * never one interview's; null while too few are reviewed to show any

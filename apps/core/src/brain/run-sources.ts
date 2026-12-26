@@ -1,7 +1,7 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorName, log } from "@grasp-os/shared/log";
+import { errorName } from "@grasp-os/shared/log";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -15,6 +15,7 @@ import {
 } from "../audit-outbox.ts";
 import { brainRunSources, workflowResourceRuns } from "../db/core/schema.ts";
 import { queriesPerInvocationMax } from "../db/d1.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { removeRunSources, runRemovalsMax } from "./origins.ts";
 import { appStartedSql, holdsWorkflowSql } from "./run-access.ts";
 
@@ -396,7 +397,7 @@ export const removeLostRunSources = async (
           next.push(row);
         }
       } catch (error) {
-        log.warn("brain.run_sources.removal_owed", {
+        logErasureOwed("brain.run_sources.removal_owed", row.revokedAt, {
           workflowId: row.workflowId,
           errorName: errorName(error),
         });
