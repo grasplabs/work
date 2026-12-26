@@ -32,10 +32,10 @@ import {
   waitsPerDelivery,
 } from "../src/workflows/event-waits.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import { eventIdOf } from "../src/workflows/run-events.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,

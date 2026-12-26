@@ -147,7 +147,7 @@ interface __BaseEnv_Env {
   WORKFLOW_BUILD_READ_MS?: string;
   /**
    * Tests only: a shorter first wait before a run tries a step again
-   * (src/workflows/host.ts).
+   * (src/workflows/step-waits.ts).
    */
   WORKFLOW_OFF_WAIT_MS?: string;
   /**
@@ -157,7 +157,7 @@ interface __BaseEnv_Env {
   TEST_QUOTA_LIMITS?: unknown;
   /**
    * Tests only: a shorter hold for a run waiting for a working AI provider
-   * key (src/workflows/host.ts).
+   * key (src/workflows/step-waits.ts).
    */
   WORKFLOW_AI_KEY_HOLD_MS?: string;
   /**

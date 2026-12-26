@@ -72,7 +72,6 @@ import { candidateAnswers } from "./candidate-answers.ts";
 import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";
 import { modelCallLimitOf } from "./host.ts";
-import type { RunStep } from "./host.ts";
 import { endedRunResultWithheld } from "./resource-reads.ts";
 import { tracedSteps } from "./resource-run-trace.ts";
 import {
@@ -81,6 +80,7 @@ import {
   runActivation,
 } from "./resource-runs.ts";
 import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
+import type { RunStep } from "./run-kind.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { HostedResourceRun } from "./sealed-run.ts";
 import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
