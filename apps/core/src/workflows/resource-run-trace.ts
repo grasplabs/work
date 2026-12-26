@@ -182,6 +182,13 @@ const sealedPlaceOf = (name: string, steps: SealedSteps): Place | undefined => {
   };
 };
 
+/** The steps of a round's wait (`waitStepOf`) in which its step waits. */
+const waitingParts: ReadonlySet<string | undefined> = new Set([
+  undefined,
+  "waiting",
+  "timed_out",
+]);
+
 /**
  * Where engine step `name` stands, if it is part of a task's step: as its
  * run's build's table places it (`steps`), or one of core's waits of it.
@@ -211,8 +218,10 @@ const placeOf = (name: string, steps: SealedSteps): Place | undefined => {
   }
   // The waits for its turn, its AI provider or the time its call named,
   // and one that timed out, tell the step's state. An event's wait entered
-  // tells nothing.
-  return kind === "entered" ? undefined : { ...wait, role: "waiting" };
+  // tells nothing, nor does the record of a wait's end.
+  return kind !== "entered" && waitingParts.has(part)
+    ? { ...wait, role: "waiting" }
+    : undefined;
 };
 
 /**

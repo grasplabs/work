@@ -112,7 +112,7 @@ export interface WaitContext {
   /**
    * For a run on the run host, the task of each of its journal's steps by
    * the key core names its own steps of it by (`waitKeyOf`): read only
-   * while it waits in one of those a task's (`keyedWait`).
+   * while it waits in one of those a task's (`waitStepOf`).
    */
   readonly keyed?: ReadonlyMap<string, string>;
 }

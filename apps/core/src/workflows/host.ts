@@ -767,8 +767,7 @@ type WaitKind = "busy" | "key" | "throttled" | "retry";
 
 /**
  * The prefix of the steps of round `round` of the wait of the step keyed
- * `key` (`waitKeyOf`) for `kind`: the one builder of a wait's step names,
- * which `waitStepOf` reads back.
+ * `key` (`waitKeyOf`) for `kind`, which `waitStepOf` reads back.
  */
 export const waitStep = (key: string, kind: WaitKind, round: number): string =>
   `${waitStepPrefix}${key}:${kind}:${round}`;
@@ -792,21 +791,18 @@ interface WaitStepName {
   /** Which round, for a step that has them; 0 for any other. */
   readonly round: number;
   /**
-   * Which step of its round: none for its sleep; its record of waiting,
-   * its step's run again, or its end when it timed out; for a retry, its
-   * decision, its backoff (`wait`) and its step's run again.
+   * Which step of its round, as the host named it: none for its sleep;
+   * its record of waiting, of its end (`ended`) or of its time running out
+   * (`timed_out`), or its step's run again (`run`); for a retry, its
+   * decision (`decide`), its backoff (`wait`) and its step's run again.
+   * Any other is read too, so a step the host adds to a round still
+   * counts as the round's (`uncountedWaits`).
    */
-  readonly part:
-    | "waiting"
-    | "run"
-    | "timed_out"
-    | "decide"
-    | "wait"
-    | undefined;
+  readonly part: string | undefined;
 }
 
 const waitStepName =
-  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>busy|key|throttled|retry|again|woken|reached|entered|outcome)(?::(?<round>\d+)(?::(?<part>waiting|run|timed_out|decide|wait))?)?$/u;
+  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>busy|key|throttled|retry|again|woken|reached|entered|outcome)(?::(?<round>\d+)(?::(?<part>.+))?)?$/u;
 
 /**
  * The step of a wait `name` is, read back: the one reader of the names
@@ -817,7 +813,7 @@ export const waitStepOf = (name: string): WaitStepName | undefined => {
   if (groups === undefined) {
     return undefined;
   }
-  // SAFETY: the pattern takes these kinds and parts alone, the first two
+  // SAFETY: the pattern takes these kinds alone, and a key and a kind
   // always.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const { key, kind, part } = groups as Pick<
