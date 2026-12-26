@@ -110,7 +110,7 @@ const writeCallerOf = (
 });
 
 /** A fact an App's code says, of `statement`. */
-export const said = (statement: string) => ({
+const said = (statement: string) => ({
   about: { kind: "customer", names: [statement] },
   statement,
 });

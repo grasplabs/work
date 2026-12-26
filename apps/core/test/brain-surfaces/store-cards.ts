@@ -8,10 +8,9 @@ import { answer, refusedWith, stranger, unchecked } from "./probe.ts";
 import { recallFixture } from "./recall-fixture.ts";
 import { personalStore, store } from "./store-access.ts";
 
-// Probes of the store's linking of entities.
+// Probes of the store's cards, profiles and people's own entities.
 
-/** The probes of cards. */
-export const linkingProbes = {
+export const cardProbes = {
   // Someone else's own entity, with marked memories about it, answers the
   // reader as a store that never made one does (GRA-1836).
   ownEntity: async ({ markers, reader }) => {

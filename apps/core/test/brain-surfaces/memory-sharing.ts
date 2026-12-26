@@ -7,8 +7,8 @@ import type { Probing, Answer, Probe } from "./probe.ts";
 import { answer, stranger, unchecked } from "./probe.ts";
 import { writtenOutOfReach } from "./store-memories.ts";
 
-// Probes of sharing a memory with a team, held alike at the store, at
-// core and at the RPC.
+// Probes of sharing a memory with a team, held alike at core's
+// brain/index.ts, at brain/memory-actions.ts and at the RPC.
 
 /**
  * The calls of sharing a memory (GRA-1815): through core's own functions

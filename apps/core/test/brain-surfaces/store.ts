@@ -52,7 +52,7 @@ import {
   pastAll,
   takenOnce,
 } from "./store-access.ts";
-import { linkingProbes } from "./store-linking.ts";
+import { cardProbes } from "./store-cards.ts";
 import { memoryProbes } from "./store-memories.ts";
 import { packedProbes, scanProbes, repackProbes } from "./store-vectors.ts";
 import {
@@ -67,7 +67,7 @@ import {
 } from "./ticks.ts";
 
 // Probes of the Brain's store, one per public method; those on memories,
-// linking and vectors are in the store-*.ts files.
+// cards and vectors are in the store-*.ts files.
 
 /** A person's erasure in the shared store, as the Brain takes it. */
 const sharedErasureOf = (person: string, identifiers: unknown[]) => ({
@@ -2394,5 +2394,5 @@ export const storeProbes = {
     }),
   ],
   ...memoryProbes,
-  ...linkingProbes,
+  ...cardProbes,
 } satisfies Record<StoreMember, Probe>;

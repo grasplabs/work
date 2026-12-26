@@ -3,7 +3,8 @@ import { memoryFixture, othersOwnMemory } from "./memory-fixture.ts";
 import type { Probing, Answer, Probe } from "./probe.ts";
 import { answer, stranger } from "./probe.ts";
 
-// Probes of a person's own memories, held alike at core and at the RPC.
+// Probes of a person's own memories, held alike at core's brain/index.ts
+// and at its callers' brain/memory-actions.ts.
 
 /**
  * A person's memories, as a surface reaches them for `personId`: core's

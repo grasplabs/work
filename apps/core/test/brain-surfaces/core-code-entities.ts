@@ -9,7 +9,7 @@ import { recallFixture } from "./recall-fixture.ts";
 
 // Probes of core's brain/index.ts for code's entities.
 
-/** The exports of core's brain/index.ts for code's entities, probed after them (`coreCodeEntities`). */
+/** The exports of core's brain/index.ts for code's entities (`coreCodeEntities`). */
 export type CoreCodeMember =
   | "codeCardAs"
   | "codeEntitiesAs"

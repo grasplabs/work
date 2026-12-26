@@ -9,7 +9,7 @@ import { recallFixture } from "./recall-fixture.ts";
 
 // Probes of core's brain/index.ts for an App's code's writes.
 
-/** The exports of core's brain/index.ts for an App's code's writes, probed after code's entities (`coreAppWrites`). */
+/** The exports of core's brain/index.ts for an App's code's writes (`coreAppWrites`). */
 export type CoreAppMember =
   | "appMemoryEpoch"
   | "rememberForAppAs"

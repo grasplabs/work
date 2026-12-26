@@ -14,7 +14,7 @@ import type { Answer, Probe } from "./probe.ts";
 
 // Probes of core's brain/index.ts for a person's memories.
 
-/** The exports of core's brain/index.ts for a person's memories, probed after the store's memories (`corePersonMemories`). */
+/** The exports of core's brain/index.ts for a person's memories (`corePersonMemories`). */
 export type CorePersonMember =
   | "rememberAs"
   | "forgetAs"

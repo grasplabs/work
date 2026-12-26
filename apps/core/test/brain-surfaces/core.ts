@@ -81,8 +81,8 @@ import {
 } from "./ticks.ts";
 import { versionChangeProbe } from "./version-change.ts";
 
-// Probes of core's brain/index.ts, but for the memories, code's entities
-// and an App's code's writes, which have files of their own.
+// Probes of core's brain/index.ts, but for a person's memories, code's
+// entities and an App's code's writes, which have files of their own.
 
 /** A step `who` took now, as a producer hands it to core's `recordEvents`. */
 const stepOf = (who: string, step: string, item: string | null) => ({

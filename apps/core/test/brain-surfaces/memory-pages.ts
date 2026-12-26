@@ -10,7 +10,8 @@ import type { Answer, Probing, Probe } from "./probe.ts";
 import { store, pastAll } from "./store-access.ts";
 
 // Probes of the pages of memories and entities a person reads and
-// corrects, held alike at core and at the RPC.
+// corrects, held alike at core's brain/index.ts, at
+// brain/memory-actions.ts and at the RPC.
 
 /**
  * A supplier everyone in the company may read of, whose status two
