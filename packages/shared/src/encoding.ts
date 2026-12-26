@@ -86,6 +86,9 @@ export const sha256HexOfBytes = async (
     new Uint8Array(await crypto.subtle.digest("SHA-256", digestible(bytes)))
   );
 
+/** A SHA-256 as lowercase hex, as `sha256Hex` makes it. */
+export const sha256Pattern = /^[0-9a-f]{64}$/u;
+
 /** SHA-256 of `text` (UTF-8), in lowercase hex. */
 export const sha256Hex = async (text: string): Promise<string> =>
   toHex(

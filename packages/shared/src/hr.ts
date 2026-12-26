@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { DirectoryPerson } from "./directory.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 
 // Who leads which team, from the company's HR platform (GRA-371): in the
 // onboarding's confirm step, the admin connects it, and its departments,
@@ -81,7 +82,7 @@ export interface HrConnection {
 
 /** What core asks connect to read. */
 export const hrReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
 });
 
 /** The HR platform the onboarding is connected to, as its admin sees it. */

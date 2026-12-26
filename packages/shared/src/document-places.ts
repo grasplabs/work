@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 
 // Where the company's documents live (GRA-370), as connect reads them: a
 // read-only admin connection to SharePoint and OneDrive, or Google Drive,
@@ -103,12 +104,12 @@ const idSchema = z.string().min(1).max(placesLimits.idLength);
 
 /** What core asks connect to list. */
 export const placesReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
 });
 
 /** What core asks connect to read of a place. */
 export const placeItemsRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   place: idSchema,
   /** Null for the place's top. */
   folder: idSchema.nullable(),
@@ -119,7 +120,7 @@ export const placeItemsRequestSchema = z.strictObject({
 
 /** What core asks connect to fetch. */
 export const placeFileRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   place: idSchema,
   item: idSchema,
 });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AgentProposer } from "./apps.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
+  sha256Schema,
   teammateActorSchema,
   agentIdSchema,
   appIdSchema,
@@ -744,7 +745,7 @@ export const workContextSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("teammate"),
     actor: teammateActorSchema,
-    inputHash: z.string().regex(/^[a-f0-9]{64}$/u),
+    inputHash: sha256Schema,
   }),
   chatContextSchema,
   appContextSchema,
