@@ -14,7 +14,6 @@ import type {
   Authority,
   PermissionRequest,
 } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -66,6 +65,7 @@ import { connectModels } from "./model-provider.ts";
 import { tellingOf } from "./page-revocation.ts";
 import { toldDuring } from "./pages-told.ts";
 import { modelFiles, sealedApp } from "./resource-bindings-harness.ts";
+import { person } from "./sealed-apps.ts";
 import { seededApps, seededWorkflows } from "./seeded-workflows.ts";
 import type { SeededWorkflow } from "./seeded-workflows.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
@@ -93,27 +93,6 @@ const allowedModel = "mistral/mistral-large-latest";
 // chosen, so that an admin may bind it.
 const chooseModel = async (): Promise<void> => {
   await connectModels(`test-model-key-${crypto.randomUUID()}`, [allowedModel]);
-};
-
-const person = async (role: Role): Promise<Person> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
 };
 
 /** The descriptor of an object with no fields. */

@@ -18,6 +18,7 @@ import worker from "../src/index.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
+import { person } from "./sealed-apps.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
@@ -198,26 +199,7 @@ export const addressFor = (tag: string): string =>
   taggedAddress(testInbox, tag);
 
 /** An admin, straight in the database, to grant triggers their starts. */
-export const admin = async (): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Admin', ?, 1, ?, ?)"
-    ).bind(userId, `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'admin', ?)"
-    ).bind(crypto.randomUUID(), userId, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Admin",
-    role: "admin",
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
+export const admin = async (): Promise<Identity> => await person("admin");
 
 export const stringOrNull = { kind: "string", nullable: true };
 

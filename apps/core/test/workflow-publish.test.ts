@@ -42,7 +42,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { person } from "./sealed-run-harness.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { alteredVersion } from "./workflow-publishing.ts";
 

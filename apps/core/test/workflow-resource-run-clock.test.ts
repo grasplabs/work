@@ -17,9 +17,10 @@ import { removedText } from "../src/workflows/retention.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { aroundEngine, sleeping, whileEngineRefuses, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { leaveTeam, newTeam } from "./teams.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
-import { granted, person } from "./workflow-calls.ts";
+import { granted } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,

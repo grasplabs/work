@@ -18,9 +18,9 @@ import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { racingDb } from "./apps.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { namedTeam, newTeam } from "./teams.ts";
-import { person } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // Whom a workflow's live version asks to decide (decision-asks.ts), as an

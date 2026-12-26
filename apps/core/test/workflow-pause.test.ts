@@ -3,7 +3,6 @@ import {
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
@@ -26,6 +25,7 @@ import {
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { allEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -34,27 +34,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // triggers, a start decided before the pause included, and its schedules
 // skip without stopping; users change nothing. Each test
 // makes its own people and workflows.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /**
  * A workflow `owner` created and published `versions` times, shared with

@@ -27,7 +27,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import type { Authority } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Commit, Held } from "@grasp-os/shared/stores";
 import { maxLiveRunsPerPrincipal } from "@grasp-os/shared/workflow-resources";
@@ -106,6 +105,7 @@ import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
@@ -335,27 +335,6 @@ const hosted = (alias = "followUp"): HostedApp => ({
   manifest,
   run: runnerFor(alias),
 });
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A greeting workflow's definition, which waits an hour first if asked. */
 const definitionOf = (waits: boolean): string =>

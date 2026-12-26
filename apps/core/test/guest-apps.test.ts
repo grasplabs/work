@@ -24,6 +24,7 @@ import {
   reported,
 } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
+import { person } from "./sealed-apps.ts";
 import {
   auditedDuring,
   firstVersion,
@@ -37,7 +38,6 @@ import {
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
-import { person } from "./workflow-calls.ts";
 
 // A guest (GRA-2235) shared an App and using it, from the threat model
 // on the issue: what a guest's session reaches (an App shared with them,

@@ -8,7 +8,6 @@ import {
 } from "@grasp-os/shared/ids";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { maxLiveRunsPerPrincipal } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -72,6 +71,7 @@ import { interleaving } from "./d1-interleaving.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { answerFor, setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
@@ -88,27 +88,6 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // connection but its own, are refused; connect listens where it does;
 // and when connect stops hearing a source, the owners of the triggers
 // listening there are told, once, and nobody else.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 const filingSchema = {
   kind: "object",

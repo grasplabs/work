@@ -42,7 +42,7 @@ import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely } from "./runs.ts";
-import { artifactKey } from "./sealed-apps.ts";
+import { artifactKey, person } from "./sealed-apps.ts";
 import {
   activationOf,
   allowedModel,
@@ -63,7 +63,6 @@ import {
   moduleOf,
   modulesOfTest,
   newerEngine,
-  person,
   ranAs,
   refusalsOf,
   refusedAs,

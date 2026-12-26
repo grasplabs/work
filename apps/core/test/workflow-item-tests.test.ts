@@ -1,5 +1,4 @@
 import { v } from "@grasp-os/runtime/app";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   WorkflowCandidateRun,
@@ -23,6 +22,7 @@ import { itemTestFor, startItemTest } from "../src/workflows/item-tests.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema, passing } from "./json-workflow-apps.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -32,28 +32,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // whose details the tester sees, with their input still kept; what it
 // ran on is its tester's alone to read; and it is recorded, item by item,
 // then swept with the test runs.
-
-/** A member of the organization with `role`, as their session has them. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /**
  * A definition: its permissions, its input `{ who }` (`who`'s schema), its

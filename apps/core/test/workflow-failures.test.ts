@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -13,6 +12,7 @@ import {
 } from "../src/workflows/resource-runs.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { resumed, runInstance, sleeping, stopped, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -26,20 +26,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // the journal. That a raise fails its run, a catch takes it, and a retry
 // backs off are the run host's own tests (workflow-schema-runs,
 // retry-rounds).
-
-/** A builder of the organization, as their session has them. */
-const builder = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -136,7 +122,7 @@ const marksOf = async (runId: string): Promise<string[]> => {
 
 /** Publishes `steps` and runs them once: how the run ended, and its marks. */
 const outcomeOf = async (steps: unknown[]) => {
-  const by = await builder();
+  const by = await person("builder");
   const workflow = await published(by, definitionOf(steps));
   const runId = await startFor(by, workflow.id);
   return {
@@ -214,7 +200,7 @@ describe("raise and catch", () => {
   });
 
   it("fails the run with a recovery's own failure", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
@@ -245,7 +231,7 @@ describe("raise and catch", () => {
   });
 
   it("doesn't retry a raise, which has no step to run again", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
@@ -271,7 +257,7 @@ describe("what a catch never takes", () => {
   afterEach(endLiveResourceRuns);
 
   it("leaves a run waiting inside a try waiting, and its cancellation unseen by its catch", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
@@ -310,7 +296,7 @@ describe("a caught failure's recovery, through a crash", () => {
   afterEach(endLiveResourceRuns);
 
   it("replays the failure, its catch and its finished recovery steps, binding the caught error again", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
