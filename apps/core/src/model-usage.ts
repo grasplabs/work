@@ -80,7 +80,7 @@ export interface ResponseRecord {
   spend: SpendInput;
   /** What it used; none when no request was answered. */
   usage?: UsageRecord | UsageRecord[];
-  /** How its provider fared; none for a call its caller cancelled. */
+  /** How its provider fared; none for a call its caller cancelled, or one on another key than the organization's. */
   health?: ProviderNote;
 }
 

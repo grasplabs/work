@@ -9,7 +9,7 @@ import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
   SubjectChatsOptions,
   ChatListUpdate,
-  ChatMake,
+  KeptChatMake,
   ChatStart,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -199,12 +199,9 @@ const newChatIdSchema = z
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({
-  makeKind,
-  makeToolClasses,
-}: Pick<Chat, "makeKind" | "makeToolClasses">): ChatMake | null => {
+const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): KeptChatMake | null => {
   if (makeKind === "agent") {
-    return { kind: "agent", toolClasses: makeToolClasses ?? [] };
+    return { kind: "agent" };
   }
   const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
@@ -226,7 +223,6 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
-  makeToolClasses: chats.makeToolClasses,
   madeAgentId: chats.madeAgentId,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
@@ -729,10 +725,9 @@ export class Workspace extends CoreObject {
    * (`agent.chat_not_found`): an ID that isn't a UUID, a person whose
    * workspace this isn't, a chat there already (the person's own too,
    * which a start never takes over or makes over), a deleted one
-   * (`deleted_chats`), and a start key that made another chat. One to make
-   * an agent is `agent.invalid_request`. Another person's chat is never
-   * here: whatever is kept of a chat elsewhere is keyed by its ref
-   * (`ChatRef`), this workspace's and its ID.
+   * (`deleted_chats`), and a start key that made another chat. Another
+   * person's chat is never here: whatever is kept of a chat elsewhere is
+   * keyed by its ref (`ChatRef`), this workspace's and its ID.
    *
    * The platform's assistant (`chatAgentId`) answers in it, acting for the
    * person. Never refused for what their storage holds: its row is under
@@ -757,9 +752,6 @@ export class Workspace extends CoreObject {
     const named = newChatIdSchema.safeParse(chatId);
     if (!named.success) {
       throw agentErrors.create("agent.chat_not_found");
-    }
-    if (make?.kind === "agent") {
-      throw agentErrors.create("agent.invalid_request");
     }
     // Only this object's own person's: every chat of theirs is here, and
     // whatever is kept of it elsewhere takes this object's name as its

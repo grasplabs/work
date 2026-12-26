@@ -7,8 +7,7 @@ import type {
   BrainReport,
   BrainSyncConnection,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import {
   afterEach,
@@ -19,6 +18,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { signerFor } from "./admin-signing.ts";
 import {
   pickedLibrary,
   settle,
@@ -33,7 +33,6 @@ import {
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
 import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -57,14 +56,7 @@ const readReport = async (): Promise<{
     sentAt: new Date().toISOString(),
     staff: { email: staffEmail },
   });
-  const key = await hkdfHmacKey(adminCallSecret(), brainReportPurpose, [
-    "sign",
-  ]);
-  const signature = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
+  const signature = await signerFor(brainReportPurpose)(body);
   const response = await routed(brainReportPath, {
     method: "POST",
     headers: {

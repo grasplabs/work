@@ -714,7 +714,7 @@ msgstr "{count, plural, one {Left out # event that didn't fit the connection's c
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Once more} other {Up to # more times}}"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 
@@ -1326,6 +1326,10 @@ msgstr "{more, plural, one {# more file} other {# more files}}"
 #: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# more} other {# more}}"
+
+#: src/chat/mention-panel.tsx
+msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
+msgstr "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
 
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
@@ -2633,7 +2637,7 @@ msgstr "A code package this App uses was found to be harmful and is now blocked.
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "A connection"
 msgstr "A connection"
 
@@ -4335,7 +4339,7 @@ msgstr "An amount of money, optional"
 msgid "An amount that's missing counts as 0."
 msgstr "An amount that's missing counts as 0."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgctxt "a held write's App, unnamed"
 msgid "an app"
 msgstr "an app"
@@ -4357,7 +4361,7 @@ msgstr "An app is no longer yours. Turn it off and save."
 msgid "An App read the organization's people"
 msgstr "An App read the organization's people"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "an app that was removed"
 msgstr "an app that was removed"
 
@@ -8697,17 +8701,9 @@ msgstr "Created by you. Even owners and admins can lose access to this App when 
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Created by you. It opens for you, the admins, and whoever it is shared with."
 
-#: src/chat/thread.tsx
-msgid "Created the app {name}"
-msgstr "Created the app {name}"
-
 #: src/activity/audit-words.ts
 msgid "Created the company's own connector"
 msgstr "Created the company's own connector"
-
-#: src/chat/thread.tsx
-msgid "Creating the app {name}"
-msgstr "Creating the app {name}"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -9761,7 +9757,7 @@ msgstr "Do"
 msgid "Do something for me every day"
 msgstr "Do something for me every day"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Do something outside Grasp"
 
@@ -10882,6 +10878,10 @@ msgstr "Estimated from list prices, so your invoice may differ. OpenAI Compatibl
 #: src/settings/ai-spend.tsx
 msgid "Estimated spend this month"
 msgstr "Estimated spend this month"
+
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "EU accounts only"
 
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
@@ -12792,8 +12792,8 @@ msgid "Grasp can't reach your company's network yet, so this can't be connected.
 msgstr "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
 
 #: src/error-words.ts
-msgid "Grasp can't read slides yet. Save them as a PDF and add that instead."
-msgstr "Grasp can't read slides yet. Save them as a PDF and add that instead."
+msgid "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
+msgstr "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
 
 #: src/error-words.ts
 msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."
@@ -16184,6 +16184,10 @@ msgstr "Looked at the uploads shared with a team or everyone"
 msgid "Looked at this chat"
 msgstr "Looked at this chat"
 
+#: src/chat/thread.tsx
+msgid "Looked for a skill"
+msgstr "Looked for a skill"
+
 #: src/activity/audit-words.ts
 msgid "Looked for an app's MCP server by its website"
 msgstr "Looked for an app's MCP server by its website"
@@ -16208,6 +16212,10 @@ msgstr "Looking"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
+
+#: src/chat/thread.tsx
+msgid "Looking for a skill"
+msgstr "Looking for a skill"
 
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
@@ -19596,7 +19604,7 @@ msgstr "Open a link outside Grasp?"
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Open a web page"
 msgstr "Open a web page"
 
@@ -23125,7 +23133,7 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Run"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Run an action in {name}"
 msgstr "Run an action in {name}"
 
@@ -25825,7 +25833,7 @@ msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Start"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "Start {name}?"
@@ -29049,6 +29057,14 @@ msgstr "This connector is turned off for your company, so nothing was done. An a
 msgid "This connector isn't available."
 msgstr "This connector isn't available."
 
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
 msgstr "This conversation changed since the reply was written. Look again before you answer."
@@ -31006,6 +31022,10 @@ msgstr "Type instead"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Type the removed App's name exactly to erase its data."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Type to find the ones not shown."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Type your answer…"
@@ -31225,7 +31245,7 @@ msgstr "Up to {maxSize}"
 msgid "Up to {most}."
 msgstr "Up to {most}."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Update {name}"
 msgstr "Update {name}"
 
@@ -31311,6 +31331,10 @@ msgstr "Urgent"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs external systems call to start workflows."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "US accounts only"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"

@@ -3,11 +3,11 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { signInConfig } from "../auth/config.ts";
 import { channelConversations } from "../db/core/schema.ts";
 import { inJurisdiction } from "../durable-objects.ts";
+import { isSetUp } from "./set-up.ts";
 import { teamsAdapter } from "./teams.ts";
-import { channelLocales } from "./words.ts";
+import { channelLocaleOf } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
 // Messages to people through Stephen, in their own chat app (GRA-753): a
@@ -24,12 +24,6 @@ import type { ChannelLocale } from "./words.ts";
 
 /** How long a person told of something isn't told of it again. */
 const toldTtlMs = 30 * 24 * 60 * 60 * 1000;
-
-/** Whether the deployment set Teams up: the bot's id and the Entra tenant. */
-const teamsSetUp = (env: Env): boolean =>
-  env.TEAMS_BOT_ID !== undefined &&
-  env.TEAMS_BOT_ID !== "" &&
-  signInConfig(env)?.entra?.tenantId !== undefined;
 
 /** The person's private Teams chat with Stephen they wrote in last. */
 const teamsChatOf = async (env: Env, userId: string) =>
@@ -60,7 +54,7 @@ export const tellInChat = async (
   about: string,
   line: (locale: ChannelLocale) => string
 ): Promise<boolean> => {
-  if (!teamsSetUp(env)) {
+  if (!isSetUp(env, "teams")) {
     return false;
   }
   try {
@@ -77,7 +71,7 @@ export const tellInChat = async (
     if (!first) {
       return false;
     }
-    const locale = channelLocales.find((each) => each === chat.locale) ?? "en";
+    const locale = channelLocaleOf(chat.locale);
     const adapter = await teamsAdapter(env);
     await adapter.postMessage(chat.threadId, line(locale));
     return true;
