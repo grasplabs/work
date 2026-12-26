@@ -21,6 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
+import { settled } from "../test-dom.ts";
 import { useWaitingAccess, WaitingAccessNotice } from "./waiting-access.tsx";
 
 // Whether a workflow just published can run yet, as its page says it: by
@@ -28,8 +29,6 @@ import { useWaitingAccess, WaitingAccessNotice } from "./waiting-access.tsx";
 // by. Read as a version goes live and where Settings shows it, never for a
 // visit, and again once What it may use closes, as something was approved
 // there.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const binding = (
   alias: string,
@@ -164,13 +163,6 @@ const Page = () => {
 };
 
 let root: Root | undefined;
-
-const settled = async (): Promise<void> => {
-  for (let turn = 0; turn < 10; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one turn after another
-    await Promise.resolve();
-  }
-};
 
 /** The page opened on `start`, with core listing `core.approvals`, or failing. */
 const opened = async (
