@@ -8,7 +8,11 @@ export default defineConnector({
   // as such.
   id: "contentful",
   name: "Contentful",
-  catalog: { category: "Design and media", tags: ["Content management"] },
+  catalog: {
+    category: "Design and media",
+    tags: ["Content management"],
+    region: "US",
+  },
   mcp: {
     url: "https://mcp.contentful.com/mcp",
     registration: "dcr",

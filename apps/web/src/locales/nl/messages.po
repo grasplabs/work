@@ -10894,6 +10894,10 @@ msgstr "Geschat op basis van lijstprijzen, dus je factuur kan afwijken. Endpoint
 msgid "Estimated spend this month"
 msgstr "Geschatte kosten deze maand"
 
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "Alleen EU-accounts"
+
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -29114,6 +29118,14 @@ msgstr "Deze connector staat uit voor je bedrijf, dus er is niets uitgevoerd. Ee
 msgid "This connector isn't available."
 msgstr "Deze connector is niet beschikbaar."
 
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "Dit verbindt alleen {app}-accounts die in de EU worden gehost. Heeft {app} een server voor de regio van je account, dan kan een beheerder die toevoegen via het adres."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "Dit verbindt alleen {app}-accounts die in de VS worden gehost. Heeft {app} een server voor de regio van je account, dan kan een beheerder die toevoegen via het adres."
+
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
 msgstr "Dit gesprek is veranderd sinds het antwoord is geschreven. Kijk opnieuw voordat je antwoordt."
@@ -31381,6 +31393,10 @@ msgstr "Dringend"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URL's die externe systemen aanroepen om workflows te starten."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "Alleen accounts in de VS"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"

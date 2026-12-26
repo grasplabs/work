@@ -10894,6 +10894,10 @@ msgstr "Estimated from list prices, so your invoice may differ. OpenAI Compatibl
 msgid "Estimated spend this month"
 msgstr "Estimated spend this month"
 
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "EU accounts only"
+
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -29114,6 +29118,14 @@ msgstr "This connector is turned off for your company, so nothing was done. An a
 msgid "This connector isn't available."
 msgstr "This connector isn't available."
 
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
 msgstr "This conversation changed since the reply was written. Look again before you answer."
@@ -31381,6 +31393,10 @@ msgstr "Urgent"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs external systems call to start workflows."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "US accounts only"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"

@@ -6,6 +6,10 @@ export default defineConnector({
   // before August 2026.
   id: "mixpanel",
   name: "Mixpanel",
-  catalog: { category: "Data and analytics", tags: ["Product analytics"] },
+  catalog: {
+    category: "Data and analytics",
+    tags: ["Product analytics"],
+    region: "US",
+  },
   mcp: { url: "https://mcp.mixpanel.com/mcp", registration: "dcr" },
 });

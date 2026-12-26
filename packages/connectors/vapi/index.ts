@@ -5,6 +5,6 @@ export default defineConnector({
   // simulation, both changes, are billed.
   id: "vapi",
   name: "Vapi",
-  catalog: { category: "AI", tags: ["Voice agents"] },
+  catalog: { category: "AI", tags: ["Voice agents"], region: "US" },
   mcp: { url: "https://mcp.vapi.ai/mcp", registration: "dcr" },
 });

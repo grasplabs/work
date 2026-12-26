@@ -5,6 +5,7 @@ import {
 import type {
   CatalogAuth,
   CatalogGroup,
+  CatalogRegion,
   CatalogHost,
   CatalogLogin,
   CatalogSource,
@@ -59,6 +60,8 @@ export interface Integration {
    * Microsoft 365. A search for one finds its suite.
    */
   products?: string[];
+  /** The one region of its vendor whose accounts it takes (`CatalogEntry.region`). */
+  region?: CatalogRegion;
   /**
    * For a server inside the company's own network, the one address it is
    * reached at through the company network: only admins connect it, shared.
@@ -170,6 +173,7 @@ export const integrationsOf = (
     ...(entry.products === undefined || entry.products.length === 0
       ? {}
       : { products: entry.products }),
+    ...(entry.region === undefined ? {} : { region: entry.region }),
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),
