@@ -2,8 +2,8 @@ import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 
 import type { Drawn, PathPlace } from "./drawn.ts";
 
-// Moving a step within its list, or a path within its choice, by its grip or
-// the arrow keys on it.
+// Moving a step within its list, or a path within its choice: by dragging it
+// there, and by a path's menu (step-menus.tsx).
 
 export const parentList = (step: DiagramTask) =>
   step.pointer.slice(0, step.pointer.lastIndexOf("/"));

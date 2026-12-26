@@ -7,8 +7,8 @@ import { LEAST_OPEN, ROOM_BELOW, ROOM_SIDES } from "./canvas-behaviour.ts";
 import { layoutOf, stackedSaves } from "./canvas-layout.ts";
 import type { CanvasLayout, LayoutOptions } from "./canvas-layout.ts";
 
-// Where the canvas opens, and how it stays framed as the drawing or its frame
-// changes.
+// Where what starts a workflow stands, beside its first steps or over them,
+// as the frame the canvas opens in has room.
 
 /** The least a frame takes across to show a workflow with no steps from its start to its End. */
 const BLANK_W = 680;

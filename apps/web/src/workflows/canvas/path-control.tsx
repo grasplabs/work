@@ -21,6 +21,12 @@ import { pathName, stepName } from "./step-words.ts";
 export const ruleName = (task: DiagramTask): string =>
   pathName(task) ?? stepName(task);
 
+/** How a test's run went by a way: along it, or proven not to. */
+export interface WayTested {
+  taken: boolean;
+  passedBy: boolean;
+}
+
 /** How a test's run went by the way of a rule, as its row says. */
 const testedOn = (
   { branches, path, paths }: Drawn,
@@ -187,9 +193,3 @@ export const PathControl = ({
     "button"
   );
 };
-
-/** How a test's run went by a way: along it, or proven not to. */
-export interface WayTested {
-  taken: boolean;
-  passedBy: boolean;
-}

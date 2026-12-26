@@ -14,7 +14,9 @@ import { ROOM_ABOVE } from "./canvas-tools.tsx";
 import { place } from "./canvas.styles.ts";
 
 // Where an open step's panel stands: under its block where that hides
-// nothing, else beside its card, and under it where the frame is narrow.
+// nothing, else beside its card, and under it where the frame is narrow. And
+// where a window that a tool on the canvas opens stands: under the whole
+// drawing (`useUnderFlow`).
 
 /** An open step's panel: how wide it is, its gap to the card (clear of a `+` on the block's edge), and the least room round it. */
 const PANEL_W = 360;
