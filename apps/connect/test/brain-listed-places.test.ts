@@ -1,4 +1,4 @@
-import type { BrainSourcesHeld } from "@grasp-os/shared/connect";
+import type { BrainSourcesHeld } from "@grasp-os/shared/brain-sync";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";

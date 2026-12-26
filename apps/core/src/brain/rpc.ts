@@ -31,7 +31,7 @@ import type {
   BrainRecordInput,
   BrainRecordsAdded,
 } from "@grasp-os/shared/brain-records";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import type { KickoffView } from "@grasp-os/shared/kickoff";
 import { teamNameKey } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";

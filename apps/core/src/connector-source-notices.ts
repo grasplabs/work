@@ -1,5 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { eventListenersMax } from "@grasp-os/shared/connect";
+import { eventListenersMax } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";

@@ -11,7 +11,7 @@ import type {
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   chatIdSchema,
   chatKeyOf,

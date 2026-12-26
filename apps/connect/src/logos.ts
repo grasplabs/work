@@ -1,8 +1,6 @@
-import {
-  catalogLogoRequestSchema,
-  connectErrors,
-} from "@grasp-os/shared/connect";
-import type { CatalogLogo } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { catalogLogoRequestSchema } from "@grasp-os/shared/connector-catalog";
+import type { CatalogLogo } from "@grasp-os/shared/connector-catalog";
 import { log } from "@grasp-os/shared/log";
 
 import { manifestOf } from "./connector-providers.ts";

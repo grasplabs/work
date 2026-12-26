@@ -11,12 +11,10 @@ import type {
   SyncMode,
   SyncPollResult,
 } from "@grasp-os/runtime/connector";
-import {
-  brainPagePartSchema,
-  connectErrors,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
-import type { BrainPagePart } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
+import type { BrainPagePart } from "@grasp-os/shared/brain-sync";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";

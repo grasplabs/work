@@ -1,4 +1,4 @@
-import type { EventListener } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";

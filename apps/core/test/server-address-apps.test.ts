@@ -1,4 +1,4 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 

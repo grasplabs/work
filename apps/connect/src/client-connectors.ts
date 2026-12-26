@@ -8,17 +8,15 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
   approveConnectorVersionSchema,
-  connectionErrors,
   connectorCodeMaxLength,
   proposeConnectorVersionSchema,
   withdrawConnectorVersionSchema,
-} from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ProposedConnectorVersion,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
+import type { ProposedConnectorVersion } from "@grasp-os/shared/connectors";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { issuesOf } from "@grasp-os/shared/errors";
 import { isRecord } from "@grasp-os/shared/json";

@@ -5,7 +5,7 @@ import type {
   DeclaredResource,
 } from "@grasp-os/shared/binding-approvals";
 import type { HeldBinding } from "@grasp-os/shared/capability";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { AppId, ConnectionId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";

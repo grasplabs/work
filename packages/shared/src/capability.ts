@@ -9,9 +9,8 @@ import {
 import {
   companyToolClassSchema,
   companyToolClasses,
-  toolClasses,
-} from "./connect.ts";
-import type { CompanyToolClass, ToolClass } from "./connect.ts";
+} from "./company-tool-classes.ts";
+import type { CompanyToolClass } from "./company-tool-classes.ts";
 import { fromBase64Url, sha256Hex, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -26,6 +25,8 @@ import {
   workContextSchema,
 } from "./permissions.ts";
 import type { Authority } from "./permissions.ts";
+import { toolClasses } from "./tool-classes.ts";
+import type { ToolClass } from "./tool-classes.ts";
 
 // A capability is what lets connect act on a call from core without
 // trusting core's caller: core checks the permission, then signs exactly

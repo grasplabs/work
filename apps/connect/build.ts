@@ -71,11 +71,11 @@ import {
   fixturesSchema,
 } from "@grasp-os/runtime/connector/fixtures";
 import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
+import { ownEventTypes } from "@grasp-os/shared/connector-events";
 import {
   clientConnectorIdSchema,
-  ownEventTypes,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { canonicalText } from "@grasp-os/shared/json";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";

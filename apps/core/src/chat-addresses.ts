@@ -1,6 +1,6 @@
 import { webAddressesIn } from "@grasp-os/runtime/connector";
 import { webUrlMaxLength } from "@grasp-os/shared/capability";
-import { hostOf } from "@grasp-os/shared/connect";
+import { hostOf } from "@grasp-os/shared/held-actions";
 import type { Json } from "@grasp-os/shared/json";
 import { isIpLiteral } from "@grasp-os/shared/private-hosts";
 

@@ -11,16 +11,14 @@ import type {
 } from "@grasp-os/runtime/connector";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
 import {
   clientConnectorIdSchema,
-  connectErrors,
-  connectionErrors,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectorExists,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq, exists, inArray, isNotNull, like, sql } from "drizzle-orm";
@@ -332,7 +330,7 @@ export const secretContext = (id: string, issuer: string | null): string =>
 
 /**
  * A client an admin entered: the ID its vendor issued, and its secret,
- * which a built-in's always has (shared connect.ts `builtInClientSchema`).
+ * which a built-in's always has (shared connectors.ts `builtInClientSchema`).
  */
 export interface EnteredClient {
   id: string;

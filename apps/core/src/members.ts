@@ -3,7 +3,7 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import {
   disconnectPersonalMaxOwners,
   oauthFlowLifetimeMs,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";

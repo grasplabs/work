@@ -9,8 +9,8 @@ import type {
   ChatWork,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 

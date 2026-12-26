@@ -8,31 +8,37 @@ import {
   topNames,
 } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectionCallbackPath,
+  connectionOwnersSchema,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
+import type {
+  ActionShape,
+  ConnectorContract,
+  ConnectorContractAction,
+} from "@grasp-os/shared/connector-contracts";
+import { connectorToolsRequestSchema } from "@grasp-os/shared/connector-tools";
+import type {
+  ConnectorTools,
+  ToolListState,
+} from "@grasp-os/shared/connector-tools";
 import {
   addBuiltConnectorSchema,
   checkServerSchema,
-  connectErrors,
-  connectionCallbackPath,
-  connectionErrors,
-  connectionOwnersSchema,
-  connectorToolsRequestSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type {
-  ActionShape,
   AddBuiltConnector,
-  ConnectorContract,
-  ConnectorContractAction,
-  ConnectorExists,
-  ConnectorTools,
   ServerCheck,
-  ToolClass,
-  ToolListState,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { waitUntil } from "cloudflare:workers";
 import {
   and,

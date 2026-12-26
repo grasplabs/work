@@ -1,4 +1,4 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { PickSyncPlaces, SyncPlacesRequest } from "@grasp-os/shared/sync";

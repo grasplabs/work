@@ -2,31 +2,39 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   companyToolClassSchema,
   companyToolClasses,
-  connectErrors,
-  connectionErrors,
-  connectionOwnersMax,
-  defaultToolClassAudiences,
-  allowReadToolsSchema,
-  switchedClassOf,
-  setToolChoicesSchema,
-  toolClassAudienceSchema,
-  toolClasses,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/company-tool-classes";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import type {
-  CompanyToolClass,
   Connected,
-  ConnectionPerson,
   ConnectionOwner,
-  ConnectionToolChoice,
   ConsentAsked,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import {
+  allowReadToolsSchema,
+  setToolChoicesSchema,
+} from "@grasp-os/shared/connector-tools";
+import type {
+  ConnectionToolChoice,
   StandingToolChoice,
-  ToolClass,
-  ToolClassAudience,
-  ToolClassSetting,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-tools";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import {
+  defaultToolClassAudiences,
+  switchedClassOf,
+  toolClassAudienceSchema,
+  toolClasses,
+} from "@grasp-os/shared/tool-classes";
+import type {
+  ToolClass,
+  ToolClassAudience,
+  ToolClassSetting,
+} from "@grasp-os/shared/tool-classes";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";

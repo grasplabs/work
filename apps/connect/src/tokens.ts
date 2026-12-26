@@ -1,10 +1,8 @@
 import { maxRetryAfterSeconds } from "@grasp-os/runtime/connector";
-import {
-  clientConnectorIdSchema,
-  connectErrors,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, exists, isNull, like, lte, not, or, sql } from "drizzle-orm";

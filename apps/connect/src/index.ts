@@ -7,45 +7,25 @@ import type {
 import type { WebhookOutcome } from "@grasp-os/shared/app-webhooks";
 import type { OutboxedAuditEvent } from "@grasp-os/shared/audit";
 import type {
+  BrainDeltaResult,
+  BrainSourcesHeld,
+  BrainSyncState,
+} from "@grasp-os/shared/brain-sync";
+import type {
   WebOpenRequest,
   WebSearchRequest,
 } from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
-import {
-  connectErrors,
-  connectionErrors,
-  declineActionSchema,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectApi, ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import type {
-  BrainDeltaResult,
-  BrainSourcesHeld,
-  BrainSyncState,
-  ActionShape,
-  Catalog,
-  CatalogLogo,
-  CatalogTool,
-  ConnectionTool,
-  ConnectorContract,
-  NativeOperation,
-  OfferedAction,
-  ConnectApi,
-  ProposedConnectorVersion,
   ConnectionAccess,
   ConnectionOwner,
-  ConnectorTools,
-  ServerCheck,
-  ServerSearch,
-  SuggestedServer,
-  SuggestionState,
-  ConnectionToolChoices,
-  StandingToolChoice,
   PersonalAccount,
-  ConnectionPerson,
   ConnectionSummary,
   OrganizationConnection,
-  ConnectResult,
   Disconnect,
-  RequireClassRights,
   DisconnectPersonal,
   RevocationByHand,
   RevocationsByHand,
@@ -55,19 +35,39 @@ import type {
   FlowFinished,
   FlowReturn,
   InstallReturn,
-  HeldCall,
-  HeldIn,
-  HeldOutcome,
-  OutboxedConnectorEvent,
-  ConnectionEvent,
-  PendingAction,
   StartConnection,
   Connected,
   ConnectWithKey,
-  ToolClass,
-  UnknownOutcome,
-  UnknownOutcomeListing,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type {
+  Catalog,
+  CatalogLogo,
+  CatalogTool,
+} from "@grasp-os/shared/connector-catalog";
+import type {
+  ActionShape,
+  ConnectionTool,
+  ConnectorContract,
+  NativeOperation,
+  OfferedAction,
+} from "@grasp-os/shared/connector-contracts";
+import type {
+  OutboxedConnectorEvent,
+  ConnectionEvent,
+} from "@grasp-os/shared/connector-events";
+import type {
+  ConnectorTools,
+  ConnectionToolChoices,
+  StandingToolChoice,
+} from "@grasp-os/shared/connector-tools";
+import type {
+  ProposedConnectorVersion,
+  ServerCheck,
+  ServerSearch,
+  SuggestedServer,
+  SuggestionState,
+} from "@grasp-os/shared/connectors";
 import type {
   DirectoryConnection,
   DirectoryDeletedRead,
@@ -82,6 +82,13 @@ import type {
   PlacesConnection,
   PlacesRead,
 } from "@grasp-os/shared/document-places";
+import { declineActionSchema } from "@grasp-os/shared/held-actions";
+import type {
+  HeldCall,
+  HeldIn,
+  HeldOutcome,
+  PendingAction,
+} from "@grasp-os/shared/held-actions";
 import type { HrConnection, HrRead } from "@grasp-os/shared/hr";
 import type {
   NpmAdvisories,
@@ -93,6 +100,14 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
+import type {
+  RequireClassRights,
+  ToolClass,
+} from "@grasp-os/shared/tool-classes";
+import type {
+  UnknownOutcome,
+  UnknownOutcomeListing,
+} from "@grasp-os/shared/unknown-outcomes";
 import type {
   ClockRegistration,
   ClockTaskState,

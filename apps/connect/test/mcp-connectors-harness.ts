@@ -4,12 +4,13 @@ import {
 } from "@grasp-os/compiler/connector-source";
 import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
-import { addConnectorSchema, connectionErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { addConnectorSchema } from "@grasp-os/shared/connectors";
 import type {
   AddBuiltConnector,
   AddConnector,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";

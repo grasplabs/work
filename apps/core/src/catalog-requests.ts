@@ -2,9 +2,9 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   appRequestSchema,
   appRequestsListed,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
-import type { AppRequest } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { AppRequest } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

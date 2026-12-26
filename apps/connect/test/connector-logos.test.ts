@@ -1,6 +1,6 @@
 import type { McpManifest } from "@grasp-os/runtime/connector";
-import { catalogLogoUrl } from "@grasp-os/shared/connect";
-import type { Catalog } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connector-catalog";
+import type { Catalog } from "@grasp-os/shared/connector-catalog";
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

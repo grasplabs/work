@@ -1,5 +1,5 @@
 import { segmentValuePattern } from "@grasp-os/runtime/connector";
-import type { OwnEventType } from "@grasp-os/shared/connect";
+import type { OwnEventType } from "@grasp-os/shared/connector-events";
 import { z } from "zod";
 
 import {

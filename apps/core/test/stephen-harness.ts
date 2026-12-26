@@ -28,8 +28,9 @@
  */
 import { brainOf } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";

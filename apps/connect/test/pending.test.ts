@@ -1,11 +1,8 @@
 import { connectErrors } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectResult,
-  HeldCall,
-  PendingAction,
-} from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { fromBase64Url, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import type { HeldCall, PendingAction } from "@grasp-os/shared/held-actions";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";

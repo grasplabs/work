@@ -1,5 +1,6 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import type { CatalogTool, ConnectorTools } from "@grasp-os/shared/connect";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorSkill } from "@grasp-os/shared/skills";

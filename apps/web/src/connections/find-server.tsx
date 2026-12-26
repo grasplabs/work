@@ -1,5 +1,6 @@
-import { websiteHostOf } from "@grasp-os/shared/connect";
-import type { ConnectorExists, ServerSearch } from "@grasp-os/shared/connect";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
+import { websiteHostOf } from "@grasp-os/shared/connectors";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import {
   Alert,
   AlertDescription,

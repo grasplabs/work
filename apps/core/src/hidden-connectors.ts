@@ -1,8 +1,6 @@
-import {
-  catalogSourceSchema,
-  connectionAccessMax,
-} from "@grasp-os/shared/connect";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import { connectionAccessMax } from "@grasp-os/shared/connections";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import { drizzle } from "drizzle-orm/d1";
 
 import { connectionAccessOf } from "./connection-owners.ts";

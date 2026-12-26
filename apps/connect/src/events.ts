@@ -3,30 +3,34 @@ import {
   brainDeltaRequestSchema,
   brainDroppedMax,
   brainSourcesSchema,
-  connectErrors,
-  connectorEventDayMs,
-  connectorEventsAckSchema,
-  connectorEventsTakeMax,
-  syncEventSourcesSchema,
-  toolClassOf,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
 import type {
   BrainDeltaResult,
   BrainPlace,
   BrainSources,
   BrainSourcesHeld,
   BrainSyncState,
-  CompanyToolClass,
+} from "@grasp-os/shared/brain-sync";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectorEventDayMs,
+  connectorEventsAckSchema,
+  connectorEventsTakeMax,
+  syncEventSourcesSchema,
+} from "@grasp-os/shared/connector-events";
+import type {
   ConnectionEvent,
   EventListener,
   OutboxedConnectorEvent,
   OwnEventType,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import { syncPlaceSchema } from "@grasp-os/shared/sync";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import {
   and,
   eq,

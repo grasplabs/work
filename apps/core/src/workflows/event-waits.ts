@@ -1,8 +1,8 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEvent } from "@grasp-os/shared/audit";
-import type { EventListener } from "@grasp-os/shared/connect";
-import { eventListenerSchema } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
+import { eventListenerSchema } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";

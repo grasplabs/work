@@ -1,5 +1,5 @@
 import { recallBudgetMax } from "@grasp-os/brain/contract";
-import type { ConnectionAudience } from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

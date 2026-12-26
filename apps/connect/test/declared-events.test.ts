@@ -2,7 +2,7 @@ import {
   droppedEventsMetaKey,
   maxEventCursorBytes,
 } from "@grasp-os/runtime/connector";
-import type { EventListener } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";

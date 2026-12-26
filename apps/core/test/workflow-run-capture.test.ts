@@ -1,6 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import {
   triggerIdSchema,
   workflowResourceIdSchema,

@@ -1,10 +1,10 @@
-import { unknownOutcomeKeySchema } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { Authority } from "@grasp-os/shared/permissions";
+import { unknownOutcomeKeySchema } from "@grasp-os/shared/unknown-outcomes";
 import type {
-  ConnectionPerson,
   ResolutionChoice,
   UnknownOutcomeKey,
-} from "@grasp-os/shared/connect";
-import type { Authority } from "@grasp-os/shared/permissions";
+} from "@grasp-os/shared/unknown-outcomes";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

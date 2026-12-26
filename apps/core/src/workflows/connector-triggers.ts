@@ -1,5 +1,5 @@
-import type { EventListener } from "@grasp-os/shared/connect";
-import { eventListenerSchema } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
+import { eventListenerSchema } from "@grasp-os/shared/connector-events";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { triggerIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";

@@ -1,7 +1,7 @@
 import { descriptorFromText } from "@grasp-os/runtime/host";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type { ConnectionEvent } from "@grasp-os/shared/connect";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";

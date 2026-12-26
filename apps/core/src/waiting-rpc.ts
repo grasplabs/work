@@ -1,14 +1,7 @@
-import {
-  canSignInAgain,
-  unknownOutcomeListLimit,
-} from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  PendingAction,
-  UnknownOutcome,
-  UnknownOutcomeCursor,
-} from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   noHomePreferences,
   briefItemIdPattern,
@@ -20,6 +13,11 @@ import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { unknownOutcomeListLimit } from "@grasp-os/shared/unknown-outcomes";
+import type {
+  UnknownOutcome,
+  UnknownOutcomeCursor,
+} from "@grasp-os/shared/unknown-outcomes";
 import {
   dismissItemSchema,
   homeItemIdSchema,

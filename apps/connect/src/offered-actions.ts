@@ -2,7 +2,8 @@ import {
   generatedContracts,
   readContractSchema,
 } from "@grasp-os/runtime/connector";
-import type { ConnectionPerson, OfferedAction } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { OfferedAction } from "@grasp-os/shared/connector-contracts";
 import { catalogOperationPattern } from "@grasp-os/shared/workflow-resources";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

@@ -4,20 +4,19 @@ import {
 } from "@grasp-os/shared/capability";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
-  clientConnectorIdSchema,
-  confirmActionSchema,
   connectCallSchema,
   connectErrors,
-  heldOutcomeRequestSchema,
   markTaken,
 } from "@grasp-os/shared/connect";
-import type {
-  ConnectCall,
-  ConnectResult,
-  HeldOutcome,
-} from "@grasp-os/shared/connect";
+import type { ConnectCall, ConnectResult } from "@grasp-os/shared/connect";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
+import {
+  confirmActionSchema,
+  heldOutcomeRequestSchema,
+} from "@grasp-os/shared/held-actions";
+import type { HeldOutcome } from "@grasp-os/shared/held-actions";
 import { errorFields, log, withoutQueryValues } from "@grasp-os/shared/log";
 
 import { auditCall } from "./audit.ts";

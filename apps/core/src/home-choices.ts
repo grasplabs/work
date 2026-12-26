@@ -1,4 +1,4 @@
-import type { ConnectionSummary } from "@grasp-os/shared/connect";
+import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,

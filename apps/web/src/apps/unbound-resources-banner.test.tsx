@@ -8,7 +8,7 @@ import type {
   DeclaredResource,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import {
   appIdSchema,
   connectionIdSchema,

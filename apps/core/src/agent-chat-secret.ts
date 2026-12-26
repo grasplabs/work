@@ -6,7 +6,8 @@ import {
   chatSecretRequestSchema,
 } from "@grasp-os/shared/chat";
 import type { ChatSecretInput } from "@grasp-os/shared/chat";
-import { canConnect, connectionErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import { z } from "zod";
 
 import type { AgentScope } from "./agent-scope.ts";

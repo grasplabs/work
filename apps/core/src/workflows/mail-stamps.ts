@@ -1,4 +1,4 @@
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";

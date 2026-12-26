@@ -1,5 +1,5 @@
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
-import type { EventListener } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { relistDueAt } from "@grasp-os/shared/source-readers";

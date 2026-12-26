@@ -4,25 +4,10 @@ import {
   capabilityErrors,
   verifyCapability,
 } from "@grasp-os/shared/capability";
-import {
-  connectErrors,
-  connectionPersonSchema,
-  refuseResolutionSchema,
-  resolveOutcomeSchema,
-  teammateMailPrefix,
-  unknownOutcomeCursorSchema,
-  unknownOutcomeKeySchema,
-  unknownOutcomeListLimit,
-  unknownOutcomeRequestSchema,
-} from "@grasp-os/shared/connect";
-import type {
-  ConnectCall,
-  ConnectionPerson,
-  ResolutionChoice,
-  UnknownOutcome,
-  UnknownOutcomeKey,
-  UnknownOutcomeListing,
-} from "@grasp-os/shared/connect";
+import { connectErrors, teammateMailPrefix } from "@grasp-os/shared/connect";
+import type { ConnectCall } from "@grasp-os/shared/connect";
+import { connectionPersonSchema } from "@grasp-os/shared/connection-person";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -31,6 +16,20 @@ import {
   codeSubjectSchema,
 } from "@grasp-os/shared/permissions";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import {
+  refuseResolutionSchema,
+  resolveOutcomeSchema,
+  unknownOutcomeCursorSchema,
+  unknownOutcomeKeySchema,
+  unknownOutcomeListLimit,
+  unknownOutcomeRequestSchema,
+} from "@grasp-os/shared/unknown-outcomes";
+import type {
+  ResolutionChoice,
+  UnknownOutcome,
+  UnknownOutcomeKey,
+  UnknownOutcomeListing,
+} from "@grasp-os/shared/unknown-outcomes";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

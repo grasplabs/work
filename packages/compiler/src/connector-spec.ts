@@ -11,7 +11,7 @@ import type { ConnectorManifest, Route } from "@grasp-os/runtime/connector";
 import { truncate } from "@grasp-os/runtime/connector/names";
 import { readWhole } from "@grasp-os/shared/chunks";
 import type { ChunkRead } from "@grasp-os/shared/chunks";
-import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 
 import {
   answerListMax,

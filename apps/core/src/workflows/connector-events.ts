@@ -1,11 +1,11 @@
 import {
   connectorEventDayMs,
   eventListenersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import type {
   EventListener,
   OutboxedConnectorEvent,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {

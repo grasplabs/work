@@ -9,15 +9,15 @@ import {
   brainDroppedMax,
   brainPagePartSchema,
   compareBrainConnections,
-  connectorEventsTakeMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
 import type {
   BrainPagePart,
   BrainSourcesHeld,
   BrainSyncPlaces,
   BrainSyncState,
-  OutboxedConnectorEvent,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
+import { connectorEventsTakeMax } from "@grasp-os/shared/connector-events";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";

@@ -15,7 +15,6 @@ import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
   connectErrors,
-  toolClassOf,
   homeSignatureRead,
   teammateMailPrefix,
   homeReadPermission,
@@ -23,7 +22,6 @@ import {
 import type {
   ConnectCall,
   ConnectResult,
-  HeldOutcome,
   PendingReference,
 } from "@grasp-os/shared/connect";
 import {
@@ -34,9 +32,11 @@ import {
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import type { HeldOutcome } from "@grasp-os/shared/held-actions";
 import { maxCallInputBytes } from "@grasp-os/shared/held-edits";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 

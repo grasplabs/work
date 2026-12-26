@@ -1,5 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {

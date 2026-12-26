@@ -1,4 +1,4 @@
-import type { PersonalAccount } from "@grasp-os/shared/connect";
+import type { PersonalAccount } from "@grasp-os/shared/connections";
 import { toHex } from "@grasp-os/shared/encoding";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";

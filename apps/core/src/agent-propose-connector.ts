@@ -3,16 +3,16 @@ import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { urlConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
-import {
-  addConnectorSchema,
-  canConnect,
-  connectorClientIdSchema,
-  connectorUrlMaxLength,
-} from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type {
   CatalogEntry,
   ChatConnectionProposal,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
+import {
+  addConnectorSchema,
+  connectorClientIdSchema,
+  connectorUrlMaxLength,
+} from "@grasp-os/shared/connectors";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { z } from "zod";

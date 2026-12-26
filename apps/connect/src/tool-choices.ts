@@ -6,37 +6,41 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import {
-  connectErrors,
-  connectionErrors,
   connectionOwnersSchema,
+  withdrawStartedReadsSchema,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import {
   allowReadToolsSchema,
   blockConnectorToolsSchema,
   blockSuiteToolsSchema,
-  clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
-  mailboxOf,
   setToolChoicesSchema,
   suiteToolsRequestSchema,
-  switchedClassOf,
   toolChoiceSchema,
-  toolClassOf,
-  withdrawStartedReadsSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-tools";
 import type {
-  CompanyToolClass,
-  ConnectionPerson,
   ConnectionToolChoice,
   ConnectionToolChoices,
   ConnectorTools,
   ConnectorToolView,
   StandingToolChoice,
   ToolChoice,
-  ToolClass,
   ToolListState,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-tools";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import {
+  mailboxOf,
+  switchedClassOf,
+  toolClassOf,
+} from "@grasp-os/shared/tool-classes";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";

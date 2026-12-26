@@ -1,11 +1,9 @@
-import { toolClassOf } from "@grasp-os/shared/connect";
-import type {
-  ConnectionScope,
-  ToolClass,
-  ToolReach,
-} from "@grasp-os/shared/connect";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 
 import { isVersion, withoutFormat } from "./names.ts";
 import { parameterSegment } from "./protocol.ts";

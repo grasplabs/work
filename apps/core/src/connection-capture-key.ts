@@ -1,4 +1,4 @@
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { captureGroupOf } from "./brain/origins.ts";

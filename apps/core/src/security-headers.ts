@@ -4,7 +4,7 @@ import {
   brainOwnExportPath,
 } from "@grasp-os/shared/brain-exports";
 import { chatFilesPrefix, webIconPath } from "@grasp-os/shared/chat";
-import { catalogLogoPath } from "@grasp-os/shared/connect";
+import { catalogLogoPath } from "@grasp-os/shared/connector-catalog";
 import {
   frontendDirectives,
   interviewDirectives,

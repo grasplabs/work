@@ -1,4 +1,4 @@
-import { toolClassOf } from "@grasp-os/shared/connect";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";

@@ -4,10 +4,8 @@ import {
   createAuditEvent,
 } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import {
-  brainConnectionIdSchema,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
+import { brainConnectionIdSchema } from "@grasp-os/shared/brain-sync";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";

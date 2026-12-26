@@ -1,17 +1,17 @@
-import {
-  catalogSourceSchema,
-  urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
 import type {
-  CatalogAuth,
   CatalogGroup,
   CatalogRegion,
+} from "@grasp-os/shared/connect-names";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
+import type {
+  CatalogAuth,
   CatalogHost,
   CatalogLogin,
   CatalogSource,
-  ListedConnection,
   OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import type {
   ConnectionWorkflow,
   ConnectionWorkflows,

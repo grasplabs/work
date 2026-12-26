@@ -46,8 +46,9 @@ import { parseArgs } from "node:util";
 
 import { connectorNameSchema, mcpServerKey } from "@grasp-os/runtime/connector";
 import type { McpManifest } from "@grasp-os/runtime/connector";
-import { catalogGroups, connectorTitleSchema } from "@grasp-os/shared/connect";
-import type { CatalogGroup } from "@grasp-os/shared/connect";
+import { catalogGroups } from "@grasp-os/shared/connect-names";
+import type { CatalogGroup } from "@grasp-os/shared/connect-names";
+import { connectorTitleSchema } from "@grasp-os/shared/connectors";
 
 import {
   connectorEntries,

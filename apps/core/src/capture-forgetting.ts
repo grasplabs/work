@@ -1,6 +1,6 @@
 import { brainErrors } from "@grasp-os/shared/brain";
-import { connectionOwnersSchema } from "@grasp-os/shared/connect";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import { connectionOwnersSchema } from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { errorName, log } from "@grasp-os/shared/log";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";

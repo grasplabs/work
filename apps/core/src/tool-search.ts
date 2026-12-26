@@ -1,5 +1,6 @@
-import type { ConnectionScope, ToolClass } from "@grasp-os/shared/connect";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
 import { isRecord } from "@grasp-os/shared/json";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { create, insertMultiple, search } from "@orama/orama";
 
 // Tool search for the chat's agent (`tools.connectionsSearch` and

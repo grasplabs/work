@@ -34,7 +34,7 @@ import {
   specListSchema,
   specUrlSchema,
   toolReachSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
 
 import { generateConnector } from "../packages/compiler/src/openapi-source.ts";
 import { isRouteMethod } from "../packages/runtime/src/connector/names.ts";

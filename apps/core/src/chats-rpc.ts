@@ -37,7 +37,8 @@ import type {
   MentionableConnector,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
-import { sealChatSecretSchema, wasTaken } from "@grasp-os/shared/connect";
+import { wasTaken } from "@grasp-os/shared/connect";
+import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";

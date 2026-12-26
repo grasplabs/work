@@ -212,7 +212,7 @@ const setupReadSchema = z.object({
 
 /**
  * Who carries out a connection's actions: a native connector, or a
- * connector made from a URL or built in (connect.ts `catalogSourceSchema`).
+ * connector made from a URL or built in (`catalogSourceSchema`).
  */
 const sourceSchema = z.enum(["native", "connector"]);
 

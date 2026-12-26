@@ -17,7 +17,7 @@ import type {
   ChatWaitingKind,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { SealedChatSecret } from "@grasp-os/shared/connect";
+import type { SealedChatSecret } from "@grasp-os/shared/connections";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";

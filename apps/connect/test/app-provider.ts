@@ -13,10 +13,8 @@
  * these hosts' requests on here (`appProviderUrls`): requests to the apps'
  * other routes (their connectors' calls) go on to the internet.
  */
-import type {
-  ConnectionPerson,
-  ConnectionScope,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";

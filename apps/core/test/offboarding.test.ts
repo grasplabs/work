@@ -1,13 +1,13 @@
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
 import {
-  companyToolClasses,
-  defaultToolClassAudiences,
   disconnectPersonalMaxOwners,
   oauthFlowLifetimeMs,
-} from "@grasp-os/shared/connect";
-import type { DisconnectPersonal } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { DisconnectPersonal } from "@grasp-os/shared/connections";
 import { authErrors } from "@grasp-os/shared/errors";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
+import { defaultToolClassAudiences } from "@grasp-os/shared/tool-classes";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,4 +1,4 @@
-import type { HeldIn, PendingAction } from "@grasp-os/shared/connect";
+import type { HeldIn, PendingAction } from "@grasp-os/shared/held-actions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";

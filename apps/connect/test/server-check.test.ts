@@ -1,5 +1,5 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ServerCheck } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ServerCheck } from "@grasp-os/shared/connectors";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

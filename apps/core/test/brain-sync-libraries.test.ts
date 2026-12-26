@@ -1,4 +1,4 @@
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { env } from "cloudflare:workers";
 import {
   afterEach,

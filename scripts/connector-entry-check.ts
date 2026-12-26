@@ -21,10 +21,10 @@ import {
   mcpManifestSchema,
   mcpServerAddress,
 } from "@grasp-os/runtime/connector";
-import { connectorKeyHeaderSchema } from "@grasp-os/shared/connect";
-import type { ToolClass } from "@grasp-os/shared/connect";
+import { connectorKeyHeaderSchema } from "@grasp-os/shared/connectors";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 
 import {
   maxListedTools,

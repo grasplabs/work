@@ -4,8 +4,8 @@ import {
   toolContractOf,
   v,
 } from "@grasp-os/runtime/connector";
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";

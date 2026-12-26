@@ -1,5 +1,5 @@
 import { auditRejectReasons } from "@grasp-os/shared/audit";
-import { connectorVersionStatuses } from "@grasp-os/shared/connect";
+import { connectorVersionStatuses } from "@grasp-os/shared/connectors";
 /**
  * Connect D1 schema: the connection registry, OAuth flows under way, the
  * connections' sealed tokens, the stored answers of side effects, the side

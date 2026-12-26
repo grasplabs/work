@@ -3,8 +3,12 @@ import { z } from "zod";
 import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
 import { askLine } from "./chat.ts";
-import type { clientConnectorIdSchema } from "./connect.ts";
-import { specSchemeSchema, specUrlSchema, toolReachSchema } from "./connect.ts";
+import {
+  specSchemeSchema,
+  specUrlSchema,
+  toolReachSchema,
+} from "./connector-specs.ts";
+import type { clientConnectorIdSchema } from "./connectors.ts";
 import type { DraftProblem } from "./drafts.ts";
 import { defineErrorFamily } from "./errors.ts";
 

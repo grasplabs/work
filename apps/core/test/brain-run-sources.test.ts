@@ -1,14 +1,12 @@
 import { personalBrainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
 import {
   connectionAccessMax,
   connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type {
-  ConnectionAudience,
-  ConnectionOwner,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";

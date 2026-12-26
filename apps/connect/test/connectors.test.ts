@@ -1,5 +1,6 @@
 import { isSuite } from "@grasp-os/runtime/connector";
-import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

@@ -1,4 +1,4 @@
-import { installStatePrefix } from "@grasp-os/shared/connect";
+import { installStatePrefix } from "@grasp-os/shared/connections";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 

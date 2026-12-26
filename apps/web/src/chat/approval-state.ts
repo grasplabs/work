@@ -6,8 +6,8 @@ import type {
   ChatWaitsPart,
   HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { editedInput } from "@grasp-os/shared/held-edits";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
 import { isRecord } from "@grasp-os/shared/json";

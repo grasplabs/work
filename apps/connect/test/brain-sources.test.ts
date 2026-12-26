@@ -1,8 +1,9 @@
-import { brainPagePartSchema, connectErrors } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   ConnectorEventsAck,
   EventListener,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import {
   relistDueAt,

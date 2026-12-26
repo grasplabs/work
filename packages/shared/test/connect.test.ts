@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { canConnect } from "../src/connect.ts";
+import { canConnect } from "../src/connector-catalog.ts";
 
 // Who may start connecting an app, which the pages offer and core and
 // connect hold to: nobody is sent to sign in only to be refused.

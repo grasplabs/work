@@ -1,7 +1,8 @@
 import { classByRules } from "@grasp-os/runtime/connector";
 import type { RuledTool } from "@grasp-os/runtime/connector";
-import type { ConnectionScope, ToolClass } from "@grasp-os/shared/connect";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
 import type { Json } from "@grasp-os/shared/json";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { and, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 

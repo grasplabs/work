@@ -1,6 +1,9 @@
 import type { AppIntegration } from "@grasp-os/shared/apps";
-import { catalogEntryRefSchema } from "@grasp-os/shared/connect";
-import type { CatalogEntryRef, OfferedCatalog } from "@grasp-os/shared/connect";
+import { catalogEntryRefSchema } from "@grasp-os/shared/connector-catalog";
+import type {
+  CatalogEntryRef,
+  OfferedCatalog,
+} from "@grasp-os/shared/connector-catalog";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";

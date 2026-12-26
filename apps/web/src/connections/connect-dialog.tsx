@@ -1,15 +1,15 @@
-import {
-  canConnect,
-  canSignInAgain,
-  connectionErrors,
-  urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type {
+  ConnectionScope,
+  ListedConnection,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type {
   CatalogHost,
   CatalogLogin,
-  ConnectionScope,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";

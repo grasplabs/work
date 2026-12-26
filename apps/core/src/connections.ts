@@ -11,60 +11,73 @@ import type {
   AgentDocument,
 } from "@grasp-os/shared/agents";
 import { isUnderAppsDomain } from "@grasp-os/shared/app-addresses";
+import { appProviderSchema } from "@grasp-os/shared/app-provider";
 import { actorOf } from "@grasp-os/shared/audit";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
 import { deploymentConfig } from "@grasp-os/shared/config";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type {
+  SharedMailboxSetting,
+  ConnectionAudienceSetting,
+} from "@grasp-os/shared/connection-audience";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import {
-  addConnectorSchema,
-  builtInClientSchema,
-  blockConnectorToolsSchema,
-  catalogLogoPath,
-  catalogLogoRequestSchema,
-  catalogSourceSchema,
-  appProviderSchema,
-  connectErrors,
-  connectionErrors,
   connectionCallbackPath,
   connectionScopeSchema,
-  connectorClientMetadataPath,
-  connectorIdSchema,
-  blockSuiteToolsSchema,
-  connectionToolChoicesRequestSchema,
-  connectorRequestSchema,
-  connectorSuggestionSchema,
-  connectorToolsRequestSchema,
   isInstallState,
-  publicServerUrlSchema,
-  suiteToolsRequestSchema,
   releaseNameSchema,
   returnPathMaxLength,
-  websiteSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type {
   AppRequest,
   AppRequestInput,
-  CatalogEntry,
-  CatalogSource,
   ConnectionScope,
-  CatalogTool,
   ConsentAsked,
-  ConnectionPerson,
   ConnectionSummary,
-  ConnectionsApi,
-  ConnectionToolChoices,
-  ConnectorTools,
   FlowFinished,
   InstallReturn,
+  ListedConnection,
+  RevocationToDo,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ConnectionsApi } from "@grasp-os/shared/connections-api";
+import {
+  catalogLogoPath,
+  catalogLogoRequestSchema,
+  catalogSourceSchema,
+} from "@grasp-os/shared/connector-catalog";
+import type {
+  CatalogEntry,
+  CatalogSource,
+  CatalogTool,
+  OfferedCatalog,
+} from "@grasp-os/shared/connector-catalog";
+import {
+  blockConnectorToolsSchema,
+  blockSuiteToolsSchema,
+  connectionToolChoicesRequestSchema,
+  connectorToolsRequestSchema,
+  suiteToolsRequestSchema,
+} from "@grasp-os/shared/connector-tools";
+import type {
+  ConnectionToolChoices,
+  ConnectorTools,
+} from "@grasp-os/shared/connector-tools";
+import {
+  addConnectorSchema,
+  builtInClientSchema,
+  connectorClientMetadataPath,
+  connectorIdSchema,
+  connectorRequestSchema,
+  connectorSuggestionSchema,
+  publicServerUrlSchema,
+  websiteSchema,
+} from "@grasp-os/shared/connectors";
+import type {
   ServerCheck,
   SuggestionState,
   ServerSearch,
-  ListedConnection,
-  RevocationToDo,
-  OfferedCatalog,
-  SharedMailboxSetting,
-  SharedSyncPlaces,
-  ConnectionAudienceSetting,
-  ToolClassSetting,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
@@ -74,6 +87,7 @@ import { platformChangeSchema } from "@grasp-os/shared/platform-change";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
+import type { ToolClassSetting } from "@grasp-os/shared/tool-classes";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
