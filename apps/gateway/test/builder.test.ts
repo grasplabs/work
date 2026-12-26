@@ -989,6 +989,24 @@ describe("the gateway's package builder", () => {
       await expect(served.text()).resolves.toBe("left-pad 1.3.0");
     });
 
+    it("fetches one from the npm registry when the bucket fails to give it: the bucket is only a cache", async () => {
+      const { integrity } = await tarball("bucket down");
+      vi.spyOn(env.PACKAGES, "get").mockRejectedValue(
+        new Error("R2 is unavailable.")
+      );
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          await Promise.resolve(
+            new Response("bucket down", { headers: { "content-length": "11" } })
+          )
+      );
+      const served = await store("/down/-/down-1.0.0.tgz", {
+        headers: { "x-integrity": integrity },
+      });
+
+      await expect(served.text()).resolves.toBe("bucket down");
+    });
+
     it("fetches a missing one from the npm registry, passing on what it sends, and keeps it only if it matches", async () => {
       const { integrity } = await tarball("@scope/name 2.0.0");
       // Each answer made as the store asks, in its own request's context,

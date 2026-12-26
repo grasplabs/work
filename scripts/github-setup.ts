@@ -15,10 +15,12 @@
  * 5 December 2026. Applying ends by comparing again, and fails naming
  * anything GitHub didn't take.
  *
- * `--check` changes nothing: it reads the environments GitHub has and fails
- * naming each difference from the folder's (CI's nightly `environments`
- * job, with its own token: this public repository's environments are
- * readable by anyone).
+ * `--check` changes nothing: it reads the environments and rulesets GitHub
+ * has and fails naming each difference from the folders' (CI's nightly
+ * `environments` job, with its own token: this public repository's
+ * environments and rulesets are readable by anyone, except who may bypass a
+ * ruleset, which GitHub shows its admins alone, and which is compared only
+ * when shown).
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -171,7 +173,7 @@ const live = (repo: string): Map<string, Environment> =>
   );
 
 /** How GitHub's environments differ from the folder's, one line each. */
-const differences = (repo: string): string[] => {
+const environmentDifferences = (repo: string): string[] => {
   const wanted = described();
   const found = live(repo);
   const lines: string[] = [];
@@ -199,6 +201,86 @@ const differences = (repo: string): string[] => {
   return lines;
 };
 
+/** The rulesets the folder describes, by name (each file named after its ruleset). */
+const describedRulesets = (): Map<string, unknown> =>
+  new Map(
+    readdirSync(RULESETS_DIR).map((file) => [
+      path.basename(file, ".json"),
+      JSON.parse(readFileSync(path.join(RULESETS_DIR, file), "utf-8")),
+    ])
+  );
+
+/** The ids of the repository's own rulesets on GitHub, by name. */
+const rulesetIds = (repo: string): Map<string, number> =>
+  new Map(
+    listOf(
+      api([`repos/${repo}/rulesets?includes_parents=false&per_page=100`])
+    ).map((ruleset) => [
+      String(field(ruleset, "name")),
+      Number(field(ruleset, "id")),
+    ])
+  );
+
+/**
+ * Where `is` differs from what `should` says, one line each. What `is` says
+ * beyond an object of `should` is a field GitHub added, not a difference; a
+ * list must be the same length.
+ */
+const unlike = (should: unknown, is: unknown, at: string): string[] => {
+  const same = `${at} is ${JSON.stringify(is)}, should be ${JSON.stringify(should)}`;
+  if (Array.isArray(should)) {
+    return Array.isArray(is) && is.length === should.length
+      ? should.flatMap((each, index) =>
+          unlike(each, is[index], `${at}[${index}]`)
+        )
+      : [same];
+  }
+  if (typeof should === "object" && should !== null) {
+    return Object.entries(should).flatMap(([key, value]) =>
+      unlike(value, field(is, key), `${at}.${key}`)
+    );
+  }
+  return is === should ? [] : [same];
+};
+
+/** How GitHub's rulesets differ from the folder's, one line each. */
+const rulesetDifferences = (repo: string): string[] => {
+  const wanted = describedRulesets();
+  const ids = rulesetIds(repo);
+  const lines = [...ids.keys()]
+    .filter((name) => !wanted.has(name))
+    .map(
+      (name) =>
+        `ruleset ${name} is on GitHub, not in .github/rulesets: delete it by hand, or describe it there`
+    );
+  for (const [name, want] of wanted) {
+    const id = ids.get(name);
+    if (id === undefined) {
+      lines.push(`ruleset ${name} is in .github/rulesets, not on GitHub`);
+      continue;
+    }
+    const shown = api([`repos/${repo}/rulesets/${id}`]);
+    const bypass = field(shown, "bypass_actors");
+    if (bypass === undefined || bypass === null) {
+      console.info(
+        `::notice title=GitHub settings::Who may bypass ruleset ${name} wasn't compared: GitHub shows it to an admin alone`
+      );
+    }
+    const is = {
+      ...(typeof shown === "object" ? shown : {}),
+      bypass_actors: bypass ?? field(want, "bypass_actors"),
+    };
+    lines.push(...unlike(want, is, `ruleset ${name}`));
+  }
+  return lines;
+};
+
+/** How GitHub differs from the folders, one line each. */
+const differences = (repo: string): string[] => [
+  ...environmentDifferences(repo),
+  ...rulesetDifferences(repo),
+];
+
 const repo = gh([
   "repo",
   "view",
@@ -212,13 +294,15 @@ if (process.argv.includes("--check")) {
   const lines = differences(repo);
   for (const line of lines) {
     console.error(
-      `::error title=GitHub environments::${line} (vp run github:setup applies it, or says to set it by hand)`
+      `::error title=GitHub settings::${line} (vp run github:setup applies it, or says to set it by hand)`
     );
   }
   if (lines.length > 0) {
     process.exit(1);
   }
-  console.info("The GitHub environments are as .github/environments says");
+  console.info(
+    "GitHub's environments and rulesets are as .github/environments and .github/rulesets say"
+  );
   process.exit(0);
 }
 
@@ -228,32 +312,17 @@ gh(
 );
 console.info(`Updated settings for ${repo}`);
 
-// Ruleset ids by name, one "<id> <name>" per line.
-const existing = new Map(
-  gh([
-    "api",
-    `repos/${repo}/rulesets`,
-    "--jq",
-    String.raw`.[] | "\(.id) \(.name)"`,
-  ])
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [id = "", name = ""] = line.split(" ");
-      return [name, id] as const;
-    })
-);
-
-// Each file is named after its ruleset: main.json holds "main".
-for (const file of readdirSync(RULESETS_DIR)) {
-  const name = path.basename(file, ".json");
-  const body = readFileSync(path.join(RULESETS_DIR, file), "utf-8");
+const existing = rulesetIds(repo);
+for (const [name, ruleset] of describedRulesets()) {
   const id = existing.get(name);
   const [method, endpoint] =
     id === undefined
       ? ["POST", `repos/${repo}/rulesets`]
       : ["PUT", `repos/${repo}/rulesets/${id}`];
-  gh(["api", "--method", method, endpoint, "--input", "-"], body);
+  gh(
+    ["api", "--method", method, endpoint, "--input", "-"],
+    JSON.stringify(ruleset)
+  );
   console.info(`${id === undefined ? "Created" : "Updated"} ruleset ${name}`);
 }
 

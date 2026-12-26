@@ -37,6 +37,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useHoldHeartbeat, useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { prepare, say } from "../voice/voice.ts";
 import { CalmStep } from "./calm-frame.tsx";
@@ -44,12 +45,11 @@ import {
   connectionReturnOf,
   useConnectionReturn,
 } from "./connection-return.ts";
+import { readStaffList } from "./read-staff-list.ts";
 import {
-  csvRows,
   directoryListOf,
   exampleList,
   StaffListError,
-  staffListOf,
   addedTo,
 } from "./staff-list.ts";
 import {
@@ -60,7 +60,6 @@ import {
 } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useLeaving } from "./step-voice.tsx";
-import { XlsxError, xlsxMost, xlsxRows } from "./xlsx.ts";
 
 // Who works there: from the organization's Microsoft or Google sign-in,
 // connected here and read through Grasp's own read-only connection
@@ -103,35 +102,6 @@ const styles = stylex.create({
   or: { display: "flex", alignItems: "center", gap: space[3] },
   orLine: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
 });
-
-/** The first few people on the list, by name; someone core erased has none. */
-const xlsxName = /\.xlsx$/iu;
-
-/**
- * Who works where, from a staff list file, with what the admin set on the
- * one saved before kept; or why it could not be read. A file larger than
- * a workbook may be is refused before it is read, a CSV file too.
- */
-const readStaffList = async (
-  file: File,
-  noTeam: string,
-  saved: Roster | null
-): Promise<RosterInput | "headings" | "empty" | "large" | "unreadable"> => {
-  if (file.size > xlsxMost.bytes) {
-    return "large";
-  }
-  try {
-    const rows = xlsxName.test(file.name)
-      ? await xlsxRows(await file.arrayBuffer())
-      : csvRows(await file.text());
-    return addedTo(staffListOf(rows, noTeam).roster, saved);
-  } catch (error) {
-    if (error instanceof StaffListError || error instanceof XlsxError) {
-      return error.reason;
-    }
-    return "unreadable";
-  }
-};
 
 /** Where connecting a directory comes back to: this step. */
 const companyStep = "/setup?step=company";
@@ -190,12 +160,6 @@ const readDirectoryRoster = async (
 };
 
 /**
- * Starts connecting the directory of `suite`, the company's own or, named
- * by its `domain`, another of its accounts: the browser goes to its
- * sign-in and comes back here. Why it could not start, if it couldn't:
- * a domain no account answers for, or a failure of the moment.
- */
-/**
  * Where this tab keeps which suite's directory sign-in it went away to:
  * one that comes back refused names that suite, and Try again starts that
  * one, not the company's first (a Google sign-in from a Microsoft company
@@ -234,11 +198,16 @@ const forgetTried = (): void => {
   }
 };
 
+/**
+ * Starts connecting the directory of `suite`, the company's own or another
+ * of its accounts: the address of its sign-in, which comes back here. Null
+ * when it could not start.
+ */
 const startDirectory = async (
   core: ReturnType<typeof useCore>,
   suite: DirectorySuite,
   way: SignInWay
-): Promise<boolean> => {
+): Promise<string | null> => {
   keepTried(suite);
   try {
     const { url } = await core.withSession(async (session) =>
@@ -250,11 +219,10 @@ const startDirectory = async (
             companyStep
           )
     );
-    window.location.assign(url);
-    return true;
+    return url;
   } catch {
     forgetTried();
-    return false;
+    return null;
   }
 };
 
@@ -748,10 +716,21 @@ export const CompanyStep = (props: StepProps) => {
   const [problem, setProblem] = useState<string | null>(null);
   // Kept on this visit, from where and how many: shown as read while Stephen says so, then the step moves on.
   const [kept, setKept] = useState<Kept | null>(null);
-  // A list being kept, or kept: from the moment it is read; over only if core refused it.
-  const [keeping, setKeeping] = useState(false);
+  // A list on its way in, or in: from the moment it is read; over only if it can't be read or kept.
+  const [comingIn, setComingIn] = useState(false);
   // Kept, and the step didn't move on: going on from the last screen didn't go through.
   const [stayed, setStayed] = useState(false);
+  // A connection that dies while the list comes in is noticed, so the way on comes back.
+  useKeepAlive(comingIn);
+  const holdHeartbeat = useHoldHeartbeat();
+  // Whether the step still shows: a list or a sign-in ready after the admin left it moves them nowhere.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const { roster } = props.data.view;
   const { directory, suites } = props.data;
   const accounts = devAccounts() ?? props.data.directoryAccounts ?? [];
@@ -775,20 +754,28 @@ export const CompanyStep = (props: StepProps) => {
     found: RosterInput,
     from: DirectorySuite | "list"
   ): Promise<boolean> => {
-    setKeeping(true);
+    // A ping waits behind a long list going out: that is no dead connection.
+    const letGo = holdHeartbeat();
     const saved = await run(
       async (session) => await session.onboarding.saveRoster(found),
       () => {
         setProblem(t`I could not keep it. Try again in a moment.`);
       }
     );
+    letGo();
     if (saved === undefined) {
-      setKeeping(false);
+      setComingIn(false);
       return false;
     }
     setKept({ from, people: found.people.length, teams: found.teams.length });
     await refresh();
+    if (!here.current) {
+      return true;
+    }
     await say(gotIt);
+    if (!here.current) {
+      return true;
+    }
     await props.onward();
     // Still here: the last screen, whose finish didn't go through. The way
     // on comes back, to try again; the list stays kept, and he silent.
@@ -798,8 +785,11 @@ export const CompanyStep = (props: StepProps) => {
   // A staff list, read here and kept in core; a refusal says why across the top.
   const upload = async (file: File): Promise<void> => {
     setReading("list");
+    setComingIn(true);
     setProblem(null);
-    const found = await readStaffList(file, noTeam, roster);
+    const found = await readStaffList(file, noTeam, (read) =>
+      addedTo(read, roster)
+    );
     setReading(null);
     if (typeof found !== "string") {
       if (await keep(found, "list")) {
@@ -807,6 +797,7 @@ export const CompanyStep = (props: StepProps) => {
       }
       throw new Error(t`I could not keep it. Try again in a moment.`);
     }
+    setComingIn(false);
     const why = {
       headings: t`I could not find the columns. The first row should name them: name, email, team and job.`,
       empty: t`There is nobody in this list.`,
@@ -820,18 +811,26 @@ export const CompanyStep = (props: StepProps) => {
     setReading(suite);
     setProblem(null);
     const signIn = suiteNames[suite];
-    if (!(await startDirectory(core, suite, way))) {
+    const address = await startDirectory(core, suite, way);
+    // Gone on meanwhile: no sign-in takes them away.
+    if (!here.current) {
+      return;
+    }
+    if (address === null) {
       setNotConnected({
         suite,
         why: t`I could not reach ${signIn} just now. Try again in a moment, or use a staff list.`,
       });
       setReading(null);
+      return;
     }
+    window.location.assign(address);
   };
   // Back from the sign-in: the directory is read once, made a roster and kept, and the step moves on;
   // when it can't be, the step stays, says why, and the address forgets the connection.
   const readOnReturn = async () => {
     setCameBack(true);
+    setComingIn(true);
     forgetTried();
     // The account whose sign-in came back: the connection in the address, one of several.
     const connectionId =
@@ -866,6 +865,10 @@ export const CompanyStep = (props: StepProps) => {
       );
     }
     setReading(null);
+    setComingIn(false);
+    if (!here.current) {
+      return;
+    }
     void navigate({ to: "/setup", search: { step: "company" }, replace: true });
   };
   const readOnce = useRef(false);
@@ -881,7 +884,7 @@ export const CompanyStep = (props: StepProps) => {
       body={body}
       end={
         // While the list comes in, nothing to press: the step moves on as Stephen finishes.
-        kept === null || stayed ? (
+        !comingIn || stayed ? (
           <CompanyWay
             known={roster !== null || kept !== null}
             onward={props.onward}
@@ -890,7 +893,7 @@ export const CompanyStep = (props: StepProps) => {
       }
       // Back from a sign-in, or a list on its way in: he says he has it or what went wrong, not what
       // the step asks.
-      silent={returned || cameBack || reading !== null || keeping}
+      silent={returned || cameBack || reading !== null || comingIn}
       spoken={spoken}
       title={title}
     >

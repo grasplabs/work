@@ -9,12 +9,11 @@ import {
   fileErrors,
   fileIdSchema,
   fileResourceSchema,
-  sha256HexSchema,
 } from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
 import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import { storeIdSchema } from "@grasp-os/shared/ids";
+import { storeIdSchema, sha256Schema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { StoreFields, WriterRoles } from "@grasp-os/shared/stores";
@@ -722,7 +721,7 @@ export class FileHost {
     sha256: string,
     key: string
   ): ChunkRecord {
-    sha256HexSchema.parse(sha256);
+    sha256Schema.parse(sha256);
     try {
       return this.#storage.transactionSync(() => {
         this.#store.bind(storeIdSchema.parse(storeId));

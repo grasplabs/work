@@ -80,7 +80,7 @@ const unchecked: DecisionView = {
 };
 
 /** The note the card shows for a withheld decision. */
-const note = "What this decision asks is withheld, so you can only reject it.";
+const note = "What this decision asks is withheld, so you can only decline it.";
 
 /** The note it shows while what it asks can't be checked. */
 const uncheckedNote =
@@ -389,7 +389,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
     await press("Approve");
     const refused = seen();
     // Why it was refused, until trying again says why that failed.
-    const why = document.body.textContent.includes("you can only reject it");
+    const why = document.body.textContent.includes("you can only decline it");
     await press("Try again");
 
     const unreadable = {

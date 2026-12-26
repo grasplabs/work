@@ -1695,9 +1695,7 @@ const searchMatches = (
   const match = searchMatch(search, terms, scope.principal, table.ownerScoped);
   // Counted among the rows the caller may read, when rules or the owner
   // choose them: a count of every match would tell how often a word
-  // stands in rows they can't see. The owner too, as the index may not
-  // narrow to them: a version pinned to a search index installed before
-  // its table became the owner's (store-host.ts, `underContractRules`).
+  // stands in rows they can't see.
   const scoped = scopeTerms(table, scope);
   requireSearchable(
     sql.on(table.name),
