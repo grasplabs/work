@@ -162,6 +162,14 @@ export const countOpenHomeItems = (feed: WaitingFeed): number =>
     (item) => item.kind !== "teammateDraft" || item.draft.state === "review"
   ).length;
 
+/** The Soul whose work it is; none where no Soul is behind it. */
+export const soulBehind = ({ subject }: HomeItem): string | undefined => {
+  if (subject.kind === "teammateDraft") {
+    return subject.draft.teammateId;
+  }
+  return "teammate" in subject ? subject.teammate?.teammateId : undefined;
+};
+
 /** One item on Home, from what it was made of. */
 const homeItemOf = (
   subject: WaitingItem,

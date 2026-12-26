@@ -90,11 +90,10 @@ import { McpError } from "./mcp.ts";
 //   nothing, or someone outside who makes their own record unfit, is not
 //   left out unseen.
 // - A poll that never ends, or a connector that takes the sync: a poll has
-//   `pollTimeoutMs`, its isolate's egress closing with it; a connector's
-//   polls together take at most about that much of a sync before its
-//   other sources wait for the next (events.ts `connectorShareMs`); and a
-//   sync starts no poll once its own time is spent (events.ts
-//   `syncTimeMs`).
+//   `pollTimeoutMs`, its isolate's egress closing with it; a sync polls
+//   only so many of a connector's sources at once (events.ts
+//   `connectorPollsAtOnce`), so others are polled beside it; and a sync
+//   starts no poll once its own time is spent (events.ts `syncTimeMs`).
 // - Its refusals: the vendor's rate limit waits as asked, from a minute
 //   to an hour, and counts as a failure, as connect's own types' 429s do;
 //   its refusal of the connection's access is a failure, read daily only

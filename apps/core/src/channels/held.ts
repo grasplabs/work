@@ -18,7 +18,7 @@ import type { ChannelLocale } from "./words.ts";
 // `heldWritesCard`): the writes the chat's agent had held in this chat
 // during the turn, in the order it asked for them, each with its exact
 // values. Connect keeps a connection's (its src/pending.ts), with their
-// input hashes; the chat's Workspace keeps a write to an App its chat held
+// input hashes; the chat's own object keeps a write to an App it held
 // once it used something only its person can read (held-app-calls.ts,
 // GRA-1929), with its exact request's hash. The card carries the hashes,
 // so a press confirms exactly these.
@@ -150,7 +150,7 @@ export const heldAppCallsIn = async (
  * since `since` (milliseconds since the epoch), and every write to an App
  * still waiting in the chat, whenever it was held. A call the agent makes
  * again while the same request waits is that same hold, held before this
- * turn (`Workspace.holdAppCall`), so it is on this card too, never left
+ * turn (`ConversationObject.holdAppCall`), so it is on this card too, never left
  * without one; a hold on two cards is decided once, by its id and hash,
  * and the card pressed after says it changed. None for someone no longer a
  * member, whose writes connect drops, and whose App writes could no longer
@@ -221,7 +221,7 @@ export const turnHeldWrites = async (
     calls = await heldAppCallsIn(env, userId, chat.chatId, platform);
   } catch (error) {
     // Not listed while what the chat read can't be checked against what
-    // was erased (`Workspace.heldAppCalls`): on a later turn's card then,
+    // was erased (`ConversationObject.heldAppCalls`): on a later turn's card then,
     // and connect's writes on this one now.
     if (agentErrors.codeOf(error) !== "agent.erasure_unchecked") {
       throw error;

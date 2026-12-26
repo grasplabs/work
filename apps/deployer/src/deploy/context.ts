@@ -127,10 +127,6 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   ],
 };
 
-/** The deployer's API token, from Secrets Store. */
-export const deployerToken = async (env: Env): Promise<string> =>
-  await storeSecret(env, "DEPLOYER_API_TOKEN");
-
 /**
  * The Cloudflare API as the deployer: a member of every client account,
  * its token scoped to what a deploy does.

@@ -1,5 +1,7 @@
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 
+/** Stephen's words for each language. Who he is and how an interview goes are the ElevenLabs agent's own prompt. */
+
 /** The language by its name, for where Stephen has to be told which one a thing is written in. */
 export const NAMED: Record<Locale, string> = {
   en: "English",

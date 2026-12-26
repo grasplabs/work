@@ -10,10 +10,10 @@ import type {
 import { and, eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { connectionOwnersOf } from "./connection-owners.ts";
-import { permissions, users } from "./db/core/schema.ts";
-import { inList } from "./db/d1.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
+import { permissions } from "./db/core/schema.ts";
 import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
+import { memberNamesOf } from "./member-names.ts";
 import { connectorBindingsOf } from "./workflows/connection-workflows.ts";
 import { connectionsOfPermissions } from "./workflows/step-apps.ts";
 
@@ -38,21 +38,6 @@ const stateOf = ({
   status,
 }: OrganizationConnection): AdminConnection["state"] =>
   status === "needs_reauth" ? "again" : "works";
-
-/** The names of the members `ids` names, while they are members. */
-const namesOf = async (
-  env: Env,
-  ids: readonly string[]
-): Promise<Map<string, string>> => {
-  if (ids.length === 0) {
-    return new Map();
-  }
-  const rows = await drizzle(env.DB)
-    .select({ id: users.id, name: users.name })
-    .from(users)
-    .where(inList(users.id, ids));
-  return new Map(rows.map(({ id, name }) => [id, name]));
-};
 
 /** People's own connections, counted by app. */
 const personalOf = (
@@ -154,7 +139,7 @@ export const adminIntegrationsOf = async (
   const byId = new Map(listed.map((connection) => [connection.id, connection]));
   const shared = listed.filter(({ scope }) => scope === "shared");
   const [names, approved] = await Promise.all([
-    namesOf(env, [
+    memberNamesOf(env, [
       ...new Set(shared.flatMap(({ connectedBy }) => connectedBy ?? [])),
     ]),
     connectionsOfPermissions(env, [
@@ -170,7 +155,7 @@ export const adminIntegrationsOf = async (
     ]),
   ].filter((id) => !byId.has(id));
   const apps = new Map<string, App>(
-    [...listed, ...(await connectionOwnersOf(env, gone))].map(
+    [...listed, ...(await connectionAccessOf(env, gone))].map(
       ({ id, source, provider }) => [id, { source, provider }]
     )
   );
