@@ -27,6 +27,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -756,7 +757,8 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       );
       const depot = word();
       await ownSource(held.person.userId, `Depot ${depot} opens at nine.`);
-      const web = await held.ownWorkspace.createChat(
+      const web = await chatIn(
+        held.ownWorkspace,
         "Questions",
         held.person.userId
       );
@@ -870,6 +872,15 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       await heldAt(first, now - heldStartMs - 1);
       await heldAt(second, secondAt);
       await runDurableObjectAlarm(held.ownChat);
+      // The lapse's own audit event is due sooner, until it is delivered.
+      await vi.waitFor(async () => {
+        await runDurableObjectAlarm(held.ownChat);
+        const alarm = await runInDurableObject(
+          held.ownChat,
+          async (_instance, state) => await state.storage.getAlarm()
+        );
+        expect(alarm).toBeGreaterThan(now + hourMs);
+      });
       const afterFirst = await runInDurableObject(
         held.ownChat,
         async (_instance, state) => ({

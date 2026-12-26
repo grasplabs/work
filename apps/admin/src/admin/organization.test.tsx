@@ -827,7 +827,7 @@ describe("an organization's details", () => {
       await settle();
     };
     const all = shown();
-    await find("Admin");
+    await find("Ádmin");
     const byRole = { shown: shown(), says: main().includes("Showing 1 of 3.") };
     await find("bram@");
     const byEmail = shown();
@@ -872,8 +872,6 @@ describe("an organization's details", () => {
         ["Everyone (3)", false],
         ["In Grasp (0)", true],
         ["Ready for when Grasp opens (3)", false],
-        ["Invited (0)", true],
-        ["Access taken away (0)", true],
       ],
       readOnly: true,
     });

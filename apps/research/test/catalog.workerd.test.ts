@@ -93,7 +93,7 @@ describe("Research catalog", () => {
       labCommandSchema.safeParse({
         action: "savePersona",
         persona,
-        id: crypto.randomUUID(),
+        version: 1,
       }).success
     ).toBeFalsy();
     const invite = {
@@ -136,6 +136,7 @@ describe("Research catalog", () => {
     const save = (factGuides?: unknown) =>
       labCommandSchema.safeParse({
         action: "savePersona",
+        id: crypto.randomUUID(),
         persona: { ...persona, factGuides },
       }).success;
     expect(save(persona.factGuides?.slice(1))).toBeFalsy();
@@ -190,16 +191,29 @@ describe("Research catalog", () => {
     await runDurableCatalog("creation", (catalog, storage) => {
       const persona = personaInputSchema.parse(seedPersonas[0]);
       const before = catalog.catalog().personas;
-      expect(
-        catalog.manage({ action: "savePersona", persona }, Date.now())
-      ).toStrictEqual({ type: "done" });
+      const create = {
+        action: "savePersona",
+        id: crypto.randomUUID(),
+        persona,
+      } as const;
+      expect(catalog.manage(create, Date.now())).toStrictEqual({
+        type: "done",
+      });
+      // Its answer lost, it is sent again: refused, not created twice.
+      expect(catalog.manage(create, Date.now())).toStrictEqual({
+        type: "error",
+        message:
+          "This persona was already created. Close this and refresh the page to see it.",
+      });
       const reopened = reopen(storage);
       const added = reopened
         .catalog()
         .personas.filter(
           (item) => !before.some((previous) => previous.id === item.id)
         );
-      expect(added).toMatchObject([{ name: persona.name, version: 1 }]);
+      expect(added).toMatchObject([
+        { id: create.id, name: persona.name, version: 1 },
+      ]);
       const [option] = added;
       if (!option) {
         throw new Error("Missing new persona");

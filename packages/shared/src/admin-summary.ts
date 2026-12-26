@@ -68,12 +68,9 @@ export const coreNeedKinds = {
   quiet: "quiet",
   transcript: "transcript",
   agreement: "agreement",
-  conflict: "conflict",
-  ask: "ask",
   jobs: "jobs",
   split: "split",
   few: "few",
-  read: "read",
 } as const satisfies {
   [Kind in Exclude<Need["kind"], "overdue">]: Kind;
 };
