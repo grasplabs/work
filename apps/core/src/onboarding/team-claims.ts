@@ -16,8 +16,8 @@ import {
 import { promptJsonOf } from "../prompt-text.ts";
 import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
-import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // What a team says of how its work runs, put together (GRA-1084,
 // GRA-1987): the brain's statements of a team are claims made from the
@@ -431,12 +431,6 @@ const limitsOf = (
   };
 };
 
-/**
- * `items` in as few runs as fit one request each: a run's request (the
- * system text and `dataOf` it) and answer (`answerOf` each item) within
- * `limits`. An item that doesn't fit a request on its own is left out:
- * the only thing withheld.
- */
 /** Whether a run of items fits one request (`runsOf`). */
 const fitsOf =
   <T>(
@@ -451,6 +445,12 @@ const fitsOf =
     (limits.answer === undefined ||
       run.reduce((sum, item) => sum + answerOf(item), 0) <= limits.answer);
 
+/**
+ * `items` in as few runs as fit one request each: a run's request (the
+ * system text and `dataOf` it) and answer (`answerOf` each item) within
+ * `limits`. An item that doesn't fit a request on its own is left out:
+ * the only thing withheld.
+ */
 const runsOf = <T>(
   items: readonly T[],
   system: string,

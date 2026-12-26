@@ -1,4 +1,5 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
+import { ADMIN_TOOLS } from "@grasp-os/shared/admin/admin-tools";
 import { env, exports } from "cloudflare:workers";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -11,7 +12,7 @@ import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
-import { adminMcp, servedTools } from "../src/admin/mcp.ts";
+import { adminMcp } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
 import { fetchClientAdmins } from "../src/clients/org-functions.ts";
 import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
@@ -299,7 +300,7 @@ describe("the admin's MCP", () => {
         instructions: "string",
       },
       status: 200,
-      tools: servedTools.map(({ name }) => name),
+      tools: ADMIN_TOOLS.map(({ name }) => name),
       readOnly: true,
       readers: [],
       audited: [],
@@ -402,8 +403,6 @@ describe("the admin's MCP", () => {
         { name: "get_organization", arguments: {} },
         { name: "list_organizations", arguments: { phase: "open", drop: 1 } },
         { name: "delete_organization", arguments: {} },
-        // Not fed by the admin yet (GRA-971): not served.
-        { name: "platforms", arguments: {} },
       ].map(async (params) => {
         const { answer } = await asStaff(rpc("tools/call", params));
         return answer.result?.isError;
@@ -415,7 +414,7 @@ describe("the admin's MCP", () => {
       readers: acme.core.adminReaders,
       audited: await mcpCalls(),
     }).toStrictEqual({
-      answers: [true, true, true, true, true],
+      answers: [true, true, true, true],
       readers: [],
       audited: [],
     });

@@ -2,9 +2,7 @@
  * An organization's Contract, a tab of its Details, set on the page as
  * the product sets one: the agreements that have to be in place before
  * anyone is interviewed, which staff change here until the team is told
- * (agreements.tsx), and billing. The agreements are core's own. Core
- * holds no contract's terms, so the tab shows none; the seats taken stand
- * with the members.
+ * (agreements.tsx), and billing. The agreements are core's own.
  *
  * Billing is Stripe's (src/billing/billing.ts): what is open or overdue,
  * what it paid last and when the next invoice comes as figures, how the
@@ -14,7 +12,6 @@
  */
 import type { AgreementView } from "@grasp-os/shared/admin/admin-account";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import type { Agreed } from "@grasp-os/shared/admin/onboarding-admin";
 import { present } from "@grasp-os/shared/admin/present";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
@@ -51,27 +48,22 @@ import { AgreementsAction } from "./agreements.tsx";
 import { moneyOf, settledWords, stripeUnreadWords } from "./org-glance.ts";
 import { useOrganization } from "./organization.tsx";
 import { StripeLink } from "./stripe-link.tsx";
-import { addSecretStep, formatDate, money } from "./words.ts";
+import {
+  addSecretStep,
+  agreementWords,
+  formatDate,
+  money,
+  plural,
+} from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
   part: { display: "flex", flexDirection: "column", gap: space["6"] },
 });
 
-/** One for one, many for the rest. */
-const plural = (count: number, one: string, other: string): string =>
-  count === 1 ? one : other;
-
 /** Setup note when an outside source is not connected yet. */
 const notConnected = (name: string, secret: string): string =>
   `${name} is not connected yet. ${addSecretStep(secret)}`;
-
-/** Each agreement by name. */
-const agreementWords: Record<keyof Agreed, string> = {
-  processing: "Data processing agreement",
-  assessment: "Risk assessment",
-  council: "Works council",
-};
 
 /**
  * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/ai-model-choice.ts,
