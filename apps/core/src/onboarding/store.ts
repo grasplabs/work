@@ -2262,8 +2262,9 @@ export class Onboarding extends CoreObject {
    * without an address kept out (`OnboardingErasure.keptOff`), and, given
    * one, closed as their erasure closes an entry
    * (`OnboardingErasure.eraseEntry`), so nothing of it goes to anyone, a
-   * model included, unless another account opened its link (GRA-1790). Whose interviews that took, and the voice's lines it
-   * queued to go, for `#afterForget`.
+   * model included, unless another account opened its link (GRA-1790). Whose
+   * interviews that took, and the voice's lines it queued to go, for
+   * `#afterForget`.
    */
   #writePeople(
     listed: Roster["people"],
@@ -5124,13 +5125,13 @@ export class Onboarding extends CoreObject {
 
   /**
    * The company's admin corrects the address of someone whose link mail
-   * failed for good (`LinkToSend.mailFailed`), theirs alone, and their
-   * mail goes again to it at once: what the admin otherwise does by saving
-   * the whole list and asking Grasp's staff to send again. Only for
-   * someone the admin is told of already: anyone else's address changes
-   * with the list. An address kept out (an erased person's,
-   * `OnboardingErasure.keptOff`) goes on no entry, here as in a save. The audit log has whose, never
-   * the address.
+   * failed for good (`LinkToSend.mailFailed`), theirs alone, and their mail
+   * goes again to it at once: what the admin otherwise does by saving the
+   * whole list and asking Grasp's staff to send again. Only for someone the
+   * admin is told of already: anyone else's address changes with the list.
+   * An address kept out (an erased person's, `OnboardingErasure.keptOff`)
+   * goes on no entry, here as in a save. The audit log has whose, never the
+   * address.
    */
   async correctAddress(
     person: string,
