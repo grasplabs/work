@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { readOrganization } from "../src/organization.ts";
+import { readOrganization } from "../src/organization/organization.ts";
 import { mockIdp } from "./idp.ts";
 import { signInConfig, testInbox } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";

@@ -11,7 +11,6 @@ import type {
 } from "@grasp-os/workerflow/clock";
 import { sql } from "drizzle-orm";
 
-import { retryAccessRevocations } from "./access-revocations.ts";
 import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
@@ -20,15 +19,20 @@ import { sweepForgottenBrainStatements } from "./brain/forget.ts";
 import { expireEvents, workBrain } from "./brain/index.ts";
 import { removeLostRunSources } from "./brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain/source-producers.ts";
+import {
+  readerGroupQueriesPerTick,
+  readerGroupRequestsPerTick,
+} from "./brain/source-readers.ts";
 import { runSync } from "./brain/sync.ts";
 import { completeOwedRemovals } from "./brain/uploads.ts";
 import { sweepBuilds } from "./builds.ts";
-import { completeOwedForgets } from "./capture-forgetting.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
 import { cleanup } from "./cleanup.ts";
 import { report } from "./clock-start.ts";
+import { completeOwedForgets } from "./connections/captures/forgetting.ts";
+import { completeOwedErasures } from "./connections/captures/shared-reads.ts";
 import { workflowResources } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { readDirectories } from "./directory-people.ts";
@@ -39,20 +43,16 @@ import { objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { drainDueHomeBriefs } from "./home-auto-refresh.ts";
-import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
 import { settleOnboardingBrain } from "./onboarding/brain-bridge.ts";
+import { retryErasures } from "./organization/erasure/person-erasure.ts";
+import { retryDisconnects } from "./organization/members.ts";
 import { rescanPackages } from "./packages/rescan.ts";
 import { sweepPageFrames } from "./page-frame.ts";
-import { retryErasures } from "./person-erasure.ts";
+import { retryAccessRevocations } from "./permissions/access-revocations.ts";
 import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import { sweepReleases } from "./release-retention.ts";
-import { completeOwedErasures } from "./shared-reads.ts";
 import { reconcileSkills } from "./skill-shares.ts";
-import {
-  readerGroupQueriesPerTick,
-  readerGroupRequestsPerTick,
-} from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
 import { workflowClocks, workflowTasks } from "./workflow-clock.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
@@ -140,14 +140,14 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: eachOwed(completeOwedRemovals),
   },
   // Erasures of what the Brain kept from a shared connection, each a step
-  // on until it ends (src/shared-reads.ts, GRA-1831).
+  // on until it ends (src/connections/captures/shared-reads.ts, GRA-1831).
   {
     name: "brain.shared_read_erasures",
     period: "minute",
     run: eachOwed(async (env) => await completeOwedErasures(env)),
   },
   // Erasures of single captures their people forgot that failed or were
-  // cut off, finished in both of the Brain's stores (src/capture-forgetting.ts).
+  // cut off, finished in both of the Brain's stores (src/connections/captures/forgetting.ts).
   {
     name: "brain.capture_forgets",
     period: "minute",
@@ -200,7 +200,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
-  // in (connect's src/reader-groups.ts, source-readers.ts).
+  // in (connect's src/reader-groups.ts, brain/source-readers.ts).
   {
     name: "brain.reader_groups",
     period: "minute",

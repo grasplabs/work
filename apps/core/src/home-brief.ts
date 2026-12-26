@@ -51,8 +51,7 @@ import type {
   OwnSyncedReader,
 } from "./brain/index.ts";
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
-import { companyDayOf, companyMidnightsBetween } from "./company-day.ts";
-import { connectionAccessOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connections/owners.ts";
 import { homeItemState, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
@@ -99,9 +98,13 @@ import type { HomePrompt, HomeSkill, HomeSkills } from "./home-skills.ts";
 import { activeSmallModel, homeModelCall } from "./home-spend.ts";
 import type { HomeCaller } from "./home-spend.ts";
 import { fewAtATime, inTurns } from "./in-turns.ts";
+import {
+  companyDayOf,
+  companyMidnightsBetween,
+} from "./organization/company-day.ts";
+import { ownedBy } from "./permissions/ungranted-reads.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { promptJsonOf } from "./prompt-text.ts";
-import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's Home brief, refreshed when they ask ("Look again", preceded by a
 // bounded live delta sync in home-rpc.ts) and proactively in the background on
@@ -132,7 +135,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 // by `home-triage` (home-skills.ts), as the person's own listing has that
 // skill, the policies and the skills a card may be routed to. Preparing a
 // card is home-drafts.ts; what Home may spend is home-spend.ts. "Today" is
-// the organization's day, in its time zone (company-day.ts): there is no
+// the organization's day, in its time zone (organization/company-day.ts): there is no
 // zone of a person's own.
 //
 // What it can't list yet, and leaves out rather than list wrong:

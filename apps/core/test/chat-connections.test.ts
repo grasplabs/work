@@ -18,7 +18,7 @@ import { revokeChatPermissions } from "../src/chat-connections.ts";
 import { askedKeyPrefix, routineKeyPrefix } from "../src/chat-entries.ts";
 import { ChatsRpc } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { retryDisconnects } from "../src/members.ts";
+import { retryDisconnects } from "../src/organization/members.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import {

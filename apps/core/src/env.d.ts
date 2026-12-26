@@ -52,7 +52,7 @@ interface __BaseEnv_Env {
   /**
    * The name staff gave the client in Grasp's admin: what the company is
    * called while its organization has no name of its own
-   * (src/company-name.ts). Unset where staff gave none.
+   * (src/organization/company-name.ts). Unset where staff gave none.
    */
   CLIENT_NAME?: unknown;
   /**

@@ -68,7 +68,7 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { stillAdminSql } from "./organization-admin.ts";
+import { stillAdminSql } from "./organization/admin.ts";
 import { shippedNames } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of

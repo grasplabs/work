@@ -15,13 +15,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { permissionsOpenTo } from "../src/permissions-open.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import {
   createTriggerResource,
   setTriggerEnabled,
@@ -59,7 +59,7 @@ import { webhookConfig } from "./source-config.ts";
 import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting an independent workflow (workflow-starts.ts), and the
-// permissions of independent resources it relies on (permissions.ts),
+// permissions of independent resources it relies on (permissions/permissions.ts),
 // from their threat model: who may start a workflow and as whom, a stale
 // or revoked grant, "latest", team membership and revocation changing
 // under a start, and the triggers that start one on their own. Each test

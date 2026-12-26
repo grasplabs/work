@@ -1186,7 +1186,7 @@ export class AppPreview extends CoreObject {
   /**
    * Forgets `personId` in every test store the preview named, as an App's
    * own store forgets them (`StoreHost.forgetPerson`): an admin erased
-   * them (person-erasure.ts). A store emptied for good holds nothing.
+   * them (organization/erasure/person-erasure.ts). A store emptied for good holds nothing.
    */
   async forgetPerson(personId: string): Promise<void> {
     for (const storeId of this.ctx.storage.kv.get<string[]>(storesKey) ?? []) {

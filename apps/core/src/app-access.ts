@@ -32,8 +32,8 @@ import {
   ceilingOf,
   roleFromMembers,
   rowsOf as memberRowsOf,
-} from "./sharing.ts";
-import type { SharedRole } from "./sharing.ts";
+} from "./organization/sharing.ts";
+import type { SharedRole } from "./organization/sharing.ts";
 
 // Who may do what in an App (App roles). An App is open to:
 //
@@ -66,11 +66,11 @@ import type { SharedRole } from "./sharing.ts";
 // few seconds old, so a team change or a new role in the organization
 // applies within those seconds.
 // Grasp staff, who are admins while the organization lets them sign in
-// (staff-access.ts), have Apps as admins do.
+// (auth/staff-access.ts), have Apps as admins do.
 
 /**
  * Who asks, as far as their role in an App goes. A guest (`guest`,
- * guest-access.ts) has a role only through a share with them as a
+ * organization/guest-access.ts) has a role only through a share with them as a
  * person, as the App's user, and only in an App that holds no source,
  * whoever shared it (`requireAppRole`).
  */

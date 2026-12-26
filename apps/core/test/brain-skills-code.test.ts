@@ -12,7 +12,7 @@ import { z } from "zod";
 import { callAppFunction } from "../src/app-functions.ts";
 import { addMember } from "../src/app-members.ts";
 import type { Release } from "../src/app-releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { addOwnSkill } from "../src/brain/index.ts";
 import {
   installShippedSkills,
@@ -25,7 +25,7 @@ import {
   reviewDecision,
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { revokePermission } from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import {
   approveShare,
   saveOwnSkill,

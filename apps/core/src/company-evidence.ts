@@ -13,7 +13,7 @@ export type { Check, Evidence, Pin } from "./brain/index.ts";
 
 /**
  * Whether someone outside the company may have written what `pin` names: an
- * agent read it through a shared connection (connection-capture.ts). What
+ * agent read it through a shared connection (connections/captures/capture.ts). What
  * colleagues put in, or picked the folder of, is the company's own word. A
  * memory's speaker doesn't tell: a colleague's upload has an outside one too.
  */

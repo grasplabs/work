@@ -26,7 +26,7 @@ import { appendAuditEvent } from "../audit-outbox.ts";
 import { organizationId } from "../auth/auth.ts";
 import { adminAsked } from "../console-signed.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
-import { brainErasureAreas } from "../person-erasure-inventory.ts";
+import { brainErasureAreas } from "../organization/erasure/person-erasure-inventory.ts";
 import {
   actOnBrainForStaff,
   brainErasureForStaff,
@@ -69,7 +69,7 @@ import { syncForStaff } from "./sync.ts";
 //   answer is the state and, once erased, when: what was never erased
 //   answers as what never existed (the store reads its ledger alone).
 //
-// Not gated by the company's staff access switch (staff-access.ts),
+// Not gated by the company's staff access switch (auth/staff-access.ts),
 // unlike the snapshot: the report names nobody, and it is how Grasp runs
 // the platform it operates.
 
@@ -188,7 +188,7 @@ export const brainActionResponse = async (
  * files included) and `brain_shared` (what the new Brain derived about them
  * where others may read it). In the areas' own states: `pending` while any
  * is, else `complete` (none of the three is ever recorded `skipped`,
- * person-erasure.ts); null when no erasure of them was asked for. With it,
+ * organization/erasure/person-erasure.ts); null when no erasure of them was asked for. With it,
  * when any area last changed: once `complete`, when the last of them
  * completed. The areas alone, for Grasp's staff asking whether a person was
  * erased: one statement, whoever is named, so a person never erased reads

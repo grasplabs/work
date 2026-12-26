@@ -38,12 +38,12 @@ import {
   approvalServing,
   declarationOfPinned,
   listensAsApproved,
-} from "./binding-approvals.ts";
+} from "./bindings/approvals.ts";
 import {
   isUnreachable,
   orgReads,
   requireTargetServes,
-} from "./binding-targets.ts";
+} from "./bindings/targets.ts";
 import {
   permissions,
   triggerResources,
@@ -56,7 +56,7 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { conversation } from "./durable-objects.ts";
-import { allowingPermissionSql } from "./permissions.ts";
+import { allowingPermissionSql } from "./permissions/permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
 import { frozenParams } from "./workflow-params.ts";
@@ -168,7 +168,7 @@ import type { StateSnapshot } from "./workflows/state-snapshots.ts";
 //   fingerprint), and its target; the admitting statement requires each
 //   approval and the permission it names still active
 //   (`workflow.binding_unapproved` when there is none, or its target can't
-//   serve it now, binding-targets.ts's own answer). A connector also
+//   serve it now, bindings/targets.ts's own answer). A connector also
 //   requires this exact version. Other approvals can serve the same
 //   declaration across versions (`servesBinding`).
 // - A frozen snapshot changed later: a receipt, with its frozen params and

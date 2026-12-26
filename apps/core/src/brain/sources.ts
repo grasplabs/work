@@ -19,7 +19,7 @@ import { syncAboutSchema } from "@grasp-os/shared/sync";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
-import { organizationTimeZone } from "../company-day.ts";
+import { organizationTimeZone } from "../organization/company-day.ts";
 import { accessFor, sourceReadersSchema } from "./readers.ts";
 import type { ReaderEnv, SourceReaders } from "./readers.ts";
 import { changeSchema, sourceKeyOf, sourceRefSchema } from "./source-keys.ts";
@@ -283,7 +283,7 @@ export const addSource = async (
     );
   }
   // What an agent read through a person's own connection is theirs alone
-  // (connection-capture.ts), and so is their interview (GRA-1790,
+  // (connections/captures/capture.ts), and so is their interview (GRA-1790,
   // onboarding/brain-bridge.ts): never in the shared store, so never in a
   // recall that doesn't read their own store, such as code's.
   if (

@@ -81,7 +81,7 @@ import { graspAiMonth, spendMonth } from "./model-spend.ts";
 import { healthKeyOf, keyReplaced, providerHealthOf } from "./model-usage.ts";
 import type { ProviderHealth } from "./model-usage.ts";
 import { models } from "./models.ts";
-import { stillAdminSql } from "./organization-admin.ts";
+import { stillAdminSql } from "./organization/admin.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

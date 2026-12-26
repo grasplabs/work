@@ -59,11 +59,14 @@ import { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/auth.ts";
-import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
+import type { BindingApprovalsRpc } from "./bindings/approvals-rpc.ts";
 import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
-import { offeredAmong } from "./connections.ts";
-import type { ConnectionsRpc } from "./connections.ts";
+import { offeredAmong } from "./connections/connections.ts";
+import type { ConnectionsRpc } from "./connections/connections.ts";
+import type { PendingActionsRpc } from "./connections/held-actions/pending-actions.ts";
+import type { UnknownOutcomesRpc } from "./connections/held-actions/unknown-outcomes.ts";
+import { connectionOwnersOf } from "./connections/owners.ts";
+import { classesOn } from "./connections/tool-classes.ts";
 import {
   brainSyncItems,
   brainSyncSources,
@@ -92,23 +95,23 @@ import { keepHomeLanguage } from "./home-refresh.ts";
 import { clearReplyFiles } from "./home-send.ts";
 import { allInOrder } from "./in-order.ts";
 import { modelSettings } from "./models.ts";
-import { waitingNotifications, withinRole } from "./notifications.ts";
-import type { NotificationsRpc } from "./notifications.ts";
-import type { PendingActionsRpc } from "./pending-actions.ts";
-import type { PermissionsRpc } from "./permissions-rpc.ts";
+import {
+  waitingNotifications,
+  withinRole,
+} from "./organization/notifications.ts";
+import type { NotificationsRpc } from "./organization/notifications.ts";
+import type { PermissionsRpc } from "./permissions/rpc.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
-import { classesOn } from "./tool-classes.ts";
-import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
 // person reaches it by anyway, with that namespace's checks, so the feed
 // can't show anyone more than those do; what connect holds for them is
-// read as their chats' follows read it (pending-actions.ts `heldInGrasp`); a verdict is that namespace's own
+// read as their chats' follows read it (connections/held-actions/pending-actions.ts `heldInGrasp`); a verdict is that namespace's own
 // call, which checks again and audits as it always does. What the feed
 // decides itself is only whom a kind waits on, where its namespace
 // lists more than that: permission requests (listed for builders too)
@@ -127,7 +130,7 @@ import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
-  /** What connect holds for the person (pending-actions.ts `heldInGrasp`). */
+  /** What connect holds for the person (connections/held-actions/pending-actions.ts `heldInGrasp`). */
   held: (person: Identity) => Promise<PendingAction[]>;
   pendingActions: Pick<PendingActionsRpc, "confirm" | "decline">;
   unknownOutcomes: UnknownOutcomesRpc;
@@ -779,7 +782,7 @@ const parts: Parts = {
   connections: connectionItems,
   // Live App and workflow versions whose bindings no admin approved: an
   // App's requests through them and a workflow's starts are refused, so
-  // they are urgent. Every one, however many are live (binding-requests.ts
+  // they are urgent. Every one, however many are live (bindings/requests.ts
   // reads them a page at a time), as `outcomes` reads every page.
   bindings: async ({ bindings }, { admin }) => {
     if (!admin) {

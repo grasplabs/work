@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { memberOf, membersAmong } from "../src/auth/identity.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import {
   answerDecision,

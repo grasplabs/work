@@ -34,7 +34,7 @@ import { setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   entitiesCallFor,
   recallFor,
@@ -54,8 +54,11 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { uploadToBrain } from "../src/brain/uploads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { permissionsOpenTo } from "../src/permissions-open.ts";
-import { requestPermission, revokePermission } from "../src/permissions.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
+import {
+  requestPermission,
+  revokePermission,
+} from "../src/permissions/permissions.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";

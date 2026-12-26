@@ -77,7 +77,7 @@ const restarted = async (stub: DurableObjectStub): Promise<void> => {
   });
 };
 
-/** How Teams message `messageId`'s request ended (stephen-requests.ts). */
+/** How Teams message `messageId`'s request ended (channels/stephen-requests.ts). */
 const requestOutcome = async (messageId: string) =>
   await env.DB.prepare("SELECT outcome FROM stephen_requests WHERE id = ?")
     .bind(`teams:${messageId}`)

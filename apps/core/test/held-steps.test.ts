@@ -596,7 +596,7 @@ describe("a step that held calls", setUpTime, () => {
       inbox: stillListed.map(({ id }) => id),
     };
     // Declined on a Teams card or in the Inbox: connect decides it, and
-    // tells the chat (pending-actions.ts `tellChat`).
+    // tells the chat (connections/held-actions/pending-actions.ts `tellChat`).
     await person.api.pendingActions.decline(one.id);
     await endOf(chat, asked);
     await toldNow(told, null);

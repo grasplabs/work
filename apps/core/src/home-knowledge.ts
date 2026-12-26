@@ -2,10 +2,10 @@ import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 
+import { emailHashOf } from "./auth/erased-people.ts";
 import { stateOf, verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
 import type { Check, Pin } from "./company-evidence.ts";
 import { teammateObject, workspace } from "./durable-objects.ts";
-import { emailHashOf } from "./erased-people.ts";
 import type {
   HomeCard,
   KeptPrepared,

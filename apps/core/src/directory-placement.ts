@@ -28,7 +28,7 @@ import { directoryKinds } from "./directory-ties.ts";
 // by hand (GRA-2056, slice 4; GRA-2110, GRA-2135): read for Settings ›
 // Members › Teams, whose admin places people by hand through Better
 // Auth's team routes, which pin the pair (auth.ts), and releases a pin
-// with `releaseTeamPin` (members.ts). It writes nothing. The caller checks
+// with `releaseTeamPin` (organization/members.ts). It writes nothing. The caller checks
 // the role. All of it is read in one batch, one snapshot, from the tables
 // the daily read writes (directory-people.ts, directory-teams.ts):
 //
@@ -147,8 +147,8 @@ export const directoryPlacementOf = async (
       .from(teamPins)
       .innerJoin(users, eq(users.id, teamPins.userId))
       .innerJoin(teams, eq(teams.id, teamPins.teamId))
-      // A removal and an erasure delete the person's pins (members.ts,
-      // person-erasure.ts), and a pin is written only for an active member.
+      // A removal and an erasure delete the person's pins (organization/members.ts,
+      // organization/erasure/person-erasure.ts), and a pin is written only for an active member.
       .where(eq(teams.organizationId, organizationId))
       .orderBy(asc(teams.name), asc(users.name), asc(users.id)),
   ]);

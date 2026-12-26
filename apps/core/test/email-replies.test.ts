@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import {
   emailReplyContract,
   emailReplyType,

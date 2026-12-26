@@ -31,16 +31,19 @@ import {
   startOwnBrainExport,
 } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
+import { captureRead } from "../src/connections/captures/capture.ts";
 import {
   allowCapture,
   completeOwedForgets,
   forgetCapture,
-} from "../src/capture-forgetting.ts";
-import { consentOf, noChoice } from "../src/capture-generations.ts";
-import type { Consent } from "../src/capture-generations.ts";
-import { captureIdOf } from "../src/connection-capture-key.ts";
-import { captureRead } from "../src/connection-capture.ts";
-import { personOf } from "../src/connections.ts";
+} from "../src/connections/captures/forgetting.ts";
+import {
+  consentOf,
+  noChoice,
+} from "../src/connections/captures/generations.ts";
+import type { Consent } from "../src/connections/captures/generations.ts";
+import { captureIdOf } from "../src/connections/captures/key.ts";
+import { personOf } from "../src/connections/connections.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -89,7 +92,7 @@ import { acmeTenant, clientOrigin, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// Capture (GRA-1730, src/connection-capture.ts): what a chat's agent reads
+// Capture (GRA-1730, src/connections/captures/capture.ts): what a chat's agent reads
 // through its person's own connection, with a tool that reaches their own
 // things, is kept in the Brain, an item a source per tool, for that person
 // alone, in their own store. These start from the ways it can fail (the
@@ -1016,10 +1019,10 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
 // Disconnecting a connection (GRA-1827; the threat model and decisions are
 // on the issue): connect stops it first, whatever the Brain does; core
 // then erases its captures from its person's own store at once, in one
-// call that closes the connection's group (connections.ts
+// call that closes the connection's group (connections/connections.ts
 // `eraseCapturesSoon`), and the drain of connect's audit outbox erases them
 // before the disconnect's event leaves it and records the erasure
-// (capture-erasures.ts). Each way it can fail: a capture stays, or lands
+// (connections/captures/erasures.ts). Each way it can fail: a capture stays, or lands
 // after; the Brain holds the disconnect up; a failed erasure is never
 // tried again, or holds the drain up for good; a restore of an older copy
 // of the store brings one back; an export taken before still serves one;
@@ -2192,7 +2195,7 @@ describe("a disconnected connection", setUpTime, () => {
   });
 });
 
-// Forgetting one capture (GRA-2668, src/capture-forgetting.ts), from the
+// Forgetting one capture (GRA-2668, src/connections/captures/forgetting.ts), from the
 // ways it can fail: what was forgotten is still found, read, listed or
 // exported, or a restore of an older copy brings it back; a read under way
 // as it is forgotten, or a later read of the same item, lands anyway;

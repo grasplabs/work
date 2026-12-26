@@ -20,8 +20,8 @@ import {
   workflowResources,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { stopNoticed } from "../notifications.ts";
-import { allowingPermissionSql } from "../permissions.ts";
+import { stopNoticed } from "../organization/notifications.ts";
+import { allowingPermissionSql } from "../permissions/permissions.ts";
 import {
   connectorApprovalsReady,
   nextOccurrence,
@@ -68,7 +68,7 @@ import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
 //   `maxFailedStarts` in a row it stops, keeping no next occurrence,
 //   audited once (`trigger.schedule.stopped`) with the code of the try
 //   that stopped it (`lastCode`), and its owner is told
-//   (notifications.ts), until they enable it again (whether or not it was
+//   (organization/notifications.ts), until they enable it again (whether or not it was
 //   disabled): a version published since doesn't start it again, as the
 //   failures may not be the workflow's. Core's own failures (its
 //   database away, a decision gone stale as it was admitted) never count:

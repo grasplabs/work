@@ -15,13 +15,13 @@ import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
-import { tellKept } from "./access-revocations.ts";
 import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
 import { signInConfig } from "./auth/config.ts";
 import {
   madeMemberStatements,
   madeMembersRecorded,
 } from "./auth/directory-members.ts";
+import { subjectHashOf, subjectKeyVersion } from "./auth/erased-people.ts";
 import {
   accounts,
   directoryPeople,
@@ -49,9 +49,9 @@ import {
   tieDirectoryPeople,
 } from "./directory-ties.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
-import { subjectHashOf, subjectKeyVersion } from "./erased-people.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { connectionOf } from "./onboarding/directory.ts";
+import { tellKept } from "./permissions/access-revocations.ts";
 
 // The organization's directory, read once a day (GRA-2056, slice 1; the
 // design and its threat model are on the issue): everyone it lists, by
@@ -83,9 +83,9 @@ import { connectionOf } from "./onboarding/directory.ts";
 //   its batch only when it started later than the one there, and every
 //   write of the batch holds only while that claim does.
 // - An erased person written again: the read skips everyone whose
-//   subject's keyed hash an erasure kept (erased-people.ts), in the same
+//   subject's keyed hash an erasure kept (auth/erased-people.ts), in the same
 //   statement that writes, and an erasure deletes their rows
-//   (person-erasure.ts), with their accounts.
+//   (organization/erasure/person-erasure.ts), with their accounts.
 // - Personal data past its use: the provider's ID, the tenant, the
 //   department and whether the account is on. Rows go with the first read
 //   that neither lists the person nor holds them deleted. Of a deleted
@@ -130,7 +130,7 @@ const dayMs = 24 * 60 * 60 * 1000;
  * How long before a day has passed since the last read the next one
  * starts: the clock's quarter hour and its ten-minute lease, rounded up.
  * A group the daily read keeps proves its members for a reader list for a
- * day from the read (source-readers.ts `groupsHeldBy`, GRA-2146), so the
+ * day from the read (brain/source-readers.ts `groupsHeldBy`, GRA-2146), so the
  * next read's rows land before that day is over.
  */
 const readAheadMs = 30 * 60 * 1000;

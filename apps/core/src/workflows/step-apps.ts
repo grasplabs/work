@@ -12,8 +12,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { connectionAccessOf } from "../connection-owners.ts";
-import { catalogListing } from "../connections.ts";
+import { catalogListing } from "../connections/connections.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import {
   permissions,
   bindingApprovals,
@@ -55,7 +55,7 @@ const none: StepApps = {
   teammates: new Map(),
 };
 
-/** Who reads a drawing: a member, or a guest (guest-access.ts). */
+/** Who reads a drawing: a member, or a guest (organization/guest-access.ts). */
 type Reader = Acting & Pick<Identity, "guest">;
 
 /**

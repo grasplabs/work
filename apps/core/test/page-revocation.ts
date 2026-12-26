@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { retryAccessRevocations } from "../src/access-revocations.ts";
 import { appHost } from "../src/durable-objects.ts";
+import { retryAccessRevocations } from "../src/permissions/access-revocations.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { apiOf } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";

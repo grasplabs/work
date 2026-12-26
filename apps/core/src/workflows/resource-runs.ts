@@ -1898,7 +1898,7 @@ export const stopRunsStartedBy = async (
 /**
  * Stops the unfinished runs of independent workflows that ran for
  * `personId` (their principal), as an admin erased them (core's
- * person-erasure.ts): each as a builder's stop is, audited under `actor`,
+ * organization/erasure/person-erasure.ts): each as a builder's stop is, audited under `actor`,
  * claimed first so no pass asks it twice. A stop that fails is logged and
  * left to the next pass. Answers how many it asked to stop, and how many
  * unfinished runs of theirs no stop was taken for yet (`stopTakenAt`):

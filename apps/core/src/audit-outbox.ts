@@ -549,7 +549,7 @@ const drainBatch = async (
  * time, before the rows after them: past `maxBatches` full batches of held
  * rows (5,000 at the clock's 50 of 100) a drain reaches nothing newer.
  * That takes thousands of events whose `required` step fails at once:
- * connect's disconnects whose erasure fails (capture-erasures.ts), or
+ * connect's disconnects whose erasure fails (connections/captures/erasures.ts), or
  * core's or a Durable Object's events whose hand-over can't be noted
  * (a release whose step throws for everyone). An operator then sees
  * `audit.outbox.held` with that count and the errors' names every minute,

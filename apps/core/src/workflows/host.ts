@@ -35,7 +35,7 @@ import type { Email } from "postal-mime";
 import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
-import { forSandbox } from "../bindings.ts";
+import { forSandbox } from "../bindings/bindings.ts";
 import {
   decisionDeadline,
   decisionEventType,

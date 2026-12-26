@@ -4,7 +4,7 @@ import { workflowErrors } from "@grasp-os/shared/workflows";
 import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
 import {
   countedStep,
   keyMarkerOf,

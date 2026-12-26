@@ -30,7 +30,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import { everyPage } from "./directory-people.ts";
 import { unneededGroupRows } from "./directory-reader-groups.ts";
 import { connectionOf } from "./onboarding/directory.ts";
-import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";

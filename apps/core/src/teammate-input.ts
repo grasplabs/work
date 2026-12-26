@@ -8,7 +8,7 @@ import {
   emailHashOf,
   isErasedEmail,
   normalizedEmail,
-} from "./erased-people.ts";
+} from "./auth/erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
 import { eligible, personEdges, refuse } from "./teammate-access.ts";

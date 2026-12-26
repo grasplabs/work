@@ -24,8 +24,9 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
-import { personOf, requireOfferedUse } from "./connections.ts";
+import { personOf, requireOfferedUse } from "./connections/connections.ts";
+import { connectionOwnersOf } from "./connections/owners.ts";
+import { classesOn } from "./connections/tool-classes.ts";
 import { permissions, teammates } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import {
@@ -46,7 +47,6 @@ import {
   touch,
 } from "./teammate-access.ts";
 import { pageOf } from "./teammate-input.ts";
-import { classesOn } from "./tool-classes.ts";
 
 const actions = {
   google: "calendar.calendars.primary.events.list",
@@ -356,7 +356,7 @@ const readBusy = async (
     if (!on.includes("read-own")) {
       return refuse("forbidden");
     }
-    // As for every call core signs (bindings.ts `capabilityFor`): none of a
+    // As for every call core signs (bindings/bindings.ts `capabilityFor`): none of a
     // connector an admin turned off.
     await requireOfferedUse(env, connectionId);
     const capability = await signCapability(

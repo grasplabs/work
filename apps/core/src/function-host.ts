@@ -95,6 +95,7 @@ import { z } from "zod";
 import type { PeopleNotifications } from "./app-notifications.ts";
 import { answerPeople } from "./app-people.ts";
 import type { PeopleAccess } from "./app-people.ts";
+import type { InvocationOrigin } from "./bindings/resource-adapter.ts";
 import {
   callMaxDepth,
   callMaxNested,
@@ -106,7 +107,6 @@ import type { RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { openChannel } from "./function-channel.ts";
 import type { OpenChannel } from "./function-channel.ts";
-import type { InvocationOrigin } from "./resource-adapter.ts";
 import { sandboxVerdictOf } from "./sandbox-session.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 import {

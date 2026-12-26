@@ -12,7 +12,7 @@ import {
   recallAs,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import { teams } from "../src/db/core/schema.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { join, leave, newTeam } from "./brain-leaks-harness.ts";
@@ -145,7 +145,7 @@ const nowhere: Reaches = {
   company: false,
 };
 
-/** How core's read of an audience starts (connection-audiences.ts `heldBy`). */
+/** How core's read of an audience starts (connections/audiences.ts `heldBy`). */
 const audienceRead = 'select "team_id" from "connection_brain_audiences"';
 
 /** Whether `personId` reads `source`'s first version, as the Sources page does. */

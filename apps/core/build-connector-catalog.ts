@@ -15,8 +15,8 @@
  * either; nor is a contract left with no action.
  *
  * It also writes core's table of each native tool's class
- * (src/native-tool-classes.gen.ts), from the same manifests, which core
- * checks the chat's agent's calls against (src/tool-classes.ts).
+ * (src/connections/native-tool-classes.gen.ts), from the same manifests, which core
+ * checks the chat's agent's calls against (src/connections/tool-classes.ts).
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -39,12 +39,12 @@ const catalogFile = path.join(
 );
 
 /**
- * Core's table of each native tool's class (src/native-tool-classes.gen.ts),
- * which the chat's agent's calls are checked against (tool-classes.ts).
+ * Core's table of each native tool's class (src/connections/native-tool-classes.gen.ts),
+ * which the chat's agent's calls are checked against (connections/tool-classes.ts).
  */
 const classesFile = path.join(
   import.meta.dirname,
-  "src/native-tool-classes.gen.ts"
+  "src/connections/native-tool-classes.gen.ts"
 );
 
 /**
@@ -195,7 +195,7 @@ const mailToolsOf = (
  * The kind of tenant each native connector's sign-in is pinned to
  * (`tenant`, runtime/connector's sign-in.ts), by its provider: core gives
  * it the organization's own tenant of that kind from its sign-in config
- * (connections.ts `tenantOf`). A provider whose sign-in isn't pinned is in
+ * (connections/connections.ts `tenantOf`). A provider whose sign-in isn't pinned is in
  * none.
  */
 const tenantsOf = (
@@ -246,7 +246,7 @@ const listSource = (table: ReadonlyMap<string, ReadonlySet<string>>): string =>
     )
     .join("\n");
 
-/** The source of src/native-tool-classes.gen.ts for `classes`, `itemReads`, `mailTools`, `brainSyncs` and `tenants`. */
+/** The source of src/connections/native-tool-classes.gen.ts for `classes`, `itemReads`, `mailTools`, `brainSyncs` and `tenants`. */
 const toolClassesSource = (
   classes: ReadonlyMap<string, ReadonlyMap<string, ToolClass>>,
   itemReads: ReadonlyMap<string, ReadonlyMap<string, ItemRead>>,

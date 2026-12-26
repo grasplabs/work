@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { derivedHmacKey } from "../derived-keys.ts";
 import { models } from "../models.ts";
-import { readOrganization } from "../organization.ts";
+import { readOrganization } from "../organization/organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { sessionCaller } from "./interview-caller.ts";

@@ -50,12 +50,12 @@ export const brainModules = {
   // turns (its group) with core's eraseSource, and a disconnected
   // connection's captures (its group) with core's eraseOwnGroup, whose
   // count of them it answers (`eraseCaptures`) for their erasure's audit
-  // event (capture-erasures.ts), and nothing else; names a chat's and its
+  // event (connections/captures/erasures.ts), and nothing else; names a chat's and its
   // turns' sources, and a connection's captures' group.
   "apps/core/src/brain/origins.ts": "core",
   // Asks core's isBrainRestoring whether an erasure of a shared connection's
   // reads only waits, and nothing of the Brain itself.
-  "apps/core/src/shared-reads.ts": "core",
+  "apps/core/src/connections/captures/shared-reads.ts": "core",
   // Adds and erases passages from D1 with core's addSource and eraseSource.
   // Reports only whether the clock has another batch to process.
   "apps/core/src/brain/record-projection.ts": "core",
@@ -65,7 +65,7 @@ export const brainModules = {
   "apps/core/src/brain/source-producers.ts": "core",
   // Erases what an erased person alone may read with core's erasePerson,
   // and answers nothing of it.
-  "apps/core/src/person-erasure.ts": "core",
+  "apps/core/src/organization/erasure/person-erasure.ts": "core",
   // Uploads straight into the Brain, reached only through the Sources
   // page's methods (brain/sources-rpc.ts), whose probes call each of them;
   // and who uploaded what, from core's own records, read only by recall's
@@ -79,7 +79,7 @@ export const brainModules = {
   // Sources page's methods (brain/sources-rpc.ts), whose probes call each
   // of them, the clock and a person's erasure; it answers nothing of the
   // Brain.
-  "apps/core/src/capture-forgetting.ts": "sources",
+  "apps/core/src/connections/captures/forgetting.ts": "sources",
   // Native sync's run (GRA-1758): adds what a connected system holds with
   // core's addSource, changes its readers with changeSourceReaders and
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
@@ -109,7 +109,7 @@ export const brainModules = {
   "apps/core/src/home-meeting-prep.ts": "core",
   // Adds what a chat's agent read through a connection with core's
   // addSource, for the chat's person alone, and hands nothing on.
-  "apps/core/src/connection-capture.ts": "core",
+  "apps/core/src/connections/captures/capture.ts": "core",
   // Writing and sharing skills (GRA-1754): its own surface, each export
   // probed as the signed-in person.
   "apps/core/src/skill-shares.ts": "shares",

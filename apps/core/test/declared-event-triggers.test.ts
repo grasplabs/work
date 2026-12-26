@@ -4,8 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { personOf } from "../src/connections.ts";
-import { classesOn } from "../src/tool-classes.ts";
+import { personOf } from "../src/connections/connections.ts";
+import { classesOn } from "../src/connections/tool-classes.ts";
 import {
   listenersOf,
   pumpConnectorEvents,

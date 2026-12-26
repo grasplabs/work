@@ -31,7 +31,6 @@ import { z } from "zod";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type { OwnSyncedReader } from "./brain/index.ts";
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
-import { companyDayOf } from "./company-day.ts";
 import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { workspace } from "./durable-objects.ts";
@@ -92,6 +91,7 @@ import {
   homeModelCall,
   homeSpendLimits,
 } from "./home-spend.ts";
+import { companyDayOf } from "./organization/company-day.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // What a mail card of a person's Home brief is prepared with: the reply in

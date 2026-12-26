@@ -10,9 +10,9 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
+import { normalizedEmail } from "./auth/erased-people.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
-import { normalizedEmail } from "./erased-people.ts";
 import { allInOrder } from "./in-order.ts";
 import { mayAllRead } from "./teammate-access.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";

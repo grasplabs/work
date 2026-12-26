@@ -10,14 +10,17 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { recallAs } from "../src/brain/index.ts";
-import { allowCapture, forgetCapture } from "../src/capture-forgetting.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import {
+  allowCapture,
+  forgetCapture,
+} from "../src/connections/captures/forgetting.ts";
 import {
   captureIdOf,
   sharedReadHashOf,
-} from "../src/connection-capture-key.ts";
+} from "../src/connections/captures/key.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
@@ -41,7 +44,7 @@ import {
 } from "./workflow-calls.ts";
 
 // What a workflow run reads through a connection, kept for the one person
-// it acts for (GRA-1828, src/connection-capture.ts `captureRunRead`), by
+// it acts for (GRA-1828, src/connections/captures/capture.ts `captureRunRead`), by
 // the chat's rules and code. Through the real engine and connect, with
 // only Google faked (test/stephen-google-fake.ts). From the threat model on GRA-1828: someone else recalls a run's read; a run a
 // trigger started copies someone's data with nobody there; a sensitive

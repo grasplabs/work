@@ -984,7 +984,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
       "its server speaks no version Grasp does, which only Grasp's support can help with",
       async (connectionId) => {
         // Its list is read again as the press checks the write's class
-        // again (core's decided-calls.ts), and refused.
+        // again (core's connections/held-actions/decided-calls.ts), and refused.
         await connectDb()
           .prepare(
             "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"

@@ -86,7 +86,7 @@ import { startResourceRun } from "./workflows/resource-runs.ts";
 //   retention, workflows/retention.ts); the clock empties a lapsed one's
 //   (`sweepHeldStartInputs`); and the rows go with their chat
 //   (`dropHeldStarts`, workspace.ts) and their person's erasure
-//   (person-erasure.ts).
+//   (organization/erasure/person-erasure.ts).
 // - A start whose input came from what its chat can no longer read: once
 //   the chat finds something it read erased (agent-conversation.ts
 //   `withholdErased`), its open held starts are withdrawn

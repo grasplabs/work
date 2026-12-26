@@ -22,14 +22,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
-import { connectionAccessOf } from "../connection-owners.ts";
+import { owedForgetsOf } from "../connections/captures/generations.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import { skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
-import { connectionOfSource } from "../source-connections.ts";
 import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
@@ -46,6 +45,7 @@ import type {
 import { owedRecordErasures } from "./record-access.ts";
 import { withheldRunsOf } from "./run-access.ts";
 import { skillOfKey } from "./skill-keys.ts";
+import { connectionOfSource } from "./source-connections.ts";
 import {
   skillsKind,
   sourceKeyOf,
@@ -91,7 +91,7 @@ const readableCapturesOf = async (
   );
 };
 
-// A forget recorded before its erasure (capture-forgetting.ts): its key
+// A forget recorded before its erasure (connections/captures/forgetting.ts): its key
 // alone is withheld until both of the Brain's stores erased it, as the
 // erasure may fail or be cut off and be finished later by the clock. Only
 // the erasures owed are read, by an index that holds them alone. One that
@@ -897,7 +897,7 @@ export const erasedForGoodAs = async (
         : []
     );
   // A capture whose forget is recorded and its erasure still owed
-  // (capture-forgetting.ts) is erased for good once that erasure is
+  // (connections/captures/forgetting.ts) is erased for good once that erasure is
   // finished, which nothing undoes: told so from the record on, as every
   // read of their store withholds it (`personalSourceAccess`). A record
   // that can't be read throws, as a store does.

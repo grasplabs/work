@@ -490,7 +490,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
    * whether they stand and its write is closed here. Someone removed
    * meanwhile keeps a row nobody reads, as they can't sign in, which their
    * erasure wipes with their object. An erasure is recorded before it
-   * empties their object (person-erasure.ts): a save that landed before that
+   * empties their object (organization/erasure/person-erasure.ts): a save that landed before that
    * goes with the wipe, one that landed during it was refused (`#erasing`).
    * After it, only a first save writes (version 1, an insert): a later one
    * updates the row at the version it names, which an emptied object doesn't

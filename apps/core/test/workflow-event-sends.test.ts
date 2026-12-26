@@ -40,23 +40,23 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
+import { erasePerson } from "../src/organization/erasure/person-erasure.ts";
 import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { erasePerson } from "../src/person-erasure.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";

@@ -6,8 +6,8 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { pendingBindingsOf } from "../src/bindings/requests.ts";
 import {
   emailReplyContract,
   emailReplyData,

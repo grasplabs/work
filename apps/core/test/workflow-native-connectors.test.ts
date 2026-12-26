@@ -10,9 +10,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { personOf } from "../src/connections.ts";
-import { classesOn } from "../src/tool-classes.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { personOf } from "../src/connections/connections.ts";
+import { classesOn } from "../src/connections/tool-classes.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";

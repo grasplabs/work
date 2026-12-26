@@ -134,7 +134,7 @@ describe("the Security floor", () => {
 
   it("marks server code that guards something as Security, by its name", () => {
     for (const filename of [
-      "apps/core/src/permissions.ts",
+      "apps/core/src/permissions/permissions.ts",
       "apps/core/src/sandbox-session.ts",
       "apps/connect/src/tokens.ts",
       "apps/connect/src/oauth-client.ts",
@@ -165,9 +165,9 @@ describe("the Security floor", () => {
       "apps/core/src/frame-codes.ts",
       "apps/core/src/private-reads.ts",
       "apps/core/src/call-admission.ts",
-      "apps/core/src/sharing.ts",
+      "apps/core/src/organization/sharing.ts",
       "apps/core/src/app-roles-sql.ts",
-      "apps/core/src/binding-approvals.ts",
+      "apps/core/src/bindings/approvals.ts",
       "apps/core/src/console-signed.ts",
       "apps/core/src/brain/readers.ts",
     ]) {
@@ -208,12 +208,12 @@ describe("the Security floor", () => {
   it("says why, naming the files", () => {
     expect(
       assess([
-        changed("apps/core/src/permissions.ts", 30),
+        changed("apps/core/src/permissions/permissions.ts", 30),
         changed("apps/core/test/permissions.test.ts", 40),
       ]).reasons
     ).toStrictEqual([
       "30 code lines, 40 weighted with tests, in 1 area",
-      "security: apps/core/src/permissions.ts",
+      "security: apps/core/src/permissions/permissions.ts",
     ]);
   });
 });

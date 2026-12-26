@@ -5,7 +5,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createEventSource } from "../src/event-sources.ts";
-import { grantPermission, listPermissions } from "../src/permissions.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
 import {
   createTriggerResource,
   listConnectionEvents,

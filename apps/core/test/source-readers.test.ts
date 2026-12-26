@@ -20,10 +20,6 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { readableSources, brainVersionRead } from "../src/history-access.ts";
-import worker from "../src/index.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   claimConnectedTokens,
   heldPrincipalsOf,
@@ -31,7 +27,11 @@ import {
   rememberPersonalAccount,
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
-} from "../src/source-readers.ts";
+} from "../src/brain/source-readers.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
+import { readableSources, brainVersionRead } from "../src/history-access.ts";
+import worker from "../src/index.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { says } from "./agent-chat.ts";
 import { objectsHolding, tablesHolding } from "./brain-traces.ts";
 import {

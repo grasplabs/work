@@ -10,7 +10,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { extractionsAtOnce } from "../src/files/extract.ts";
 import { removeDocument, shareDocument } from "../src/onboarding/documents.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import { allEvents } from "./audit-events.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { fileGraceMs } from "./brain-traces.ts";

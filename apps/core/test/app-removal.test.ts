@@ -14,7 +14,7 @@ import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
 import { eraseDraft, eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { requestPermission } from "../src/permissions.ts";
+import { requestPermission } from "../src/permissions/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import { published, settlingStop } from "./apps.ts";
 import { mockIdp } from "./idp.ts";

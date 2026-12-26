@@ -5,9 +5,9 @@ import type {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { companyNameIn } from "../company-name.ts";
 import { organizations } from "../db/core/schema.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { companyNameIn } from "../organization/company-name.ts";
 import { promptJsonOf } from "../prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
@@ -173,7 +173,7 @@ export const mapOf = (
 
 /**
  * What the company is called: the deployment's one organization, once
- * someone signed in. Read here rather than through organization.ts, which
+ * someone signed in. Read here rather than through organization/organization.ts, which
  * reaches back to the onboarding store.
  */
 export const companyName = async (env: Env): Promise<string> => {

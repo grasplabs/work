@@ -14,8 +14,11 @@ import {
   draftOfObject,
   restoreInObject,
 } from "../src/object-drafts.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { check, publish, restoreVersion } from "../src/publish.ts";
 import {
   createTriggerResource,

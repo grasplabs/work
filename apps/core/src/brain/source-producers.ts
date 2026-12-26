@@ -706,7 +706,7 @@ export const producersOf = (env: Env): Producers => ({
  * (each producer's `ofPerson`: their chats' turns) as refused `erased`,
  * each with its one outcome and only while it is still open as read here,
  * by the pair of statements an attempt ends with (`ending`): for their
- * erasure (person-erasure.ts), once the Brain erased what was theirs, so
+ * erasure (organization/erasure/person-erasure.ts), once the Brain erased what was theirs, so
  * no noting keeps their id after it, also one whose item the queue parked
  * for good. All in one batch, which D1 counts as one query, and one drain
  * after. Such an item, if it runs later, finds nothing open and closes its

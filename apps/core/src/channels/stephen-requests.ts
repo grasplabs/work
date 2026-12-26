@@ -27,7 +27,7 @@ import {
   teams,
 } from "../db/core/schema.ts";
 import { statementsWithin } from "../db/d1.ts";
-import { readOrganization } from "../organization.ts";
+import { readOrganization } from "../organization/organization.ts";
 import type { Sorted } from "./request-sorting.ts";
 
 // One record for each message Stephen takes on outside Grasp (GRA-1265):
@@ -52,7 +52,7 @@ import type { Sorted } from "./request-sorting.ts";
 //   five or more people asked it (stephen-requests.ts).
 // - A record outliving its use, or its person: kept thirteen months, the
 //   history a report over the past year reads (`keptDays`), then swept;
-//   erasing a person takes theirs (person-erasure.ts), and a question no
+//   erasing a person takes theirs (organization/erasure/person-erasure.ts), and a question no
 //   record points at any more goes with the sweep.
 // - Counting a message twice, so billing it twice: a record is kept by
 //   the platform's id for the message, taken once (`takeRequest`): a

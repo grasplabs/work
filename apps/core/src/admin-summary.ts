@@ -23,6 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { snapshotOf } from "./admin-snapshot.ts";
 import { auditLog } from "./audit-log.ts";
 import { organizationId } from "./auth/auth.ts";
+import { staffAccessOn } from "./auth/staff-access.ts";
 import { appsAskedCount } from "./catalog-requests.ts";
 import { adminAsked } from "./console-signed.ts";
 import {
@@ -32,7 +33,6 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { summaryOf } from "./onboarding/summary.ts";
-import { staffAccessOn } from "./staff-access.ts";
 import { activityOf } from "./workflows/activity.ts";
 import { everyRun } from "./workflows/run-view.ts";
 

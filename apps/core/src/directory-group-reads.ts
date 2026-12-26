@@ -10,6 +10,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 
+import { entraGroupPrefix } from "./brain/source-readers.ts";
 import {
   directoryGroupMembers,
   directoryGroupTeams,
@@ -19,7 +20,6 @@ import {
 import { value } from "./db/insert-where.ts";
 import { jsonValuesOf } from "./directory-teams.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
-import { entraGroupPrefix } from "./source-readers.ts";
 
 // The daily read of the directory's mapped groups (GRA-2056, G3; the
 // threat model is on the issue): each group an admin mapped to a team

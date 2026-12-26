@@ -228,7 +228,7 @@ export const pageFramePolicy = ({
 };
 
 /**
- * The policy of every answer on the path of catalog logos (connections.ts):
+ * The policy of every answer on the path of catalog logos (connections/connections.ts):
  * Logo.dev's logos, raster images only. Were one an SVG,
  * which can carry script: shown in an `<img>`, an SVG runs none; opened on
  * its own, as a document, this policy runs none either: nothing
@@ -339,7 +339,7 @@ export const setSecurityHeaders = (
     // A run file's or a Brain export's bytes
     // (workflows/run-file-downloads.ts, brain/export-routes.ts), always an
     // attachment, or the
-    // organization's logo (organization-logo.ts), a chat's picture
+    // organization's logo (organization/logo.ts), a chat's picture
     // (chat-file-route.ts) or an App version's (app-pictures.ts), an
     // image only: should a
     // browser open one as a document anyway, a sandbox that runs nothing,

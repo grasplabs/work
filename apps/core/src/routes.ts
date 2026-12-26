@@ -61,7 +61,7 @@ import {
   clientMetadataResponse,
   handleConnectionCallback,
   isCatalogLogoPath,
-} from "./connections.ts";
+} from "./connections/connections.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendResponse } from "./frontend.ts";
@@ -70,7 +70,7 @@ import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
-import { logoResponse } from "./organization-logo.ts";
+import { logoResponse } from "./organization/logo.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,

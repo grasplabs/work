@@ -17,13 +17,13 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { queriesPerInvocationMax } from "../db/d1.ts";
 import {
   connectionsTo,
   hiddenAmong,
   hiddenEntries,
-} from "../hidden-connectors.ts";
-import { classesOn } from "../tool-classes.ts";
+} from "../connections/hidden-connectors.ts";
+import { classesOn } from "../connections/tool-classes.ts";
+import { queriesPerInvocationMax } from "../db/d1.ts";
 import { countedWork } from "./clock-batch.ts";
 import {
   connectorTakers,

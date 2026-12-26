@@ -162,8 +162,13 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { signInConfig } from "../auth/config.ts";
+import {
+  emailHashOf,
+  erasedEmailsAmong,
+  isErasedEmail,
+  normalizedEmail,
+} from "../auth/erased-people.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { companyNameIn } from "../company-name.ts";
 import { organizations, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
@@ -214,12 +219,6 @@ import {
 } from "../db/onboarding/schema.ts";
 import { CoreObject, withOwnObject } from "../durable-objects.ts";
 import {
-  emailHashOf,
-  erasedEmailsAmong,
-  isErasedEmail,
-  normalizedEmail,
-} from "../erased-people.ts";
-import {
   deliverMail,
   dropMailAbout,
   mailAbout,
@@ -232,6 +231,7 @@ import {
 import type { MailState } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
 import { ObjectOutbox } from "../object-outbox.ts";
+import { companyNameIn } from "../organization/company-name.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
   checkedOwnCounts,
@@ -472,7 +472,7 @@ export type DeckMaker = (
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
  * name, with a version one more at each confirm: what core makes in
- * Settings › Members when it doesn't have them yet (staff-list-teams.ts
+ * Settings › Members when it doesn't have them yet (organization/staff-list-teams.ts
  * `syncTeams`), never an older version after a newer.
  */
 const confirmedTeamsKey = "confirmed_teams";
@@ -5651,7 +5651,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Takes everything the voice said for the admin `user` out of the cache,
-   * as erasing them as a person does (person-erasure.ts). Otherwise their
+   * as erasing them as a person does (organization/erasure/person-erasure.ts). Otherwise their
    * notes are bounded by their voice budget (an hour of new speech a
    * day) and go with the kickoff's deletion.
    */
@@ -7222,10 +7222,10 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Takes whoever core erases as `account` (person-erasure.ts) off the
+   * Takes whoever core erases as `account` (organization/erasure/person-erasure.ts) off the
    * list's addresses, in one transaction (GRA-2111): their entries, found
    * by the account their link belongs to (GRA-1790) and, with `hash`, by
-   * every address that hashes to it (erased-people.ts `emailHashOf`),
+   * every address that hashes to it (auth/erased-people.ts `emailHashOf`),
    * whatever the list has since. Their addresses the store still has
    * (`hash`, and those of the entry and link their account holds; not one
    * on an entry taken off the list before, GRA-2194) go from the store:
@@ -7354,7 +7354,7 @@ export class Onboarding extends CoreObject {
    * went out), its interview, code, what it was asked about and mail
    * about it gone. Every link on it went to an address of the erased
    * person's: none is released while their erasure's step is still to
-   * run (person-erasure.ts `releaseAddress`). Whether it took only the
+   * run (organization/erasure/person-erasure.ts `releaseAddress`). Whether it took only the
    * address, or closed a link that held an interview.
    */
   #eraseEntry(
@@ -7478,7 +7478,7 @@ export class Onboarding extends CoreObject {
    * `userId`, in the caller's transaction (`erasedAddresses`): which of
    * them this attempt erases by. One kept out for them that an admin
    * released was released after this attempt began (a release waits for
-   * their erasure's step, person-erasure.ts `releaseAddress`): it is
+   * their erasure's step, organization/erasure/person-erasure.ts `releaseAddress`): it is
    * left released, and nothing is erased by it. One released for someone
    * else is kept out for them now, the address having come to them since.
    */
@@ -7534,7 +7534,7 @@ export class Onboarding extends CoreObject {
   /**
    * Whom the address that hashes to `hash` is kept out for, by their ID
    * (`erasedAddresses`): for core to hold a release of it while their
-   * erasure's step is still to finish (person-erasure.ts). Null when it
+   * erasure's step is still to finish (organization/erasure/person-erasure.ts). Null when it
    * isn't kept out.
    */
   keptOutFor(hash: string): string | null {
@@ -7550,7 +7550,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Lets the address that hashes to `hash` onto the list again, as core
-   * asks once an admin released it (person-erasure.ts `releaseAddress`):
+   * asks once an admin released it (organization/erasure/person-erasure.ts `releaseAddress`):
    * kept as released, so an attempt of the erasure it was kept out for
    * still under way writes nothing by it (`#keepOut`). A release waits for
    * that erasure's step, which keeps the hash, so the row is there for
@@ -7645,7 +7645,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * The keyed hash erasure keeps of each address in `addresses`
-   * (erased-people.ts `emailHashOf`), by the address as it compares them
+   * (auth/erased-people.ts `emailHashOf`), by the address as it compares them
    * (`normalizedEmail`): made before a transaction, which can't wait on one.
    */
   async #hashesOf(addresses: readonly string[]): Promise<Map<string, string>> {
@@ -8201,7 +8201,7 @@ export class Onboarding extends CoreObject {
    */
   async #mailContext(): Promise<MailContext> {
     const config = signInConfig(this.env);
-    // The deployment's one organization (organization.ts), read here
+    // The deployment's one organization (organization/organization.ts), read here
     // without it: its module reaches sign-in, which reaches this store.
     const [row] = await drizzleD1(this.env.DB)
       .select({ name: organizations.name })
@@ -11855,7 +11855,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Whether core erased `person`: it recorded the erasure of the address
-   * their entry has (erased-people.ts), or of the account their link
+   * their entry has (auth/erased-people.ts), or of the account their link
    * belongs to, whatever address the entry has (`#linkedToErased`), or its
    * interview area took the address off and closed their link already
    * (`eraseEntries`), read last, after the wait.
@@ -11934,7 +11934,7 @@ export class Onboarding extends CoreObject {
     const teamNames = new Map(roster.teams.map(({ id, name }) => [id, name]));
     // Someone erased stays on the list, the company's entry (D5), but is
     // never named again: found by the address that was theirs, as their
-    // erasure keeps it (erased-people.ts), until an admin releases it, and
+    // erasure keeps it (auth/erased-people.ts), until an admin releases it, and
     // by the account their link belongs to, whatever address the entry has
     // (`#linkedToErased`); and, once their erasure took the address off
     // their entry, by its link, closed for good (`eraseEntries`). Core's
@@ -13313,7 +13313,7 @@ export class Onboarding extends CoreObject {
    * Whether any of the voice's lines waits to go from its cache
    * (`linesToForget`), whoever it was said for: a line queued to go names
    * no one. A person's formal erasure is done only once none does
-   * (person-erasure.ts). While one does, the alarm is set for it: one
+   * (organization/erasure/person-erasure.ts). While one does, the alarm is set for it: one
    * lost with an object that went mid-erasure is set again.
    */
   async linesWaiting(): Promise<boolean> {

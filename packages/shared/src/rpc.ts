@@ -67,7 +67,7 @@ export interface Identity {
   /**
    * A guest (roles.ts `guestRole`): someone outside the company, who
    * reaches only the Apps shared with them, as their user, and nothing
-   * else of the platform (core's guest-access.ts). Their `role` is
+   * else of the platform (core's organization/guest-access.ts). Their `role` is
    * `user` and they are in no team.
    */
   guest?: true;

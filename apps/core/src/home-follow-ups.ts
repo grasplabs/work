@@ -5,12 +5,6 @@ import type {
 } from "@grasp-os/shared/home-preferences";
 import type { HomeTriageCard } from "@grasp-os/shared/home-skills";
 
-import {
-  companyDayOf,
-  dayInWords,
-  dayStart,
-  workingDayAfter,
-} from "./company-day.ts";
 import { homeThreadPrefix } from "./home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
 import type {
@@ -27,6 +21,12 @@ import { addressIn } from "./home-calls.ts";
 import { machineSender, needsNobody, requestTerms } from "./home-mail-text.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
 import { inTurns } from "./in-turns.ts";
+import {
+  companyDayOf,
+  dayInWords,
+  dayStart,
+  workingDayAfter,
+} from "./organization/company-day.ts";
 
 // What the person sent that is still open: a mail of their own that nobody
 // wrote after in its thread. The triage weighs each once (home-brief.ts),

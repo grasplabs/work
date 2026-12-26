@@ -22,7 +22,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { allowingPermissionSql } from "../permissions.ts";
+import { allowingPermissionSql } from "../permissions/permissions.ts";
 import { workflowRoleSql } from "../workflow-roles.ts";
 import { accountOf } from "./quotas.ts";
 
@@ -38,7 +38,7 @@ import { accountOf } from "./quotas.ts";
 // - the approval its start froze for the alias is still active: an
 //   approval is of a declaration (alias, kind, contract, fingerprint),
 //   and for connectors of the exact version the run started on
-//   (binding-approvals.ts, `servesBinding`);
+//   (bindings/approvals.ts, `servesBinding`);
 // - the permission that approval names (a connector's or an operation's)
 //   is still active and still the workflow's own;
 // - for a start by code, the `start` grant that let it start still holds:
@@ -153,7 +153,7 @@ export interface CallingRun {
   /**
    * Whether its row says it is paused: nothing of it runs then, the
    * engine's say, but what a person does for it (confirming a call it
-   * holds) waits for its resume (pending-actions.ts).
+   * holds) waits for its resume (connections/held-actions/pending-actions.ts).
    */
   readonly paused?: boolean;
   /**
@@ -258,7 +258,7 @@ const invokerSql = (run: CallingRun): SQL => {
     }
     case "agent": {
       // A chat's grant holds only for the person who asked for it there
-      // (permissions.ts, `holdsIn`): another person's never keeps this
+      // (permissions/permissions.ts, `holdsIn`): another person's never keeps this
       // run's start standing.
       return sql`EXISTS (SELECT 1 FROM permissions AS held
         WHERE held.subject_type = 'agent' AND held.subject_id = ${invoker.id}

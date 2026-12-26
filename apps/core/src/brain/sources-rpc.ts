@@ -20,12 +20,15 @@ import type {
   RunBookmark,
 } from "@grasp-os/shared/brain-sources";
 
-import { allowCapture, forgetCapture } from "../capture-forgetting.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
+import {
+  allowCapture,
+  forgetCapture,
+} from "../connections/captures/forgetting.ts";
+import { keptOf } from "../connections/captures/shared-reads.ts";
+import { connectionOwnersOf } from "../connections/owners.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
-import { keptOf } from "../shared-reads.ts";
 import { cursorIn, cursorOut } from "./cursors.ts";
 import {
   listSourcesAs,
@@ -64,7 +67,7 @@ import {
 // version it is given with its own rules. Uploads
 // are brain/uploads.ts's, which checks the file, who may act on an upload
 // and its readers, and audits each; forgetting one of their own captures,
-// and letting its item be kept again, capture-forgetting.ts's, which
+// and letting its item be kept again, connections/captures/forgetting.ts's, which
 // checks the connection is theirs and audits each.
 
 /**

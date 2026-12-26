@@ -137,7 +137,7 @@ import { unended } from "./workflows/runs.ts";
 // - Status and capability from different moments: a run's snapshot is one
 //   read, its status and what may be done with it together, read again
 //   whole as the run changes (run-changes.ts) and as the App's grants do
-//   (permissions.ts); a live query shows only its newest read.
+//   (permissions/permissions.ts); a live query shows only its newest read.
 // - A wait can tell which branch a run took. Even a reviewer the run asks
 //   for a decision needs current access to the workflow's sources to see
 //   its waits (run-waits.ts).

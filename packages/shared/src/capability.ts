@@ -71,7 +71,7 @@ export type HeldBinding = z.infer<typeof heldBindingSchema>;
 const originSchema = z.strictObject({
   /**
    * The grant the call was allowed under; null for a call in its
-   * person's own chat that needs none (core's ungranted-reads.ts): always
+   * person's own chat that needs none (core's permissions/ungranted-reads.ts): always
    * `readOnly` but the chat's agent's through a shared connection
    * (`verifyCapability`).
    */
@@ -176,7 +176,7 @@ export const capabilityClaimsSchema = z
     /**
      * Required for an agent, and only for one: the shared mailboxes its company
      * pointed it at for the person it acts for, in lower case (core's
-     * shared-mailboxes.ts). Its calls of every native mail tool, Google's
+     * connections/shared-mailboxes.ts). Its calls of every native mail tool, Google's
      * and Microsoft's, reach those and the connection's own mailbox, no
      * other (connect's mailboxes.ts); `[]` is no shared mailbox pointed, its
      * own mailbox only. An App's or independent workflow's capability
@@ -187,13 +187,13 @@ export const capabilityClaimsSchema = z
     mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
     /**
      * Only for a chat's agent on a company app: the class core let the call
-     * through as (core's tool-classes.ts). Connect classes a connector's
+     * through as (core's connections/tool-classes.ts). Connect classes a connector's
      * tool again from its server's list as it is at the call, and refuses
      * the call (`connect.class_changed`) when the two differ.
      */
     toolClass: z.enum(toolClasses).optional(),
     /**
-     * The classes on for anyone in the company (core's tool-classes.ts),
+     * The classes on for anyone in the company (core's connections/tool-classes.ts),
      * whose rights a suite's consent asks for now, for every caller: connect
      * marks a connection for reconnecting at a refusal only when its grant
      * lacks a right of the call's class among these, which connecting again
@@ -485,7 +485,7 @@ export const verifyCapability = async (
     claims.idempotencyKey === (scope.idempotencyKey ?? null);
   // A call no grant allows may only read, but the chat's agent's in a chat
   // through a shared connection its person's audience holds (core's
-  // ungranted-reads.ts): every side effect of that agent waits for its
+  // permissions/ungranted-reads.ts): every side effect of that agent waits for its
   // person to confirm it (`interactive`), and the confirmation is signed
   // again by core; through a personal connection, connect's call.ts
   // `connectionFor` refuses it. On their own Home it is what they pressed

@@ -13,20 +13,19 @@ import type { ActionEvent, StateAdapter } from "chat";
 
 import { heldCallOf } from "../agent-connections.ts";
 import { chatAgentId } from "../agent-scope.ts";
-import { channelThreadFound } from "../channel-threads.ts";
 import type { HeldAppCallEnd } from "../chat-held-calls.ts";
-import { memberOf } from "../connections.ts";
+import { memberOf } from "../connections/connections.ts";
+import {
+  askChatAfter,
+  confirmPendingAction,
+  declinePendingAction,
+} from "../connections/held-actions/pending-actions.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
   ownChat,
   shownAppCalls,
 } from "../held-app-calls.ts";
-import {
-  askChatAfter,
-  confirmPendingAction,
-  declinePendingAction,
-} from "../pending-actions.ts";
 import { appLocale } from "./answer.ts";
 import {
   cancelAction,
@@ -46,6 +45,7 @@ import type {
 } from "./cards.tsx";
 import { appViewOf, heldAppCallsIn, inertView, viewOf } from "./held.ts";
 import { pressedChanges } from "./stephen-requests.ts";
+import { channelThreadFound } from "./threads.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -180,7 +180,7 @@ type StillHeld = { view: HeldWriteView; at: number } & (
 
 /**
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
- * was made in, as the door keeps it (channel-threads.ts): that thread's;
+ * was made in, as the door keeps it (threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
  * direct message's, which is its channel (door.ts `slackThreadOf`).
  */
@@ -443,7 +443,7 @@ const failedAs = (
 /**
  * Confirms, or with `confirm` false declines, one write of the card, as
  * `identity`, `via` `platform`; `unrun`, why one declined was left unrun,
- * which its chat is told (pending-actions.ts `Decided`).
+ * which its chat is told (connections/held-actions/pending-actions.ts `Decided`).
  */
 const decide = async (
   env: Env,

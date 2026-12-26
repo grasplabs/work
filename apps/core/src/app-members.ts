@@ -22,7 +22,6 @@ import { and, asc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { revocationsOf, tellKept } from "./access-revocations.ts";
 import { appsBuiltBy, stillBuiltBy } from "./app-access.ts";
 import {
   guestRefusalOf,
@@ -48,17 +47,18 @@ import { activeMember, guestNow, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { actingNow } from "./auth/identity.ts";
 import { apps, appMembers, teams, users } from "./db/core/schema.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
 import {
   shareReaders,
   memberEntry,
   organizationGuests,
   organizationPeopleAndTeams,
   requireSharable,
-} from "./sharing.ts";
-import type { SharingRules } from "./sharing.ts";
+} from "./organization/sharing.ts";
+import type { SharingRules } from "./organization/sharing.ts";
+import { revocationsOf, tellKept } from "./permissions/access-revocations.ts";
+import { CoreRpcTarget } from "./rpc-target.ts";
+import { withPerson } from "./session-check.ts";
+import type { SessionCheck } from "./session-check.ts";
 
 // Sharing an App: whom it is open to besides its owner and the admins,
 // and in which role (app-access.ts). Its builders share it with people and
@@ -99,7 +99,7 @@ const rowOf = (app: App, member: SubjectMemberRef) =>
 /**
  * The member rows `where` picks, each with the name of its person or
  * team, in the order they were shared or last changed. A guest, made
- * without a name (guest-members.ts), is named by their address, only to
+ * without a name (organization/guest-members.ts), is named by their address, only to
  * whoever may share the App (`sharer`); to anyone else by their name as
  * it is.
  */
@@ -164,7 +164,7 @@ const namedMembers = async (
 const invalid = (issue: string) =>
   appErrors.create("app.member_invalid", { issues: [issue] });
 
-/** What sharing an App with someone allows (sharing.ts). */
+/** What sharing an App with someone allows (organization/sharing.ts). */
 const sharingRules = (app: App, member: NewSubjectMember): SharingRules => ({
   owner: app.owner,
   builds: member.role === "builder",
@@ -184,7 +184,7 @@ const appMemberEntry = (
 
 /**
  * Whose role a change of `member`'s row can lower, for the App's host to
- * tell (access-revocations.ts): the person, or everyone, for a team,
+ * tell (permissions/access-revocations.ts): the person, or everyone, for a team,
  * whose members each connection's own check sorts out.
  */
 const peopleOf = (member: SubjectMemberRef): string[] | null =>
@@ -364,7 +364,7 @@ export const addMember = async (
     ),
     // Shared with a guest: the App holds what they write from now on,
     // for good (app-provenance.ts `guestsIn`). Read in this batch, once
-    // the share is written: a guest stays a guest (members.ts).
+    // the share is written: a guest stays a guest (organization/members.ts).
     ...(member.type === "person"
       ? [
           db
@@ -401,7 +401,7 @@ export const addMember = async (
  * restarts and lets go of their subscriptions, and within seconds anyway,
  * as every push checks their role again (pages-rpc.ts); their live
  * queries are cleared as soon as the App's host tells their connections
- * (access-revocations.ts), with no commit needed. Unsharing with
+ * (permissions/access-revocations.ts), with no commit needed. Unsharing with
  * someone it isn't shared with changes, records and restarts nothing.
  */
 export const removeMember = async (
@@ -433,7 +433,7 @@ export const removeMember = async (
   );
   // Only in the role read above, so the event records the role it ended.
   // The revocation is kept with the change, so a database away after it
-  // loses nothing (access-revocations.ts).
+  // loses nothing (permissions/access-revocations.ts).
   const [[removed], , revocations] = await auditedBatch(env, db, [
     db
       .delete(appMembers)

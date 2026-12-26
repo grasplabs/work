@@ -12,11 +12,11 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { offeredConnections, personOf } from "./connections.ts";
+import { offeredConnections, personOf } from "./connections/connections.ts";
 import { workspace } from "./durable-objects.ts";
 import type { KeptPrepared } from "./home-brief-cache.ts";
+import { ownedBy } from "./permissions/ungranted-reads.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
-import { ownedBy } from "./ungranted-reads.ts";
 
 // Which connections a person's Home may use: their own, still active and
 // offered, that they left on in Home preferences. One rule for all of Home:

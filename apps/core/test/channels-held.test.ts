@@ -216,7 +216,7 @@ const mailing = async (
   return { person, mail };
 };
 
-/** The own object of `person`'s direct message in Teams (channel-conversation.ts). */
+/** The own object of `person`'s direct message in Teams (channels/conversation.ts). */
 const conversationObject = async (person: {
   userId: string;
   teams: TeamsPerson;
@@ -305,7 +305,7 @@ const count = (all: readonly string[], text: string): number =>
 const saying = (text: string, code: string) => ({ ...codeStep(code), text });
 
 /**
- * What Teams message `messageId`'s request keeps (stephen-requests.ts):
+ * What Teams message `messageId`'s request keeps (channels/stephen-requests.ts):
  * its kind, its outcome, and how many mail sends it names.
  */
 const requestOf = async (messageId: string) => {
@@ -471,7 +471,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     // Nothing read mail this turn: no check line.
     expect(card).not.toContain(say("checkMail", "en"));
     // Cancel decides it: the turn that hears so follows, and its answer
-    // after the card, posted once it ends (channel-conversation.ts).
+    // after the card, posted once it ends (channels/conversation.ts).
     const { sent } = await reached(person.teams.conversation);
     const cardId = sent.find(({ activity }) =>
       JSON.stringify(activity).includes(confirmAction)

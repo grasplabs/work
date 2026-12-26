@@ -11,22 +11,22 @@ import {
 import type { Held, Outbox } from "./audit-outbox.ts";
 import { recordCallEvents } from "./brain/call-events.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
+import { recheckConnectionSources } from "./connections/audiences.ts";
 import {
   eraseCapturesOfDisconnects,
   stoppedConnectionOf,
-} from "./capture-erasures.ts";
-import { recheckConnectionSources } from "./connection-audiences.ts";
+} from "./connections/captures/erasures.ts";
+import { forgetRemovedConnectors } from "./connections/removed-connectors.ts";
 import { noticeSources } from "./connector-source-notices.ts";
-import { forgetRemovedConnectors } from "./removed-connectors.ts";
 import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 // The drains that reach connect's outbox (audit-outbox.ts), each with
 // what must be done with connect's events before they leave it: open
 // Apps told to recheck access after a connection change, the captures
 // of every connection a disconnect stopped erased
-// (capture-erasures.ts, GRA-1827), the events it reported that waits
+// (connections/captures/erasures.ts, GRA-1827), the events it reported that waits
 // may take deleted (workflows/event-waits.ts), what core keeps of a
-// connector an admin removed deleted (removed-connectors.ts), and whoever
+// connector an admin removed deleted (connections/removed-connectors.ts), and whoever
 // a source it stopped reading concerns told
 // (connector-source-notices.ts). It is done by every drain of connect's
 // outbox, as connect says each once: a drain without it would lose what it
@@ -66,7 +66,7 @@ const keptOfDisconnectsDeleted = async (
 
 /**
  * Shared disconnects already recheck open Apps when the audience goes
- * (shared-reads.ts). A personal disconnect or a shared sign-in expiring
+ * (connections/captures/shared-reads.ts). A personal disconnect or a shared sign-in expiring
  * changes no audience. A connector move can expire many sign-ins in one
  * event (connect's connector-providers.ts).
  */

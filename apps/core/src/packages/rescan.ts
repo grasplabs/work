@@ -8,7 +8,6 @@ import { waitUntil } from "cloudflare:workers";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { revocationsOf, tellKept } from "../access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -21,7 +20,8 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { preparePreview } from "../drafts.ts";
-import { packageNoticed } from "../notifications.ts";
+import { packageNoticed } from "../organization/notifications.ts";
+import { revocationsOf, tellKept } from "../permissions/access-revocations.ts";
 import {
   inForce,
   malwareEntries,

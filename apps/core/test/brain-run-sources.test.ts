@@ -44,14 +44,14 @@ import { runRemovalsMax, runSource } from "../src/brain/origins.ts";
 import { withheldRunsOf } from "../src/brain/run-access.ts";
 import { removeLostRunSources } from "../src/brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import {
   auditOutboxRejected,
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { revokePermission } from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {

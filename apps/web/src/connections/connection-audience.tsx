@@ -54,7 +54,7 @@ import { useChange } from "./use-change.ts";
 // one team, everyone or nobody, who may use it in chats and Apps (and the
 // workflows an App reaches) and read in the Brain what came from it, and erasing what the
 // Brain kept of it. Core decides who may change it and checks every choice
-// (connection-audiences.ts, shared-reads.ts); the card only asks. Opening
+// (connections/audiences.ts, connections/captures/shared-reads.ts); the card only asks. Opening
 // it or widening it is confirmed first, in a whole sentence that says what
 // was kept before is shown too; back to nobody closes it and keeps what
 // was kept, so it needs none. Erasing is for good.

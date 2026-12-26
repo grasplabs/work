@@ -3187,7 +3187,7 @@ export class AgentConversation {
    * waiting: `ended` hears how it ended, or what stopped it after pi had
    * its question. How a chat
    * and a chat app conversation both take a question (chat-session.ts
-   * `send`, channel-conversation.ts `receive`).
+   * `send`, channels/conversation.ts `receive`).
    */
   async ask(
     chat: TurnChat,

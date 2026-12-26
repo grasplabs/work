@@ -33,7 +33,7 @@ import {
   sourceEntry,
   sourceUnavailable,
 } from "../event-sources.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after
 // adding a source an admin couldn't tell whether anything arrived, what it

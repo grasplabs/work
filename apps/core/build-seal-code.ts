@@ -45,7 +45,7 @@ export const sealCode = [
   "src/app-releases.ts",
   "src/app-inspection.ts",
   "src/host-modules.ts",
-  "src/bound-workflows.ts",
+  "src/bindings/bound-workflows.ts",
   "src/check-evidence.ts",
   "src/migration-run.ts",
   "src/draft-seals.ts",

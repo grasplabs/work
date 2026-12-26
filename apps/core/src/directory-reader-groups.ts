@@ -9,6 +9,10 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { signInConfig } from "./auth/config.ts";
 import {
+  entraGroupPrefix,
+  readerGroupRequestsPerTick,
+} from "./brain/source-readers.ts";
+import {
   directoryGroupMembers,
   directoryGroupTeams,
   directoryPeople,
@@ -21,17 +25,13 @@ import { everyPage } from "./directory-people.ts";
 import { jsonValuesOf } from "./directory-teams.ts";
 import { entra } from "./directory-ties.ts";
 import { connectionOf } from "./onboarding/directory.ts";
-import {
-  entraGroupPrefix,
-  readerGroupRequestsPerTick,
-} from "./source-readers.ts";
 
 // The members of the Entra groups copied reader lists name, read through
 // the company's directory connection (GRA-2146; the design and its threat
 // model are on the issue), so a file shared with a group reaches its
 // members who never connected their own Microsoft account. What a read
 // keeps proves a group for a reader for a day, as every proof does
-// (source-readers.ts `groupsHeldBy`). The ways it can go wrong, and what
+// (brain/source-readers.ts `groupsHeldBy`). The ways it can go wrong, and what
 // stops each:
 //
 // - Someone taken for someone else: a group's members are its users'

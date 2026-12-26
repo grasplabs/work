@@ -46,6 +46,13 @@ import {
 } from "./app-webhook-queue.ts";
 import { releaseFunctionsOf } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
+import { invocationSources } from "./bindings/resource-adapter.ts";
+import type {
+  InvocationOrigin,
+  InvocationProvenance,
+  InvocationSources,
+} from "./bindings/resource-adapter.ts";
+import { resourceBindingsFor } from "./bindings/resource-bindings.ts";
 import { appMemoryEpoch } from "./brain/index.ts";
 import {
   admitCall,
@@ -63,13 +70,6 @@ import {
 } from "./page-workflows.ts";
 import { releaseRevocationRead, requireInForceIn } from "./release-in-force.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
-import { invocationSources } from "./resource-adapter.ts";
-import type {
-  InvocationOrigin,
-  InvocationProvenance,
-  InvocationSources,
-} from "./resource-adapter.ts";
-import { resourceBindingsFor } from "./resource-bindings.ts";
 import { keptSensitiveReads } from "./sensitive-reads.ts";
 import { appWorkflowEventSends } from "./workflow-event-sends.ts";
 import {

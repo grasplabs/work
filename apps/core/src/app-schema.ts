@@ -16,7 +16,7 @@ import { changeEntry, editableApp, findApp, releaseIdsOf } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { liveStoreOf, openStore, resetAppStore } from "./data-stores.ts";
 import { runMigrations } from "./migration-run.ts";
-import { requireStillAdmin } from "./organization-admin.ts";
+import { requireStillAdmin } from "./organization/admin.ts";
 import { publishSettleMs } from "./store-host.ts";
 import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 

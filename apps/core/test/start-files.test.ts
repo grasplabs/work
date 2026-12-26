@@ -16,8 +16,11 @@ import { reviewDraft, reviewFiles } from "../src/app-review.ts";
 import { appStartFiles } from "../src/app-start-files.ts";
 import { appFor, findApp } from "../src/apps.ts";
 import type { Acting, Member } from "../src/auth/identity.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";

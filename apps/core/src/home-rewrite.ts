@@ -15,7 +15,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import type { z } from "zod";
 
-import { companyDayOf } from "./company-day.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
 import { daysAround } from "./home-brief.ts";
@@ -28,6 +27,7 @@ import { protectedParts } from "./home-mail-facts.ts";
 import { ownCard } from "./home-mail-read.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
 import { homeModelCall } from "./home-spend.ts";
+import { companyDayOf } from "./organization/company-day.ts";
 
 // A forged or obsolete draft must not buy a model call. The draft itself
 // can contain instructions from a sender. Give the model no tools, no

@@ -5,7 +5,7 @@ import type {
 import { env } from "cloudflare:workers";
 
 // Choosing who may use a shared connection in a test as an admin
-// looking at it now would (connection-audiences.ts): from the audience
+// looking at it now would (connections/audiences.ts): from the audience
 // core holds at that moment. A test of a change from a stale audience
 // calls `setAudience` with its own `from`.
 

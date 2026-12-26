@@ -15,7 +15,7 @@ import {
   RunApi,
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { forSandbox } from "./bindings.ts";
+import { forSandbox } from "./bindings/bindings.ts";
 import {
   readSkillFor,
   selectSkillsFor,

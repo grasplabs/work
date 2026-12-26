@@ -44,7 +44,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
+import { ceilingOf, roleFromMembers, rowsOf } from "./organization/sharing.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):

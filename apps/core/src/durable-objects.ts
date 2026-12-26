@@ -228,7 +228,7 @@ export const draftWatch = (
 ) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`workflow:${id}`);
 
 /**
- * A client connector's draft object (connector-draft.ts), named by its
+ * A client connector's draft object (connections/draft.ts), named by its
  * subject, as a workflow's is: its draft and the pages that follow it.
  */
 export const connectorDraft = (
@@ -292,8 +292,8 @@ export const chatSession = (
 };
 
 /**
- * A person's conversation in a chat app thread (channel-conversation.ts),
- * named by its ref under `channel:<person>` (channel-threads.ts). Within
+ * A person's conversation in a chat app thread (channels/conversation.ts),
+ * named by its ref under `channel:<person>` (channels/threads.ts). Within
  * that object's own work (`withOwnObject`), the object itself.
  */
 export const channelConversation = (

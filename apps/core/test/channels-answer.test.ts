@@ -47,7 +47,7 @@ watched();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** The person's conversations in chat apps (channel-threads.ts), with where they are. */
+/** The person's conversations in chat apps (channels/threads.ts), with where they are. */
 const chatsOf = async (userId: string) => {
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id, platform, direct FROM channel_threads WHERE user_id = ?"

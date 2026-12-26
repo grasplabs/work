@@ -47,7 +47,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { opportunityToActOn } from "./opportunities.ts";
 import { tracked, finished } from "./opportunity-feedback.ts";
-import { companyAdmin } from "./organization-admin.ts";
+import { companyAdmin } from "./organization/admin.ts";
 
 const proposed = ({ routine, drawingSource }: WorkflowProposal) =>
   and(

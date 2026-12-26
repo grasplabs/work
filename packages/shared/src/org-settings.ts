@@ -121,7 +121,7 @@ export const memberTeammatesSettingsSchema = z.strictObject({
 });
 
 /**
- * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
+ * Whether Grasp's staff may sign in (core's auth/staff-access.ts): on until an
  * admin turns it off. While on, they sign in as admins, each thing they
  * do in the audit log; off, they are signed out and refused.
  */
@@ -146,7 +146,7 @@ export interface StaffAccessView extends StaffAccessSettings {
 
 /**
  * What core answers Grasp's admin while the organization keeps Grasp's
- * staff out (core's staff-access.ts): its kickoff, commands, deck and
+ * staff out (core's auth/staff-access.ts): its kickoff, commands, deck and
  * snapshot alike, and what the admin keys on.
  */
 export const staffAccessOffCode = "org_settings.staff_access_off";

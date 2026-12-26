@@ -69,7 +69,7 @@ export const removeRunSources = async (
 /**
  * Who adds the turns of a person's own conversations with the platform's
  * assistant: `chat` for their chats in Grasp, `channel` for their direct
- * message in a chat app (channel-conversation.ts). Both are keyed alike.
+ * message in a chat app (channels/conversation.ts). Both are keyed alike.
  */
 type OwnProducer = "chat" | "channel";
 
@@ -166,7 +166,7 @@ export const eraseChat = async (
 
 /**
  * The group every capture through the connection `connectionId` is added
- * in, in its person's own store (connection-capture.ts), and what
+ * in, in its person's own store (connections/captures/capture.ts), and what
  * disconnecting the connection erases (`eraseCaptures`). Throws for an id
  * holding "/", which could make one connection's group another's capture:
  * connect's ids never do.

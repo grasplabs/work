@@ -25,7 +25,7 @@ export class DraftWatch extends lazyObject(
   "DraftWatch"
 ) {}
 export class ConnectorDraft extends lazyObject(
-  async () => await import("./connector-draft.ts"),
+  async () => await import("./connections/draft.ts"),
   "ConnectorDraft"
 ) {}
 export class Clock extends lazyObject(
@@ -69,7 +69,7 @@ export class ChatSession extends lazyObject(
   "ChatSession"
 ) {}
 export class ChannelConversation extends lazyObject(
-  async () => await import("./channel-conversation.ts"),
+  async () => await import("./channels/conversation.ts"),
   "ChannelConversation"
 ) {}
 // The Brain's store, registered here: the one import of it in core
@@ -86,7 +86,7 @@ export class Workspace extends lazyObject(
   async () => await import("./workspace.ts"),
   "Workspace"
 ) {}
-export { ConnectionBinding } from "./connection-binding.ts";
+export { ConnectionBinding } from "./connections/binding.ts";
 
 export default {
   fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {

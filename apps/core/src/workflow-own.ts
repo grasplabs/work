@@ -8,7 +8,7 @@ import { and, desc, eq, gt, isNull, isNotNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
-import { ofSubject } from "./binding-approvals.ts";
+import { ofSubject } from "./bindings/approvals.ts";
 import {
   bindingApprovals,
   workflowResourceRuns,

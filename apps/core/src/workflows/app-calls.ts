@@ -13,7 +13,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { callAppFunctionById, functionById } from "../app-functions.ts";
 import { heldOnceAnswered, outsideHeld } from "../app-provenance.ts";
 import { memberOf } from "../auth/identity.ts";
-import { teamBrainOfAppSql } from "../permissions.ts";
+import { teamBrainOfAppSql } from "../permissions/permissions.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import { boundedAnswer, requireShape } from "./resource-calls.ts";
@@ -40,7 +40,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   approved per version, as catalog bindings. A mutation may still
 //   start the workflows the App holds a grant to start, or notify
 //   people, as the App does for anyone using it: on the App's own
-//   grants, which what it may hold follows (reach-widened.ts). A request or
+//   grants, which what it may hold follows (permissions/reach-widened.ts). A request or
 //   grant on an action is refused (app-function-bindings.ts,
 //   `requireAppFunction`), a publish turning a bound function into one is
 //   refused as a break, and a call that resolves to one anyway is refused
@@ -96,13 +96,13 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   in the App, checked before anything else of the App is touched. What
 //   the App's data
 //   reaches through the workflow, and the workflow's through the App,
-//   provenance follows (app-provenance.ts, reach-widened.ts).
+//   provenance follows (app-provenance.ts, permissions/reach-widened.ts).
 // - A team's Brain content reaching a run (GRA-1842). An App whose grant
 //   to read the Brain names teams may hold what only those teams may
 //   read; whoever follows a run isn't checked against that. So such an
 //   App answers no workflow (`permission.team_brain_workflow`), checked
 //   with the grant before and during each call; its requests refuse it
-//   first (permissions.ts).
+//   first (permissions/permissions.ts).
 // - Evidence. Its receipts, kept by `makeCall` before and after, name
 //   the run, workflow, App, function ID, key, person and outcome, and the
 //   call's request ID, never an argument or an answer. The App's own
@@ -179,7 +179,7 @@ export const callApp = async (
     await requireAppCallAuthority(env, run, appId, call.function);
     // An App whose Brain grant names teams answers no workflow (GRA-1842):
     // its data may hold a team's content, which nothing checks in a run.
-    // Its requests refuse this already (permissions.ts); this holds
+    // Its requests refuse this already (permissions/permissions.ts); this holds
     // whatever got past them.
     const teamBrain = await drizzle(env.DB).get<{ found: number }>(
       sql`SELECT ${teamBrainOfAppSql(appId)} AS found`

@@ -46,11 +46,11 @@ import { sameSubject } from "./chat-binding.ts";
 import { restsSchema } from "./chat-code-runs.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
-import { companyDayZone } from "./company-day.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
 import type { AdmittedSession } from "./models.ts";
+import { companyDayZone } from "./organization/company-day.ts";
 import { quotedPromptText } from "./prompt-text.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question

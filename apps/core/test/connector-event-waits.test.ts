@@ -26,19 +26,19 @@ import { z } from "zod";
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connections.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { personOf } from "../src/connections/connections.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { createEventSource } from "../src/event-sources.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";

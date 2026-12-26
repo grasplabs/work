@@ -6,8 +6,11 @@ import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
-import { grantPermission, listPermissions } from "../src/permissions.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
 import { approvalContract } from "../src/release-contracts.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { mockIdp } from "./idp.ts";
@@ -38,7 +41,7 @@ import {
 // access is staff access"): while the organization lets them in, a staff
 // member signed in through Grasp's Workspace is an admin there, each
 // thing they do on record as staff; the organization's own admins, and
-// they alone, keep them out with one switch (core's staff-access.ts). The
+// they alone, keep them out with one switch (core's auth/staff-access.ts). The
 // ways it can fail, tried here:
 //
 // - Staff erasing a person, which only the company's own admins do.

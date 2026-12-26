@@ -6,8 +6,8 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { bindingsFor } from "../src/bindings.ts";
-import { ConnectionBinding } from "../src/connection-binding.ts";
+import { bindingsFor } from "../src/bindings/bindings.ts";
+import { ConnectionBinding } from "../src/connections/binding.ts";
 import { chatOf, codeStep, says, waitingOne } from "./agent-chat.ts";
 import { requestGranted, revokedUntold } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

@@ -35,7 +35,6 @@ import type {
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 
-import { companyDayZone, dayInWords } from "./company-day.ts";
 import {
   checkCompanyEvidence,
   fromOutside,
@@ -58,6 +57,7 @@ import { namesAppointment } from "./home-mail-facts.ts";
 import { ownWordsOf } from "./home-mail-text.ts";
 import { allInOrder } from "./in-order.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
+import { companyDayZone, dayInWords } from "./organization/company-day.ts";
 import { lookupGone, mayAllRead, refuse } from "./teammate-access.ts";
 import type { Found, LookedUp } from "./teammate-lookup.ts";
 import {

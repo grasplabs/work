@@ -28,7 +28,7 @@ import { disconnectPersonal } from "./oauth.ts";
 import { revokeOwedOf } from "./revocations.ts";
 
 // Erasing a person (GRA-903, GRA-1183), connect's part, for core only, for
-// someone an admin removed and then erased (core's person-erasure.ts).
+// someone an admin removed and then erased (core's organization/erasure/person-erasure.ts).
 // Nothing of theirs is emptied while a grant of theirs may still be live
 // at its provider: core's clock asks again until it isn't.
 //

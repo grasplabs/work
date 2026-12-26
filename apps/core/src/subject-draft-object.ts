@@ -23,10 +23,10 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // A subject's draft object, named `<kind>:<id>`: it holds the subject's
 // draft (draft-store.ts), which core calls having checked the caller
 // (a workflow's: workflow-editor.ts; a client connector's:
-// client-connectors.ts), and the pages that follow it
+// connections/client-connectors.ts), and the pages that follow it
 // (draft-followers.ts), each told of every change the draft lands. A
 // workflow's is `DraftWatch` (draft-watch.ts), a client connector's
-// `ConnectorDraft` (connector-draft.ts): one class each, so an object of
+// `ConnectorDraft` (connections/draft.ts): one class each, so an object of
 // one kind never holds another's draft. An App's draft and its followers
 // are the App's own object's (app-preview.ts).
 

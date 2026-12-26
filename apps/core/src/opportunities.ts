@@ -26,7 +26,8 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
 import { observedRoutinesOf } from "./brain/index.ts";
 import type { SeenInTeam } from "./brain/index.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connections/connections.ts";
+import { withClassesOff } from "./connections/tool-classes.ts";
 import {
   apps,
   members,
@@ -44,10 +45,9 @@ import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { StandingDrawing } from "./onboarding/store.ts";
 import { workflowFeedback } from "./opportunity-feedback.ts";
-import { companyAdmin } from "./organization-admin.ts";
-import { teamsWithMembers } from "./organization-teams.ts";
+import { companyAdmin } from "./organization/admin.ts";
+import { teamsWithMembers } from "./organization/teams.ts";
 import { promptJsonOf } from "./prompt-text.ts";
-import { withClassesOff } from "./tool-classes.ts";
 
 // Opportunities (GRA-1750): the Brain notices a team's routines (GRA-1749),
 // core acts on them. Each routine, as the onboarding's standing drawing
@@ -706,7 +706,7 @@ const comparisonOf = (
 
 /**
  * Pairs each seen routine with the described one it is (see the top): of
- * its team, by the team's one id (staff-list-teams.ts), describing the
+ * its team, by the team's one id (organization/staff-list-teams.ts), describing the
  * most of its systems, at least one; each described one with one seen one
  * at most, the first that matches it best.
  */

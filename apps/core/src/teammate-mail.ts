@@ -6,7 +6,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import type { Mailbox, Slot } from "@grasp-os/shared/teammates";
 
-import { signedHomeCall } from "./bindings.ts";
+import { signedHomeCall } from "./bindings/bindings.ts";
 import {
   homeAuthority,
   homeCall,

@@ -94,7 +94,7 @@ export const teams = sqliteTable("teams", {
   mappedDoes: text("mapped_does"),
   off: integer({ mode: "boolean" }).notNull(),
   /**
-   * Whether core made its id for the list (GRA-2055, staff-list-teams.ts
+   * Whether core made its id for the list (GRA-2055, organization/staff-list-teams.ts
    * `intoMembersTeams`): only under such an id does a confirm make a
    * members' team, so a team deleted in Settings never comes back under
    * its old id, with what was shared with it. Every row this code writes
@@ -172,7 +172,7 @@ export const links = sqliteTable("links", {
   /** When they deleted their interview: a copy left open can't save it back. */
   deletedAt: text("deleted_at"),
   /**
-   * When core erased them (person-erasure.ts): their link is closed for
+   * When core erased them (organization/erasure/person-erasure.ts): their link is closed for
    * good. No code is made for it again, so nothing is saved under the
    * entry that stays on the list, until an admin takes them off it.
    */
@@ -601,9 +601,9 @@ export const referrals = sqliteTable("referrals", {
 });
 
 /**
- * The addresses of someone core erased (person-erasure.ts) that the store
+ * The addresses of someone core erased (organization/erasure/person-erasure.ts) that the store
  * still had when the erasure ran (GRA-2194 for one it no longer had), as the keyed
- * hash core keeps of one (erased-people.ts `emailHashOf`), never the
+ * hash core keeps of one (auth/erased-people.ts `emailHashOf`), never the
  * address (GRA-2189): what the store's own transactions decide by, which
  * can't wait on core's database. A save writes such an address blank
  * while it isn't released. Who it was kept out for (`userId`) and whether
@@ -625,7 +625,7 @@ export const erasedAddresses = sqliteTable("erased_addresses", {
 
 /**
  * The addresses of an entry that left the list, whose link an account had
- * opened (GRA-2194): as the keyed hash core keeps of one (erased-people.ts
+ * opened (GRA-2194): as the keyed hash core keeps of one (auth/erased-people.ts
  * `emailHashOf`), never the address, under that account. Leaving the list
  * deletes the entry's link, the one tie between the account and the
  * addresses it went to; this keeps that tie for an erasure of the account

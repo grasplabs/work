@@ -6,7 +6,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { intoMembersTeams, syncTeams } from "../src/staff-list-teams.ts";
+import {
+  intoMembersTeams,
+  syncTeams,
+} from "../src/organization/staff-list-teams.ts";
 import { adminCommands } from "./admin-command.ts";
 import { add, markerWord, textsFor } from "./brain-leaks-harness.ts";
 import { landingAt } from "./d1-landing.ts";
@@ -28,7 +31,7 @@ import {
   unique,
 } from "./sign-in.ts";
 
-// One list of teams with one id (GRA-2055, core's staff-list-teams.ts):
+// One list of teams with one id (GRA-2055, core's organization/staff-list-teams.ts):
 // the onboarding's staff list names the members' teams. What can go
 // wrong, tried here: a second team made for one the members already have,
 // or a request's id taken for a new team (a deleted team's id coming back

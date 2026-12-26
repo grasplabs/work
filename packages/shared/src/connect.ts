@@ -874,7 +874,7 @@ export const startConnectionSchema = z.strictObject({
   /** A path on the deployment's origin; core checks it. */
   returnTo: z.string().startsWith("/").max(returnPathMaxLength),
   /**
-   * The classes the company turned on for anyone (core's tool-classes.ts):
+   * The classes the company turned on for anyone (core's connections/tool-classes.ts):
    * a suite asks its provider only for their rights (connect's
    * provider-rights.ts). Absent from a core that predates them, which
    * gets the rights of the classes on by default.
@@ -885,7 +885,7 @@ export const startConnectionSchema = z.strictObject({
     .optional(),
   /**
    * Whether the company pointed Stephen at a shared mailbox for anyone
-   * (core's shared-mailboxes.ts): Microsoft 365 is then asked for shared
+   * (core's connections/shared-mailboxes.ts): Microsoft 365 is then asked for shared
    * mailboxes' rights too. Absent from a core that predates it: not asked.
    */
   sharedMailbox: z.boolean().optional(),
@@ -905,7 +905,7 @@ export const startConnectionSchema = z.strictObject({
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
 /**
- * What a suite's consent asks for now (core's tool-classes.ts), whose
+ * What a suite's consent asks for now (core's connections/tool-classes.ts), whose
  * rights its grant must hold (connect's provider-rights.ts).
  */
 export const consentAskedSchema = z.strictObject({
@@ -1107,7 +1107,7 @@ export const connectWithKeySchema = z
       .optional(),
     /**
      * The classes the company turned on for anyone (core's
-     * tool-classes.ts), as for a consent (`consentAskedSchema`): which of
+     * connections/tool-classes.ts), as for a consent (`consentAskedSchema`): which of
      * a new native connection's tools that only read it starts allowed.
      */
     classes: consentAskedSchema.shape.classes,
@@ -1304,13 +1304,13 @@ export interface ListedConnection extends ConnectionSummary {
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
-   * it (core's connection-capture.ts): it is their own connection of a
+   * it (core's connections/captures/capture.ts): it is their own connection of a
    * kind capture keeps reads from. Disconnecting it erases what was kept.
    */
   keepsReads?: true;
   /**
    * A shared connection whose audience holds this person (core's
-   * connection-audiences.ts `sharedFor`), so their chats may use it.
+   * connections/audiences.ts `sharedFor`), so their chats may use it.
    */
   inAudience?: true;
 }
@@ -1468,7 +1468,7 @@ export interface ConnectionOwner {
   /**
    * For a connection to a connector: each tool's class by the rules, from
    * its server's tool list as connect last read it, by the tool's name. Core's gate reads them beside each
-   * tool's choice (tool-classes.ts). Undefined for a native connection, whose
+   * tool's choice (connections/tool-classes.ts). Undefined for a native connection, whose
    * classes core reads from the release: said, not left out, so a
    * `ConnectionAccess`, which says nothing of them, is never classed by.
    */
@@ -2297,7 +2297,7 @@ export const mailboxOf = (declared: {
  * The class whose switch decides a release's native tool: its class, but
  * a mail tool's whose resource is its mailbox (`mailbox`, `mailboxOf`)
  * counts as in its person's own mailbox. Core checks a chat's call against
- * it (tool-classes.ts `checkedClassOf`), and connect decides by it whether
+ * it (connections/tool-classes.ts `checkedClassOf`), and connect decides by it whether
  * connecting starts the tool allowed (tool-choices.ts). The mailbox a call
  * reaches is checked in connect, which knows it: its own, or one the
  * company pointed the agent at.
@@ -2656,7 +2656,7 @@ export interface PendingAction {
   warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because it would visit a web address
+   * (core's permissions/ungranted-reads.ts), held because it would visit a web address
    * or is paid.
    */
   permissionId: string | null;
@@ -3595,7 +3595,7 @@ export interface ConnectApi
   /**
    * Takes back, as the system, the Reads connecting started the new native
    * connection `connectionId` with for its tools of `classes`: those core
-   * found changed while it connected (tool-classes.ts
+   * found changed while it connected (connections/tool-classes.ts
    * `withdrawReadsChangedSince`), which the classes it sent no longer
    * say. Only a Read: a choice made since otherwise stays. One counted
    * `connection.tool.chosen` (`withdrawn`), none when it took back none.
@@ -3830,7 +3830,7 @@ export interface ConnectApi
    * Marks a person's erasure begun and deletes their personal AI key.
    * Connect makes nothing of theirs again, a flow under way included
    * (its insert refuses them). For core only, first of all in the erasure
-   * (person-erasure.ts `identity`), before it reads their accounts.
+   * (core's organization/erasure/person-erasure.ts `identity`), before it reads their accounts.
    * `erasePersonal` marks it too. Safe to ask again.
    */
   beginErasure: (request: ErasePersonal) => Promise<void>;
@@ -4195,7 +4195,7 @@ export const connectionErrors = defineErrorFamily({
    * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
    * sign-in lists its rights by class, less than the classes on as the
    * consent came back need. Also a consent stored while a class was turned
-   * on, which then waits to be given again (core's connections.ts), and a
+   * on, which then waits to be given again (core's connections/connections.ts), and a
    * connection already there, which stays as it was. Mostly a right left
    * unticked on the provider's consent screen, which the person can fix
    * by consenting again; where their company's policy at the provider
@@ -4680,7 +4680,7 @@ export const connectErrors = defineErrorFamily({
    * tool, off for everyone, so Grasp asks the suite for none of its
    * rights. An admin turns it on under Connectors, on Microsoft 365 or
    * Google Workspace, under Permissions Grasp asks for (core's
-   * tool-classes.ts tells the agent which). A turn nobody was there for
+   * connections/tool-classes.ts tells the agent which). A turn nobody was there for
    * never sends a message to other people, whatever is on.
    */
   "connect.class_off":

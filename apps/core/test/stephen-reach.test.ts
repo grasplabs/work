@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { admitEffect, chatAgentId } from "../src/agent-scope.ts";
+import { stephenFor } from "../src/channels/stephen-reach.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
-import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { namedTeam, newTeam } from "./teams.ts";

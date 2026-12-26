@@ -9,9 +9,9 @@ import {
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import type { z } from "zod";
 
+import { staffAccessOn } from "./auth/staff-access.ts";
 import { hmacKeyFrom } from "./derived-keys.ts";
 import { errorResponse } from "./errors.ts";
-import { staffAccessOn } from "./staff-access.ts";
 
 // What Grasp's platform sends core, signed: lowercase hex HMAC-SHA256 of
 // the body, in `platformUpdateSignatureHeader`, with a key both derive for
@@ -126,7 +126,7 @@ const adminSigned = async <T extends { sentAt: string } | { issuedAt: string }>(
 interface AdminRoute<T> extends Signed<T> {
   /**
    * Whether the route is for Grasp's staff at work in the company, so
-   * refused while the company keeps them out (staff-access.ts).
+   * refused while the company keeps them out (auth/staff-access.ts).
    */
   needsStaffAccess: boolean;
   /** The log event a refusal is written as, with its reason. */

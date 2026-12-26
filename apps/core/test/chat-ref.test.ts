@@ -43,7 +43,7 @@ type Person = Awaited<ReturnType<typeof person>>;
 /**
  * The column that scopes a table's chat ID: its workspace, or, for a chat
  * app conversation, its person, whose workspace it is (`channel:<user_id>`,
- * channel-threads.ts).
+ * channels/threads.ts).
  */
 const scope = (table: string): string =>
   table === "channel_threads" ? "user_id" : "workspace_id";

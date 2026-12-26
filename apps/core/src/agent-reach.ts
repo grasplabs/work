@@ -1,7 +1,7 @@
 import type { AgentAudience } from "@grasp-os/shared/agents";
 import type { ToolClassAudience } from "@grasp-os/shared/connect";
 
-import { audienceOf, off } from "./tool-classes.ts";
+import { audienceOf, off } from "./connections/tool-classes.ts";
 
 /** The audience a stored row narrows to; off when it can't be read. */
 const narrowedTo = (row: { who: string; teams: string }): ToolClassAudience =>

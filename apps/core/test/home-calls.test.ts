@@ -3,7 +3,6 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workingDayAfter } from "../src/company-day.ts";
 import {
   latestOf,
   sendInThread,
@@ -13,6 +12,7 @@ import {
   recipientsOf,
 } from "../src/home-calls.ts";
 import { carries } from "../src/home-drafts.ts";
+import { workingDayAfter } from "../src/organization/company-day.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, outcome } from "./sign-in.ts";

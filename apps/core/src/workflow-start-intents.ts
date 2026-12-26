@@ -39,7 +39,10 @@ import {
   UnconfirmedDeliveryError,
 } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
-import { allowingPermissionSql, grantedPermissions } from "./permissions.ts";
+import {
+  allowingPermissionSql,
+  grantedPermissions,
+} from "./permissions/permissions.ts";
 import {
   coreStartKey,
   decidedAgain,

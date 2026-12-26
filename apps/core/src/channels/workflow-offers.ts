@@ -26,7 +26,6 @@ import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
 import { conversation } from "../durable-objects.ts";
 import { readableSources } from "../history-access.ts";
-import { actsAsItRuns, requireActs } from "../stephen-reach.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import {
@@ -41,6 +40,7 @@ import {
 import { startOfferCard } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
 import type { Conversation } from "./poster.ts";
+import { actsAsItRuns, requireActs } from "./stephen-reach.ts";
 import { keepCardsOf, pressedStart } from "./stephen-requests.ts";
 import type { ChannelLocale, LineName } from "./words.ts";
 

@@ -15,8 +15,8 @@ import { loadRelease } from "../app-releases.ts";
 import { findApp } from "../apps.ts";
 import { appendAuditEvent, auditedIdOf } from "../audit-outbox.ts";
 import { memberOf } from "../auth/identity.ts";
-import { authorize } from "../permissions.ts";
-import type { InvocationOrigin } from "../resource-adapter.ts";
+import type { InvocationOrigin } from "../bindings/resource-adapter.ts";
+import { authorize } from "../permissions/permissions.ts";
 import { audited, inHostBrainWords, landed } from "./audited.ts";
 import type { MemoryCaller } from "./audited.ts";
 import {

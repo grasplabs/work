@@ -64,7 +64,7 @@ export const handOverProducers = {
     target: "chat_turn",
   },
   // A turn of a person's direct message with the platform's assistant in
-  // a chat app, answered (channel-conversation.ts `#captured`), as `chat`
+  // a chat app, answered (channels/conversation.ts `#captured`), as `chat`
   // is for their chats in Grasp.
   channel: {
     actions: ["chat.channel_turn_noted"],

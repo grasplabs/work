@@ -23,7 +23,6 @@ import {
   removeSource,
 } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
-import { companyDayOf } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
@@ -42,6 +41,7 @@ import {
   projectedSpendOf,
   soulsShareOf,
 } from "../src/home-spend.ts";
+import { companyDayOf } from "../src/organization/company-day.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import { newSource, newTeam, sharedStore } from "./brain-leaks-harness.ts";

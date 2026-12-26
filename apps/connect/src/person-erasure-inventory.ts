@@ -1,6 +1,6 @@
 // Where a person's data lives in connect's database, and what erasing them
 // does to each place (GRA-903, GRA-1189): every table, classified as core's
-// own inventory classifies core's (core's person-erasure-inventory.ts),
+// own inventory classifies core's (core's organization/erasure/person-erasure-inventory.ts),
 // whether a column's name suggests a person (@grasp-os/shared/person-
 // columns) or not. A test fails when a table is added that isn't listed,
 // in connect's database or in a Durable Object's schema under src/db/

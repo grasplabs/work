@@ -7,12 +7,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, recallAs } from "../src/brain/index.ts";
-import { noChoice } from "../src/capture-generations.ts";
-import { sharedReadHashOf } from "../src/connection-capture-key.ts";
-import { captureRead } from "../src/connection-capture.ts";
+import { captureRead } from "../src/connections/captures/capture.ts";
+import { noChoice } from "../src/connections/captures/generations.ts";
+import { sharedReadHashOf } from "../src/connections/captures/key.ts";
+import {
+  completeOwedErasures,
+  keptOf,
+} from "../src/connections/captures/shared-reads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { completeOwedErasures, keptOf } from "../src/shared-reads.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

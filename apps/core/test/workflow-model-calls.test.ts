@@ -20,8 +20,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
-import { revokePermission } from "../src/permissions.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";

@@ -6,7 +6,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
-import { dayInWords, organizationTimeZone } from "../src/company-day.ts";
+import {
+  dayInWords,
+  organizationTimeZone,
+} from "../src/organization/company-day.ts";
 import { trialMailsOf } from "../src/teammate-trial.ts";
 import { says, steeredObjects } from "./agent-chat.ts";
 import { storeCallHeld } from "./brain-erasures-failing.ts";

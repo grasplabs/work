@@ -29,8 +29,11 @@ import type { Release } from "./app-releases.ts";
 import { appFor } from "./apps.ts";
 import { outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { boundWorkflowsOf, versionEventContract } from "./bound-workflows.ts";
-import type { VersionEventContract } from "./bound-workflows.ts";
+import {
+  boundWorkflowsOf,
+  versionEventContract,
+} from "./bindings/bound-workflows.ts";
+import type { VersionEventContract } from "./bindings/bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { appHost } from "./durable-objects.ts";

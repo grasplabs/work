@@ -55,7 +55,7 @@ import {
 import { queriesPerInvocationMax } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
-import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
 import {
   backoffMs,
   defaultBudgetMs,

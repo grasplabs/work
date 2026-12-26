@@ -23,7 +23,7 @@ import { keepAuditEvent } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
 import { stateOfObject } from "./object-drafts.ts";
-import { organizationPeopleAndTeams } from "./sharing.ts";
+import { organizationPeopleAndTeams } from "./organization/sharing.ts";
 import { isOutdated, storedInput } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
@@ -47,7 +47,7 @@ import {
 // marked so (`startSchemaOf`); whom it may name is a read of its own
 // (`workflowStartPeople`), made only once the Run dialog opens on such a
 // form, never as the page loads: the organization's people and teams, by
-// name and ID alone, as a workflow's share offers them (sharing.ts,
+// name and ID alone, as a workflow's share offers them (organization/sharing.ts,
 // `organizationPeopleAndTeams`). Whoever may
 // start it may name anyone in such a field (the start checks only that it
 // is a reference, and the run's decision that it is a person, team or role

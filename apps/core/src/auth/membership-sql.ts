@@ -13,9 +13,9 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import type { MemberColumns } from "../sharing.ts";
-import { staffAccessOnSql } from "../staff-access.ts";
+import type { MemberColumns } from "../organization/sharing.ts";
 import { providerIds, signInConfig } from "./config.ts";
+import { staffAccessOnSql } from "./staff-access.ts";
 
 // Who is a member of the organization now, as SQL: apart from auth.ts,
 // which reaches the access revocations, so the access checks those read
@@ -44,7 +44,7 @@ export const notBanned = (
 /**
  * That an admin removed `userId` (an ID, or the column holding one), as
  * a SQL condition: banned for good (`removed`), the one ban the
- * directory never lifts. What erasure needs first (person-erasure.ts).
+ * directory never lifts. What erasure needs first (organization/erasure/person-erasure.ts).
  */
 export const removedSql = (
   userId: string | SQLiteColumn | SQL
@@ -140,7 +140,7 @@ export const staffNow = (
  * its own people, never Grasp's staff. For what is a person's own
  * presence in the company rather than an admin's power (who writes from
  * a chat app, who links an account of theirs there), and for what only
- * the company's own admins decide (organization-admin.ts, `companyAdmin`).
+ * the company's own admins decide (organization/admin.ts, `companyAdmin`).
  */
 export const memberMayAct = (
   userId: string | SQLiteColumn | SQL,
@@ -171,7 +171,7 @@ export const activeMember = (
 };
 
 /**
- * That a member row of something shared (sharing.ts) is `userId`'s as the
+ * That a member row of something shared (organization/sharing.ts) is `userId`'s as the
  * statement runs: their own, or a team's they are in then, whatever teams
  * their session said.
  */
@@ -226,7 +226,7 @@ export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
  * address or account of theirs, carries `NOT` it in its own statement:
  * computed from what was read before the erasure, it writes nothing once
  * the erasure began, and nothing is left after its `identity` area ran
- * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
+ * (organization/erasure/person-erasure.ts). Better Auth's own writes of `accounts` carry it in
  * a trigger (migration 0272).
  */
 export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>

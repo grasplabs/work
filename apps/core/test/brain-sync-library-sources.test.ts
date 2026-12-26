@@ -11,8 +11,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { personOf } from "../src/connections.ts";
-import { pickSyncPlaces } from "../src/sync-picks.ts";
+import { pickSyncPlaces } from "../src/brain/sync-picks.ts";
+import { personOf } from "../src/connections/connections.ts";
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {

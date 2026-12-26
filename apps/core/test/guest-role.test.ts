@@ -38,7 +38,7 @@ import {
 //
 // - A route answering a guest's session: every route that asks who a
 //   request comes from answers them exactly as nobody signed in, but
-//   those open to guests (guest-access.ts, guest-apps.test.ts).
+//   those open to guests (organization/guest-access.ts, guest-apps.test.ts).
 // - Better Auth's own organization routes: refused.
 // - Being counted as someone in the company: a team, the Brain; offered
 //   to share an App with only marked as a guest.
@@ -50,7 +50,7 @@ const idp = mockIdp();
 
 /**
  * Makes `userId` a guest by hand, for someone who has a user already:
- * their address can't be invited (guest-members.ts).
+ * their address can't be invited (organization/guest-members.ts).
  */
 const makeGuest = async (userId: string): Promise<void> => {
   await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
@@ -163,7 +163,7 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (guest-access.ts): who they are, answered as a
+    // Open to guests (organization/guest-access.ts): who they are, answered as a
     // member's are. An App's links are asked over their connection, and
     // its calls, streams and files are its own address's
     // (guest-apps.test.ts).

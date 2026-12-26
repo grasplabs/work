@@ -24,12 +24,12 @@ import {
  * read through core's own API alone (`members.teams()`,
  * `organization.teams()`), which checks the role. Removing
  * members and changing roles go only through core's own API
- * (`members.ts`), which keeps the organization an admin: no route here
+ * (`organization/members.ts`), which keeps the organization an admin: no route here
  * may change a membership or a role. Nor are Better Auth's own session
  * routes (`/list-sessions`,
  * `/revoke-session(s)`, `/revoke-other-sessions`): they name sessions by
  * their tokens, which are what the cookie holds. A person lists and ends
- * their own sessions over `/rpc` instead (own-sessions.ts). Nor are its
+ * their own sessions over `/rpc` instead (organization/own-sessions.ts). Nor are its
  * member lists (`/get-full-organization`, `/list-members`), which would
  * name guests to every member: who is in the company comes from core's
  * own reads, which leave guests out (membership-sql.ts `mayAct`).

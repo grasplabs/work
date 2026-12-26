@@ -23,7 +23,7 @@ export const personOfWorkspace = (
 
 /**
  * What the workspace of every chat app conversation's ref starts with
- * (channel-conversation.ts): `channel:<person>`, never a Workspace
+ * (channels/conversation.ts): `channel:<person>`, never a Workspace
  * object's name. Code that reaches a person's Workspace refuses it
  * (durable-objects.ts `workspace`), so a channel conversation's ref can
  * never make one.

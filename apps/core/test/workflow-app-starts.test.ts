@@ -51,7 +51,7 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connections/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { workspace } from "../src/durable-objects.ts";
@@ -63,12 +63,12 @@ import {
   UnconfirmedDeliveryError,
 } from "../src/outbox-delivery.ts";
 import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
@@ -1178,7 +1178,7 @@ describe("an action starting a workflow", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (guest-access.ts).
+    // identity only the routes open to guests make (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"

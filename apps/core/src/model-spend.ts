@@ -26,7 +26,6 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { graspAiLimitKind, storedGraspLimitSchema } from "./ai-model-choice.ts";
-import { companyMidnightsBetween } from "./company-day.ts";
 import {
   apps,
   graspAiMonths,
@@ -38,6 +37,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { nanosPerDollar } from "./model-prices.ts";
+import { companyMidnightsBetween } from "./organization/company-day.ts";
 import { ownerName } from "./teammate-access.ts";
 
 // The overview includes estimates. Grasp AI admission counts reported

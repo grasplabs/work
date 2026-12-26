@@ -59,7 +59,7 @@ import {
   declaredRequests,
   toPermission,
   workflowStartRequests,
-} from "./permissions.ts";
+} from "./permissions/permissions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -83,7 +83,7 @@ import { definitionProblems } from "./workflow-versions.ts";
 // declares, each request waiting for an admin: a built-in's
 // `blueprint.json`, or what the App asked for or was given as the version
 // was marked, of the kinds that name the same thing for whoever creates
-// from it (`declarableOf` in permissions.ts). Its builders ask for the
+// from it (`declarableOf` in permissions/permissions.ts). Its builders ask for the
 // rest themselves. Nothing else
 // comes with it: none of the App's data (its storage, its workflows'
 // state, its runs), settings (parameter values), members or error log.
@@ -108,7 +108,7 @@ import { definitionProblems } from "./workflow-versions.ts";
 //   from the release's definition as the creator's own publication. It
 //   holds no approval: each catalog binding it declares (a model, a
 //   connector) serves nothing until an admin approves it for that very
-//   version (binding-approvals.ts). The App's permission to start it is
+//   version (bindings/approvals.ts). The App's permission to start it is
 //   a request that waits for an admin, as any other. Nothing is copied
 //   from another App or workflow, and no approval, grant or run written.
 // - The definition naming another workflow: a workflow/1 document names none,

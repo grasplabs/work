@@ -35,16 +35,16 @@ import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { mayReadWorkflowData } from "./app-provenance.ts";
+import {
+  emailHashOf,
+  emailKeyVersion,
+  normalizedEmail,
+} from "./auth/erased-people.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { addedIn } from "./draft-facts.ts";
 import { CoreObject } from "./durable-objects.ts";
-import {
-  emailHashOf,
-  emailKeyVersion,
-  normalizedEmail,
-} from "./erased-people.ts";
 import type { DraftAbout } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
@@ -3564,7 +3564,7 @@ export class Teammate extends CoreObject {
     if (user === null || chosen === null) {
       return refuse("forbidden");
     }
-    const { memberOf } = await import("./connections.ts");
+    const { memberOf } = await import("./connections/connections.ts");
     const member = await memberOf(this.env, user);
     if (!member || member.identity.staff || member.identity.guest) {
       return refuse("forbidden");

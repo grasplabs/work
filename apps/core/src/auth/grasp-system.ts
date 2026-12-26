@@ -11,7 +11,7 @@ import { organizationId } from "./membership-sql.ts";
 // library has no session-less call for: inviting a guest. Its endpoint
 // has no path, as the organization plugin's `addMember`: it is no HTTP
 // route, only `auth.api`, and its caller has checked who may ask
-// (guest-members.ts). Better Auth on D1 never rolls back, so it is safe
+// (organization/guest-members.ts). Better Auth on D1 never rolls back, so it is safe
 // to call again.
 
 /** How `inviteGuest` makes a guest's user, to `validateUserInfo` (auth.ts). */

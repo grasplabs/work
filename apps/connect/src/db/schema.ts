@@ -118,7 +118,7 @@ export const connections = sqliteTable(
      * The addresses `verified_email` held before a renewal or reconnect
      * replaced or cleared it (`pastAddressesAfter`), kept until its
      * person's erasure, which forgets the reader tokens of each (core's
-     * person-erasure.ts `identity`). Nothing reads them for access: a past
+     * organization/erasure/person-erasure.ts `identity`). Nothing reads them for access: a past
      * address proves nothing.
      */
     pastVerifiedEmails: text("past_verified_emails", { mode: "json" }).$type<
@@ -689,7 +689,7 @@ export const pendingActions = sqliteTable(
     idempotencyKey: text("idempotency_key").notNull(),
     input: text().notNull(),
     inputHash: text("input_hash").notNull(),
-    /** Null for a read that needs no grant (core's ungranted-reads.ts). */
+    /** Null for a read that needs no grant (core's permissions/ungranted-reads.ts). */
     permissionId: text("permission_id"),
     context: text().notNull(),
     createdAt: timestamp("created_at").notNull(),

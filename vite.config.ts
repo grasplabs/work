@@ -53,7 +53,7 @@ const generated = [
   // (apps/core/build-connector-catalog.ts).
   "packages/runtime/src/app/connector-catalog.gen.ts",
   // Each native tool's class, from the same connectors.
-  "apps/core/src/native-tool-classes.gen.ts",
+  "apps/core/src/connections/native-tool-classes.gen.ts",
   // The names core's RPC targets give their parameters, from their source.
   "apps/core/src/rpc-param-names.gen.ts",
   // What App pages can import from the kit, as the compiler's build
@@ -189,12 +189,13 @@ const brainModuleImports = {
 
 const brainCallerImports = [
   ...brainPrivateImports,
-  ...brainHostImports("^\\./"),
+  // Beside it, or one folder up from a folder inside brain/.
+  ...brainHostImports("^\\.\\.?/"),
   brainContractImports,
 ];
 
 const brainIndexImport = {
-  group: ["./index", "./index.ts", "./index.js"],
+  group: ["./index", "./index.ts", "./index.js", "../index.ts"],
   message: brainModuleImports.message,
 };
 

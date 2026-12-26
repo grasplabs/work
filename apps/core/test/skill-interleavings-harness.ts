@@ -12,7 +12,7 @@ import {
   skillDeletions,
   skillShares,
 } from "../src/db/core/schema.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
   approveShare,
   declineShare,

@@ -51,7 +51,7 @@ const share = async (
 
 /**
  * A shared connection to `provider`, `status` at connect, which an admin
- * opened to everyone in the company (connection-audiences.ts).
+ * opened to everyone in the company (connections/audiences.ts).
  */
 const connection = async (
   provider: string,

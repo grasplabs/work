@@ -11,10 +11,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { emailHashOf } from "../src/auth/erased-people.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
-import { emailHashOf } from "../src/erased-people.ts";
 import { TeammatesRpc } from "../src/teammates-rpc.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { setObjectEnv } from "./agent-chat.ts";

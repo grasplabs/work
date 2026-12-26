@@ -10,12 +10,19 @@ import { answerGap, closeGap, redactGapAnswer } from "../src/brain/gaps.ts";
 import { addBrainRecords } from "../src/brain/records.ts";
 import { saveTeamGroups, teamGroupsOf } from "../src/brain/team-groups.ts";
 import {
+  setStephenPlace,
+  setStephenReach,
+} from "../src/channels/stephen-reach.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { eraseBrainReads } from "../src/connections/captures/shared-reads.ts";
+import {
   createClientConnector,
   deleteClientConnector,
   writeConnectorDraft,
-} from "../src/client-connectors.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { ConnectionsRpc } from "../src/connections.ts";
+} from "../src/connections/client-connectors.ts";
+import { ConnectionsRpc } from "../src/connections/connections.ts";
+import { pointSharedMailbox } from "../src/connections/shared-mailboxes.ts";
+import { setToolClass } from "../src/connections/tool-classes.ts";
 import {
   brainGapStates,
   brainRecords,
@@ -39,10 +46,6 @@ import {
   revokeSourceSecret,
   rotateSourceSecret,
 } from "../src/event-sources.ts";
-import { pointSharedMailbox } from "../src/shared-mailboxes.ts";
-import { eraseBrainReads } from "../src/shared-reads.ts";
-import { setStephenPlace, setStephenReach } from "../src/stephen-reach.ts";
-import { setToolClass } from "../src/tool-classes.ts";
 import {
   deleteWorkflowResource,
   releaseWorkflowName,

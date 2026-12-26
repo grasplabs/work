@@ -29,7 +29,7 @@ import type { Revocation } from "./release-in-force.ts";
 // cookie), with that person's role in the App. So a page gets no more
 // than its viewer may already read through the App's functions, and the
 // App's functions get no more than the connections and resources an admin
-// granted the App (permissions.ts). It can't send what it read anywhere
+// granted the App (permissions/permissions.ts). It can't send what it read anywhere
 // else: WebRTC, the one way out no directive closes, is taken from the
 // frame before the page runs, and the page can make no nested document to
 // find it, or a network, in (frame/bootstrap.ts, security-headers.ts). Nor can

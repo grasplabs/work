@@ -5,9 +5,9 @@ import type {
 } from "@grasp-os/shared/models";
 import { requireAdmin } from "@grasp-os/shared/roles";
 
+import { modelBindingSpend } from "./bindings/resource-bindings.ts";
 import { monthSpend, spendMonth } from "./model-spend.ts";
 import { modelSettings } from "./models.ts";
-import { modelBindingSpend } from "./resource-bindings.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -15,7 +15,7 @@ import type { SessionCheck } from "./session-check.ts";
 // The model gateway's settings, for admins to read: the models the
 // organization's calls may use (models.ts), this month's spend
 // (model-spend.ts), and what each App's model binding spent
-// (resource-bindings.ts). Read-only: clients pay their providers on their
+// (bindings/resource-bindings.ts). Read-only: clients pay their providers on their
 // own keys, and nothing here limits spend. Reads aren't audited: each
 // call's cost is in the audit log already, with its model call.
 

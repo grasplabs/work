@@ -4,7 +4,7 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import { RpcPromise } from "capnweb";
 
-import { membersOnly, openToGuests } from "./guest-access.ts";
+import { membersOnly, openToGuests } from "./organization/guest-access.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -120,11 +120,11 @@ export const sessionAreas = (
   // client's audit log (staff-audit.ts): the one check they all ask.
   const audited = staffAudited(env, connectionCheck);
   // A guest's connection is answered as nobody's everywhere but where
-  // guest-access.ts opens it to them (`openToGuests`).
+  // organization/guest-access.ts opens it to them (`openToGuests`).
   const check = membersOnly(audited);
   const areas = {
     sessions: once(ended, async () => {
-      const { SessionsRpc } = await import("./own-sessions.ts");
+      const { SessionsRpc } = await import("./organization/own-sessions.ts");
       return new SessionsRpc(env, check, sessionId);
     }),
     channelAccounts: once(ended, async () => {
@@ -132,7 +132,8 @@ export const sessionAreas = (
       return new ChannelAccountsRpc(env, check);
     }),
     notifications: once(ended, async () => {
-      const { NotificationsRpc } = await import("./notifications.ts");
+      const { NotificationsRpc } =
+        await import("./organization/notifications.ts");
       return new NotificationsRpc(env, check);
     }),
     heldStarts: once(ended, async () => {
@@ -176,16 +177,16 @@ export const sessionAreas = (
       return new InstructionsRpc(env, check);
     }),
     permissions: once(ended, async () => {
-      const { PermissionsRpc } = await import("./permissions-rpc.ts");
+      const { PermissionsRpc } = await import("./permissions/rpc.ts");
       return new PermissionsRpc(env, check);
     }),
     bindingApprovals: once(ended, async () => {
       const { BindingApprovalsRpc } =
-        await import("./binding-approvals-rpc.ts");
+        await import("./bindings/approvals-rpc.ts");
       return new BindingApprovalsRpc(env, check);
     }),
     connections: once(ended, async () => {
-      const { ConnectionsRpc } = await import("./connections.ts");
+      const { ConnectionsRpc } = await import("./connections/connections.ts");
       return new ConnectionsRpc(env, check);
     }),
     drafts: once(ended, async () => {
@@ -194,7 +195,7 @@ export const sessionAreas = (
     }),
     clientConnectors: once(ended, async () => {
       const { ClientConnectorsRpc } =
-        await import("./client-connectors-rpc.ts");
+        await import("./connections/client-connectors-rpc.ts");
       return new ClientConnectorsRpc(env, check);
     }),
     versions: once(ended, async () => {
@@ -228,7 +229,7 @@ export const sessionAreas = (
       );
     }),
     members: once(ended, async () => {
-      const { MembersRpc } = await import("./members.ts");
+      const { MembersRpc } = await import("./organization/members.ts");
       return new MembersRpc(env, check);
     }),
     directoryGroups: once(ended, async () => {
@@ -236,15 +237,17 @@ export const sessionAreas = (
       return new DirectoryGroupsRpc(env, check);
     }),
     organization: once(ended, async () => {
-      const { OrganizationRpc } = await import("./organization.ts");
+      const { OrganizationRpc } =
+        await import("./organization/organization.ts");
       return new OrganizationRpc(env, check);
     }),
     orgSettings: once(ended, async () => {
-      const { OrgSettingsRpc } = await import("./org-settings.ts");
+      const { OrgSettingsRpc } = await import("./organization/settings.ts");
       return new OrgSettingsRpc(env, check);
     }),
     stephenRequests: once(ended, async () => {
-      const { StephenRequestsRpc } = await import("./stephen-requests.ts");
+      const { StephenRequestsRpc } =
+        await import("./channels/stephen-report.ts");
       return new StephenRequestsRpc(env, check);
     }),
     audit: once(ended, async () => {
@@ -264,11 +267,13 @@ export const sessionAreas = (
       return new PersonalAiRpc(env, check);
     }),
     pendingActions: once(ended, async () => {
-      const { PendingActionsRpc } = await import("./pending-actions.ts");
+      const { PendingActionsRpc } =
+        await import("./connections/held-actions/pending-actions.ts");
       return new PendingActionsRpc(env, check);
     }),
     unknownOutcomes: once(ended, async () => {
-      const { UnknownOutcomesRpc } = await import("./unknown-outcomes.ts");
+      const { UnknownOutcomesRpc } =
+        await import("./connections/held-actions/unknown-outcomes.ts");
       return new UnknownOutcomesRpc(env, check);
     }),
     // Read from and acting through the areas above, with their checks.
@@ -292,7 +297,7 @@ export const sessionAreas = (
         skills,
       ] = await Promise.all([
         import("./waiting-rpc.ts"),
-        import("./pending-actions.ts"),
+        import("./connections/held-actions/pending-actions.ts"),
         areas.pendingActions(),
         areas.unknownOutcomes(),
         areas.permissions(),
@@ -471,7 +476,7 @@ export class SessionRpc
       if (person.staff) {
         throw roleErrors.create("role.forbidden");
       }
-      const { setOwnName } = await import("./own-name.ts");
+      const { setOwnName } = await import("./organization/own-name.ts");
       await setOwnName(this.#env, person, name);
     });
     // The connection's reading of who they are holds their old name: the
@@ -481,7 +486,7 @@ export class SessionRpc
 
   async backdrop(): Promise<BackdropKind> {
     return await withPerson(this.#check, async (person) => {
-      const { ownBackdrop } = await import("./own-backdrop.ts");
+      const { ownBackdrop } = await import("./organization/own-backdrop.ts");
       return await ownBackdrop(this.#env, person);
     });
   }
@@ -490,7 +495,7 @@ export class SessionRpc
     // Anyone signed in, Grasp's staff too, for themselves: how their own
     // page looks. Never a guest, whose connection reaches neither.
     await withPerson(this.#check, async (person) => {
-      const { setOwnBackdrop } = await import("./own-backdrop.ts");
+      const { setOwnBackdrop } = await import("./organization/own-backdrop.ts");
       await setOwnBackdrop(this.#env, person, backdrop);
     });
   }

@@ -22,8 +22,8 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { filesActions } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "./auth/identity.ts";
-import { memberOf } from "./connections.ts";
-import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
+import { memberOf } from "./connections/connections.ts";
+import { entryKey, hiddenEntries } from "./connections/hidden-connectors.ts";
 import { callableFunctionsOf } from "./workflow-app-functions.ts";
 import {
   ensureActionContract,
@@ -45,7 +45,7 @@ import { filesActionSchemas } from "./workflows/run-files.ts";
 // - Building reaching an account. Nothing here grants, approves or calls:
 //   a workflow calls an action only through its own permission on a
 //   connection and an admin's approval of the binding for that version
-//   (binding-approvals.ts), which compares the contract with what that
+//   (bindings/approvals.ts), which compares the contract with what that
 //   connection serves then.
 // - Learning of others' accounts. Only builders ask. A connector's actions
 //   are those its server lists to a shared connection, never to a person's

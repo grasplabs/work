@@ -9,7 +9,7 @@ import {
   selectSkillsFor,
   skillsFor,
 } from "../src/brain/skill-selection.ts";
-import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
+import { nativeToolClasses } from "../src/connections/native-tool-classes.gen.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,

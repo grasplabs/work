@@ -546,7 +546,7 @@ export class AuditLog extends CoreObject {
 
   /**
    * Forgets the weeks person `userId` was active in, as their erasure
-   * does (person-erasure.ts, the `identity` area): their events stay, as
+   * does (organization/erasure/person-erasure.ts, the `identity` area): their events stay, as
    * the audit log's always do (D2).
    */
   forgetPerson(userId: string): void {

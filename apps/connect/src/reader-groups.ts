@@ -46,7 +46,7 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // asked, wait on the connection (`reader_groups_reading`), and replace the
 // groups core counts only when nobody is left to ask. Until then, and when
 // a read fails, the groups an earlier whole read found count until that
-// read is a day old (core's source-readers.ts, `readerProofMaxAgeMs`),
+// read is a day old (core's brain/source-readers.ts, `readerProofMaxAgeMs`),
 // never longer. A whole read counts from when it started, so a membership
 // taken away while it went on counts no longer than a day from then.
 //
@@ -536,7 +536,7 @@ const spendAll = (budget: RequestBudget, count: number): boolean => {
  * Reads the groups of the personal suite connections that are due, the
  * longest untried first, each turn going on from where the last stopped,
  * within the `requests` and the D1 `queries` the caller gives the whole run
- * (core's clock: source-readers.ts). A turn starts only while queries are
+ * (core's clock: brain/source-readers.ts). A turn starts only while queries are
  * left, so the run stops one turn past its share at most; what is left is
  * due next run. How many reads became whole.
  */

@@ -22,7 +22,7 @@ import { useSavedSwitch } from "../use-saved-switch.ts";
 import { useChange } from "./use-change.ts";
 
 // What Grasp may ask Microsoft 365 and Google Workspace for, for the whole
-// company (core's tool-classes.ts), on each suite's own page and for admins
+// company (core's connections/tool-classes.ts), on each suite's own page and for admins
 // alone: one set of switches for both. What each tool may do in chats is
 // chosen above it, on each connection.
 

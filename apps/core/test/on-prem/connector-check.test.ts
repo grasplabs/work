@@ -3,11 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   checkConnector,
   generateConnectorTools,
-} from "../../src/connector-check.ts";
+} from "../../src/connections/check.ts";
 import { onPrem } from "./builds-harness.ts";
 
 // A connector's source checked, and its tools generated from a spec, on
-// the sandbox host (src/connector-check.ts): never in core's own process,
+// the sandbox host (src/connections/check.ts): never in core's own process,
 // whose Loader here throws if either reaches for it.
 
 const fixtureFolder = "../../../connect/test/fixtures/pipedrive/";

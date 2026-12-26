@@ -69,17 +69,17 @@ import {
 import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connections/connections.ts";
+import {
+  confirmPendingAction,
+  declinePendingAction,
+} from "./connections/held-actions/pending-actions.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
 import { stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { PageFollows } from "./page-follows.ts";
-import {
-  confirmPendingAction,
-  declinePendingAction,
-} from "./pending-actions.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -172,7 +172,7 @@ const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
 
 /**
  * `person`'s `decision` on a write held for them in their chat `chat`,
- * made with connect as the Inbox makes it (pending-actions.ts), only on
+ * made with connect as the Inbox makes it (connections/held-actions/pending-actions.ts), only on
  * one held in that chat: `decided`; `duplicate` for one connect no longer
  * holds for them (decided already, by another press, a tab or the Inbox,
  * whose decision stands); `refused` with why before connect took it, which
@@ -1335,7 +1335,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   // The chat's card decides a write it waits on exactly as the Inbox
   // does: with connect, which takes it once whoever decides it, and tells
-  // the chat (pending-actions.ts `tellChat`).
+  // the chat (connections/held-actions/pending-actions.ts `tellChat`).
   async decide(
     chatId: string,
     decisions: ChatHeldDecision[]

@@ -26,7 +26,7 @@ import {
   storedEvent,
   uuidFromHash,
 } from "../audit-outbox.ts";
-import { sharedAudienceSql } from "../connection-audiences.ts";
+import { sharedAudienceSql } from "../connections/audiences.ts";
 import {
   auditOutbox,
   bindingApprovals,
@@ -277,14 +277,14 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   kept: connect records the disconnect in the write that stops the
 //   connection, and core deletes its kept events (payloads in owners'
 //   objects first) before that record leaves connect's outbox
-//   (capture-erasures.ts), in bounded batches until none is left, marking
+//   (connections/captures/erasures.ts), in bounded batches until none is left, marking
 //   it stopped for good (`stopped_connections`, as connect never
 //   reactivates a disconnected connection) in the same batch: a delivery
 //   read before the disconnect that lands after keeps nothing, and no
 //   wait takes one (`notStoppedSql`). An erasure deletes a personal
 //   connection's by its owner in bounded batches, completing its
 //   `connect` area only once none is left, and their payloads with their
-//   Workspace object's own erasure (person-erasure.ts), the key with
+//   Workspace object's own erasure (organization/erasure/person-erasure.ts), the key with
 //   them. None is kept once their erasure began: the erasure's record in
 //   D1 is read before and after their key is asked for (`keyedIn`), and
 //   their object refuses the key once its own erasure began. A payload
@@ -347,7 +347,7 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   connection's or
 //   a source's names no person core could find it by, so erasing one
 //   relies on that day; a personal connection's names its owner
-//   (person-erasure-inventory.ts). Its keys are hashes. Nothing of it is
+//   (organization/erasure/person-erasure-inventory.ts). Its keys are hashes. Nothing of it is
 //   logged or audited but its delivery's hash, its origin and its type.
 
 /** How long an event is kept for a wait reached after it came: a day. */
@@ -1047,7 +1047,7 @@ const keptPayloadIn = async (
  * `keptPerSource` (expired ones not yet deleted included), all in the
  * statement that keeps it. It keeps the run whose own mail it is, which
  * never takes it (`claimKept`), and a personal connection's owner, whose
- * erasure deletes it (person-erasure.ts). The same delivery again
+ * erasure deletes it (organization/erasure/person-erasure.ts). The same delivery again
  * is kept once, and its keys are added only while what is kept under its
  * ID is this very event: `conflict` when it is another type or data,
  * otherwise whether it is kept now.
@@ -2304,7 +2304,7 @@ export const deleteKeptOfConnections = async (
 /**
  * Deletes every kept event of the personal connections `userId` owns,
  * `keptPerStatement` at a time, at most `deletionBatchesPerCall` batches a
- * call, for their erasure's `connect` area (person-erasure.ts), which is
+ * call, for their erasure's `connect` area (organization/erasure/person-erasure.ts), which is
  * complete only once none is left (`noneKeptOf`), so the next run of the
  * erasure goes on from where this stopped: none is kept after their
  * erasure began (`kept`). Their payloads go with their Workspace object,

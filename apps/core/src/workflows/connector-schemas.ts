@@ -31,7 +31,7 @@ import { keepRecent } from "../keep-recent.ts";
 //   (exact-values.ts), the descriptor's answer canonically the value.
 // - A connector release changing a schema under an approved binding:
 //   approval compares the stored schema, canonically, with what connect
-//   serves for that very connection (binding-approvals.ts), and a contract
+//   serves for that very connection (bindings/approvals.ts), and a contract
 //   never changes once published (workflow-catalog.ts).
 
 /** The JSON Schema `text` holds as an envelope, if it is one. */

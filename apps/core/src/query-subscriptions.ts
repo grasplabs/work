@@ -92,7 +92,7 @@ import { followObject } from "./upstream.ts";
 // - A snapshot stays on screen after access is lost, because nothing
 //   commits to what it read (spec 11.4): every write that can take a role
 //   in an App away, or its data from code (its release revoked), tells
-//   the App's host once it committed (access-revocations.ts), and the
+//   the App's host once it committed (permissions/access-revocations.ts), and the
 //   host tells every connection of those people that follows the App
 //   (`#follow`), on every tab and isolate. The connection reads the session
 //   again now (`forget`), then passes each of the App's queries through the
@@ -530,7 +530,7 @@ export interface LiveReads<By extends Reader> {
   /**
    * Whether `by`'s access is read again before every push, by a look
    * begun after the push was asked for, never one kept for
-   * `accessCacheMs`: a guest's (guest-access.ts), whose App closes to
+   * `accessCacheMs`: a guest's (organization/guest-access.ts), whose App closes to
    * them the moment it gains a source (app-access.ts). None: kept.
    */
   readonly uncached?: (by: By) => boolean;
@@ -1920,7 +1920,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
 
   /**
    * Has `look` called whenever `by`'s access to `app` may have dropped (a
-   * role taken away, a build's trust taken back: access-revocations.ts),
+   * role taken away, a build's trust taken back: permissions/access-revocations.ts),
    * as the connection's live queries of it are looked at again, until the
    * returned handle is let go of: for a callback of the App's that isn't a
    * live query (a server call's, a run subscription's), which checks its

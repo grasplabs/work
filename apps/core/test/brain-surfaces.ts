@@ -105,10 +105,10 @@ import {
 } from "../src/brain/source-producers.ts";
 import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
 import { BrainStore } from "../src/brain/store.ts";
-import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { captureIdOf } from "../src/connection-capture-key.ts";
-import { captureRead } from "../src/connection-capture.ts";
+import { captureRead } from "../src/connections/captures/capture.ts";
+import { noChoice } from "../src/connections/captures/generations.ts";
+import { captureIdOf } from "../src/connections/captures/key.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import * as instructionFiles from "../src/instruction-files.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
@@ -656,7 +656,7 @@ const missingSource = (): SourceRef => ({
 });
 
 /**
- * A capture source in the shape capture keys one (connection-capture-key.ts),
+ * A capture source in the shape capture keys one (connections/captures/key.ts),
  * through a connection connect doesn't know: one no one kept.
  */
 const missingCapture = (): SourceRef => ({
@@ -13173,7 +13173,7 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
 };
 
 /**
- * Forgetting a capture (capture-forgetting.ts), or letting it be kept
+ * Forgetting a capture (connections/captures/forgetting.ts), or letting it be kept
  * again, by `act`: every hidden source, someone else's capture among
  * them, answers as a capture no one kept and changes nothing; so does one
  * named by the markers, and one of another kind. The reader's own capture,

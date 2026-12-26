@@ -10,10 +10,10 @@ import type {
 import { and, eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { connectionAccessOf } from "./connection-owners.ts";
+import { entryKey, hiddenEntries } from "./connections/hidden-connectors.ts";
+import { connectionAccessOf } from "./connections/owners.ts";
 import { permissions } from "./db/core/schema.ts";
-import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
-import { memberNamesOf } from "./member-names.ts";
+import { memberNamesOf } from "./organization/member-names.ts";
 import { connectorBindingsOf } from "./workflows/connection-workflows.ts";
 import { connectionsOfPermissions } from "./workflows/step-apps.ts";
 

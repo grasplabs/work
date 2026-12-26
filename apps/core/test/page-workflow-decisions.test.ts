@@ -13,11 +13,10 @@ import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { versionManifest } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor, versionFiles } from "../src/apps.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { buildPages } from "../src/builds.ts";
 import { admitCall } from "../src/call-admission.ts";
-import { startOfCompanyDay } from "../src/company-day.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -30,8 +29,12 @@ import {
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { startOfCompanyDay } from "../src/organization/company-day.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   publishCatalogContract,

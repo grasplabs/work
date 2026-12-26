@@ -8,7 +8,7 @@ import {
   workflowResourceRuns as runs,
   workflowResources as workflows,
 } from "./db/core/schema.ts";
-import { companyAdmin } from "./organization-admin.ts";
+import { companyAdmin } from "./organization/admin.ts";
 
 /** A run of a version tracked, started once it was: the one linked, or the improved one. */
 export const tracked = or(

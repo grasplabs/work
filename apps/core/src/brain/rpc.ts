@@ -44,9 +44,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "../auth/auth.ts";
-import { companyNameIn } from "../company-name.ts";
-import { mayHoldCapturesOf } from "../connection-capture-key.ts";
-import { catalogEntries, personOf } from "../connections.ts";
+import { mayHoldCapturesOf } from "../connections/captures/key.ts";
+import { catalogEntries, personOf } from "../connections/connections.ts";
 import { organizations } from "../db/core/schema.ts";
 import { intakeIds, ownId } from "../onboarding/brain-intake.ts";
 import type { CompanyTeam } from "../onboarding/company-teams.ts";
@@ -59,6 +58,7 @@ import type {
   StandingDrawing,
   StandingOpinion,
 } from "../onboarding/store.ts";
+import { companyNameIn } from "../organization/company-name.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
@@ -719,7 +719,7 @@ const connectionsOf = async (
     activeListed.map(({ source, provider }) => entryKey(source, provider))
   );
   // What capture keeps by and disconnecting erases by
-  // (connection-capture-key.ts `mayHoldCapturesOf`): the person's own
+  // (connections/captures/key.ts `mayHoldCapturesOf`): the person's own
   // connection of a kind capture keeps reads from. The same rule, so the
   // page never says nothing is kept from a connection that may hold some.
   const keeping = new Set(

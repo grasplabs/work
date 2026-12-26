@@ -60,12 +60,12 @@ import {
 //   the function (workflow-app-functions.ts, `permittedFunctionsOf`), and a
 //   Soul is found only where any colleague finds it (`teammatesNow`). A
 //   catalog binding is a requirement, never a grant: an admin's approval
-//   names what serves it (binding-approvals.ts).
+//   names what serves it (bindings/approvals.ts).
 
 /**
  * A binding as publication resolved it: a host catalog contract by its key
  * and fingerprint, whose serving resource an approval names
- * (binding-approvals.ts).
+ * (bindings/approvals.ts).
  */
 export interface PinnedBinding {
   alias: string;

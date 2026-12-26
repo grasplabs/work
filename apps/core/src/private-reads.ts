@@ -133,7 +133,7 @@ export const markPrivateRead = async (
 
 /**
  * Whether the chat of `scope` handed over restricted content, which a
- * held write warns of (pending-actions.ts). Read fresh,
+ * held write warns of (connections/held-actions/pending-actions.ts). Read fresh,
  * from the chat's own object. A chat that can't be found answers as
  * marked.
  */

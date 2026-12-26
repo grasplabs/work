@@ -18,7 +18,7 @@ import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "../db/core/schema.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
 import { defaultModelOf, modelSettings, models } from "../models.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
 // prototype's `Workspace.teamGroups`. The kickoff's teams (GRA-528) carry

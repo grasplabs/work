@@ -301,7 +301,7 @@ describe("Read others' words", () => {
 
 /**
  * A mail tool's class in its person's own mailbox, as core checks its
- * agent's call there (core's tool-classes.ts): what the company keeps
+ * agent's call there (core's connections/tool-classes.ts): what the company keeps
  * together is the person's own in their own mailbox.
  */
 const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {

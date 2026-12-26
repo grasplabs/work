@@ -21,7 +21,7 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // - Only the admin's request signed for this purpose with this company's
 //   key reaches it (console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
-//   (staff-access.ts), checked again by the alarm before it begins.
+//   (auth/staff-access.ts), checked again by the alarm before it begins.
 // - A deck shown though what it was made from changed (a take-back, a
 //   redraw, a list saved, a dismissal): whenever one is kept and read or
 //   described, what it would be made from now is read and the store

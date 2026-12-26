@@ -21,13 +21,13 @@ import {
   toldOf,
   verifyCompanyEvidence,
 } from "./company-evidence.ts";
-import { sharedFor } from "./connection-audiences.ts";
-import { offeredConnections, personOf } from "./connections.ts";
+import { sharedFor } from "./connections/audiences.ts";
+import { offeredConnections, personOf } from "./connections/connections.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { companyEvidenceRead } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
+import { readsWithoutGrant } from "./permissions/ungranted-reads.ts";
 import { skillFor } from "./teammate-skill.ts";
-import { readsWithoutGrant } from "./ungranted-reads.ts";
 
 // The first playbook of a new Soul. People say in a few words what it is to
 // do; what it works by has to be what a good colleague would have written

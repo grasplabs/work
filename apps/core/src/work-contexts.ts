@@ -10,9 +10,9 @@ import { conversation } from "./durable-objects.ts";
 // Where an App, agent or workflow works (`WorkContext`): a chat, an App,
 // or a run of an independent workflow. The host sets it, like the
 // authority, and core checks it wherever it lets work out of core: where
-// it makes the capability for connect (bindings.ts), in the model
+// it makes the capability for connect (bindings/bindings.ts), in the model
 // gateway (model-rules.ts), and before a held action is shown as safe to
-// confirm (pending-actions.ts). Each kind is its own work's alone: a chat
+// confirm (connections/held-actions/pending-actions.ts). Each kind is its own work's alone: a chat
 // its agent's, an App its own, a run its workflow's.
 
 /** What checking a context needs of core's env. */

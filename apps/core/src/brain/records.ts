@@ -38,7 +38,7 @@ import { z } from "zod";
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { brainRecords, workflowResources } from "../db/core/schema.ts";
 import { inList, notNullFailed, statementsWithin } from "../db/d1.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { settleRecordProjections } from "./record-projection.ts";
 
 // The brain's records, as core keeps them (`brain_records`), and adding

@@ -17,6 +17,7 @@ import {
   readAgent,
 } from "./agents.ts";
 import type { Member } from "./auth/identity.ts";
+import { audienceOf, off } from "./connections/tool-classes.ts";
 import {
   agentApps,
   agentDocuments,
@@ -25,7 +26,6 @@ import {
   agentToolClasses,
   agentWakes,
 } from "./db/core/schema.ts";
-import { audienceOf, off } from "./tool-classes.ts";
 
 /** Every agent of the company, the first one first, then by name: never a person's own. */
 const listAgents = async (env: Env): Promise<Agent[]> => {
