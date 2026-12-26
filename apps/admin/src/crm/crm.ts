@@ -13,8 +13,6 @@ import { deadline } from "@grasp-os/shared/deadline";
 import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 
-import { orgLinksOf } from "../admin/org-links.ts";
-import type { AdminDatabase } from "../db/act.ts";
 import { readAttioCompany } from "./attio.ts";
 import type {
   AttioCalls,
@@ -58,11 +56,6 @@ export type Crm =
 /** The read-only key, or null while Secrets Store doesn't have it. */
 export const attioKey = async (env: Env): Promise<string | null> =>
   await ifStored(async () => await storeSecret(env, "ATTIO_READ_KEY"));
-
-/** The Attio company each linked client is linked to, by the client's id. */
-export const attioLinks = async (
-  db: AdminDatabase
-): Promise<Map<string, string>> => await orgLinksOf(db, "attioCompanyId");
 
 /** What reading one client's company in the CRM takes. */
 export interface CrmRead {

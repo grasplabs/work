@@ -347,7 +347,6 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 /** The one store of a deployment, by the name it is reached under. */
 const storeName = onboardingStoreName;
 
-/** The deployment's onboarding store. */
 /**
  * The KV key of how often something was erased from what the onboarding
  * holds (`#purged`: the kickoff deleted, `deleteKickoff`): what anything
@@ -925,7 +924,6 @@ export const adminWho = "admin:";
  */
 const heardKey = (who: string): string => `${who}:heard`;
 
-/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 /** What the drawing gets from one interview: only what its person agreed to. */
 export interface DrawInput {
   person: string;
@@ -1029,11 +1027,6 @@ const devPerson = {
 } as const;
 
 /**
- * An erasure the onboarding still owes the new Brain (`owedErasures`), for
- * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
- * gave that no longer stands.
- */
-/**
  * A team claim that stands now: not owed an erasure. The one rule, for
  * the hand-over (`claimToHand`) and the Brain page (`standingClaims`). A
  * claim that stops standing (someone it rests on no longer counts, its
@@ -1087,6 +1080,11 @@ export interface StandingClaim {
   text: string;
 }
 
+/**
+ * An erasure the onboarding still owes the new Brain (`owedErasures`), for
+ * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
+ * gave that no longer stands.
+ */
 export type OwedErasure =
   | {
       kind: "interview";
@@ -1319,6 +1317,7 @@ const agreedAbout = (
     return at === undefined ? [] : [[person, at]];
   });
 
+/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 export interface TurnContext {
   kind: InterviewKind;
   /** Their first name, their team, and their lead's first name. */
@@ -2184,8 +2183,7 @@ export class Onboarding extends CoreObject {
         .run();
     }
     const written = this.#writePeople(roster.people, hashes, now);
-    // A piece of work goes with its team, and who is asked about it goes
-    // with them, or when they move to another team.
+    // A piece of work goes with its team.
     const teamOf = new Map(roster.people.map(({ id, team }) => [id, team]));
     this.#pruneVerifications(before, roster, teamOf);
     const teamIds = new Set(roster.teams.map(({ id }) => id));
@@ -2203,11 +2201,7 @@ export class Onboarding extends CoreObject {
       }
     }
     this.#dropOrphanDrawings();
-    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
-      if (teamOf.get(person) !== workTeam.get(work)) {
-        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
-      }
-    }
+    this.#dropAsked(roster, teamOf, workTeam);
     const erased: string[] = [...written.closed];
     const forgetting: string[] = [...written.forgetting];
     // Whoever left keeps nothing: no link, nothing said, no state.
@@ -2237,6 +2231,25 @@ export class Onboarding extends CoreObject {
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
     return { removed: gone.length, erased, forgetting };
+  }
+
+  /**
+   * Who is asked about a piece of work goes with it, when they move to
+   * another team, and when they come to lead one (`#askedOfTeam`).
+   */
+  #dropAsked(
+    roster: Roster,
+    teamOf: ReadonlyMap<string, string>,
+    workTeam: ReadonlyMap<string, string>
+  ): void {
+    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
+      if (
+        teamOf.get(person) !== workTeam.get(work) ||
+        this.#askedOfTeam(person, roster)
+      ) {
+        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
+      }
+    }
   }
 
   /** A move or change of role can take evidence out without deleting the drawing. */
@@ -2411,7 +2424,7 @@ export class Onboarding extends CoreObject {
         .map(({ person, work }) => [person, work])
     );
     for (const team of roster.teams) {
-      const mine = this.#worksStanding(team.id);
+      const mine = this.#worksStanding(team.id, roster);
       if (mine.length === 0) {
         continue;
       }
@@ -4588,11 +4601,6 @@ export class Onboarding extends CoreObject {
       .toSorted((a, b) => a.week.localeCompare(b.week));
   }
 
-  /**
-   * A team's pieces of work, as its map holds them, who is asked about
-   * each, each as drawn from what its people agreed to, and how far it is
-   * known: for staff, and for the drawing of each piece.
-   */
   /** The pieces of work asked for more voices, by their onboarding ids. */
   #moreVoicesWanted(): Set<string> {
     return new Set(
@@ -4658,6 +4666,11 @@ export class Onboarding extends CoreObject {
     };
   }
 
+  /**
+   * A team's pieces of work, as its map holds them, who is asked about
+   * each, each as drawn from what its people agreed to, and how far it is
+   * known: also where its map no longer stands (`#worksStanding`).
+   */
   teamWorks(team: string): TeamWork[] {
     return this.#teamWorksOf(team).map(({ work }) => work);
   }
@@ -4667,12 +4680,24 @@ export class Onboarding extends CoreObject {
    * agreed as it was drawn (`agreed`): for the store alone.
    */
   #teamWorksOf(
-    team: string
+    team: string,
+    roster: Roster | null = this.#roster()
   ): { work: TeamWork; agreed: Record<string, string> }[] {
-    const asked = this.#db.select().from(askedAbout).all();
+    const rows = this.#db
+      .select()
+      .from(works)
+      .where(eq(works.team, team))
+      .orderBy(asc(works.position))
+      .all();
+    // Of this team's work alone: the callers go through every team.
+    const ids = rows.map(({ id }) => id);
+    const asked = this.#db
+      .select()
+      .from(askedAbout)
+      .where(inList(askedAbout.work, ids))
+      .all();
     const rules = this.#rules();
     const byHand = this.#countedWorks();
-    const roster = this.#roster();
     const lead = roster?.teams.find(({ id }) => id === team)?.lead ?? null;
     const away = new Set(
       roster?.people.filter((person) => person.away).map(({ id }) => id)
@@ -4681,55 +4706,50 @@ export class Onboarding extends CoreObject {
       this.#db
         .select(drawingColumns)
         .from(drawnWorks)
+        .where(inList(drawnWorks.work, ids))
         .all()
         .map((row) => [row.work, row])
     );
     const settled = this.#settled();
-    return this.#db
-      .select()
-      .from(works)
-      .where(eq(works.team, team))
-      .orderBy(asc(works.position))
-      .all()
-      .map((row) => {
-        const doers = doersOf(row.doers);
-        const stored = drawings.get(row.id);
-        const drawn = drawingOf(stored?.drawn ?? null);
-        const agreed = agreedOf(stored?.agreed ?? "{}");
-        // Who it was drawn from, in the order they agreed.
-        const told = (drawn?.from ?? []).toSorted((a, b) =>
-          (heldFor(agreed, a) ?? "").localeCompare(heldFor(agreed, b) ?? "")
-        );
-        return {
-          work: {
-            id: row.id,
-            name: row.name,
-            local: row.local,
-            one: row.one,
-            many: row.many,
-            doers,
-            share: row.share,
-            asked: asked
-              .filter(({ work }) => work === row.id)
-              .map(({ person }) => person),
+    return rows.map((row) => {
+      const doers = doersOf(row.doers);
+      const stored = drawings.get(row.id);
+      const drawn = drawingOf(stored?.drawn ?? null);
+      const agreed = agreedOf(stored?.agreed ?? "{}");
+      // Who it was drawn from, in the order they agreed.
+      const told = (drawn?.from ?? []).toSorted((a, b) =>
+        (heldFor(agreed, a) ?? "").localeCompare(heldFor(agreed, b) ?? "")
+      );
+      return {
+        work: {
+          id: row.id,
+          name: row.name,
+          local: row.local,
+          one: row.one,
+          many: row.many,
+          doers,
+          share: row.share,
+          asked: asked
+            .filter(({ work }) => work === row.id)
+            .map(({ person }) => person),
+          drawn,
+          known: knownOf(
             drawn,
-            known: knownOf(
-              drawn,
-              {
-                id: row.id,
-                team,
-                told,
-                doers: doers.filter((id) => !away.has(id)),
-                lead,
-                holds: settled.get(row.id) ?? null,
-                counted: byHand.has(row.id),
-              },
-              rules
-            ),
-          },
-          agreed,
-        };
-      });
+            {
+              id: row.id,
+              team,
+              told,
+              doers: doers.filter((id) => !away.has(id)),
+              lead,
+              holds: settled.get(row.id) ?? null,
+              counted: byHand.has(row.id),
+            },
+            rules
+          ),
+        },
+        agreed,
+      };
+    });
   }
 
   /** How the admin settled each piece of work told two ways, by its id. */
@@ -4790,7 +4810,7 @@ export class Onboarding extends CoreObject {
       // its intake checks none (`#teamIntake`), and one checked before
       // stays out until it may again (GRA-1084, GRA-1748).
       const heard = showing.has(team.id);
-      for (const work of this.#worksStanding(team.id)) {
+      for (const work of this.#worksStanding(team.id, roster)) {
         all += 1;
         if (
           work.known.state === "complete" ||
@@ -4883,8 +4903,6 @@ export class Onboarding extends CoreObject {
     this.#deliverAudit();
     return await this.review();
   }
-
-  /** The list after `change`, held to the roster's rules; or why it can't be. */
 
   /**
    * Every piece of work, team by team in the roster's order, as staff see
@@ -9160,7 +9178,9 @@ export class Onboarding extends CoreObject {
   ): Promise<{ brief: WorkBrief; lead: string | null } | "gone" | "nothing"> {
     const roster = this.#roster();
     const team = roster?.teams.find(({ id }) => id === due.team);
-    const work = this.#worksStanding(due.team).find(({ id }) => id === due.id);
+    const work = this.#worksStanding(due.team, roster).find(
+      ({ id }) => id === due.id
+    );
     if (roster === null || team === undefined || work === undefined) {
       return "gone";
     }
@@ -9557,7 +9577,9 @@ export class Onboarding extends CoreObject {
     // The pieces of work are the lead's map: none reach the brain while
     // what it was drawn from no longer counts (`#mapBacked`, as
     // `#worksStanding`).
-    const mapped = this.#mapBacked(teamId) ? this.#teamWorksOf(teamId) : [];
+    const mapped = this.#mapBacked(teamId)
+      ? this.#teamWorksOf(teamId, roster)
+      : [];
     return {
       team: { id: team.id, name: team.name },
       names: roster.people.map(({ name }) => name),
@@ -9653,8 +9675,13 @@ export class Onboarding extends CoreObject {
    * one drawn before a line it came from stopped counting as shared, or
    * from lines with no destination, names nothing until drawn again.
    */
-  #worksStanding(teamId: string): TeamWork[] {
-    return this.#mapBacked(teamId) ? this.teamWorks(teamId) : [];
+  #worksStanding(
+    teamId: string,
+    roster: Roster | null = this.#roster()
+  ): TeamWork[] {
+    return this.#mapBacked(teamId)
+      ? this.#teamWorksOf(teamId, roster).map(({ work }) => work)
+      : [];
   }
 
   /**
@@ -9665,22 +9692,21 @@ export class Onboarding extends CoreObject {
    * reaches nobody but staff (GRA-1987).
    */
   #mapBacked(teamId: string): boolean {
-    const team = this.#roster()?.teams.find(({ id }) => id === teamId);
-    if (team === undefined || team.lead === null) {
-      return false;
-    }
-    const [row] = this.#db
-      .select({ mappedFrom: teams.mappedFrom })
+    // The team's own row, not the whole list: asked for every drawing there is.
+    const [team] = this.#db
+      .select({ lead: teams.lead, from: teams.mappedFrom })
       .from(teams)
       .where(eq(teams.id, teamId))
       .all();
-    const from = row?.mappedFrom ?? null;
+    if (team === undefined || team.lead === null) {
+      return false;
+    }
     // Drawn from the lead's admission as it is now: this interview, and
     // every take-back of it there is. A take-back, however close in time,
     // or an interview begun anew, which counts its take-backs from nothing
     // again, leaves the map unbacked until it is drawn again.
     const now = this.#interviewsOf([team.lead]).get(team.lead) ?? null;
-    return from !== null && now !== null && from === now;
+    return team.from !== null && now !== null && team.from === now;
   }
 
   /**
@@ -11044,10 +11070,14 @@ export class Onboarding extends CoreObject {
    * and names. Never who told what.
    */
   standingDrawings(): StandingDrawing[] {
+    return this.#drawingsWhere(standingDrawing);
+  }
+
+  #drawingsWhere(which: SQL | undefined): StandingDrawing[] {
     return this.#db
       .select()
       .from(brainDrawings)
-      .where(standingDrawing)
+      .where(which)
       .all()
       .flatMap((row) => {
         const drawing = brainDrawingOf(row.drawing);
@@ -11067,11 +11097,6 @@ export class Onboarding extends CoreObject {
       });
   }
 
-  /**
-   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
-   * map has it: what an opportunity counted from people's own counts is sized by. A count of
-   * whoever does it, never of who told it.
-   */
   /**
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
@@ -11102,6 +11127,11 @@ export class Onboarding extends CoreObject {
     return out;
   }
 
+  /**
+   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
+   * map has it, with whoever is asked about it: what an opportunity counted from people's own counts is sized by. A count of
+   * whoever does it, never of who told it.
+   */
   async doersOfWorkflows(): Promise<Record<string, number>> {
     const rows = this.#db
       .select({ id: works.id, team: works.team, doers: works.doers })
@@ -11132,9 +11162,10 @@ export class Onboarding extends CoreObject {
    * its team, only while it stands (`standingDrawing`). Null otherwise.
    */
   drawingToHand(source: string): StandingDrawing | null {
-    return (
-      this.standingDrawings().find((each) => each.source === source) ?? null
+    const [drawing] = this.#drawingsWhere(
+      and(eq(brainDrawings.source, source), standingDrawing)
     );
+    return drawing ?? null;
   }
 
   /**
@@ -12015,10 +12046,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Stops drawing a piece of work that keeps failing, until someone agrees
-   * to something new about it: what was drawn of it before stays.
-   */
-  /**
    * What Stephen learns from once someone said the work they were asked
    * about isn't theirs (GRA-1285): the work they do instead, as they said
    * it, from then on in their interview.
@@ -12088,12 +12115,6 @@ export class Onboarding extends CoreObject {
       });
   }
 
-  /**
-   * Someone said the work they were asked about isn't theirs: what they
-   * agreed to says which work they do and who does that one (referral.ts).
-   * The record is put right, whoever they named is asked about it next and
-   * sent their link at once, so that work is told by those who do it.
-   */
   /**
    * The piece of work `person` is asked about, and their team's
    * others, as a referral may name them: only pieces of a map that stands
@@ -12170,6 +12191,12 @@ export class Onboarding extends CoreObject {
     );
   }
 
+  /**
+   * Someone said the work they were asked about isn't theirs: what they
+   * agreed to says which work they do and who does that one (referral.ts).
+   * The record is put right, whoever they named is asked about it next and
+   * sent their link at once, so that work is told by those who do it.
+   */
   async #referOne(personId: string, at: string): Promise<void> {
     const done = () => {
       this.#db.delete(referrals).where(eq(referrals.person, personId)).run();
@@ -12300,6 +12327,9 @@ export class Onboarding extends CoreObject {
           .run();
       }
       for (const { person: who, work } of change.asked) {
+        if (this.#askedOfTeam(who, now)) {
+          continue;
+        }
         this.#db
           .insert(askedAbout)
           .values({ person: who, work })
@@ -12328,6 +12358,10 @@ export class Onboarding extends CoreObject {
     }
   }
 
+  /**
+   * Stops drawing a piece of work that keeps failing, until someone agrees
+   * to something new about it: what was drawn of it before stays.
+   */
   #giveUpWork(due: WorkToDraw, at: string): void {
     this.ctx.storage.transactionSync(() => {
       this.#db
@@ -12516,9 +12550,11 @@ export class Onboarding extends CoreObject {
       if (stood) {
         drawn.push(...outliving(before, drawn, members, asked));
       }
+      // A lead, a second one too, is asked about the whole team.
+      const leading = leadsOfTeam(still);
       const open = members.filter(
         ({ id, away }) =>
-          id !== still.lead &&
+          !leading.includes(id) &&
           !away &&
           !drawn.some((work) => work.id === asked.get(id))
       );
@@ -13689,6 +13725,15 @@ export class Onboarding extends CoreObject {
       return held.kind;
     }
     return leads(roster, person) ? "lead" : "own";
+  }
+
+  /**
+   * Whether `person` leads a team and is asked about the whole of it, never
+   * about one piece of its work: not where they agreed to an interview
+   * about their own work before they came to lead.
+   */
+  #askedOfTeam(person: string, roster: Roster): boolean {
+    return leads(roster, person) && this.#kindOf(person, roster) === "lead";
   }
 
   #noteState(

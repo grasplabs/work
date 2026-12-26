@@ -86,6 +86,7 @@ import { formatCompact } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { AccessView } from "./access-view.tsx";
 import { TableRecords } from "./app-data.tsx";
+import { RefreshFailed } from "./app-read.tsx";
 import { PlanList, planLines, useModelChanges } from "./data-model-changes.tsx";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 import { FieldsView } from "./field-editor.tsx";
@@ -512,13 +513,27 @@ export const AppDataModel = ({
   fillUnavailable?: string | undefined;
 }) => {
   const { t } = useLingui();
-  const { loaded: read, again } = useHeldCoreRead(
-    `${app}/${revision}`,
-    async (session) => await session.apps.dataModel(app)
-  );
-  // What a change made here answered, at the revision it was made over:
-  // shown until the draft's next revision is read.
-  const [made, setMade] = useState<DraftDataModel & { revision: number }>();
+  const {
+    loaded: read,
+    id: readId,
+    again,
+  } = useHeldCoreRead(`${app}/${revision}`, async (session) => ({
+    ...(await session.apps.dataModel(app)),
+    revision,
+  }));
+  // The latest of what was read and what a change made here answered. It
+  // stays while the draft's next revision is read, and when that fails:
+  // what a person is typing beside it is never taken away.
+  const [shown, setShown] = useState<
+    DraftDataModel & { revision: number; readId?: string | undefined }
+  >();
+  if (
+    read?.state === "ready" &&
+    readId !== shown?.readId &&
+    read.data.revision >= (shown?.revision ?? 0)
+  ) {
+    setShown({ ...read.data, readId });
+  }
   // Each reset of the test data reads it afresh.
   const [resets, setResets] = useState(0);
   // The end of each turn of the chat's agent, which may have added
@@ -541,21 +556,9 @@ export const AppDataModel = ({
     onMade: (next) => {
       onChanged?.();
       // What uses the indexes comes with the next read of the draft.
-      setMade({
-        ...next,
-        uses: read?.state === "ready" ? read.data.uses : (made?.uses ?? []),
-        revision,
-      });
+      setShown({ ...next, uses: shown?.uses ?? [] });
     },
   });
-  let shown: DraftDataModel | undefined;
-  if (made !== undefined && made.revision === revision) {
-    shown = made;
-  } else if (read?.state === "ready") {
-    shown = read.data;
-  } else {
-    shown = made;
-  }
   if (shown === undefined) {
     return (
       <div {...stylex.props(styles.padded)}>
@@ -595,6 +598,14 @@ export const AppDataModel = ({
   };
   return (
     <div {...stylex.props(styles.page)}>
+      <RefreshFailed
+        part="data-model"
+        reads={[
+          read === undefined || read.state === "ready"
+            ? undefined
+            : { refresh: { failure: read, retry: again } },
+        ]}
+      />
       <TestDataEmptied
         app={app}
         reads={reads}

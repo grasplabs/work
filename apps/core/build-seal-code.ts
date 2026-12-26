@@ -20,10 +20,7 @@ import {
 import path from "node:path";
 
 /** The module core imports as `#seal-code`. */
-export const sealCodeModule = path.join(
-  import.meta.dirname,
-  "dist/seal-code.js"
-);
+const sealCodeModule = path.join(import.meta.dirname, "dist/seal-code.js");
 
 /**
  * What decides a seal, by path from core's folder: what core inspects,

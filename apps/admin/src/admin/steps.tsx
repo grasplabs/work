@@ -76,7 +76,7 @@ import { Kickoff } from "./kickoff.tsx";
 import { NeedsHere, stepNeeds } from "./onboarding-needs.tsx";
 import { OpportunityDeck } from "./opportunity-deck.tsx";
 import { sectionTo } from "./sections.ts";
-import { formatDate, stageWords } from "./words.ts";
+import { counted, formatDate, stageWords } from "./words.ts";
 
 const styles = stylex.create({
   // The steps' tabs, then the open step's parts, a step further apart than the lines within each.
@@ -132,10 +132,6 @@ const styles = stylex.create({
     backgroundColor: colors.foreground,
   },
 });
-
-/** `count` and the thing it counts: one for one, many for the rest. */
-const counted = (count: number, one: string, other: string): string =>
-  `${count} ${count === 1 ? one : other}`;
 
 /** The date `day` days after the organization's team was told. */
 const dayDate = (view: OrgView, day: number): string =>

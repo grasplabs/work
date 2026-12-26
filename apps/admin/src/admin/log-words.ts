@@ -10,7 +10,8 @@ import type {
   LogItemEvent,
   LogTopic,
 } from "@grasp-os/shared/admin/admin-log";
-import type { Agreed } from "@grasp-os/shared/admin/onboarding-admin";
+
+import { agreementWords, counted } from "./words.ts";
 
 /** What an entry is about, as the log's filter names it. */
 export const topicWords: Record<LogTopic, string> = {
@@ -28,17 +29,6 @@ export const actorWords: Record<LogActor, string> = {
   itself: "Grasp automation",
 };
 
-/** Each agreement by its name. */
-const paperWords: Record<keyof Agreed, string> = {
-  processing: "Data processing agreement",
-  assessment: "Risk assessment",
-  council: "Works council",
-};
-
-/** `count` and the noun for it, one or many. */
-const counted = (count: number, one: string, other: string): string =>
-  `${count} ${count === 1 ? one : other}`;
-
 /** What a log entry says. */
 export const logLine = (event: LogItemEvent): string => {
   switch (event.kind) {
@@ -46,7 +36,7 @@ export const logLine = (event: LogItemEvent): string => {
       return "Added this organization.";
     }
     case "agreement": {
-      return `In place: ${paperWords[event.paper]}.`;
+      return `In place: ${agreementWords[event.paper]}.`;
     }
     case "joined": {
       return `${counted(event.count, "person", "people")} made their account.`;

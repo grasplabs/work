@@ -457,9 +457,17 @@ describe("an organization from core's admin snapshot", () => {
 
   it("works out the interviews before core first counted, and takes core's count from that day on", () => {
     // Core counted only from Tom's day: Lisa's interview, before it, is
-    // worked out from its 40 minutes; Tom's, on it, is what core counted.
+    // worked out from its 40 minutes; Tom's, on it and spoken too, is what
+    // core counted.
     const late = adminOrgOf(
-      { ...snapshot, usage: snapshot.usage.slice(1) },
+      {
+        ...snapshot,
+        interviews: snapshot.interviews.map((interview) => ({
+          ...interview,
+          typed: false,
+        })),
+        usage: snapshot.usage.slice(1),
+      },
       client
     );
     const { days } = adminViewOf(late.org, late.state, "2026-10-14").usage;

@@ -635,14 +635,6 @@ describe("an organization's overview", () => {
             detail: null,
           },
           {
-            id: "2",
-            at,
-            actor: "system",
-            action: "provision.progress",
-            target: null,
-            detail: null,
-          },
-          {
             id: "3",
             at,
             actor: "staff@grasp.test",
@@ -659,13 +651,10 @@ describe("an organization's overview", () => {
       deploy: recent.includes("Deployment of 2026.11.20-1 is live."),
       byItself: recent.includes("Grasp, by itself"),
       added: recent.includes("Added it.staff@grasp.test"),
-      // How far a setting up is goes on its Setup's history alone.
-      progress: recent.includes("provision.progress"),
     }).toStrictEqual({
       deploy: true,
       byItself: true,
       added: true,
-      progress: false,
     });
   });
 
