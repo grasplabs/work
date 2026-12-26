@@ -15,9 +15,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { buildPages, buildAppCode } from "../src/builds.ts";
+import { inspectDraft } from "../src/apps/drafts/references.ts";
+import { buildPages, buildAppCode } from "../src/apps/versions/builds.ts";
 import { loadBuiltinRelease } from "../src/builtins.ts";
-import { inspectDraft } from "../src/draft-references.ts";
 import { callStub } from "../src/sandboxed.ts";
 import { withReferencesFrom } from "./page-references.ts";
 

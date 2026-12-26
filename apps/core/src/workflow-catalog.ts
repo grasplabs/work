@@ -489,7 +489,7 @@ const ensureContract = async (
 
 /**
  * Publishes `input`, a contract a built-in blueprint ships, as the
- * release's install (app-blueprints.ts): checked as an admin's is, and
+ * release's install (apps/blueprints.ts): checked as an admin's is, and
  * stored only while its key isn't taken, audited only then. One taken
  * already, by an earlier install or by an admin, stays as it is: a
  * different contract under it is logged, and a definition binding the key

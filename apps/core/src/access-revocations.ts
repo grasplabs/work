@@ -29,10 +29,10 @@ import { appHost } from "./durable-objects.ts";
 
 // Telling an App's open pages that someone's access to it may have
 // dropped (spec 11.4). Our own writes that can take a role in an App away
-// (unsharing it or lowering whom it is shared with, app-members.ts; a
+// (unsharing it or lowering whom it is shared with, apps/members.ts; a
 // member removed from the organization or given a lower role, members.ts)
 // and those that can take an App's data from code (its release revoked,
-// release-retention.ts) or from people it is shared with (what widens
+// apps/versions/release-retention.ts) or from people it is shared with (what widens
 // what it may have read, reach-widened.ts; a shared connection's
 // audience narrowed or gone, connection-audiences.ts, shared-reads.ts), for
 // everyone of the App,
@@ -44,7 +44,7 @@ import { appHost } from "./durable-objects.ts";
 // the plugin's own batch, so they keep theirs just after it
 // (`teamAccessMayHaveDropped`). The App's host tells each connection of those people that
 // follows the App's live queries, and the connection checks their access
-// again at once (query-subscriptions.ts): a page of someone who lost it
+// again at once (apps/address/query-subscriptions.ts): a page of someone who lost it
 // is cleared within the event's delivery, with no commit and no periodic
 // recheck needed.
 //
@@ -126,8 +126,8 @@ const keepForLater = async (
 
 /**
  * Tells `app`'s host that another of its versions was made current
- * (apps.ts, `activateVersion`), once that committed, so the pages that follow
- * its version read it again (pages-rpc.ts, `watchVersion`); tried again
+ * (apps/apps.ts, `activateVersion`), once that committed, so the pages that follow
+ * its version read it again (apps/address/pages-rpc.ts, `watchVersion`); tried again
  * after `retryDelaysMs` while the host can't be reached. A host that
  * restarted meanwhile let go of every connection, and each looks again
  * as it follows anew, reading the version then. One that still can't be
@@ -569,8 +569,8 @@ export const retryAccessRevocations = async (env: Env): Promise<number> => {
  * (everyone, when `null`), once `left` holds when the statement runs. A
  * team can reach an App in more ways than whom it is shared with: as its
  * owner's or an admin's, rows a table's team rule shows (store-rules.ts),
- * what a Brain grant recalled of the team (app-access.ts), a shared
- * connection whose audience is the team (app-provenance.ts); so every App
+ * what a Brain grant recalled of the team (apps/access.ts), a shared
+ * connection whose audience is the team (apps/provenance.ts); so every App
  * looks again, as for an admin's demotion. The one way a team left
  * revokes: the directory's (directory-teams.ts) and Better Auth's
  * endpoints alike (`teamAccessMayHaveDropped`).

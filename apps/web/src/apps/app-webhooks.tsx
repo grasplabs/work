@@ -70,7 +70,7 @@ import { decidesRequests } from "../inbox/waiting.ts";
 import { ShownOnceDialog } from "../shown-once.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
-// An App's webhooks (core's app-webhooks.ts): https addresses its
+// An App's webhooks (core's apps/webhooks.ts): https addresses its
 // builders give it, which Grasp sends its events to, signed with each
 // one's secret. The secret is shown once, as the webhook is added. Until an
 // admin approves an address, what goes there is IDs and the event only;

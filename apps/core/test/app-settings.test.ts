@@ -3,7 +3,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { updateApp } from "../src/app-settings.ts";
+import { updateApp } from "../src/apps/settings.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, release, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";

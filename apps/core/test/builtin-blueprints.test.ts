@@ -23,9 +23,9 @@ import {
   createFromBlueprint,
   installBuiltinBlueprint,
   removeBuiltinBlueprint,
-} from "../src/app-blueprints.ts";
-import { draftOf } from "../src/app-drafted.ts";
-import { startAppBinding } from "../src/app-workflow-bindings.ts";
+} from "../src/apps/blueprints.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
+import { startAppBinding } from "../src/apps/workflow-bindings.ts";
 import { blueprintsDigestText } from "../src/builtin-digest.ts";
 import { builtins, fingerprintOf } from "../src/builtins-start.ts";
 import { installBuiltins, loadBuiltinRelease } from "../src/builtins.ts";
@@ -44,7 +44,7 @@ import { testBinding } from "./test-env.ts";
 
 // The built-in blueprints: blueprints that ship with each release,
 // installed on the first request (src/builtins.ts) as blueprints like any
-// other (src/app-blueprints.ts). These tests start from the ways that can
+// other (src/apps/blueprints.ts). These tests start from the ways that can
 // fail: a built-in isn't listed, or can't be created from, as any
 // blueprint is; it leaves an App behind that anyone finds, changes, runs,
 // shares or asks permissions for; anyone, an admin too, unmarks it; a

@@ -10,8 +10,11 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { callAppFunctionById, functionById } from "../app-functions.ts";
-import { heldOnceAnswered, outsideHeld } from "../app-provenance.ts";
+import {
+  callAppFunctionById,
+  functionById,
+} from "../apps/functions/functions.ts";
+import { heldOnceAnswered, outsideHeld } from "../apps/provenance.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
@@ -41,7 +44,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   start the workflows the App holds a grant to start, or notify
 //   people, as the App does for anyone using it: on the App's own
 //   grants, which what it may hold follows (reach-widened.ts). A request or
-//   grant on an action is refused (app-function-bindings.ts,
+//   grant on an action is refused (apps/function-bindings.ts,
 //   `requireAppFunction`), a publish turning a bound function into one is
 //   refused as a break, and a call that resolves to one anyway is refused
 //   before it runs.
@@ -58,7 +61,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 // - A later version of the App changing what the function does. The
 //   grant is of the access, whichever version runs, as the App's own
 //   grants are: a publish refuses a version whose function no longer
-//   fits its callers (app-function-bindings.ts).
+//   fits its callers (apps/function-bindings.ts).
 // - A forged ID, or one from another App or tenant. The grant names the
 //   App and the function together, so an ID granted on one App reaches
 //   nothing on another, and an ID nobody granted reaches nothing; an ID
@@ -68,19 +71,19 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 // - A stale ID: a function removed, or an App with no current version.
 //   The ID is resolved as the call is made, in the release of the App's
 //   current version and through the definition it was sealed with
-//   (app-functions.ts, `callAppFunctionById`), never by a name the
+//   (apps/functions/functions.ts, `callAppFunctionById`), never by a name the
 //   workflow holds: what nothing serves fails the call clearly
 //   (`workflow.app_function_unavailable`), and a publish that would
-//   leave a bound function so is refused (app-function-bindings.ts).
+//   leave a bound function so is refused (apps/function-bindings.ts).
 // - A rename swapping meaning. A rename keeps the ID
 //   (`renameFunction`), so the run reaches the function it was bound to
 //   under its new name; a function added at the old path has a new ID,
 //   which no grant names: each query and mutation gets its ID as a
 //   commit brings it; one gone loses its ID, which comes back only to
 //   its own path, from the current version, never to another's
-//   (apps.ts, `storedVersion`). A commit refuses an ID put on another
+//   (apps/apps.ts, `storedVersion`). A commit refuses an ID put on another
 //   function's path, and a publish an ID moved there, or one that no
-//   longer fits its callers (app-function-bindings.ts).
+//   longer fits its callers (apps/function-bindings.ts).
 // - `__proto__` and its kin. A function ID is a stable ID (letters,
 //   digits and `:._-`, starting with a letter or digit), so none is
 //   `__proto__`; a function's path is resolved through a Map and
@@ -96,7 +99,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   in the App, checked before anything else of the App is touched. What
 //   the App's data
 //   reaches through the workflow, and the workflow's through the App,
-//   provenance follows (app-provenance.ts, reach-widened.ts).
+//   provenance follows (apps/provenance.ts, reach-widened.ts).
 // - A team's Brain content reaching a run (GRA-1842). An App whose grant
 //   to read the Brain names teams may hold what only those teams may
 //   read; whoever follows a run isn't checked against that. So such an

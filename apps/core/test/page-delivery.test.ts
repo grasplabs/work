@@ -7,10 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
-import { findApp } from "../src/apps.ts";
+import { findApp } from "../src/apps/apps.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { callMaxNested } from "../src/call-limits.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
@@ -330,7 +330,7 @@ const called = async (
     /**
      * The idempotency key a page's session client sends every mutation
      * and action with: an action under one runs in its own invocation
-     * (page-calls.ts), checked before it runs and before its
+     * (apps/address/page-calls.ts), checked before it runs and before its
      * answer as an unkeyed call is.
      */
     key?: string;

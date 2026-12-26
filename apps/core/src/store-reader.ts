@@ -31,7 +31,7 @@ import type { QueryAnswer } from "./store-queries.ts";
 //
 // A mutation's commit gets its read set (the generation of each table it
 // read, `readSet`), and is refused once any of those tables moved on
-// (function-host.ts), so its writes are protected by its transaction. A mutation's
+// (apps/functions/host.ts), so its writes are protected by its transaction. A mutation's
 // reads see the writes it staged so far (`staged`), as its commit would
 // make them; the generations they answer are from before those writes.
 
@@ -194,7 +194,7 @@ export class StoreReader {
  * its own; then `query.concurrent_change`, retryable. What a run returns
  * is answered only once its reads are known one state (`isOneState`). `observe`, if
  * given, is told the read set of the run that stands, answered or failed:
- * what a live query of it depends on (query-subscriptions.ts).
+ * what a live query of it depends on (apps/address/query-subscriptions.ts).
  */
 export const readConsistently = async <Answer>(
   store: OpenStore,

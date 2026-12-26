@@ -2,9 +2,9 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 
 import type { QuestionSubject } from "./agent.ts";
-import type { Person } from "./app-access.ts";
-import { draftOf } from "./app-drafted.ts";
-import { appFor, editableApp } from "./apps.ts";
+import type { Person } from "./apps/access.ts";
+import { appFor, editableApp } from "./apps/apps.ts";
+import { draftOf } from "./apps/drafts/drafted.ts";
 import type { Acting } from "./auth/identity.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 

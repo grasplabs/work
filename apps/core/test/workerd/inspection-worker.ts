@@ -13,12 +13,12 @@ import {
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 
-import { inspected } from "../../src/app-inspection.ts";
-import { transformBatch } from "../../src/migration-run.ts";
+import { inspected } from "../../src/apps/versions/inspection.ts";
+import { transformBatch } from "../../src/apps/versions/migration-run.ts";
 import type {
   TransformOutcome,
   TransformRelease,
-} from "../../src/migration-run.ts";
+} from "../../src/apps/versions/migration-run.ts";
 import { SandboxUnavailableError } from "../../src/sandboxed.ts";
 import type { SandboxedEnv } from "../../src/sandboxed.ts";
 import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
@@ -38,7 +38,7 @@ import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 const runner =
   "export const manifestOfApp = (registered) => JSON.stringify(registered);";
 
-/** Each App's `app.ts`, as its build would leave it. */
+/** Each App's `apps/app.ts`, as its build would leave it. */
 const apps: Record<string, string> = {
   good: 'export default { name: "good" };',
   // As in the probe that found the gap: a busy loop inside `manifest()`,
@@ -117,7 +117,7 @@ const inspect = async (
 const migrationRunner =
   "export const runMigration = (registered, request) => ({ ok: true, rows: request.rows.map((row) => registered.transform(row.fields)) });";
 
-/** Each transforming App's `app.ts`; `PORT` is where a leak would land. */
+/** Each transforming App's `apps/app.ts`; `PORT` is where a leak would land. */
 const transforms: Record<string, string> = {
   good: 'export default { transform: (fields) => ({ ...fields, category: "general" }) };',
   busy: "export default { transform: () => { for (;;) {} } };",

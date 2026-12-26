@@ -185,18 +185,18 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
   "core.blueprints": { company: "blueprints they marked" },
-  // A version's picture (app-pictures.ts) is the company's, as its code is:
+  // A version's picture (apps/pictures.ts) is the company's, as its code is:
   // a screenshot of what the preview showed, which can hold people's names.
   // It is kept as company content, like the App's data shown in it, until
   // the App is removed.
   "core.app_versions": { company: "versions they wrote or published" },
-  // An App draft's seals (draft-seals.ts) are derived from it: its code
+  // An App draft's seals (apps/drafts/seals.ts) are derived from it: its code
   // sealed, kept in R2 rather than a table, the company's as the draft is.
-  // They go with the App (its preview's discard, app-removal.ts) and 30
+  // They go with the App (its preview's discard, apps/removal.ts) and 30
   // to 31 days after they were last read (the build cache's daily sweep);
   // an organisation's deletion deletes its bucket.
   // An App's, a workflow's or a client connector's draft in its own
-  // object (draft-store.ts), the company's; erased with its subject,
+  // object (apps/drafts/store.ts), the company's; erased with its subject,
   // never with a person.
   "draftStore.draft": {
     company: "drafts of Apps, workflows and connectors they wrote",
@@ -213,7 +213,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "audit events on their way to the log (D2)",
   },
   // What an App's gate made of its draft, in the App's object
-  // (app-gate.ts): erased with the App, never with a person.
+  // (apps/drafts/gate.ts): erased with the App, never with a person.
   "draftStore.build_records": {
     company: "drafts of Apps and workflows they wrote",
   },
@@ -357,7 +357,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company:
       "which Brain memories a run's entity reads rested on, identifiers only, no person's, as runs are (D3)",
   },
-  // An App's webhooks (app-webhooks.ts): the company's settings, naming
+  // An App's webhooks (apps/webhooks.ts): the company's settings, naming
   // the builder who added each and the admin who approved its URL, as
   // other settings name who changed them.
   "core.app_webhooks": {
@@ -368,7 +368,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Those of a publish or a version made current name nobody.
   "core.app_webhook_deliveries": { erased: "apps" },
   // Which forms were told, by a hash of who sent each with the rest
-  // (app-webhook-queue.ts), so none is told twice; forgotten once no
+  // (apps/webhook-queue.ts), so none is told twice; forgotten once no
   // repeat can come. Erasing one would tell a repeat again.
   "core.app_form_submissions": {
     kept: "which forms were told, as hashes, forgotten once no repeat can come",
@@ -470,11 +470,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
   "core.app_default_stores": noPerson,
-  // Which App each App's address is (app-addresses.ts): a host, an App
+  // Which App each App's address is (apps/address/addresses.ts): a host, an App
   // and what the address runs. Nobody's.
   "core.app_addresses": noPerson,
   // The one-time codes, keys and seals a frame opens an App's address
-  // with (frame-codes.ts): each a person's grant, by their ID and session,
+  // with (apps/address/frame-codes.ts): each a person's grant, by their ID and session,
   // for a minute at most, swept after. Erasing them deletes theirs at once
   // rather than wait out the minute.
   "core.app_frame_codes": { erased: "apps" },
@@ -911,8 +911,8 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   "FILES/app-files/": { company: "the App's files they own" },
   "FILES/artifacts/": { company: "what a release or a draft was built to" },
   "FILES/blueprints/": noPerson,
-  // Builds, by hashes: swept 30 days after they were last used (builds.ts,
-  // page-frame.ts), or gone with the preview that holds them.
+  // Builds, by hashes: swept 30 days after they were last used (apps/versions/builds.ts,
+  // apps/address/page-frame.ts), or gone with the preview that holds them.
   "FILES/build-cache/": { company: "what a build made of an App's code" },
   "FILES/page-frames/": { company: "what a build made of an App's pages" },
   "FILES/page-modules/": { company: "what a build made of an App's pages" },

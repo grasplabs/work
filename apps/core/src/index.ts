@@ -9,11 +9,11 @@
 import { lazyObject } from "./lazy-object.ts";
 
 export class App extends lazyObject(
-  async () => await import("./app.ts"),
+  async () => await import("./apps/app.ts"),
   "App"
 ) {}
 export class AppPreview extends lazyObject(
-  async () => await import("./app-preview.ts"),
+  async () => await import("./apps/drafts/preview.ts"),
   "AppPreview"
 ) {}
 export class Teammate extends lazyObject(
@@ -21,7 +21,7 @@ export class Teammate extends lazyObject(
   "Teammate"
 ) {}
 export class DraftWatch extends lazyObject(
-  async () => await import("./draft-watch.ts"),
+  async () => await import("./apps/drafts/watch.ts"),
   "DraftWatch"
 ) {}
 export class ConnectorDraft extends lazyObject(
@@ -57,7 +57,7 @@ export class Embedder extends lazyObject(
   "Embedder"
 ) {}
 export class ActionInvocation extends lazyObject(
-  async () => await import("./action-invocation.ts"),
+  async () => await import("./apps/functions/action-invocation.ts"),
   "ActionInvocation"
 ) {}
 export class ChatState extends lazyObject(

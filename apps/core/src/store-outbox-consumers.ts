@@ -1,5 +1,5 @@
-import { dispatchAppNotifyIntent } from "./app-notifications.ts";
-import { dispatchFormSent } from "./app-webhook-queue.ts";
+import { dispatchAppNotifyIntent } from "./apps/notifications.ts";
+import { dispatchFormSent } from "./apps/webhook-queue.ts";
 import type { OutboxConsumers } from "./outbox-delivery.ts";
 import { dispatchSendEventIntent } from "./workflow-event-sends.ts";
 import { dispatchStartIntent } from "./workflow-start-intents.ts";
@@ -8,8 +8,8 @@ import { dispatchStartIntent } from "./workflow-start-intents.ts";
  * The consumers of each business store's outbox (data-store.ts): its
  * mutations' workflow starts (workflow-start-intents.ts),
  * events sent to workflow runs (workflow-event-sends.ts), sends to people
- * (app-notifications.ts), and the forms pages sent
- * as them, for their App's webhooks (app-webhook-queue.ts), each handed
+ * (apps/notifications.ts), and the forms pages sent
+ * as them, for their App's webhooks (apps/webhook-queue.ts), each handed
  * over once its commit landed.
  */
 export const storeOutboxConsumers = (env: Env): OutboxConsumers => ({

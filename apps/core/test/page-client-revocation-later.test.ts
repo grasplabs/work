@@ -2,9 +2,9 @@ import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { appFollowUrl } from "../src/app-followers.ts";
+import { appFollowWaitMs } from "../src/apps/address/query-subscriptions.ts";
+import { appFollowUrl } from "../src/apps/followers.ts";
 import { appHost } from "../src/durable-objects.ts";
-import { appFollowWaitMs } from "../src/query-subscriptions.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { runMinuteTasks } from "./maintenance.ts";

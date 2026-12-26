@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { outcome } from "./sign-in.ts";
 
-// What a removed App takes (migration 0170, app-removal.ts): every table of
+// What a removed App takes (migration 0170, apps/removal.ts): every table of
 // core's database that names an App either refuses a new row naming a
 // removed one (its `<table>_removed_app_insert` trigger) or is left open on
 // purpose, for the reason the migration gives. A new table that names an

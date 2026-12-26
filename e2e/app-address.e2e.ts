@@ -9,7 +9,7 @@ import type { Person } from "./people.ts";
 import { origin } from "./stack.ts";
 
 // Every App, and its draft's preview, at an address of its own (core's
-// app-hosts.ts), each its own origin apart from Grasp's, shown in Grasp's
+// apps/address/hosts.ts), each its own origin apart from Grasp's, shown in Grasp's
 // frame: as a browser keeps them apart. Run in every engine. The frame's
 // own cookie is partitioned, which Chromium, Firefox, Playwright's WebKit
 // on macOS and Safari 26.2 or later keep for a frame on another site;

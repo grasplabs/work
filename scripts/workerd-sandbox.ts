@@ -69,13 +69,13 @@
  *   name the App release whose function it runs (`sandboxReleaseHeader`): core's
  *   key of the isolate Cloudflare would keep warm for it (its App, what it
  *   runs for, its server code's and core's modules' hashes:
- *   apps/core/src/release-runner.ts `releaseKeyOf`). The supervisor keeps
+ *   apps/core/src/apps/functions/release-runner.ts `releaseKeyOf`). The supervisor keeps
  *   its process for that key bound to the session's owner (`releaseOf`),
  *   so it serves that owner's release's calls alone, as a program's does
  *   (above), never another's, a program's or a child session's, which
  *   always get a fresh process. Between two calls it keeps the App's
  *   module state, as the warm isolate does on Cloudflare: what crosses is
- *   what crosses there (apps/core/src/release-runner.ts). It goes, never
+ *   what crosses there (apps/core/src/apps/functions/release-runner.ts). It goes, never
  *   to serve again, once a call on it crashed, passed a bound or was given
  *   up on, or core didn't say it was over; after `releaseMaxCalls`, once
  *   a call left it past `releaseMaxRssBytes`, after `releaseIdleMs` idle,

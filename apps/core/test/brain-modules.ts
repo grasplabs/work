@@ -170,7 +170,7 @@ export const brainModules = {
   // count it answers, in that erasure's audit event.
   "apps/core/src/brain/app-erasure.ts": "core",
   // Reads only the App writer's erasure stamp, never exposed to its code.
-  "apps/core/src/app-functions.ts": "core",
+  "apps/core/src/apps/functions/functions.ts": "core",
   // An App's code remembering and forgetting (GRA-1883): its own
   // surface, each export probed through real Apps that remember.
   "apps/core/src/brain/app-write-gate.ts": "appWrites",

@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   repairResourceTerminations,
   terminateResourceRun,
@@ -41,7 +41,7 @@ import { auditedDuring, outcome } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
-// page-workflows.ts; the threat model is on GRA-626): its starts and
+// apps/address/page-workflows.ts; the threat model is on GRA-626): its starts and
 // controls as calls of the workflow reference's mutations, sent over
 // the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the

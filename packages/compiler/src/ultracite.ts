@@ -11,7 +11,7 @@
  *   formatting or on what fixes itself.
  * - `lintCode`, in what each turn's check and each proposal reports:
  *   every rule, no fixes, a file at a time (core keeps each file's
- *   result: build-cache.ts).
+ *   result: apps/versions/build-cache.ts).
  *
  * A file oxc.wasm can't take (nested too deep, or too large for its
  * memory) fails alone: the others in its call, and every other App's,

@@ -36,6 +36,12 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { DraftKind } from "./apps/drafts/drafts.ts";
+import type { DraftState } from "./apps/drafts/store.ts";
+import {
+  newSeal,
+  sealReferencedSql,
+} from "./apps/versions/sealed-artifacts.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
@@ -44,9 +50,6 @@ import {
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import type { DraftState } from "./draft-store.ts";
-import type { DraftKind } from "./drafts.ts";
-import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import {
   isOutdated,
   readContract,
@@ -713,7 +716,7 @@ const buildVersion = async (
         manifest,
         // The hash only while its seal references every artifact its build
         // names: otherwise NULL, which the column refuses, and the whole
-        // publication with it (sealed-artifacts.ts).
+        // publication with it (apps/versions/sealed-artifacts.ts).
         manifestHash: sql`(SELECT ${manifestHash} WHERE ${sealReferencedSql(seal, manifest, "$.build.artifacts")})`,
         authorId: by.userId,
         createdAt,
@@ -858,7 +861,7 @@ export const baseDefinitionOf = async (
 /**
  * The definition of workflow `id`'s draft (`draft`), as its editor and its
  * builders' agents read it, a test run runs it, and its check and publish
- * take it: its own (draft-store.ts, `definition`), as written, which the
+ * take it: its own (apps/drafts/store.ts, `definition`), as written, which the
  * check refuses when it is of another format (`workflow.version`); else
  * its base version's (`baseDefinitionOf`); else the starter, which passes
  * with no steps, saying so (`outdated`) when the base version is in a
@@ -1155,7 +1158,7 @@ export interface ExportedBinding {
 }
 
 /**
- * A workflow version as a definition export reads it (definition-export.ts),
+ * A workflow version as a definition export reads it (apps/definition-export.ts),
  * or why it can't: `missing` for a workflow or version that isn't there,
  * `forbidden` for one `by` doesn't build.
  */
@@ -1224,8 +1227,8 @@ export const exportedWorkflowVersion = async (
 };
 
 /**
- * A workflow as drafts and versions see it (drafts.ts, publish.ts): its
- * draft holds no files, only its definition (draft-store.ts), written by
+ * A workflow as drafts and versions see it (apps/drafts/drafts.ts, publish.ts): its
+ * draft holds no files, only its definition (apps/drafts/store.ts), written by
  * its builders while it isn't deleted, over its live version. How it is
  * published is workflow-publish.ts' `workflowSteps`.
  */

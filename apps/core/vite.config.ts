@@ -329,7 +329,7 @@ export const coreProject = (
             // The client's Slack app, so its door is open too.
             SLACK_SIGNING_SECRET: slackApp.signingSecret,
             // A live-read budget a test spends in dozens of reads
-            // (src/app.ts, test/page-client-load.test.ts).
+            // (src/apps/app.ts, test/page-client-load.test.ts).
             LIVE_READ_LIMITS: "50/300",
             // The gateway runs call the model through; tests fake the AI binding.
             // Who core's mail is from (src/mail.ts); tests capture what

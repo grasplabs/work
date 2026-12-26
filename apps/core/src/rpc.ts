@@ -238,7 +238,7 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
 /**
  * What one signed-in connection may do, and its end: a browser's
  * (`sessionApi`) or an App's frame's at the App's own address
- * (app-frame-rpc.ts), each reading its session its own way (`read`). Its
+ * (apps/address/frame-rpc.ts), each reading its session its own way (`read`). Its
  * check is the one place that reads who is behind the connection, and it
  * reads only when asked: by a call, or by a push about to reach the page,
  * once the latest reading is older than `sessionRecheckMs`, shared by
@@ -291,7 +291,7 @@ export const connectionAuthority = (
     }
   };
   // The connection's end: what it follows lets go, and it starts following
-  // nothing more (drafts-rpc.ts, chats-rpc.ts).
+  // nothing more (apps/drafts/drafts-rpc.ts, chats-rpc.ts).
   const closing = new AbortController();
   // The end of what it may do: no area is handed out for it any more
   // (session-rpc.ts), and no check passes (`check` below).
@@ -340,7 +340,7 @@ export const connectionAuthority = (
   /**
    * The last reading made after the connection ended, handed out again by
    * a later reading that finds the same: `check` answers the same object
-   * for as long as one reading holds (query-subscriptions.ts `LiveReads`),
+   * for as long as one reading holds (apps/address/query-subscriptions.ts `LiveReads`),
    * which a push's gate compares to see whether a newer reading changed
    * anything; a new object each time would have it pass the gate again
    * without end.
@@ -638,7 +638,7 @@ export const browserApi = async (
  * the connection once what the messages copy or hold would outgrow one
  * message's budget or the connection's (`accounting`). What a value held
  * by a target gets is bounded again where it lands (rpc-target.ts), and a
- * page's call to its bytes (pages-rpc.ts). Every connection of the
+ * page's call to its bytes (apps/address/pages-rpc.ts). Every connection of the
  * isolate together holds no more than `isolateRpcHeld`.
  */
 export const serveRpc = (

@@ -369,7 +369,7 @@ const typeRules: readonly {
   { action: "app.data.erased", type: "action" },
   // A publish whose version's schema reached the App's store but that
   // core couldn't make current, the current version's schema not taken
-  // back (core's app-schema.ts): only that version runs until it is
+  // back (core's apps/versions/schema.ts): only that version runs until it is
   // published again.
   { action: "app.version.unfinished", type: "action" },
   // The schema an App's first publish applied to its store, cleared as
@@ -512,7 +512,7 @@ const typeRules: readonly {
   { action: "workflow.deleted", type: "config" },
   // What a workflow may reach: an admin approving or revoking its binding
   // of a resource (core's workflow-bindings.ts), and an App's workflow
-  // bound to it or taken off (app-blueprints.ts, app-workflow-bindings.ts).
+  // bound to it or taken off (apps/blueprints.ts, apps/workflow-bindings.ts).
   { action: "workflow.binding", type: "permission" },
   { action: "workflow.app_binding", type: "config" },
   // A sealed run's call checked against its version's review before it
@@ -541,7 +541,7 @@ const typeRules: readonly {
   { action: "trigger.schedule.stopped", type: "action" },
   { action: "trigger.schedule.restarted", type: "config" },
   // The draft of an App or a workflow saved, restored or discarded, and a
-  // version of one published (core's drafts.ts and
+  // version of one published (core's apps/drafts/drafts.ts and
   // publish.ts), each naming its App or workflow as the target.
   { action: "draft", type: "config" },
   { action: "version", type: "config" },
@@ -563,7 +563,7 @@ const typeRules: readonly {
   { action: "store.deleted", type: "config" },
   { action: "store.delete_refused", type: "config" },
   // An App's file downloaded or previewed from its page, handed to a run,
-  // published or deleted (core's app-file-route.ts, app-start-files.ts,
+  // published or deleted (core's apps/address/file-route.ts, apps/functions/start-files.ts,
   // file-host.ts).
   { action: "file.downloaded", type: "read" },
   { action: "file.previewed", type: "read" },

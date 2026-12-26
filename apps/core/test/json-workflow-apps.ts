@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { signedInSession } from "../src/auth/identity.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -25,7 +25,7 @@ import { publishAs } from "./workflow-publishing.ts";
 // Independent JSON workflows as run tests drive them, through the public
 // paths people and Apps take, each over a real session's RPC: a workflow
 // created and published as its builder does it, bound to an App under an
-// alias the App's app.ts declares, the App's version made current, its
+// alias the App's apps/app.ts declares, the App's version made current, its
 // `start` grant asked for by its builder and granted by an admin, and
 // its runs started, followed and controlled by a
 // person or by the App's page over its connection to core:

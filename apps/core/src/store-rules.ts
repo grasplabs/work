@@ -21,7 +21,7 @@ import type { Fragment } from "./store-expressions.ts";
 //   for each invocation from core's own D1, the teams with them), and the
 //   rules come from the store's own record of the pinned schema, never
 //   from a request.
-// - A guest (app-access.ts) matches a team rule: they call as a user of
+// - A guest (apps/access.ts) matches a team rule: they call as a user of
 //   the App by their own user ID, and are in no team, so no team rule
 //   admits them.
 // - A field's value is not what the rule expects (a number, an object,

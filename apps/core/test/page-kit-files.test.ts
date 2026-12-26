@@ -16,7 +16,7 @@ import {
   frameObjectMaxBytes,
   kitFileResponse,
   stageFrame,
-} from "../src/page-frame.ts";
+} from "../src/apps/address/page-frame.ts";
 import { testApp } from "./app-definitions.ts";
 import { rewritePages, sealedPagesOf } from "./app-releases-harness.ts";
 import { release } from "./apps.ts";
@@ -34,7 +34,7 @@ import {
 } from "./page-frames.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// The kit's files, as a page's frame loads them (page-frame.ts
+// The kit's files, as a page's frame loads them (apps/address/page-frame.ts
 // `kitFileResponse`): the platform's code, the same for every App and
 // organisation, so public, under the hash of their bytes, and kept by any
 // cache for a year. The ways it could fail, and what each test holds:

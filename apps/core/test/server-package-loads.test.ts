@@ -22,31 +22,34 @@ import { serverPackageBytes } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { inspected } from "../src/app-inspection.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import {
+  coldReadHintsMax,
+  releaseRunner,
+  standInHopsMax,
+} from "../src/apps/functions/release-runner.ts";
+import { inspected } from "../src/apps/versions/inspection.ts";
+import { transformBatch } from "../src/apps/versions/migration-run.ts";
+import {
+  loadPackages,
+  packageLoadSlots,
+  readsAtOnce,
+} from "../src/apps/versions/server-packages.ts";
+import type {
+  PackageReader,
+  ServerPackage,
+} from "../src/apps/versions/server-packages.ts";
 import type { OpenStore } from "../src/data-stores.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
 import {
   lookAgainMs,
   packageLoadsAtOnce,
   packageRoomWaitMs,
   slotMs,
 } from "../src/load-slots.ts";
-import { transformBatch } from "../src/migration-run.ts";
-import {
-  coldReadHintsMax,
-  releaseRunner,
-  standInHopsMax,
-} from "../src/release-runner.ts";
-import {
-  loadPackages,
-  packageLoadSlots,
-  readsAtOnce,
-} from "../src/server-packages.ts";
-import type { PackageReader, ServerPackage } from "../src/server-packages.ts";
 import { callRuntimeStandIn } from "./workerd/call-runtime-stand-in.ts";
 
 // An App's server package files as core hands them to the isolate that
-// runs its functions (server-packages.ts, release-runner.ts): read,
+// runs its functions (apps/versions/server-packages.ts, apps/functions/release-runner.ts): read,
 // checked and decoded only as the Worker Loader starts the isolate, in
 // turn for a core isolate's room, nothing kept after. The Loader keeps a
 // start's failure under the isolate's name, so a start that couldn't read

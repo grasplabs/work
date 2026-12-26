@@ -10,12 +10,12 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { GateStore } from "../src/app-gate.ts";
-import { compiledPreview } from "../src/builds.ts";
+import { GateStore } from "../src/apps/drafts/gate.ts";
+import { compiledPreview } from "../src/apps/versions/builds.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { platformRunner } from "../src/platform-sandbox.ts";
 
-// What a draft's pages build reuses of earlier ones (GRA-958, app-gate.ts
+// What a draft's pages build reuses of earlier ones (GRA-958, apps/drafts/gate.ts
 // and the compiler's increments.ts): each module's transform, and what each
 // part of its type check found (the compiler's check-parts.ts), kept in the
 // App's object, exactly the set the latest build used. From its threat
@@ -110,7 +110,7 @@ const compiled = async (app: AppId, files: Record<string, string>) =>
     return built;
   });
 
-/** How many checks of its type check's parts ran while `build` ran (builds.ts `runTypeChecker`). */
+/** How many checks of its type check's parts ran while `build` ran (apps/versions/builds.ts `runTypeChecker`). */
 const checksOf = async (build: () => Promise<unknown>) => {
   const info = vi.spyOn(console, "info");
   try {
@@ -179,7 +179,7 @@ const againstNothing = async <Built>(
 
 /**
  * The records the compiler's builds of each App keep, as core keeps them
- * (builds.ts `compiledPreview`): by key, only a build's own files' records
+ * (apps/versions/builds.ts `compiledPreview`): by key, only a build's own files' records
  * under the keys it gives them, the set the latest build used.
  */
 const keptRecords = new Map<AppId, Record<string, string>>();

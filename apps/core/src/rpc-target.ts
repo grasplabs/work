@@ -64,7 +64,7 @@ export const interviewRpcAccounting: RpcAccountingLimits = {
 };
 
 /**
- * What an App frame's connection (app-frame-rpc.ts) may spend: what the
+ * What an App frame's connection (apps/address/frame-rpc.ts) may spend: what the
  * frame's port to its page may (`pageLimits.rpc`, `pageLimits.rpcHeldBytes`),
  * since a frame's calls are the same calls, now on its own socket. Nothing
  * a frame sends is an upload or a document of Grasp's own.

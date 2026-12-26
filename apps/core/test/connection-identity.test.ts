@@ -6,7 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { DraftFollowers } from "../src/draft-followers.ts";
+import { DraftFollowers } from "../src/apps/drafts/followers.ts";
 import { appPreview, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { sessionEndedCloseCode, sessionExpiredCloseCode } from "../src/rpc.ts";

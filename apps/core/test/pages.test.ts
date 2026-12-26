@@ -15,7 +15,7 @@ import {
   buildPages,
   requestKeyPart,
   sweepBuilds,
-} from "../src/builds.ts";
+} from "../src/apps/versions/builds.ts";
 import {
   packageFileKey,
   packageFilesKeepMs,
@@ -840,7 +840,7 @@ export declare const more: readonly string[];
     const built = await buildPages(env, files, "app-test");
     expect(built.ok).toBeTruthy();
 
-    // On plain workerd with no sandbox and no opt-in (src/builds.ts).
+    // On plain workerd with no sandbox and no opt-in (src/apps/versions/builds.ts).
     await expect(
       buildPages({ ...env, SANDBOX_IN_PROCESS: undefined }, files, "app-test")
     ).rejects.toThrow("No sandbox bounds App code here");

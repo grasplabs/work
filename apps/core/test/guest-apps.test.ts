@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { signedInGuest } from "./guests.ts";

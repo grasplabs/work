@@ -36,7 +36,7 @@ import { z } from "zod";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
 import type { KeptRevocation } from "./access-revocations.ts";
-import { appsOwnedOrSharedNow } from "./app-access.ts";
+import { appsOwnedOrSharedNow } from "./apps/access.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -535,7 +535,7 @@ const removeMember = async (
   identityChanged(env, [target]);
   await tellKept(env, kept);
   // What they typed into Apps' previews stays with each App's test data,
-  // which its other builders share (app-preview.ts): no preview is theirs
+  // which its other builders share (apps/drafts/preview.ts): no preview is theirs
   // alone, and they no longer reach any.
   return {
     connectionsDisconnected: await disconnectPersonal(env, by, target),

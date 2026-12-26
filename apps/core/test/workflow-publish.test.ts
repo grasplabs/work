@@ -13,7 +13,7 @@ import {
   checkpointsOfObject,
   draftOfObject,
   restoreInObject,
-} from "../src/object-drafts.ts";
+} from "../src/apps/drafts/object-drafts.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { check, publish, restoreVersion } from "../src/publish.ts";

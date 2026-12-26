@@ -13,14 +13,17 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { accessOf, invocationName } from "../src/action-invocation.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import {
+  accessOf,
+  invocationName,
+} from "../src/apps/functions/action-invocation.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import {
   formKeptMs,
   formSubmissionOf,
   queueFormSent,
-} from "../src/app-webhook-queue.ts";
-import { drainWebhookDeliveries } from "../src/app-webhooks.ts";
+} from "../src/apps/webhook-queue.ts";
+import { drainWebhookDeliveries } from "../src/apps/webhooks.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -38,7 +41,7 @@ import { planOf, recordedQueries } from "./query-plans.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
-// A company's webhooks for an App (core's app-webhooks.ts, connect's
+// A company's webhooks for an App (core's apps/webhooks.ts, connect's
 // webhooks.ts), from their threat model: a URL reaching inside a network
 // or redirecting there; a delivery forged, sent twice or lost; the App's
 // data leaving before an admin approved the URL; someone who doesn't

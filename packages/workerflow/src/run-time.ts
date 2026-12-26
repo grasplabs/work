@@ -1,6 +1,6 @@
 // The time a run's deadlines are measured on: the wall clock, moved on by
 // what the host advanced it (`WorkflowRun.advanceClock`), which nothing
-// but a test does (an App's test's fixture clock, core's app-tests.ts). A
+// but a test does (an App's test's fixture clock, core's apps/versions/tests.ts). A
 // run's sleeps, waits, retries, leases and retention all read it, and its
 // alarm is set on the wall clock at what it says less the offset
 // (shared-alarm.ts), so a run moved on an hour wakes from an hour's

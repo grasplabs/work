@@ -27,18 +27,21 @@ import { parse } from "es-module-lexer/js";
 import { onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appAddress } from "../src/app-addresses.ts";
-import { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { moduleCheckMs, openFrame } from "../src/app-hosts.ts";
+import { appAddress } from "../src/apps/address/addresses.ts";
+import { PageFrameRpc } from "../src/apps/address/frame-rpc.ts";
+import { moduleCheckMs, openFrame } from "../src/apps/address/hosts.ts";
+import type { FrameRun } from "../src/apps/address/page-delivery.ts";
+import { frameKey, sealedPagesPath } from "../src/apps/address/page-frame.ts";
+import type { FrameCode } from "../src/apps/address/page-frame.ts";
+import {
+  pageReads,
+  QuerySubscriptions,
+} from "../src/apps/address/query-subscriptions.ts";
 import core from "../src/index.ts";
-import type { FrameRun } from "../src/page-delivery.ts";
-import { frameKey, sealedPagesPath } from "../src/page-frame.ts";
-import type { FrameCode } from "../src/page-frame.ts";
-import { pageReads, QuerySubscriptions } from "../src/query-subscriptions.ts";
 import { closeWhenTestEnds, untilAnswered } from "./open-sockets.ts";
 
 // What a browser loads for a page's frame, through core's own routes, at
-// the App's own address (app-hosts.ts): the frame's document for a build,
+// the App's own address (apps/address/hosts.ts): the frame's document for a build,
 // opened with its one-time code, its policy, and each module it names,
 // asked for as the frame asks, with the cookie the document set.
 
@@ -137,7 +140,7 @@ export const openedStaged = async (
 
 /**
  * Moves the clock on past the moment a module's check that passed is kept
- * (app-hosts.ts `moduleChecks`): the next module asked for reads who asks,
+ * (apps/address/hosts.ts `moduleChecks`): the next module asked for reads who asks,
  * and where its file stands, again. The clock runs as it did once the
  * test ends.
  */
@@ -277,7 +280,7 @@ export const bindingOf = (html: string): string | undefined => {
   return page.success ? page.data.binding : undefined;
 };
 
-/** The mark a frame's document `html` keeps in its tab (core's app-hosts.ts `tabMarkOf`). */
+/** The mark a frame's document `html` keeps in its tab (core's apps/address/hosts.ts `tabMarkOf`). */
 export const markOf = (html: string): string | undefined => {
   const page = z
     .object({ mark: z.string() })
@@ -410,7 +413,7 @@ const frameModulesSchema = z.object({
 
 /**
  * The build `artifact` a release sealed, as its build's artifact holds it
- * (app-releases.ts `sealedPages`): a published frame stages nothing.
+ * (apps/versions/releases.ts `sealedPages`): a published frame stages nothing.
  */
 const sealedBuild = async (artifact: string): Promise<unknown> => {
   const named = await env.DB.prepare(
@@ -492,7 +495,7 @@ export const pathOf = (address: string): string => {
   return `${pathname}${search}`;
 };
 
-/** The mark of its build a frame's document `html` hands its runtime (core's app-hosts.ts `frameMarkOf`), if any. */
+/** The mark of its build a frame's document `html` hands its runtime (core's apps/address/hosts.ts `frameMarkOf`), if any. */
 export const buildMarkOf = (html: string): string | undefined => {
   const page = z
     .object({ build: z.string() })

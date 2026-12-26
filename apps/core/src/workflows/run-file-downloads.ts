@@ -21,7 +21,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, asc, eq, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -76,7 +76,7 @@ import { detailsRemoved } from "./retention.ts";
 //   bytes to be when written (no run file type is one a browser runs),
 //   under `nosniff` and a policy that loads and runs nothing.
 // - Who read it: each download is audited (`workflow.file.downloaded`),
-//   once a day per person and file, as App files are (app-file-route.ts),
+//   once a day per person and file, as App files are (apps/address/file-route.ts),
 //   with the file's type and size and whether the reader was the run's
 //   person or an admin, never its name.
 

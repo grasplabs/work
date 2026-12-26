@@ -4,7 +4,7 @@
 // and searches one with `ctx.db.search(table, text)`, and a page calls a
 // function as `api.<file>.<name>`. Only what the code spells out (string
 // literals) is found. The Data view says from it what uses each index
-// (core's app-definition.ts). The queries and mutations a server file
+// (core's apps/definition.ts). The queries and mutations a server file
 // exports are found the same way (`exportedFunctionsOf`).
 
 import {
@@ -120,7 +120,7 @@ export const indexReadsOf = (
  * pages call them (`deals.list` for `server/deals.ts`'s `list`), as the
  * host reads them for the App's references (the runtime's
  * `declaredFunctionsIn`); none of a file that doesn't parse. What a
- * commit gives a stable ID a workflow calls it by (core's apps.ts); a
+ * commit gives a stable ID a workflow calls it by (core's apps/apps.ts); a
  * seal keeps only those the code registers.
  */
 export const exportedFunctionsOf = (

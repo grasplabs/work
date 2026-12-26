@@ -12,9 +12,13 @@ import type {
 import { sql } from "drizzle-orm";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
-import { cancelArchivedRuns } from "./app-status.ts";
-import { sweepTestFixtures } from "./app-tests.ts";
-import { drainWebhookDeliveries } from "./app-webhooks.ts";
+import { sweepPageFrames } from "./apps/address/page-frame.ts";
+import { eraseOwedDrafts } from "./apps/drafts/erasures.ts";
+import { cancelArchivedRuns } from "./apps/status.ts";
+import { sweepBuilds } from "./apps/versions/builds.ts";
+import { sweepReleases } from "./apps/versions/release-retention.ts";
+import { sweepTestFixtures } from "./apps/versions/tests.ts";
+import { drainWebhookDeliveries } from "./apps/webhooks.ts";
 import { drainAuditOutboxes } from "./audit-drains.ts";
 import { sweepForgottenBrainStatements } from "./brain/forget.ts";
 import { expireEvents, workBrain } from "./brain/index.ts";
@@ -22,7 +26,6 @@ import { removeLostRunSources } from "./brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain/source-producers.ts";
 import { runSync } from "./brain/sync.ts";
 import { completeOwedRemovals } from "./brain/uploads.ts";
-import { sweepBuilds } from "./builds.ts";
 import { completeOwedForgets } from "./capture-forgetting.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
@@ -34,7 +37,6 @@ import { holds } from "./db/d1.ts";
 import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
-import { eraseOwedDrafts } from "./draft-erasures.ts";
 import { objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
@@ -43,10 +45,8 @@ import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
 import { settleOnboardingBrain } from "./onboarding/brain-bridge.ts";
 import { rescanPackages } from "./packages/rescan.ts";
-import { sweepPageFrames } from "./page-frame.ts";
 import { retryErasures } from "./person-erasure.ts";
 import { recordPlatformUpdateOnce } from "./platform-updates.ts";
-import { sweepReleases } from "./release-retention.ts";
 import { completeOwedErasures } from "./shared-reads.ts";
 import { reconcileSkills } from "./skill-shares.ts";
 import {
@@ -182,7 +182,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   {
     // The runs archived Apps started, stopped in bounded passes
-    // (app-status.ts).
+    // (apps/status.ts).
     name: "apps.archived_runs",
     period: "minute",
     run: async (env) => {
@@ -190,7 +190,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Apps' events sent to company webhooks, through connect
-  // (src/app-webhooks.ts).
+  // (src/apps/webhooks.ts).
   {
     name: "apps.webhooks",
     period: "minute",
@@ -241,7 +241,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: sweepCandidateRuns,
   },
   // The drafts of removed Apps and deleted workflows whose erasure as
-  // they went failed, erased in their objects (src/draft-erasures.ts).
+  // they went failed, erased in their objects (src/apps/drafts/erasures.ts).
   {
     name: "drafts.erasures",
     period: "quarterHour",

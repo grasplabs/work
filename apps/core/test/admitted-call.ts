@@ -1,12 +1,12 @@
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import type { Release } from "../src/app-releases.ts";
-import { admitCall } from "../src/call-admission.ts";
-import type { AdmittedCall } from "../src/call-admission.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import type { AdmittedCall } from "../src/apps/functions/call-admission.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 
 /**
  * `by`'s call of the App `release` is of, admitted as a page's is
- * (call-admission.ts), for a test that runs a release it put together
+ * (apps/functions/call-admission.ts), for a test that runs a release it put together
  * itself, or sealed without making it current: the admission is of that
  * release, and the store it names is the one its call opens, as the
  * host's binding of a current release would list it.

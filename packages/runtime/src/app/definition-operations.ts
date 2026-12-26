@@ -140,7 +140,7 @@ export type DefinitionOperation =
        * Sets the events, listen tasks and decisions workflow binding
        * `alias` declares: what the live version of the workflow the
        * builder binds has, as the host resolved it
-       * (app-workflow-bindings.ts in core); and records that workflow,
+       * (apps/workflow-bindings.ts in core); and records that workflow,
        * `bound`, as the one the definition binds there.
        */
       readonly op: "setWorkflowContract";
@@ -354,7 +354,7 @@ const bindingFrom = (source: string): AppBinding => {
   // bound has, written from it (`setWorkflowContract`), never by a tool by
   // hand: a hand-written one would type references the bound version
   // can't take. Whatever a definition declares, binding a version holds
-  // it to the declaration (app-workflow-bindings.ts in core), and core
+  // it to the declaration (apps/workflow-bindings.ts in core), and core
   // holds every event an App sends to a type the bound version lets a
   // page send, and every answer to its decision.
   if (

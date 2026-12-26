@@ -7,10 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { fixtureHostFor } from "../src/app-tests.ts";
-import { findApp, releaseIdsOf } from "../src/apps.ts";
+import { findApp, releaseIdsOf } from "../src/apps/apps.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { fixtureHostFor } from "../src/apps/versions/tests.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";

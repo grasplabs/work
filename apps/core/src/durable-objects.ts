@@ -203,14 +203,14 @@ export const objectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
   return ownObjectNamed(env, found, name) ?? found.getByName(name);
 };
 
-/** The object that hosts an App's server code (app.ts), named by the App's ID. */
+/** The object that hosts an App's server code (apps/app.ts), named by the App's ID. */
 export const appHost = (
   env: Pick<Env, "APPS" | "DURABLE_OBJECT_JURISDICTION">,
   app: AppId
 ) => inJurisdiction(env, env.APPS).getByName(app);
 
 /**
- * An App's preview of its draft (app-preview.ts), named by the App's ID:
+ * An App's preview of its draft (apps/drafts/preview.ts), named by the App's ID:
  * one per App, shared by everyone who builds it.
  */
 export const appPreview = (
@@ -219,7 +219,7 @@ export const appPreview = (
 ) => inJurisdiction(env, env.APP_PREVIEWS).getByName(app);
 
 /**
- * Workflow `id`'s draft object (draft-watch.ts), named by its subject:
+ * Workflow `id`'s draft object (apps/drafts/watch.ts), named by its subject:
  * its draft and the pages that follow it.
  */
 export const draftWatch = (
@@ -237,7 +237,7 @@ export const connectorDraft = (
 ) => inJurisdiction(env, env.CONNECTOR_DRAFTS).getByName(`connector:${id}`);
 
 /**
- * The object whose pages follow `subject`'s draft (draft-followers.ts):
+ * The object whose pages follow `subject`'s draft (apps/drafts/followers.ts):
  * an App's own (`appPreview`), a workflow's or a connector's draft object.
  */
 export const draftFollowed = (

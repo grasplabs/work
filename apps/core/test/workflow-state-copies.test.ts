@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";

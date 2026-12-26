@@ -21,7 +21,7 @@ import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { listApps } from "./apps.ts";
+import { listApps } from "./apps/apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
 import { observedRoutinesOf } from "./brain/index.ts";

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { findApp } from "../../src/apps.ts";
+import { findApp } from "../../src/apps/apps.ts";
 import {
   activation,
   appWith,
@@ -17,7 +17,7 @@ import {
 } from "./app-tests-suites.ts";
 
 // An App's tests on-prem, as core runs them when a version is made
-// current: each suite in a sandbox session of its own (app-tests.ts), with
+// current: each suite in a sandbox session of its own (apps/versions/tests.ts), with
 // `SANDBOX_HOST` bound to the sandbox supervisor this project starts. Its
 // two processes give each owner one session at a time.
 

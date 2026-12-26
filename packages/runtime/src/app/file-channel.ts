@@ -12,7 +12,7 @@ import type { FileTransport } from "./file-transport.ts";
 import { upload } from "./file-upload.ts";
 import type { UploadHooks } from "./file-upload.ts";
 
-// A frame's side of core's file channel (core's app-file-route.ts), at its
+// A frame's side of core's file channel (core's apps/address/file-route.ts), at its
 // App's own address: how the session client in the frame moves files, each
 // request over the frame's own link (frame-link.ts), with the mark of the
 // build it runs, for the person the address's cookie names. An upload is

@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { releaseContracts } from "../src/release-contracts.ts";
 import {

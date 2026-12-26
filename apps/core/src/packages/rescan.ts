@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { revocationsOf, tellKept } from "../access-revocations.ts";
+import { preparePreview } from "../apps/drafts/drafts.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -20,7 +21,6 @@ import {
   sdkReleaseManifests,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { preparePreview } from "../drafts.ts";
 import { packageNoticed } from "../notifications.ts";
 import {
   inForce,
@@ -89,7 +89,7 @@ const stillInForce = (row: Pick<Row, "id">) =>
  * audit event and builders' notice each, every App sharing
  * the graph at once, in one batch, and again for an approval that lands
  * meanwhile. Each App's releases built on the graph
- * are out of force from then on (release-in-force.ts), whichever App's
+ * are out of force from then on (apps/versions/release-in-force.ts), whichever App's
  * approval kept the graph in force, and the open pages of every App
  * approved with it or with a release recording it are told as for a
  * release an admin revoked: a revocation kept in the
@@ -194,7 +194,7 @@ const revokeGraph = async (
   const [kept] = await auditedBatch(env, db, [told, ...statements.flat()]);
   await tellKept(env, kept);
   // Each App's preview built with the graph is built anew at once
-  // (app-preview.ts `prepare`). Best effort: what hands a preview's build
+  // (apps/drafts/preview.ts `prepare`). Best effort: what hands a preview's build
   // to a frame checks its graphs itself, so a lost one hands out nothing
   // that bundles the graph either.
   for (const app of appIds) {

@@ -15,7 +15,7 @@ export const notificationErrors = defineErrorFamily({
 // mailbox or drive their triggers listen to, or that packages of an App
 // or workflow they build or approved were revoked as malware, or what an
 // App's server code told them (`ctx.notifyPeople`, core's
-// app-notifications.ts).
+// apps/notifications.ts).
 // Only they see their own; nobody else is told.
 
 /**
@@ -207,7 +207,7 @@ export interface PackageNotification {
 
 /**
  * What an App's server code told the person (`ctx.notifyPeople`, core's
- * app-notifications.ts): its title and body; it opens the App.
+ * apps/notifications.ts): its title and body; it opens the App.
  * Listed while they can still open the App, by its name now.
  */
 export interface AppMessageNotification {

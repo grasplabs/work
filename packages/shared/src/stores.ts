@@ -318,7 +318,7 @@ export const writerRolesSchema = z.strictObject({
   appBuilder: z.boolean(),
   teams: callerTeamsSchema,
   /**
-   * Set only for a test's own transaction (`t.run`, app-tests.ts): the
+   * Set only for a test's own transaction (`t.run`, apps/versions/tests.ts): the
    * App's access modes and row rules don't hold it back. Core sets it on
    * no other call, and the store takes it only on a store core recorded
    * as a test's fixture and no inventory lists (data-store.ts).
@@ -416,7 +416,7 @@ export const committedSchema = z.strictObject({
   /**
    * The generation each table the commit changed moved to, by name: a
    * live query read at or past it includes the commit, which is when core
-   * answers a page's mutation (query-subscriptions.ts `settled`). Empty
+   * answers a page's mutation (apps/address/query-subscriptions.ts `settled`). Empty
    * when it changed nothing.
    */
   generations: z.record(z.string(), z.int().nonnegative()),

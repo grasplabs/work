@@ -169,7 +169,7 @@ const useReview = (
 /**
  * Whether the check stopped before it could say: it didn't pass, yet it
  * names no problem. Core answers so for an App whose builds couldn't run
- * or didn't finish (`unchecked`, app-gate.ts), keeps no such answer, and
+ * or didn't finish (`unchecked`, apps/drafts/gate.ts), keeps no such answer, and
  * builds again at the next check. So there is nothing to fix, only to
  * check again.
  */

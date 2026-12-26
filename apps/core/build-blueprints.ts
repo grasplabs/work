@@ -313,7 +313,7 @@ const blueprintsIn = (dir: string): BuiltinBlueprint[] =>
     const definition = readDefinition(
       JSON.parse(readFileSync(definitionFile, "utf-8"))
     );
-    // Its code is its definition's, as every version's is (src/apps.ts).
+    // Its code is its definition's, as every version's is (src/apps/apps.ts).
     for (const [file, source] of Object.entries(
       definitionSources(definition)
     )) {

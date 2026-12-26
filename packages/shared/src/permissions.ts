@@ -166,7 +166,7 @@ const platformObjectSchema = z.strictObject({
    * the company may read, by ID (a rename changes nothing): its recall
    * reads, of these, the teams the person it acts for is in, and the App
    * is shared only with people in all of them (core's brain/code-recall.ts and
-   * app-provenance.ts). Absent, it reaches the company alone. At most
+   * apps/provenance.ts). Absent, it reaches the company alone. At most
    * `brainTeamsMax`, each once; only on an App's `brain` permission.
    */
   teams: brainTeamsSchema.optional(),
@@ -515,7 +515,7 @@ export const blueprintWorkflowMaxLength = 256 * 1024;
 
 /**
  * An independent workflow a built-in blueprint ships (core's
- * app-blueprints.ts): each App created from it gets a workflow of its
+ * apps/blueprints.ts): each App created from it gets a workflow of its
  * creator's own, published from `definition` (workflow/1 JSON)
  * and bound to the App under `alias`, and asks, under `binding`, for the
  * permission to start it. Never a grant: the request waits for an admin,

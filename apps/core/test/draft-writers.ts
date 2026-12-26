@@ -2,8 +2,8 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 
+import type { DraftWriter } from "../src/apps/drafts/drafts.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import type { DraftWriter } from "../src/drafts.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { testRunOpening } from "./agent-chat.ts";

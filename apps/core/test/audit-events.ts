@@ -111,7 +111,7 @@ export const eventsAfter = async (after: number): Promise<AuditEvent[]> => {
 /**
  * Every event in the deployment's log, oldest first, outboxes drained:
  * also those of the workflows' draft objects `drafts` names, which each
- * drain their own in the background after a change (draft-store.ts).
+ * drain their own in the background after a change (apps/drafts/store.ts).
  */
 export const allEvents = async (
   ...drafts: readonly Subject[]

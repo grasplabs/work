@@ -163,7 +163,7 @@ export type FunctionReturn<Reference> =
  * The progress `Reference` streams; never for a single answer. Read in
  * two steps: inferring from a progress of `never` finds nothing, which
  * would answer `unknown`. A progress of `any` (a draft's stand-in
- * references, draft-check-builds.ts) stays `any`, though it also passes for
+ * references, apps/drafts/check-builds.ts) stays `any`, though it also passes for
  * `never`: a stand-in is any kind of call, a stream's too.
  */
 export type ProgressOf<Reference> =

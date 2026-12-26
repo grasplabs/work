@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 // The sandbox's inspections of App code, counted, and held where a test
-// needs a seal under way (draft-seals.ts): the one step of a seal no cache
+// needs a seal under way (apps/drafts/seals.ts): the one step of a seal no cache
 // answers.
 
 /** The sandbox's inspections of App code since it was counted, and a hold on the first. */
@@ -81,7 +81,7 @@ export const withSandbox = async <T>(
   }
 };
 
-/** The compiler's call that builds a draft's pages (builds.ts `compiledPreview`). */
+/** The compiler's call that builds a draft's pages (apps/versions/builds.ts `compiledPreview`). */
 const pageCompile = "buildIncrementally";
 
 /**

@@ -6,10 +6,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeFor } from "../src/alarms.ts";
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import type { DraftChange, Writer } from "../src/draft-store.ts";
-import { draftWatch } from "../src/durable-objects.ts";
-import type { Drafted } from "../src/object-drafts.ts";
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import type { Drafted } from "../src/apps/drafts/object-drafts.ts";
 import {
   checkpointsOfObject,
   discardInObject,
@@ -17,7 +15,9 @@ import {
   restoreInObject,
   whoOf,
   writeToObject,
-} from "../src/object-drafts.ts";
+} from "../src/apps/drafts/object-drafts.ts";
+import type { DraftChange, Writer } from "../src/apps/drafts/store.ts";
+import { draftWatch } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { publish } from "../src/publish.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
@@ -33,7 +33,7 @@ import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 
-// A workflow's draft in its own object (draft-store.ts, in draft-watch.ts),
+// A workflow's draft in its own object (apps/drafts/store.ts, in apps/drafts/watch.ts),
 // from its threat model: it follows what core's database made live, also
 // when its object heard nothing of it, refuses a call read at an older
 // generation, answers a change sent again under its key as landed and

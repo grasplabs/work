@@ -30,7 +30,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 import { filesIn, testBlueprintsDir } from "../apps/core/build-blueprints.ts";
-import { hostModules } from "../apps/core/src/host-modules.ts";
+import { hostModules } from "../apps/core/src/apps/versions/host-modules.ts";
 import { oxcWasmModule } from "../packages/compiler/oxc-wasm/wasm.ts";
 import {
   serverEntryPath,
@@ -479,7 +479,7 @@ export const blueprintFiles = (): Record<string, string> =>
 /**
  * A definition package of an App of `files` that binds no workflow, as
  * core exports one: its files, and the manifest its seal reads first,
- * inspected as core inspects it (app-inspection.ts): its server entry
+ * inspected as core inspects it (apps/versions/inspection.ts): its server entry
  * (`serverEntrySource`) over its code, the host's modules and the
  * stand-in references it lends (`symbolicModules`).
  */

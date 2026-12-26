@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -11,7 +11,7 @@ import { appWith, failure, seal } from "./sealed-apps.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // An admin's controls over an App's sealed releases over the session's
-// `/rpc` (`apps.releases`), from release-controls.ts's threat model:
+// `/rpc` (`apps.releases`), from apps/versions/release-controls.ts's threat model:
 // revoking a release stops it running, and a legal hold keeps it, so only
 // the organization's admins see or change either, never its builders;
 // and an admin demoted since signing in changes nothing.

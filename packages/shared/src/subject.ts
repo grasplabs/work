@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // What a draft, a version, a question or a chat's work is about: an App, a
 // workflow or a client's own connector, by its ID. They share one draft
-// system and one set of versions (core's drafts.ts and publish.ts), each
+// system and one set of versions (core's apps/drafts/drafts.ts and publish.ts), each
 // named by this.
 
 /** The kinds of thing that have a draft and versions of their own. */

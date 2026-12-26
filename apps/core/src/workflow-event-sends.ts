@@ -16,8 +16,8 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import type { Release } from "./app-releases.ts";
-import { bindingNamesSql } from "./app-workflow-bindings.ts";
+import type { Release } from "./apps/versions/releases.ts";
+import { bindingNamesSql } from "./apps/workflow-bindings.ts";
 import { holds } from "./db/d1.ts";
 import { readableSources } from "./history-access.ts";
 import { attemptsExhausted, defaultMaxAttempts } from "./outbox-delivery.ts";
@@ -46,9 +46,9 @@ import type { EventEvidence } from "./workflows/run-evidence.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4): `ctx.sendEvent(event,
 // { runId, data })`, staged as an intent of its commit in its store's
-// outbox (function-host.ts) and delivered from there, after the commit, into
+// outbox (apps/functions/host.ts) and delivered from there, after the commit, into
 // the run's inbox (workflows/run-events.ts), the inbox a page's send
-// reaches too (page-workflows.ts). Threat model, and how each is closed:
+// reaches too (apps/address/page-workflows.ts). Threat model, and how each is closed:
 //
 // - A sent event outliving a mutation that didn't commit: it is an
 //   outbox entry written in its commit's transaction with its records and

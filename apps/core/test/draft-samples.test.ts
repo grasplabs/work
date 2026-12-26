@@ -6,8 +6,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { callDraftOn } from "../src/draft-runs.ts";
+import { callDraftOn } from "../src/apps/drafts/runs.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import {
   askIn,
   codeResults,
@@ -28,7 +28,7 @@ import { startedChat } from "./started-chats.ts";
 
 type Builder = Awaited<ReturnType<typeof signedInApi>>;
 
-// What a draft App's connections answer (sample-resources.ts), called as its
+// What a draft App's connections answer (apps/drafts/sample-resources.ts), called as its
 // page and its agent call it, checked by the contracts this release's
 // connectors serve. From the ways it can fail: an answer that isn't what was
 // asked for (a search that finds everything, a page that never ends, a

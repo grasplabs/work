@@ -5,6 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { signInConfig } from "../src/auth/config.ts";
 import type { DataStore } from "../src/data-store.ts";
 import {
@@ -13,7 +14,6 @@ import {
   removalRetryMs,
   sweepPage as sweepPageSize,
 } from "../src/file-host.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { savedFilePolicy } from "../src/security-headers.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { withFiles } from "./app-definitions.ts";
@@ -54,7 +54,7 @@ import { testAppsOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, signedIn } from "./sign-in.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5) from the threat model (core's
-// file-host.ts and app-file-route.ts): a cancellation that lost to
+// file-host.ts and apps/address/file-route.ts): a cancellation that lost to
 // publication, a request stalled, a deletion with a record still holding
 // the file, a cleanup gone stale, an upload that outlived its time, the
 // rest of a download after its file was deleted, a person's and a store's

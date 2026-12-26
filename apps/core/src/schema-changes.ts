@@ -22,7 +22,7 @@ import { ruleFieldsOf } from "./store-rules.ts";
 // which the store then applies in one transaction (store-host.ts,
 // `applySchema`), as Drizzle diffs a schema and migrates. Pure: the store
 // runs it inside that transaction, and the Data view runs it on two
-// definitions for its dry run (app-definition.ts).
+// definitions for its dry run (apps/definition.ts).
 //
 // Tables and fields are matched by the IDs the App's definition gives
 // them, never by name, so a rename moves a name and nothing else:

@@ -8,26 +8,26 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { loadRelease, sealedPages } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import {
+  sealedChunkPath,
+  sealedPagesPath,
+  preloadAddresses,
+} from "../src/apps/address/page-frame.ts";
+import type { FrameCode } from "../src/apps/address/page-frame.ts";
 import {
   inspectAppCode,
   buildAppTests,
   buildPages,
   pageArtifact,
-} from "../src/builds.ts";
+} from "../src/apps/versions/builds.ts";
+import { loadRelease, sealedPages } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   appReleaseStores,
   appVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import {
-  sealedChunkPath,
-  sealedPagesPath,
-  preloadAddresses,
-} from "../src/page-frame.ts";
-import type { FrameCode } from "../src/page-frame.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { appWith, artifactKey, putArtifact, seal } from "./sealed-apps.ts";

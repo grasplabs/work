@@ -513,7 +513,7 @@ export class DataStore extends CoreObject {
   }
 
   /**
-   * Discards a fixture store an App's tests ran on (app-tests.ts):
+   * Discards a fixture store an App's tests ran on (apps/versions/tests.ts):
    * everything the object holds, and its alarm, and marks it discarded,
    * so it refuses every call after (`#live`) and wakes to nothing. Only
    * for a store core recorded as a fixture (`app_test_fixtures`) and its
@@ -602,7 +602,7 @@ export class DataStore extends CoreObject {
 
   /**
    * Admits this object as an App's preview's throwaway store
-   * (draft-runs.ts), before its preview first touches it: only a store the
+   * (apps/drafts/runs.ts), before its preview first touches it: only a store the
    * inventory doesn't list, whatever asks, so a business store is never
    * one; never one emptied for good (`emptyThrowaway`), so a call that
    * read its name before then, still under way, can't bring it back. It

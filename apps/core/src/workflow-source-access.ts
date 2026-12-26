@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { AppSources } from "./app-provenance.ts";
+import type { AppSources } from "./apps/provenance.ts";
 import { sharedAudienceSql } from "./connection-audiences.ts";
 import { inEveryTeamSql } from "./permissions.ts";
 

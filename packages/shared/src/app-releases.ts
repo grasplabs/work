@@ -7,7 +7,7 @@ import { releaseArtifacts } from "./packages.ts";
 
 // A sealed release of an App (spec 16): the immutable manifest that pins
 // everything one version runs with, and the content-addressed artifacts it
-// names. Core seals it once per version (apps/core/src/app-releases.ts) and
+// names. Core seals it once per version (apps/core/src/apps/versions/releases.ts) and
 // every invocation runs from it, never from source again: a source edit
 // makes a new version and a new manifest, never a change to a sealed one.
 //
@@ -73,7 +73,7 @@ export const migrationFixtureReasons = [
  * failure names the fixture (by its index in the migration's `fixtures`,
  * or null when none is to blame) and why; fixtures are the App's own
  * data, never real records. Only a migration whose fixtures all passed
- * runs on records or is made current (apps/core/src/migration-run.ts).
+ * runs on records or is made current (apps/core/src/apps/versions/migration-run.ts).
  */
 export const migrationEvidenceSchema = z
   .strictObject({
@@ -153,7 +153,7 @@ export const checkEvidencePath = ".grasp/verification.json";
  * hash the manifest names (`verificationReportHash`); loading recomputes
  * every hash it can from the sealed artifacts and refuses the release
  * unless each, and each identity, is the manifest's
- * (apps/core/src/check-evidence.ts). Strict: no field a report adds, such
+ * (apps/core/src/apps/versions/check-evidence.ts). Strict: no field a report adds, such
  * as a trust it claims, is ever read.
  */
 export const checkEvidenceSchema = z.strictObject({

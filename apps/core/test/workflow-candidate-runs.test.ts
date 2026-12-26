@@ -18,7 +18,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { sweepReleases } from "../src/release-retention.ts";
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";

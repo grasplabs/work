@@ -290,7 +290,7 @@ export interface AppOverview {
 }
 
 // One picture of each App's published version, for its card (core's
-// app-pictures.ts). Its type is told by its bytes. No SVG: it can carry
+// apps/pictures.ts). Its type is told by its bytes. No SVG: it can carry
 // script. No GIF: a card shows one still picture.
 
 /** The types an App's picture may be, told by its header. */

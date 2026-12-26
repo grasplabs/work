@@ -257,7 +257,7 @@ export const resolveMaxUnifyPasses = 8;
  * The most an App's server code takes of its approved packages' files
  * together: each runs in the App's server isolate, which the Worker
  * Loader is handed as text (core reads it as the Loader asks for the
- * isolate's modules, server-packages.ts `loadPackages`), and which parses it within
+ * isolate's modules, apps/versions/server-packages.ts `loadPackages`), and which parses it within
  * the second a Worker's start has, in an isolate of 128 MB beside the
  * App's own code and the text core holds as it hands it over. On-prem
  * the text goes to the sandbox in one message with the App's modules,

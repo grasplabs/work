@@ -15,7 +15,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {

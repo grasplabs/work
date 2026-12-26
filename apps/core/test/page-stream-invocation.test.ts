@@ -10,8 +10,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { invokeAppAction } from "../src/app-functions.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { invokeAppAction } from "../src/apps/functions/functions.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { mockSessionIdp } from "./page-client.ts";
 import { enteredFrame } from "./page-frames.ts";
 import {

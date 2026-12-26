@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 // Agents never answer a person's decision (GRA-624, threat model T7): the
 // decision service's answer and confirmation are reached only through a
 // person's session, `decisions` (decisions/rpc.ts) and the pages'
-// bridge (workflows/page-decisions.ts), which pages-rpc.ts alone reaches.
+// bridge (workflows/page-decisions.ts), which apps/address/pages-rpc.ts alone reaches.
 // Agents act through an `Authority`, never a session; a new import of
 // these anywhere else in core could hand one a way in. This guard fails on
 // any such import, a re-export, or a namespace or dynamic import of the
@@ -38,7 +38,7 @@ const guards: readonly Guard[] = [
   {
     // The pages' bridge itself, called from a page's own session alone.
     module: "workflows/page-decisions.ts",
-    allowed: new Set(["pages-rpc.ts"]),
+    allowed: new Set(["apps/address/pages-rpc.ts"]),
   },
 ];
 
@@ -290,10 +290,10 @@ describe("who answers a person's decision", () => {
     // Allowed only where each guard allows it: the bridge from its
     // session, the service from the bridge.
     expect({
-      bridgeFromPages: disallowed("pages-rpc.ts", [
+      bridgeFromPages: disallowed("apps/address/pages-rpc.ts", [
         [bridge, "import { appDecision } from ./workflows/page-decisions.ts"],
       ]),
-      serviceFromPages: disallowed("pages-rpc.ts", [
+      serviceFromPages: disallowed("apps/address/pages-rpc.ts", [
         [service, "import { answerDecision } from ./decisions/decisions.ts"],
       ]),
       unresolvedAnywhere: disallowed("decisions/rpc.ts", [

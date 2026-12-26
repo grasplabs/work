@@ -8,7 +8,7 @@ import {
   installBuiltinBlueprint,
   removeBuiltinBlueprint,
   unshippedBuiltins,
-} from "./app-blueprints.ts";
+} from "./apps/blueprints.ts";
 import { installShippedSkills } from "./brain/skill-selection.ts";
 import { fingerprintOf, thisRelease } from "./builtins-start.ts";
 import type { ReleaseFingerprint } from "./builtins-start.ts";
@@ -18,7 +18,7 @@ import { ensureReleaseContract } from "./workflow-catalog.ts";
 // What ships with the release, installed once per release on the first
 // request: the built-in blueprints
 // (apps/core/blueprints/, embedded by build-blueprints.ts, each installed
-// as a blueprint like any other, app-blueprints.ts), the general catalog
+// as a blueprint like any other, apps/blueprints.ts), the general catalog
 // contracts (release-contracts.ts), and the Grasp skills, into the Brain
 // (brain/skill-selection.ts). Workers have no deploy hook, so the first
 // request core serves after the router's check starts the install, in the

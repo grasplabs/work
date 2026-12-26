@@ -9,8 +9,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { QuerySubscriptions } from "../src/query-subscriptions.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { QuerySubscriptions } from "../src/apps/address/query-subscriptions.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
@@ -37,7 +37,7 @@ import { person as actingAs } from "./sealed-apps.ts";
 
 // A page's save is done when the page shows it: core answers a mutation
 // only once every query the page follows that its commit changed was
-// pushed its new result and the page took it (query-subscriptions.ts
+// pushed its new result and the page took it (apps/address/query-subscriptions.ts
 // `settled`), so code after `await` never sees what was there before.
 // Through the real client, core's connection and the store; the network
 // between page and core is the test's, which holds pushes, and the

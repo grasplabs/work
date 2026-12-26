@@ -15,9 +15,9 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { withStages } from "../src/build-stages.ts";
-import type { StageFields } from "../src/build-stages.ts";
-import { buildPages } from "../src/builds.ts";
+import { withStages } from "../src/apps/versions/build-stages.ts";
+import type { StageFields } from "../src/apps/versions/build-stages.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
 import { sandbox } from "../src/sandbox.ts";
 import { callStub } from "../src/sandboxed.ts";
 import { probeModule } from "./isolate-probe.ts";

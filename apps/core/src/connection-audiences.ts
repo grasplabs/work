@@ -43,7 +43,7 @@ import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 // choice an uploaded document has, and nobody until an admin chooses.
 // That group alone uses it in chat, with no grant (ungranted-reads.ts),
 // reaches an App that read it, itself or through the workflows it reaches
-// and standalone workflows (app-provenance.ts), and reads
+// and standalone workflows (apps/provenance.ts), and reads
 // in the Brain what agents read through it. Access is then decided inside
 // Grasp, where every call and read already checks it; nothing mirrors the
 // other system's own permissions, and the admin answers for the scope
@@ -411,7 +411,7 @@ const requireOpenable = async (
  * disconnect: shared-reads.ts), that keeps a revocation for everyone of
  * every App once `landed` (that the change's write changed a row) holds
  * when it runs: an App that may have read the connection, itself or
- * through what it reaches (app-provenance.ts), is refused from then on to
+ * through what it reaches (apps/provenance.ts), is refused from then on to
  * those the change leaves out, and their open pages look again at once
  * (access-revocations.ts). Every App, one row expanded later, as what
  * reached the connection is decided in memory; such a change is an

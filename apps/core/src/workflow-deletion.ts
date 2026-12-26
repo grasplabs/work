@@ -14,6 +14,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { eraseDraft } from "./apps/drafts/erasures.ts";
 import {
   auditedBatch,
   outboxed,
@@ -28,7 +29,6 @@ import {
   workflowState,
   workflowStateWrites,
 } from "./db/core/schema.ts";
-import { eraseDraft } from "./draft-erasures.ts";
 import { stillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
@@ -205,7 +205,7 @@ const deletedOnce = async (
     return false;
   }
   // Its draft, which can hold a sensitive default, erased; the clock's
-  // when this fails (draft-erasures.ts).
+  // when this fails (apps/drafts/erasures.ts).
   try {
     await eraseDraft(env, "workflow", id);
   } catch (error) {
@@ -289,7 +289,7 @@ const refuseDeletion = async (
     // A workflow's builders manage every trigger that starts it
     // (trigger-resources.ts), and only they delete it: they see them all.
     triggers: { ids: triggers, hidden: 0 },
-    // And remove any App binding to it (app-workflow-bindings.ts): they
+    // And remove any App binding to it (apps/workflow-bindings.ts): they
     // see them all, with their Apps.
     appBindings,
     liveRuns,

@@ -20,7 +20,7 @@ import type { Route } from "./routes.ts";
 /**
  * What the router itself answers `status` with at `host`, saying `text`.
  * On or under the Apps' domain, inert, as core answers there (core's
- * app-hosts.ts `atAppAddress`): should an App's frame be sent to it, a
+ * apps/address/hosts.ts `atAppAddress`): should an App's frame be sent to it, a
  * document of an origin of none that runs nothing, which no page frames
  * and nothing sniffs into a script, and which tells no other site where
  * it was.
@@ -82,7 +82,7 @@ export default {
 
     // An App's address has none of Grasp's own paths, and no endpoint the
     // router limits: core answers there whatever it is asked
-    // (app-hosts.ts), and nothing of Grasp's.
+    // (apps/address/hosts.ts), and nothing of Grasp's.
     if (!isAppsHost(host)) {
       // Mail reaches core only through `email` below, signed: never from
       // the public, whatever it sends.

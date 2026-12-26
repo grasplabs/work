@@ -22,8 +22,16 @@ import type { RunHistoryEntry } from "@grasp-os/shared/workflows";
 import { and, asc, desc, eq, gt, gte, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { mayReadWorkflowData } from "./app-provenance.ts";
-import type { Release } from "./app-releases.ts";
+import {
+  checkedValue,
+  followableOrigins,
+  mayStartNow,
+  needsOutcome,
+  readRun,
+} from "./apps/address/page-workflows.ts";
+import type { WorkflowCaller } from "./apps/address/page-workflows.ts";
+import { mayReadWorkflowData } from "./apps/provenance.ts";
+import type { Release } from "./apps/versions/releases.ts";
 import {
   appWorkflowBindings,
   workflowDecisions,
@@ -36,14 +44,6 @@ import {
   publishedDecision,
 } from "./decisions/decisions.ts";
 import { answerSize, pageCut } from "./page-splits.ts";
-import {
-  checkedValue,
-  followableOrigins,
-  mayStartNow,
-  needsOutcome,
-  readRun,
-} from "./page-workflows.ts";
-import type { WorkflowCaller } from "./page-workflows.ts";
 import { loadWorkflowBuild } from "./workflow-builds.ts";
 import { historyEntries } from "./workflows/history.ts";
 import { runsEvidence } from "./workflows/resource-reads.ts";
@@ -58,8 +58,8 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 // `@server/_generated/api`. They aren't the App's functions: core serves
 // them itself, from the independent workflow the App's binding of
 // `<alias>` names now. `run` and `canStart` are `useWorkflow`'s, read
-// only for a page (app-functions.ts, `callPageFunction`), and
-// their threat model is page-workflows.ts's. The others' (also on
+// only for a page (apps/functions/functions.ts, `callPageFunction`), and
+// their threat model is apps/address/page-workflows.ts's. The others' (also on
 // GRA-673), and how each is closed:
 //
 // - A reference made up, or kept from another release: it is a name and
@@ -94,7 +94,7 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 //   only by an ID the version's sealed build declares.
 // - A run offered as followable that a page can't follow: a row's
 //   `canWatch` is true only for a run the reference's `useWorkflow` would
-//   show now (page-workflows.ts): of the workflow the release binds, while
+//   show now (apps/address/page-workflows.ts): of the workflow the release binds, while
 //   the binding names it, started by an App version declaring the same
 //   contract. It tells nothing past the row: the caller already
 //   sees the run, and the list is read again as bindings and grants change.
@@ -152,7 +152,7 @@ export const isWorkflowQueryPath = (contractId: string): boolean =>
  * Whether `contractId` names a query a decision's change may change for
  * people other than its run's: the decision queries, and `run`, which a
  * reviewer reads only while one of its decisions asks them
- * (page-workflows.ts, `visibleRun`).
+ * (apps/address/page-workflows.ts, `visibleRun`).
  */
 export const isDecisionQueryPath = (contractId: string): boolean => {
   const name = queryOf(contractId)?.name;
@@ -330,7 +330,7 @@ const sealedBound = (
 
 /**
  * Which of `rows`, runs of the caller's on a page, their page can follow
- * through the reference's `useWorkflow` now, as page-workflows.ts serves
+ * through the reference's `useWorkflow` now, as apps/address/page-workflows.ts serves
  * a watch: a run of the workflow the release binds, while the App's
  * binding names it, started by an App version whose contract the release
  * still declares, and whose outcome, if required, is still readable.
@@ -1150,7 +1150,7 @@ const answerOf = async (
   args: Readonly<Record<string, Json | undefined>>
 ): Promise<Json> => {
   // A run and whether one may be started, as `useWorkflow` reads them
-  // (page-workflows.ts): each checks the binding in force itself.
+  // (apps/address/page-workflows.ts): each checks the binding in force itself.
   if (query.name === "run") {
     return await readRun(
       env,

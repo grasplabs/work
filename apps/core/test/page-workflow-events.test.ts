@@ -7,9 +7,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { applyVersionSchema } from "../src/app-schema.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { applyVersionSchema } from "../src/apps/versions/schema.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import {
@@ -42,7 +42,7 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { rolesOf } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A page's typed `send` (spec 10.4.6; page-workflows.ts, and the run
+// A page's typed `send` (spec 10.4.6; apps/address/page-workflows.ts, and the run
 // inbox it admits to, workflows/run-events.ts) through the real host, from
 // its threat model: only a run the page shows takes a send, through an
 // event its release declares, with data its contract takes, under the

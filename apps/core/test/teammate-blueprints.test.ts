@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   removeBuiltinBlueprint,
   unshippedBuiltins,
-} from "../src/app-blueprints.ts";
+} from "../src/apps/blueprints.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { createProfile } from "../src/teammate-access.ts";
 import { says } from "./agent-chat.ts";

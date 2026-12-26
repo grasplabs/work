@@ -294,7 +294,7 @@ export type PlatformProgram =
  * The wall-clock time a call of each program may take on the sandbox host,
  * loading it included: past its CPU time (`compilerTaskCpuMs`, 60 s, for
  * each), which bounds the work. The compiler's, the type checker's and
- * Ultracite's are past the build wait too (builds.ts), so a late build
+ * Ultracite's are past the build wait too (apps/versions/builds.ts), so a late build
  * still lands in the cache; the bundler's and the spec
  * reader's take in loading a fresh program and the reads of their input.
  */
@@ -506,7 +506,7 @@ const sessionArgs = (args: readonly unknown[]): SessionArgument[] =>
 /**
  * How long a build asks again for a place in the builder's share while it
  * has none (`noPlaceOf`): as long as a caller waits for a build at most
- * (builds.ts, `buildWaitMs`), so a compile its own App's other builds
+ * (apps/versions/builds.ts, `buildWaitMs`), so a compile its own App's other builds
  * hold up waits its turn rather than fail.
  */
 const placeWaitMs = 15_000;
@@ -514,7 +514,7 @@ const placeWaitMs = 15_000;
 /**
  * The longest one platform call waits for its place, every ask included
  * ({@link placeWaitMs}): what a caller that asks again past it counts as
- * one ask (app-tests.ts, a version's test build).
+ * one ask (apps/versions/tests.ts, a version's test build).
  */
 export const platformPlaceWaitMs = placeWaitMs;
 

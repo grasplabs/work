@@ -1,6 +1,6 @@
 import type { StoreId } from "@grasp-os/shared/ids";
 
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { appStoreFor } from "../src/data-stores.ts";
 

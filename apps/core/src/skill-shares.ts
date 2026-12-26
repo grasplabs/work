@@ -133,7 +133,7 @@ const reconcileAttempts = 3;
 /**
  * That `personId` is a member now and no erasure of them has begun, as the
  * statement runs: what writes on their behalf check, as other writes for a
- * person do (app-webhook-queue.ts).
+ * person do (apps/webhook-queue.ts).
  */
 const stillHere = (
   env: Pick<Env, "SIGN_IN">,

@@ -14,9 +14,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { operationDetail } from "../src/app-definition.ts";
-import { reviewDraft, reviewFiles } from "../src/app-review.ts";
-import { appKind, findApp } from "../src/apps.ts";
+import { appKind, findApp } from "../src/apps/apps.ts";
+import { operationDetail } from "../src/apps/definition.ts";
+import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { readStored } from "../src/versions.ts";
 import {
@@ -839,7 +839,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
         },
       },
       // Published: sealed, its tests run (it has none), and marked
-      // (app-publish.ts).
+      // (apps/versions/publish.ts).
       {
         by: actor,
         action: "app.version.built",

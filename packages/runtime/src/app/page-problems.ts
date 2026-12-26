@@ -92,7 +92,7 @@ export const beyondPreview = (value: unknown): boolean =>
 /**
  * Reports the pages' uncaught errors and `console.error` calls:
  * `entry` is the address of the route tree's module, beside which
- * every App module of the frame is (core's page-frame.ts). A module of
+ * every App module of the frame is (core's apps/address/page-frame.ts). A module of
  * the frame the browser couldn't load (`notLoaded`) is no problem of the
  * App's code: its error log hears nothing of it. In a `preview`, what its
  * limit refused is only a warning (`beyondPreview`).

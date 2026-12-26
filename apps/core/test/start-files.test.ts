@@ -10,11 +10,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { reviewDraft, reviewFiles } from "../src/app-review.ts";
-import { appStartFiles } from "../src/app-start-files.ts";
-import { appFor, findApp } from "../src/apps.ts";
+import { appFor, findApp } from "../src/apps/apps.ts";
+import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { appStartFiles } from "../src/apps/functions/start-files.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting, Member } from "../src/auth/identity.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";

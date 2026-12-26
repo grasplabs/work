@@ -19,7 +19,7 @@ import type { BundledPackages } from "./kit.ts";
 // files that changed only in part reuses it (spec 19.2, GRA-958): each
 // module's transform, and each file's lint (`lintKey`). Core keeps them
 // in the App's own object, which only core writes, the set the latest
-// build used, under the toolchain that made them (core's app-gate.ts), so
+// build used, under the toolchain that made them (core's apps/drafts/gate.ts), so
 // a release that changes the compiler, the kit or the lint's rules finds
 // none and builds everything again; and hands them to the next build. The
 // compiler uses one only under the key it works out itself from what the
@@ -88,7 +88,7 @@ export interface ModuleRecord {
  * How much of a build was done now and how much reused: counts, as the
  * compiler's isolate can't time its own work (a Worker's clock stands
  * still while it computes). Core times what it can: putting the build
- * together from what it kept, and the compiler's run (builds.ts).
+ * together from what it kept, and the compiler's run (apps/versions/builds.ts).
  */
 export interface BuildMetrics {
   /** Modules transformed now, and reused. */

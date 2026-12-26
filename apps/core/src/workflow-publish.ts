@@ -4,7 +4,10 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { requireBoundAppsDeclare } from "./app-workflow-bindings.ts";
+import { nextLabel, subjectEntry } from "./apps/drafts/drafts.ts";
+import { landedLive, madeLiveStatement } from "./apps/drafts/object-drafts.ts";
+import type { MadeLive } from "./apps/drafts/object-drafts.ts";
+import { requireBoundAppsDeclare } from "./apps/workflow-bindings.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -18,9 +21,6 @@ import {
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
-import { nextLabel, subjectEntry } from "./drafts.ts";
-import { landedLive, madeLiveStatement } from "./object-drafts.ts";
-import type { MadeLive } from "./object-drafts.ts";
 import type { PublishSteps } from "./publish.ts";
 import { triggersFollowing } from "./trigger-resources.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
@@ -76,14 +76,14 @@ import {
 //   checked against what each binding keeps of its App's live version
 //   (never the App's release, which may not load) and required still so
 //   in the batch that makes it live, as an App's publish requires the
-//   workflow's live version it checked (app-workflow-bindings.ts). An App
+//   workflow's live version it checked (apps/workflow-bindings.ts). An App
 //   with no live version, or archived, holds nothing back: its next
 //   publish checks its declaration against the version live then.
 // - A batch whose answer was lost, tried again (`retriedBatch`): its event
 //   is stored by the try that landed, and found by the one after; every
 //   other statement holds only once, so the retry is answered as the
 //   publish it is, and so is one found landed after the outbox drained
-//   (object-drafts.ts, `landedLive`), as an App's is.
+//   (apps/drafts/object-drafts.ts, `landedLive`), as an App's is.
 
 /**
  * Makes `version` of workflow `id` live for `by`, who builds it, over

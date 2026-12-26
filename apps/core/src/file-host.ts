@@ -49,7 +49,7 @@ import { recordFiles } from "./store-references.ts";
 // An App's files, as its store keeps them (spec 9.6, 10.7.5): the record
 // of each upload in the store's own SQLite, next to the records that hold
 // it, and its bytes in the deployment's private R2 (EU jurisdiction), in
-// chunks under the store's prefix. Core's file channel (app-file-route.ts)
+// chunks under the store's prefix. Core's file channel (apps/address/file-route.ts)
 // moves the bytes and asks this host, in the store's Durable Object,
 // everything else. Threat model, and how each is closed:
 //

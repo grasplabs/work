@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { installBuiltinBlueprint } from "../src/app-blueprints.ts";
+import { installBuiltinBlueprint } from "../src/apps/blueprints.ts";
 import { builtins, fingerprintOf } from "../src/builtins-start.ts";
 import { loadBuiltinRelease } from "../src/builtins.ts";
 import { commitApp, release } from "./apps.ts";

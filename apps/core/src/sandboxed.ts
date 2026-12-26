@@ -5,15 +5,18 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
 import { z } from "zod";
 
+import type {
+  PackageFiles,
+  ServerPackage,
+} from "./apps/versions/server-packages.ts";
 import {
   sandboxDeadlineHeader,
   sandboxUnstartedHeader,
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
 import { sandbox } from "./sandbox.ts";
-import type { PackageFiles, ServerPackage } from "./server-packages.ts";
 
-// Running an env-less untrusted isolate (an App's inspection, app-releases.ts)
+// Running an env-less untrusted isolate (an App's inspection, apps/versions/releases.ts)
 // with a bound on its time, on either profile. Threat model, and how each
 // is closed:
 // - App code never returns (a busy loop in its module startup or in the
@@ -75,7 +78,7 @@ export interface SandboxedWorker {
   /**
    * The package files the isolate takes with `modules`: on-prem stored on
    * the sandbox host and named in the call (sandboxed.ts `storedOnHost`), otherwise
-   * loaded right before they go where it runs (server-packages.ts). What
+   * loaded right before they go where it runs (apps/versions/server-packages.ts). What
    * either throws, the call throws as it is.
    */
   packages?: PackageFiles;

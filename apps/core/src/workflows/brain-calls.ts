@@ -5,7 +5,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { BrainAction } from "@grasp-os/workflow-schema/format";
 
-import { markBrainOutsideRead } from "../app-provenance.ts";
+import { markBrainOutsideRead } from "../apps/provenance.ts";
 import { markBrainReadByDefault, readBoundBrain } from "../resource-brain.ts";
 import {
   brainDefaultId,
@@ -96,7 +96,7 @@ export const callBrain = async (
     : { permissionId };
   // Marked, for good, when what it is handed rests on what the Brain kept
   // of a connection, so an App it writes to is too, through the grants
-  // between them (app-provenance.ts `markBrainOutsideRead`, `heldBy`).
+  // between them (apps/provenance.ts `markBrainOutsideRead`, `heldBy`).
   const workflow = { type: "workflow" as const, id: run.workflowId };
   return await readBoundBrain(
     env,

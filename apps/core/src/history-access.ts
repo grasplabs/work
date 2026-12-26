@@ -11,11 +11,11 @@ import { z } from "zod";
 import { connectionGrants } from "./agent-connections.ts";
 import { chatAuthority, chatContext, connectionReadOf } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
+import { appFor } from "./apps/apps.ts";
 import {
   appBrainReadsAreCompanyWide,
   readableWorkflows,
-} from "./app-provenance.ts";
-import { appFor } from "./apps.ts";
+} from "./apps/provenance.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import {

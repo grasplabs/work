@@ -15,10 +15,13 @@ import {
   appDraftedAt,
   draftOf,
   saveDraft,
-} from "../src/app-drafted.ts";
+} from "../src/apps/drafts/drafted.ts";
+import {
+  fileOfObject,
+  writeToObject,
+} from "../src/apps/drafts/object-drafts.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
 import { gatedFilesDuring } from "./agent-builds-harness.ts";
 import type { FilesGate } from "./agent-builds-harness.ts";
 import { changesOf, testApp, withFiles } from "./app-definitions.ts";
@@ -36,7 +39,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A draft is one per App, shared by every builder of the App and by the
-// agents of their chats (drafts.ts). Each agent turn's writes are one
+// agents of their chats (apps/drafts/drafts.ts). Each agent turn's writes are one
 // checkpoint, as the turn left the draft; a restore is one too. These
 // tests start from the ways it can fail: two writers overwriting each
 // other (two people's chats writing from the same read), a turn's writes
@@ -75,7 +78,7 @@ const framedOf = async (framed: Framed) => {
 /**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
- * (page-frame.ts, `previewFrame`), whatever code it runs. Read once per
+ * (apps/address/page-frame.ts, `previewFrame`), whatever code it runs. Read once per
  * open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
@@ -168,7 +171,7 @@ const agentWrites = async (
     { changes: { "src/routes/index.tsx": desk(marker) } },
     await chatWriting(person, chatId, { kind: "app", id: app }, turnId)
   );
-  // The build of its preview the write starts (drafts.ts `preparePreview`),
+  // The build of its preview the write starts (apps/drafts/drafts.ts `preparePreview`),
   // waited for: the test's next open finds it.
   await appPreview(env, app).prepare();
 };
@@ -447,7 +450,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         callId: "call-turn-1",
       },
       // Its three writes amend one checkpoint: what each wrote over goes
-      // as it is written over, nothing else holding it (draft-store.ts).
+      // as it is written over, nothing else holding it (apps/drafts/store.ts).
       afterFirst: {
         checkpoints: 1,
         blobs: 1,

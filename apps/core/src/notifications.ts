@@ -32,7 +32,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { appsFoundBy, appsReadableBy } from "./app-access.ts";
+import { appsFoundBy, appsReadableBy } from "./apps/access.ts";
 import { activeMember } from "./auth/auth.ts";
 import {
   apps,
@@ -68,7 +68,7 @@ import type { SessionCheck } from "./session-check.ts";
 // reported as malware, and revoked them (`package_revoked`), or a new
 // advisory against them (`package_advisory`), both written by
 // packages/rescan.ts in the batch that records it, or what an App's
-// server code told them (`app_message`, written by app-notifications.ts).
+// server code told them (`app_message`, written by apps/notifications.ts).
 // A question is listed while it is open: once anyone answers or closes
 // it, it goes from the list by itself; a stopped trigger, or a workflow
 // changed under one, while the trigger is still theirs and not deleted; a package notice or an App's message

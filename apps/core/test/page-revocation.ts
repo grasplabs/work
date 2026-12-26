@@ -503,7 +503,7 @@ export const nothingToUndo = (): void => {
 
 /**
  * Has the opened App's host take each connection's socket on as a
- * follower of its revocations (app-followers.ts) only `followDelayMs`
+ * follower of its revocations (apps/followers.ts) only `followDelayMs`
  * late, as a busy host would. Answers how to undo it.
  */
 export const slowToFollow = async (opened: Opened) => {

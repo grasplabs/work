@@ -18,9 +18,9 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { ResourceContext } from "./apps/functions/host.ts";
 import { signedCall } from "./bindings.ts";
 import { permissions } from "./db/core/schema.ts";
-import type { ResourceContext } from "./function-host.ts";
 import {
   isProviderUnreachable,
   providerUnreachable,
@@ -121,7 +121,7 @@ interface BoundAction {
 /**
  * What connect says a connection serves of `contract`, if it serves it; or,
  * with no connection, what this release's connectors do
- * (sample-resources.ts).
+ * (apps/drafts/sample-resources.ts).
  */
 export const contractOf = async (
   env: Env,

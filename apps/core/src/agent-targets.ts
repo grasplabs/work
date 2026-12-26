@@ -4,11 +4,11 @@ import type { AppId } from "@grasp-os/shared/ids";
 import type { Subject } from "@grasp-os/shared/subject";
 
 import type { AgentScope } from "./agent-scope.ts";
-import { appDraftedAt } from "./app-drafted.ts";
+import { appDraftedAt } from "./apps/drafts/drafted.ts";
+import { checkpointsOfObject } from "./apps/drafts/object-drafts.ts";
 import { sameSubject } from "./chat-binding.ts";
 import { draftRevisionOf } from "./chat-subjects.ts";
 import { conversation } from "./durable-objects.ts";
-import { checkpointsOfObject } from "./object-drafts.ts";
 
 // What a chat's turn may change, over its person's own permissions, which
 // every write checks for itself: never more than those. A chat about an App
@@ -57,7 +57,7 @@ interface OwnWrites {
  * writes: the revision it is at now, the paths others changed
  * (`definition` for the data model), and whether every change since is
  * `own`, which takes a checkpoint of its own to say so. All as of one
- * moment: the newest checkpoint is at the draft's revision (draft-store.ts),
+ * moment: the newest checkpoint is at the draft's revision (apps/drafts/store.ts),
  * and those before it change no more. A draft that showed no checkpoint
  * has its revision read after them, which a write that landed between the
  * two may have moved: that is never `own`, as nothing showed whose it was.

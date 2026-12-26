@@ -4,9 +4,9 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { sealRelease } from "../src/app-releases.ts";
-import { buildPages, versionPages } from "../src/builds.ts";
-import { checkedBuild } from "../src/draft-check-builds.ts";
+import { checkedBuild } from "../src/apps/drafts/check-builds.ts";
+import { buildPages, versionPages } from "../src/apps/versions/builds.ts";
+import { sealRelease } from "../src/apps/versions/releases.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
 import { gateVerdict } from "./draft-verdicts.ts";
@@ -14,8 +14,8 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
-// A draft's builds as its App's gate reports them (app-gate.ts,
-// draft-check-builds.ts `checkedBuild`): whoever wrote (an agent, most of all)
+// A draft's builds as its App's gate reports them (apps/drafts/gate.ts,
+// apps/drafts/check-builds.ts `checkedBuild`): whoever wrote (an agent, most of all)
 // hears what doesn't build, where and of which kind, in the same call. A
 // build never fails the write, and one that can't finish is reported as
 // such within a bound.

@@ -47,7 +47,7 @@ import { descriptorOf } from "./workflow-calls.ts";
 
 // Pausing, resuming and cancelling an independent JSON workflow's run from
 // an App's page, as the host admits each request with a durable receipt
-// and settles it from the engine's own fenced word (page-workflows.ts,
+// and settles it from the engine's own fenced word (apps/address/page-workflows.ts,
 // workflows/resource-runs.ts). The everyday paths (receipts answered again
 // under their key, joins, conflicts, a cancel superseding a pause, the
 // repair applying a stalled one, other people's and other Apps' runs) are

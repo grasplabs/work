@@ -34,7 +34,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
-import { mayReadWorkflowData } from "./app-provenance.ts";
+import { mayReadWorkflowData } from "./apps/provenance.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";

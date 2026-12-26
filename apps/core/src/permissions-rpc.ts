@@ -7,7 +7,7 @@ import type {
   PermissionSubjectInput,
 } from "@grasp-os/shared/permissions";
 
-import { appFor } from "./apps.ts";
+import { appFor } from "./apps/apps.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
 import {

@@ -14,7 +14,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { recordEvents } from "./audit.ts";
 
 // Sending an App's events to a company's webhooks (GRA-1208): core keeps
-// the webhooks, queues and signs each delivery (core's app-webhooks.ts),
+// the webhooks, queues and signs each delivery (core's apps/webhooks.ts),
 // and asks connect to send it, as connect alone reaches the internet.
 // Threat model, and how each is closed here:
 //

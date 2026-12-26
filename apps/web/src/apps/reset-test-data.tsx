@@ -17,7 +17,7 @@ import { useCoreAction } from "../use-core-action.ts";
 
 // The test data of an App's draft preview, in the Data view's toolbar
 // while it shows the draft (app-data-model.tsx): one store per App,
-// shared by everyone who builds it (core's app-preview.ts). Resetting it
+// shared by everyone who builds it (core's apps/drafts/preview.ts). Resetting it
 // clears it for all of them, so the person confirms first.
 
 /**

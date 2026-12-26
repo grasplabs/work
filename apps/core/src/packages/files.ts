@@ -9,11 +9,11 @@ import { errorFields, log } from "@grasp-os/shared/log";
 // time, never holding a whole file, and storage checks every byte
 // against the SHA-256 the answer's manifest gave before it keeps it.
 // A draft's frame loads them from here, as they are, each by core's MAC
-// naming it for that frame (page-frame.ts `packageFileResponse`), never
-// copied; a release seals them into its artifacts (app-releases.ts), by
+// naming it for that frame (apps/address/page-frame.ts `packageFileResponse`), never
+// copied; a release seals them into its artifacts (apps/versions/releases.ts), by
 // stream, storage to storage, so a release never rests on what is kept
 // here, and its published frame loads them from those. The clock sweeps
-// what no build put for `packageFilesKeepMs` (builds.ts `sweepBuilds`).
+// what no build put for `packageFilesKeepMs` (apps/versions/builds.ts `sweepBuilds`).
 
 /** Where the package builder's files are kept. */
 export const packageFilesPrefix = "package-files/";
@@ -35,7 +35,7 @@ export const packageFilesKeepMs = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * How long a draft's frame staged on a build is trusted to load the
- * files here that it names, once staged (page-frame.ts `isFrameStaged`):
+ * files here that it names, once staged (apps/address/page-frame.ts `isFrameStaged`):
  * past this, the build is made and staged again.
  */
 export const packageFilesVouchMs = packageFilesKeepMs / 4;
@@ -60,7 +60,7 @@ export const packageManifestMaxAgeMs = packageFilesKeepMs / 2;
  */
 export class PackageFileGoneError extends Error {
   readonly sha256: string;
-  /** The keys of the manifests that name it, as the builds that read it read them (builds.ts `WithManifest`). */
+  /** The keys of the manifests that name it, as the builds that read it read them (apps/versions/builds.ts `WithManifest`). */
   readonly manifests: readonly (string | null)[];
   constructor(sha256: string, manifests: readonly (string | null)[] = []) {
     super(`Package file ${sha256} is gone, or not its bytes.`);

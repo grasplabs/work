@@ -56,9 +56,9 @@ import { asPerson } from "./agent-person.ts";
 import { admitEffect, noteOutsideText, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import { requireTarget } from "./agent-targets.ts";
-import { appFor } from "./apps.ts";
+import { appFor } from "./apps/apps.ts";
+import type { ChatWriter } from "./apps/drafts/store.ts";
 import type { Acting } from "./auth/identity.ts";
-import type { ChatWriter } from "./draft-store.ts";
 import { conversation } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
@@ -94,7 +94,7 @@ import {
 // workflow, revision, source })`. The chat's agent edits the
 // draft of a JSON workflow its person builds (Build it made it, or they
 // did: the agent creates none, chats-rpc.ts `build`), each edit a
-// checkpoint of its turn's in the draft every builder shares (drafts.ts),
+// checkpoint of its turn's in the draft every builder shares (apps/drafts/drafts.ts),
 // test-runs the draft and asks for the permissions it needs, each step
 // exactly the function a person's session calls
 // (workflow-resources-rpc.ts), as the chat's person, read again on every
@@ -130,7 +130,7 @@ import {
 //   passes).
 // - Code nobody reviewed going live. The agent publishes nothing: only a
 //   person makes a version live, a workflow's or an App's, and with an
-//   App's the workflows its draft binds (app-workflow-bindings.ts);
+//   App's the workflows its draft binds (apps/workflow-bindings.ts);
 //   anything a workflow calls outside itself still waits for an admin's
 //   approval. What the agent changes is audited as it acting for the
 //   person.

@@ -3,7 +3,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { revokeRelease } from "../src/release-retention.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
@@ -17,7 +17,7 @@ import { openRpc, signedInApi } from "./sign-in.ts";
 
 // An App's external links (spec 10.7.7, 32.3), as Grasp's page around a
 // running App's frame asks core over the tab's own connection
-// (`PagesApi.checkLink`, `openConfirmedLink`; core's page-links.ts): which URL
+// (`PagesApi.checkLink`, `openConfirmedLink`; core's apps/address/page-links.ts): which URL
 // may open through the App's `binding.links` declaration, for whom, through
 // which build, and the record of each opened. From the threat model on GRA-762:
 // adversarial URLs (userinfo, Unicode names and punycode, ports, trailing dots,
@@ -105,7 +105,7 @@ const openedApp = async (files = linkedFiles()) => {
 
 /**
  * Core's database with the first read of App `app`'s page delivery held
- * once it is reached (page-delivery.ts `deliveryStateOf`): a link's ask
+ * once it is reached (apps/address/page-delivery.ts `deliveryStateOf`): a link's ask
  * waits there, past its admission and before its decision, until
  * `release`.
  */

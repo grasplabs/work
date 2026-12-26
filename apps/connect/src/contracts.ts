@@ -54,7 +54,7 @@ import {
 // can't do.
 //
 // An App's draft has no connection, and runs on sample data (core's
-// sample-resources.ts), checked against the contract the live App's answers
+// apps/drafts/sample-resources.ts), checked against the contract the live App's answers
 // are: asked with no connection, only a native contract is answered, as the
 // release's manifests describe it. It tells nothing of the client's.
 

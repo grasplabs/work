@@ -14,7 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { agentInstructionFile, changeableAgent } from "./agents.ts";
-import { editableApp } from "./apps.ts";
+import { editableApp } from "./apps/apps.ts";
 import { keepEvent, uuidFromHash } from "./audit-outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
@@ -91,7 +91,7 @@ const memberNamed = async (env: Env, userId: string): Promise<Member> => {
 
 /**
  * Whether `member` may change the App `appId` now, as its builders change
- * it (`editableApp`, app-access.ts): their role in it, and, shared with
+ * it (`editableApp`, apps/access.ts): their role in it, and, shared with
  * them, that they may read every source it holds; and that it isn't
  * archived. The App's file reaches a chat on the rule that lets it be
  * edited. Any other answer to that check is no; anything else still

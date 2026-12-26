@@ -6,7 +6,7 @@ export default coreProject({
   // Each file in a workerd of its own. Local workerd never unloads an
   // isolate the Worker Loader keeps under a name (workerd#8469), and a page
   // file starts dozens (an App's server code, one per App, version and
-  // kind: release-runner.ts), so a runtime that served file after file held
+  // kind: apps/functions/release-runner.ts), so a runtime that served file after file held
   // them all: thirty of these files froze a 15.6 GiB CI runner, workerd at
   // 10 to 12 GiB across six runtimes (December 2026). A file's runtime now
   // dies with it, so a shard holds the memory of the files it runs at once,

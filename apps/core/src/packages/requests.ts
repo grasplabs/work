@@ -29,13 +29,13 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { stillBuiltBy } from "../app-access.ts";
+import { stillBuiltBy } from "../apps/access.ts";
+import { packagesApproved } from "../apps/drafts/drafts.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import { actingNow } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
-import { packagesApproved } from "../drafts.ts";
 import {
   callObject,
   channelConversation,
@@ -452,7 +452,7 @@ const requireDecider = async (env: Env, by: Acting, row: Row) => {
 /**
  * That no approval of graph `graphHash`, any App's, is revoked from now
  * on, as SQL. An approval puts its graph in force for every App
- * (release-in-force.ts), so it lands only on a malware check that no
+ * (apps/versions/release-in-force.ts), so it lands only on a malware check that no
  * revocation overtook.
  */
 const unrevokedSinceNow = async (

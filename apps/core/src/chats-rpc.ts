@@ -55,8 +55,8 @@ import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
-import { createFromBlueprint } from "./app-blueprints.ts";
-import { createApp, editableApp } from "./apps.ts";
+import { createApp, editableApp } from "./apps/apps.ts";
+import { createFromBlueprint } from "./apps/blueprints.ts";
 import type { MadePart } from "./chat-binding.ts";
 import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";

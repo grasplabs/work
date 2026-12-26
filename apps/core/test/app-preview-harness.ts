@@ -9,11 +9,15 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import {
+  deleteExpired,
+  frameKey,
+  previewFrame,
+} from "../src/apps/address/page-frame.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { deleteExpired, frameKey, previewFrame } from "../src/page-frame.ts";
 import { sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -87,7 +91,7 @@ export const deskSaying = (word: string): string =>
 /**
  * Writes `changes` into the draft of `app` over version `base`, at its
  * revision now, as the agent of `person`'s chat for the App writes it,
- * the build of the preview it starts (drafts.ts `preparePreview`) left
+ * the build of the preview it starts (apps/drafts/drafts.ts `preparePreview`) left
  * running. Answers the revision written.
  */
 export const writeDraftNow = async (
@@ -116,7 +120,7 @@ export const writeDraftNow = async (
 
 /**
  * `writeDraftNow` while a test holds the build it starts: the write's wait
- * for that build (builds.ts `withinBuildWait`) cut to a moment, through the
+ * for that build (apps/versions/builds.ts `withinBuildWait`) cut to a moment, through the
  * build wait's own setting, so it answers the build as still being
  * checked at once rather than after the whole wait.
  */
@@ -587,7 +591,7 @@ export const atClock = async <T>(
 };
 
 /**
- * Runs the clock's sweep of staged frames (page-frame.ts
+ * Runs the clock's sweep of staged frames (apps/address/page-frame.ts
  * `sweepPageFrames`) over everything it reads, as of `at`.
  */
 export const sweptAllAt = async (at: Date): Promise<void> => {
@@ -671,7 +675,7 @@ export const unreachableDeletes = {
 
 /**
  * A pass of `app`'s preview, and what runs after it: a second ask waits
- * for the first pass's deletes (app-preview.ts `#deleteDue`).
+ * for the first pass's deletes (apps/drafts/preview.ts `#deleteDue`).
  */
 export const passed = async (app: AppId): Promise<void> => {
   await previewOf(app).prepare();

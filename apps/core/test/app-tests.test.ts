@@ -7,11 +7,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease, sealRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { sweepTestFixtures } from "../src/app-tests.ts";
-import { createApp, findApp } from "../src/apps.ts";
+import { createApp, findApp } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { sweepTestFixtures } from "../src/apps/versions/tests.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {
   discardFixtureStore,

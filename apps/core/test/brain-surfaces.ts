@@ -83,7 +83,7 @@ import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import * as appWrites from "../src/brain/app-write-gate.ts";

@@ -164,7 +164,7 @@ catalog:
   # Vite's lexer.
   es-module-lexer: 3.0.4
   # Where in an App's server code its module threw, read back through the
-  # module's source map (core's app-inspection.ts).
+  # module's source map (core's apps/versions/inspection.ts).
   "@jridgewell/trace-mapping": 0.3.31
   # Text of uploaded files, extracted in core: PDF, Word and Excel.
   fflate: 0.8.3

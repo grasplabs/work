@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   contentOf,
   appsOf,
@@ -36,7 +36,7 @@ import { person as actingPerson } from "./sealed-apps.ts";
 // An App's files (spec 9.6, 10.7.5, 32.5), uploaded through core's file
 // channel as a running page's page reaches it, attached and read through
 // the App's own functions; and, from the threat model (core's file-host.ts
-// and app-file-route.ts), every way an upload should fail: another
+// and apps/address/file-route.ts), every way an upload should fail: another
 // person's upload, another App's, a guessed ID, a request without the
 // App's cookie or from another site, a type or content that isn't what
 // it says, a chunk that isn't the one it says, an answer lost on the way.

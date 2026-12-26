@@ -14,7 +14,7 @@ import type { FunctionKind, Visibility } from "./server-function.ts";
 // perhaps wrapped in parentheses or a type (`satisfies`, `as`, `!`). One
 // registered any other way (an alias of a builder, a wrapper, a
 // re-export) isn't read here, and a seal refuses it by name (core's
-// app-releases.ts).
+// apps/versions/releases.ts).
 
 /** Where an App's schema is: generated from its definition, no module of functions. */
 const schemaPath = "server/schema.ts";

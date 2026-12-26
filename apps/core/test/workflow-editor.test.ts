@@ -8,9 +8,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { draftOfObject } from "../src/apps/drafts/object-drafts.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { draftWatch } from "../src/durable-objects.ts";
-import { draftOfObject } from "../src/object-drafts.ts";
 import { publish } from "../src/publish.ts";
 import { readWorkflowVersion } from "../src/versions.ts";
 import { compileWorkflow } from "../src/workflow-builds.ts";
@@ -45,7 +45,7 @@ import {
 } from "./workflow-publishing.ts";
 
 // A workflow's draft as its editor writes it (workflow-editor.ts, on
-// drafts.ts), from its threat model: two edits at once never both land,
+// apps/drafts/drafts.ts), from its threat model: two edits at once never both land,
 // text that doesn't pass is kept but never drawn or published, only
 // builders read it, and it goes with its workflow. Each test makes its own
 // people and workflows.

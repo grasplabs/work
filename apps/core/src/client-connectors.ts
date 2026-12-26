@@ -26,6 +26,12 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import type { DraftKind } from "./apps/drafts/drafts.ts";
+import { eraseDraft } from "./apps/drafts/erasures.ts";
+import { filesOfObject, writeToObject } from "./apps/drafts/object-drafts.ts";
+import type { Drafted } from "./apps/drafts/object-drafts.ts";
+import { targetTypes } from "./apps/drafts/store.ts";
+import type { ChatWriter, Live } from "./apps/drafts/store.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
@@ -33,18 +39,12 @@ import { activeMember } from "./auth/membership-sql.ts";
 import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { eraseDraft } from "./draft-erasures.ts";
-import { targetTypes } from "./draft-store.ts";
-import type { ChatWriter, Live } from "./draft-store.ts";
-import type { DraftKind } from "./drafts.ts";
 import { connectorDraft } from "./durable-objects.ts";
-import { filesOfObject, writeToObject } from "./object-drafts.ts";
-import type { Drafted } from "./object-drafts.ts";
 import { pathCollisions } from "./path-collisions.ts";
 
 // A client's own connector, built in Grasp for a system no catalogue
 // connector covers, seen by that client alone. Its draft is kept in its
-// own object (connector-draft.ts, the store draft-store.ts), as an App's
+// own object (connector-draft.ts, the store apps/drafts/store.ts), as an App's
 // and a workflow's are, with the same revisions, conflicts, checkpoints
 // and audit; its row in core's database holds only what is read across
 // connectors. A draft is checked (`checkConnectorDraft`): type-checked
@@ -62,13 +62,13 @@ import { pathCollisions } from "./path-collisions.ts";
 //   object is called (`connectorDrafted`).
 // - A call that names another kind's draft: an App's, a workflow's and a
 //   connector's drafts are kept in objects of different classes, each of
-//   which holds only its own kind's (subject-draft-object.ts), and each
+//   which holds only its own kind's (apps/drafts/subject-draft-object.ts), and each
 //   kind finds its subject only in its own table; a connector's ID is
 //   `cc_` and 32 hex digits, refused before anything is read otherwise.
 // - A write after the connector was deleted: refused by the check, and
-//   its object is erased once the deletion lands (draft-erasures.ts), the
+//   its object is erased once the deletion lands (apps/drafts/erasures.ts), the
 //   clock's when that fails; a write under way as it was erased writes
-//   nothing (draft-store.ts).
+//   nothing (apps/drafts/store.ts).
 // - Growth: a draft holds at most so many files and characters together
 //   (`clientConnectorLimits`), checked against the draft read at the
 //   revision a write is over, which the store then lands it on or
@@ -537,7 +537,7 @@ export const writeConnectorDraft = async (
   }
   refuseGrowth(before, sizeOf(files));
   // Paths only a case-sensitive disk tells apart, or a file where another
-  // path makes a folder: as an App's are (apps.ts `checkPaths`).
+  // path makes a folder: as an App's are (apps/apps.ts `checkPaths`).
   const collisions = pathCollisions(files.keys(), added);
   if (collisions.length > 0) {
     throw clientConnectorErrors.create("connector.invalid", {
@@ -562,7 +562,7 @@ export const writeConnectorDraft = async (
 
 /**
  * Deletes connector `input` for `by`, while they build, and erases its
- * draft: the clock's (draft-erasures.ts) should its object fail now.
+ * draft: the clock's (apps/drafts/erasures.ts) should its object fail now.
  */
 export const deleteClientConnector = async (
   env: Env,
@@ -601,7 +601,7 @@ export const deleteClientConnector = async (
 };
 
 /**
- * A client connector as drafts see it (drafts.ts): its draft, written by
+ * A client connector as drafts see it (apps/drafts/drafts.ts): its draft, written by
  * the company's builders while it isn't deleted. It has no versions yet:
  * sealing one comes with proposing it.
  */

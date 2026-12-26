@@ -6,7 +6,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
 import { workflowDecisions } from "../db/core/schema.ts";
 import {
   answerableByNow,

@@ -5,7 +5,7 @@ import { defineErrorFamily } from "./errors.ts";
 import { appDataExportMaxRecords } from "./store-limits.ts";
 
 // An App's data, as its builders and the organization's admins see it from
-// the App's page (core's app-data.ts): its tables, their records a page at
+// the App's page (core's apps/data.ts): its tables, their records a page at
 // a time, each record's change history, and a table's CSV export and
 // import. Read-only but for an import, which writes as the person importing
 // it, through the store's own checks, and is recorded as their change.

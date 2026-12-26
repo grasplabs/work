@@ -19,10 +19,10 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { stateOfObject } from "./apps/drafts/object-drafts.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
-import { stateOfObject } from "./object-drafts.ts";
 import { organizationPeopleAndTeams } from "./sharing.ts";
 import { isOutdated, storedInput } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
@@ -54,7 +54,7 @@ import {
 // its binding covers), so they learn names they need to pick, and no more: no
 // address, role, or a team's members. Each such read is recorded
 // (`workflow.people.read`: the workflow, and how many people and teams it
-// answered, never whom), as an App's reads of them are (app-people.ts). A
+// answered, never whom), as an App's reads of them are (apps/people.ts). A
 // builder decides a workflow's input, and reads these anyway to share it;
 // a binding's deciders still decide who answers its decisions, whoever a
 // start names. A form with no such field reads none. A nullable person

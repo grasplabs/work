@@ -16,22 +16,22 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { moduleCheckMs } from "../src/app-hosts.ts";
+import { moduleCheckMs } from "../src/apps/address/hosts.ts";
+import { versionFiles } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { versionPages } from "../src/apps/versions/builds.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   heldManifest,
   loadRelease,
   sealedPages,
   versionManifest,
-} from "../src/app-releases.ts";
-import { versionFiles } from "../src/apps.ts";
+} from "../src/apps/versions/releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { versionPages } from "../src/builds.ts";
 import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {
@@ -67,7 +67,7 @@ import {
 import { signedInApi } from "./sign-in.ts";
 
 // A page of a published version opens from the bytes its release sealed
-// (app-releases.ts, `sealedPages`): built while the candidate is built,
+// (apps/versions/releases.ts, `sealedPages`): built while the candidate is built,
 // its hashes in the candidate's report, never compiled when someone opens
 // it, and refused, not built, when the sealed bytes are missing.
 

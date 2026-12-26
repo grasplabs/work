@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { loadRelease } from "../src/app-releases.ts";
-import { fixtureHostFor } from "../src/app-tests.ts";
-import { releaseIdsOf } from "../src/apps.ts";
+import { maxTornReads } from "../src/apps/address/query-subscriptions.ts";
+import { releaseIdsOf } from "../src/apps/apps.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { fixtureHostFor } from "../src/apps/versions/tests.ts";
 import { queryMaxReruns } from "../src/call-limits.ts";
-import { maxTornReads } from "../src/query-subscriptions.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,

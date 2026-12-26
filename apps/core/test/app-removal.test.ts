@@ -5,14 +5,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { functionRoles } from "../src/app-access.ts";
-import { addIntegration } from "../src/app-integrations.ts";
-import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
-import { updateApp } from "../src/app-settings.ts";
-import { appFor } from "../src/apps.ts";
+import { functionRoles } from "../src/apps/access.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { eraseDraft, eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { addIntegration } from "../src/apps/integrations.ts";
+import { eraseRemovedAppData, removeApp } from "../src/apps/removal.ts";
+import { updateApp } from "../src/apps/settings.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
-import { eraseDraft, eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { requestPermission } from "../src/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
@@ -23,7 +23,7 @@ import { steppedDb } from "./racing-db.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 
-// Removing an App (app-removal.ts), from its threat model: someone without
+// Removing an App (apps/removal.ts), from its threat model: someone without
 // the right removes it; its work outlives it; it is reached afterwards;
 // its grants outlive it, or its versions' pictures; it takes with it what
 // it doesn't own (its store, its records); a race with a restore; and its
@@ -250,7 +250,7 @@ const interleaved = (
         return (query: string) => wrap(target.prepare(query), query);
       }
       if (key === "batch") {
-        // A check's reads come in a batch too (app-access.ts `appRoleReads`).
+        // A check's reads come in a batch too (apps/access.ts `appRoleReads`).
         return async (statements: D1PreparedStatement[]) =>
           await after(
             statements

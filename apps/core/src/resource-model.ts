@@ -8,7 +8,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { modelErrors } from "@grasp-os/shared/models";
 import { z } from "zod";
 
-import type { ResourceContext } from "./function-host.ts";
+import type { ResourceContext } from "./apps/functions/host.ts";
 import { modelSettings, models, usableAnswerTokens } from "./models.ts";
 import type {
   BindingCaller,
@@ -47,7 +47,7 @@ const modelFingerprint = sha256Hex(canonicalJson(modelContract));
 /** The longest one request may wait, as the gateway allows. */
 const maxTimeoutMs = 15 * 60_000;
 
-/** What the request schema of the function host lets through (function-host.ts). */
+/** What the request schema of the function host lets through (apps/functions/host.ts). */
 const requestSchema = z.strictObject({
   prompt: z.string(),
   instructions: z.string().optional(),

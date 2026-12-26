@@ -26,9 +26,9 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { loadRelease } from "./app-releases.ts";
-import type { Release } from "./app-releases.ts";
-import { findApp } from "./apps.ts";
+import { findApp } from "./apps/apps.ts";
+import { loadRelease } from "./apps/versions/releases.ts";
+import type { Release } from "./apps/versions/releases.ts";
 import type { Acting } from "./auth/identity.ts";
 import { labelOf, servesRecordedBinding } from "./binding-approvals.ts";
 import type { Declaration } from "./binding-approvals.ts";

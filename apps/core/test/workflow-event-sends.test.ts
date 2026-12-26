@@ -37,17 +37,17 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { invocationFor } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
 import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
@@ -89,7 +89,7 @@ import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// The events a mutation sends workflow runs (spec 10.7.4; function-host.ts stages
+// The events a mutation sends workflow runs (spec 10.7.4; apps/functions/host.ts stages
 // them, workflow-event-sends.ts admits and delivers them), from their
 // threat model: a sent event commits with its mutation's records and
 // receipt or not at all; it is delivered from the store's outbox into the
@@ -409,7 +409,7 @@ const fixture = async (
   const app = appIdSchema.parse(crypto.randomUUID());
   await env.DB.batch([
     env.DB.prepare(
-      // Published: Bob, who only uses it, sees no draft (app-status.ts).
+      // Published: Bob, who only uses it, sees no draft (apps/status.ts).
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Jobs', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(

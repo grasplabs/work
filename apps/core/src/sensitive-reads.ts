@@ -1,8 +1,11 @@
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { drizzle } from "drizzle-orm/d1";
 
+import type {
+  SensitiveRead,
+  SensitiveReadsSink,
+} from "./apps/functions/host.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import type { SensitiveRead, SensitiveReadsSink } from "./function-host.ts";
 
 // Reads of a table its schema declares sensitive (`defineTable(...)
 // .sensitive()`, sticky in the store's `sdk_tables.sensitive`), recorded
@@ -19,7 +22,7 @@ import type { SensitiveRead, SensitiveReadsSink } from "./function-host.ts";
 //   (store-host.ts, `#readIn`), and handed to the function host, never
 //   to App code; the host keeps the record once the call is over,
 //   answered or failed, thrown, timed out or cancelled alike
-//   (function-host.ts, `hostFunctionCall`). Every read App code makes goes
+//   (apps/functions/host.ts, `hostFunctionCall`). Every read App code makes goes
 //   through that host, live queries' reads again on each push and the
 //   functions a call nests included.
 // - App code hides a read in a failure: a read that failed after it
@@ -35,7 +38,7 @@ import type { SensitiveRead, SensitiveReadsSink } from "./function-host.ts";
 //   never a record, a field or a filter.
 //
 // The data browser of an App's page reads the store directly, without the
-// function host, and records its own reads the same way (app-data.ts).
+// function host, and records its own reads the same way (apps/data.ts).
 
 /** Whom a call's sensitive reads are recorded for, and what they read. */
 export interface SensitiveReadContext {
@@ -45,7 +48,7 @@ export interface SensitiveReadContext {
   readonly version: number;
   /** The person the call acts for. */
   readonly principal: string;
-  /** The request it was made in; none for an App page's own (app-data.ts). */
+  /** The request it was made in; none for an App page's own (apps/data.ts). */
   readonly requestId?: string;
   readonly runId: string | null;
 }

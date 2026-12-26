@@ -5,12 +5,15 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import {
+  sealGraceMs,
+  sweepReleases,
+} from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { bindingApprovals } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
-import { sealGraceMs, sweepReleases } from "../src/release-retention.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";

@@ -21,7 +21,7 @@ import { recordChanges, store } from "./db/data-store/schema.ts";
 // commit, a cascade or an import inserted, updated or deleted, recorded by
 // the store's host (store-host.ts) in the transaction that changed it, so
 // no change lands unrecorded and none is recorded that didn't land. Read
-// by the App's builders and the organization's admins (app-data.ts),
+// by the App's builders and the organization's admins (apps/data.ts),
 // never by App code. Threat model, and how each is closed:
 //
 // - A change nobody can attribute: each names the actor core resolved for
@@ -48,7 +48,7 @@ import { recordChanges, store } from "./db/data-store/schema.ts";
 //   of a record that is theirs now, and for a table with row rules only of
 //   a record its rules admit them to now, and then only the changes whose
 //   before and after states the rules admit them to, nothing past a change
-//   that kept no values (`admittedHistoryOf`; app-data.ts, store-host.ts).
+//   that kept no values (`admittedHistoryOf`; apps/data.ts, store-host.ts).
 //   A migration's rewrite keeps no change, and never moves a field a row
 //   rule reads (store-host.ts, `rule_changed`), so the states a
 //   history is rebuilt through admit the same people across it; a field

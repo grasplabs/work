@@ -13,13 +13,13 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { checkedDraft } from "../src/agent-builds.ts";
-import { appDraftedAt } from "../src/app-drafted.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { sweepBuilds } from "../src/builds.ts";
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
+import { frameKey, previewAccessMs } from "../src/apps/address/page-frame.ts";
+import { appDraftedAt } from "../src/apps/drafts/drafted.ts";
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { sweepBuilds } from "../src/apps/versions/builds.ts";
+import { kitEntries } from "../src/apps/versions/kit-changes.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
-import { kitEntries } from "../src/kit-changes.ts";
-import { frameKey, previewAccessMs } from "../src/page-frame.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {

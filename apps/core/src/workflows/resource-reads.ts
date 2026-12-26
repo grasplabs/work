@@ -11,8 +11,8 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
 import { drizzle } from "drizzle-orm/d1";
 
-import { readableWorkflows, mayReadWorkflowData } from "../app-provenance.ts";
-import type { AppSources } from "../app-provenance.ts";
+import { readableWorkflows, mayReadWorkflowData } from "../apps/provenance.ts";
+import type { AppSources } from "../apps/provenance.ts";
 import { readableMemoriesAs, readableVersionsAs } from "../brain/index.ts";
 import type { PinnedVersionRef } from "../brain/index.ts";
 import {

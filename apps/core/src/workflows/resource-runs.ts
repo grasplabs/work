@@ -36,12 +36,12 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayDispatchForMember } from "../app-access.ts";
+import { mayDispatchForMember } from "../apps/access.ts";
 import {
   mayReadWorkflowData,
   runsWithReadableSources,
   sourceWalkDepth,
-} from "../app-provenance.ts";
+} from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxed,
@@ -426,7 +426,7 @@ export const settleControl = async (
 };
 
 /**
- * Settles run `row`'s admitted controls (a page's, page-workflows.ts)
+ * Settles run `row`'s admitted controls (a page's, apps/address/page-workflows.ts)
  * by how it ended: its cancel `applied` when it was cancelled after the
  * receipt asked its stop, `superseded` when it ended otherwise first (on
  * its own, or by a builder's terminate before the receipt's stop went
@@ -1685,7 +1685,7 @@ const sendTermination = async (env: Env, runId: string): Promise<void> => {
 /**
  * Stops run `row`, which hasn't ended, as `actor` asks, audited under
  * them: whoever asks has been decided already (`terminateResourceRun`, a
- * builder's; a page's cancel, page-workflows.ts, the run's person's; a
+ * builder's; a page's cancel, apps/address/page-workflows.ts, the run's person's; a
  * lookup's, teammate-lookup.ts, of the run it started itself).
  * See `terminateResourceRun` for how a run still starting is ended.
  */
@@ -1834,7 +1834,7 @@ const releaseStop = async (
 /**
  * Stops the unfinished runs of independent workflows that App `app`'s
  * pages or code started (their start receipt names the App as invoker),
- * created by `before`, while the App is archived (app-status.ts): at most
+ * created by `before`, while the App is archived (apps/status.ts): at most
  * `limit`, oldest first, each as a builder's stop is, audited under
  * `actor`. A stop that fails is logged and left to the next pass. Answers
  * how many it asked to stop, and how many of those failed.
@@ -1965,7 +1965,7 @@ export const stopRunsFor = async (
  * it that hasn't ended it (`stopRunsStartedBy`): one in flight, or one
  * whose sender died between the claim and the send. Read by the statement
  * it is part of, so a write can wait for these where it lands
- * (app-removal.ts).
+ * (apps/removal.ts).
  */
 export const stopsUnsettledSql = (app: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${workflowResourceRuns} INNER JOIN ${workflowStartReceipts} ON ${workflowStartReceipts.id} = ${workflowResourceRuns.id} WHERE ${and(
@@ -1977,7 +1977,7 @@ export const stopsUnsettledSql = (app: string): SQL =>
 
 /**
  * Whether App `app` has a stop unsettled (`stopsUnsettledSql`). A restore
- * waits for these (app-status.ts).
+ * waits for these (apps/status.ts).
  */
 export const stopsUnsettled = async (
   env: Env,
@@ -1991,7 +1991,7 @@ export const stopsUnsettled = async (
 
 /**
  * Asks the engine to stop run `runId` for cancel receipt `receiptId` (a
- * page's, page-workflows.ts), as `actor`, unless it ended already,
+ * page's, apps/address/page-workflows.ts), as `actor`, unless it ended already,
  * then settles the receipt once the run has ended (`settleCancels`); one
  * whose end isn't told yet stays admitted until it is. Stopping is
  * idempotent, so a cancel whose answer was lost, or whose stop failed, is
@@ -2102,7 +2102,7 @@ export const settleResourceControls = async (
 };
 
 /**
- * Sends an admitted pause or resume (a page's, page-workflows.ts) to
+ * Sends an admitted pause or resume (a page's, apps/address/page-workflows.ts) to
  * the engine with its generation, which the engine takes only if no newer
  * control reached the run (engine.ts), and settles it from what the
  * engine then says it took (`settleResourceControls`). One a newer control
@@ -2141,7 +2141,7 @@ export const applyResourceControl = async (
 
 /**
  * How long a page's cancel stays admitted before the repair first applies
- * it (its `next_at` as written, page-workflows.ts): the request that
+ * it (its `next_at` as written, apps/address/page-workflows.ts): the request that
  * admitted it applies it at once, unless its stop failed.
  */
 export const cancelRepairAfterMs = 60_000;

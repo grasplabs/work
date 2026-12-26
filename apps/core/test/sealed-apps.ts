@@ -6,18 +6,18 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { sealRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { createApp } from "../src/apps.ts";
-import type { Acting } from "../src/auth/identity.ts";
-import { appStoreFor } from "../src/data-stores.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import {
   keptReleases,
   sealGraceMs,
   sweepReleases,
-} from "../src/release-retention.ts";
-import { artifactKey as keyOf } from "../src/sealed-artifacts.ts";
+} from "../src/apps/versions/release-retention.ts";
+import { sealRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { artifactKey as keyOf } from "../src/apps/versions/sealed-artifacts.ts";
+import type { Acting } from "../src/auth/identity.ts";
+import { appStoreFor } from "../src/data-stores.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 
@@ -62,7 +62,7 @@ export const appWith = async (
   const owner = by ?? (await person("builder"));
   const { id } = await createApp(env, owner, { name });
   // Published, for the people it is shared with: a draft is its builders'
-  // alone (app-status.ts), and these tests aren't about its status.
+  // alone (apps/status.ts), and these tests aren't about its status.
   await commitDefined(env, owner, id, files);
   return { owner, app: id, store: await appStoreFor(env, owner, id) };
 };

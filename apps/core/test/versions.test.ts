@@ -8,7 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
 import {
   readAppVersion,
   readWorkflowDefinition,

@@ -24,7 +24,7 @@ import { startedChat } from "../started-chats.ts";
 // What a spec 8 draft's function writes with `console` in its sealed
 // preview on-prem (GRA-689): it runs in a sandbox session, whose isolate's
 // call runtime records its lines and hands them back with its answer, as
-// it does in core's Loader (release-runner.ts), for the agent's next
+// it does in core's Loader (apps/functions/release-runner.ts), for the agent's next
 // check. `SANDBOX_HOST` is bound to the sandbox supervisor this project
 // starts.
 

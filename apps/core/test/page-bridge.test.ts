@@ -18,15 +18,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { versionPages } from "../src/builds.ts";
-import { appHost } from "../src/durable-objects.ts";
 import {
   deleteExpired,
   frameKey,
   stageFrame,
   sweepPageFrames,
-} from "../src/page-frame.ts";
-import { PagesRpc } from "../src/pages-rpc.ts";
+} from "../src/apps/address/page-frame.ts";
+import { PagesRpc } from "../src/apps/address/pages-rpc.ts";
+import { versionPages } from "../src/apps/versions/builds.ts";
+import { appHost } from "../src/durable-objects.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -508,7 +508,7 @@ export const Route = createFileRoute("/")({ component: Plain });
       older: allowed(appAddresses(older)).some(Boolean),
       another: allowed(appAddresses(another)).some(Boolean),
       // Any file of the kit's at its own address: the platform's own
-      // public code (page-frame.ts), what core serves under it.
+      // public code (apps/address/page-frame.ts), what core serves under it.
       kit: allowed([
         ...Object.values(kitAddressesOf(another)).map(
           (address) => `${origin}${new URL(address).pathname}`

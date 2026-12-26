@@ -577,7 +577,7 @@ const sessionShape = {
       z.strictObject({ platform: z.literal("home_briefing") }),
       /**
        * Core's own sample records for the picture on an App's card
-       * (app-picture-samples.ts): from its published version's sealed
+       * (apps/picture-samples.ts): from its published version's sealed
        * contracts and its name and description, never any data, asked by
        * one of its builders, counted as theirs and named by the App in
        * its audit events. Only core's own code makes such a call.

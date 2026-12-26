@@ -1,5 +1,5 @@
 // How much one caller's call of an App function may run, as core's function
-// host counts it (function-host.ts, store-reader.ts), in a module of its own so
+// host counts it (apps/functions/host.ts, store-reader.ts), in a module of its own so
 // the on-prem sandbox host bounds a session by the same numbers.
 
 /**

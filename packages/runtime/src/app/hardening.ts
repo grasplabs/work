@@ -8,7 +8,7 @@ import "ses/lockdown-shim.js";
 // call finds: not App code that deep-merges a person's input
 // (`{"__proto__": {…}}`, `{"constructor": {"prototype": {…}}}`), nor a
 // package that patches one as it runs. Core's isolates load this module
-// before any other (core's call-modules.ts), in the order Hardened
+// before any other (core's apps/functions/call-modules.ts), in the order Hardened
 // JavaScript (Endo's SES) documents for code that extends built-ins
 // before they freeze: repair, load, harden.
 //
@@ -45,7 +45,7 @@ import "ses/lockdown-shim.js";
 // App. A frozen object
 // can't be changed, so a call that changes one fails with a TypeError
 // ("Cannot add property sum, object is not extensible") and the next call
-// finds it as it was. What crosses calls is release-runner.ts's to say.
+// finds it as it was. What crosses calls is apps/functions/release-runner.ts's to say.
 // Assigning a method to an instance of a frozen built-in whose prototype
 // SES doesn't tame for it (a generator's `return`, a promise's `then`, a
 // Web API object's) fails too: SES tames a fixed table of its own, which

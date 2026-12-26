@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { sealDraftRelease } from "../src/app-releases.ts";
+import { sealDraftRelease } from "../src/apps/versions/releases.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -39,10 +39,10 @@ import { signedInApi } from "./sign-in.ts";
 
 // A person's preview taking each write of an App's draft in the frame
 // they have open, its build pushed on the draft's watch (spec 19.2.1,
-// drafts-rpc.ts): the page as one module for
+// apps/drafts/drafts-rpc.ts): the page as one module for
 // React Fast Refresh, built without staging a frame or sealing anything
 // when only pages changed. The ways it can fail, from the threat model
-// in core's page-frame.ts: the frame handed another App's module, or
+// in core's apps/address/page-frame.ts: the frame handed another App's module, or
 // another revision's; someone who doesn't build the App getting the
 // draft's code; the policy of a production frame loosened to take
 // updates; a write of a page throwing away what the preview's store

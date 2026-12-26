@@ -73,7 +73,7 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   or removes it. Who has one is its owner, the organization's admins,
 //   and whom it is shared with, read from the database on every call, each
 //   capped by their organization role (a `user` never builds), as for
-//   Apps (app-access.ts). Anyone else gets `workflow.resource_unavailable`,
+//   Apps (apps/access.ts). Anyone else gets `workflow.resource_unavailable`,
 //   the same as for a workflow that doesn't exist.
 
 /**
@@ -222,7 +222,7 @@ export const workflowRoleIn = async (
 };
 
 /**
- * A live workflow as its draft's object follows it (draft-store.ts
+ * A live workflow as its draft's object follows it (apps/drafts/store.ts
  * `Live`): what moves its draft's generation, and the draft revision its
  * live version was published from.
  */

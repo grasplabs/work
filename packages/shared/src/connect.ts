@@ -4355,7 +4355,7 @@ export const bindingDropRequestSchema = z.union([
 ]);
 export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 
-/** Which removed App's held actions to drop, as expired (app-removal.ts). */
+/** Which removed App's held actions to drop, as expired (apps/removal.ts). */
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });
@@ -4390,7 +4390,7 @@ export const connectorContractIdSchema = z
 /**
  * Which contract to read, and the connection that must serve it. Without
  * one, the native contract as this release's connectors describe it, for
- * an App's draft that has no connection (core's sample-resources.ts).
+ * an App's draft that has no connection (core's apps/drafts/sample-resources.ts).
  */
 export const connectorContractRequestSchema = z.strictObject({
   contract: connectorContractIdSchema,

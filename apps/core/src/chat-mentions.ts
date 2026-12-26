@@ -11,7 +11,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { QuestionMention } from "./agent.ts";
-import { appFor } from "./apps.ts";
+import { appFor } from "./apps/apps.ts";
 import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
 import { catalogListing } from "./connections.ts";

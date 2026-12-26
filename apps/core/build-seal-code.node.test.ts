@@ -57,7 +57,10 @@ describe("the version of core's seal code", () => {
 
   it("is another once code that decides a seal changes: how a page's build fails, the JSON a release is written in, the definition it holds", () => {
     const pages = checkout();
-    appendFileSync(path.join(pages, "src/builds.ts"), "\n// changed\n");
+    appendFileSync(
+      path.join(pages, "src/apps/versions/builds.ts"),
+      "\n// changed\n"
+    );
     const json = checkout();
     appendFileSync(
       path.join(json, "../../packages/shared/src/json.ts"),

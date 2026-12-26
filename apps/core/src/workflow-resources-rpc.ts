@@ -35,7 +35,7 @@ import type {
 } from "@grasp-os/shared/workflow-resources";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 
-import { listAppWorkflowBindings } from "./app-workflow-bindings.ts";
+import { listAppWorkflowBindings } from "./apps/workflow-bindings.ts";
 import type { Acting } from "./auth/identity.ts";
 import { EventSourcesRpc } from "./event-sources-rpc.ts";
 import { PageFollows } from "./page-follows.ts";

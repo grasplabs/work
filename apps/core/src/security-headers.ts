@@ -86,7 +86,7 @@ export const isDocsPath = (pathname: string): boolean =>
   pathname === docsPath || pathname.startsWith(`${docsPath}/`);
 
 /**
- * The policy of the document pages run in (page-frame.ts), for one
+ * The policy of the document pages run in (apps/address/page-frame.ts), for one
  * build, on the App's own address: App code nobody reviewed line by line,
  * so no network but its own address and the images, sounds and videos it
  * shows from https addresses, and no script but `inline`, the hash
@@ -94,7 +94,7 @@ export const isDocsPath = (pathname: string): boolean =>
  * directory of the build's App modules and the kit's, there: a source
  * ending in `/` matches every path under it, the App's directory holds one
  * build's modules alone and never changes, and the kit's holds the
- * platform's own public code alone (page-frame.ts says how), so the policy
+ * platform's own public code alone (apps/address/page-frame.ts says how), so the policy
  * stays a few hundred bytes however many modules and kit files a page
  * loads. A document with neither runs no script. Only `ancestor`, Grasp's
  * own origin, may frame it; without one, nothing may.
@@ -128,7 +128,7 @@ export const isDocsPath = (pathname: string): boolean =>
  *   frame as a `Blob`. Stylesheets, fonts, images, sounds and videos also
  *   from `files`, the directory of the build's App modules, where its
  *   packages' stylesheets, and the files they and its modules point at,
- *   are served, each only as its type (page-frame.ts
+ *   are served, each only as its type (apps/address/page-frame.ts
  *   `packageAssetResponse`): stylesheets and fonts from no other
  *   address, so a package's `@import` of another site, or its font
  *   there, loads nothing.
@@ -147,7 +147,7 @@ export const isDocsPath = (pathname: string): boolean =>
  *   frame opened with leaves in one.
  * - Nothing to connect to but its own address (`'self'`: fetch,
  *   WebSocket, beacons, EventSource), no frames, no form targets and no
- *   `<base>`. `Connection-Allowlist` (app-hosts.ts) holds it to its own
+ *   `<base>`. `Connection-Allowlist` (apps/address/hosts.ts) holds it to its own
  *   origin and https addresses in Chromium, so the images, sounds and
  *   videos above load there too, while plain `http:`, WebSockets and
  *   WebRTC don't; what it fetches of an https address `connect-src`
@@ -156,7 +156,7 @@ export const isDocsPath = (pathname: string): boolean =>
  * A sandboxed frame may still load another address in its own place. This
  * policy says nothing about that; Grasp's page's does (`frame-src`, the
  * Apps' addresses alone), so the frame gets no further than another App's
- * address, which answers it nothing (app-hosts.ts), and the page notices
+ * address, which answers it nothing (apps/address/hosts.ts), and the page notices
  * and stops the page (the frontend's page-host.ts).
  *
  * WebRTC is the one way out no directive closes in the browsers we test:
@@ -181,9 +181,9 @@ export const isDocsPath = (pathname: string): boolean =>
  * What a page is handed stays bounded besides: only what its person may
  * already read through that App's functions, which reach only the
  * connections and resources an admin granted the App
- * (page-delivery.ts). What this policy adds is that the code which runs
+ * (apps/address/page-delivery.ts). What this policy adds is that the code which runs
  * is the build core opened, and that nothing it writes leaves the frame
- * but through its App (a declared link opens as page-links.ts says) or in
+ * but through its App (a declared link opens as apps/address/page-links.ts says) or in
  * the address of an image, sound or video it shows (above).
  */
 export const pageFramePolicy = ({
@@ -262,13 +262,13 @@ export interface ServedAt {
   origin: string;
   /** The source matching every App's address (@grasp-os/shared/app-addresses). */
   apps: string | undefined;
-  /** Whether the request came to an App's address (app-hosts.ts). */
+  /** Whether the request came to an App's address (apps/address/hosts.ts). */
   app: boolean;
 }
 
 /**
  * What any answer at an App's address but a frame's own document is held
- * to (app-hosts.ts `atAppAddress`): should a frame be sent to it, a
+ * to (apps/address/hosts.ts `atAppAddress`): should a frame be sent to it, a
  * document of an origin of none, which runs nothing and no other frame
  * reaches into: no page of the App's can use its window's own browser
  * interfaces (a cookie setter the frame's start-up script never locked),
@@ -279,7 +279,7 @@ export const inertAppPolicy =
 
 /**
  * What an SVG of an App's packages is held to, served at its address
- * (page-frame.ts): `inertAppPolicy`, but for the inline styles an SVG
+ * (apps/address/page-frame.ts): `inertAppPolicy`, but for the inline styles an SVG
  * draws with, which run no script and fetch nothing.
  */
 export const inertSvgPolicy =
@@ -287,7 +287,7 @@ export const inertSvgPolicy =
 
 /**
  * What a save link's attachment at an App's address is held to
- * (app-hosts.ts): `inertAppPolicy`, but framed by Grasp's own address
+ * (apps/address/hosts.ts): `inertAppPolicy`, but framed by Grasp's own address
  * (`host`) alone, as the frame it is saved from is: WebKit saves no
  * download a frame's navigation brings whose policy refuses the frame's
  * ancestors.
@@ -315,7 +315,7 @@ export const setSecurityHeaders = (
   at: ServedAt
 ): void => {
   if (at.app) {
-    // Inert unless its route gave it a policy (app-hosts.ts `atAppAddress`).
+    // Inert unless its route gave it a policy (apps/address/hosts.ts `atAppAddress`).
     if (!headers.has("content-security-policy")) {
       headers.set("content-security-policy", inertAppPolicy);
     }
@@ -340,7 +340,7 @@ export const setSecurityHeaders = (
     // (workflows/run-file-downloads.ts, brain/export-routes.ts), always an
     // attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
-    // (chat-file-route.ts) or an App version's (app-pictures.ts), an
+    // (chat-file-route.ts) or an App version's (apps/pictures.ts), an
     // image only: should a
     // browser open one as a document anyway, a sandbox that runs nothing,
     // loads nothing and isn't read by another site.

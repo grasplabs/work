@@ -30,7 +30,7 @@ import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 // pinned by fingerprint (workflow-catalog.ts), and its event bindings and
 // listen tasks the same way, as browser references (`boundEventsOf`).
 // Binding a version that doesn't give what the App declares is refused
-// (app-workflow-bindings.ts), so what a page names a run takes.
+// (apps/workflow-bindings.ts), so what a page names a run takes.
 //
 // Only the builders' view counts: a binding is written by a builder of
 // the App with a role in the workflow, a version's bindings at its
@@ -335,7 +335,7 @@ export const boundWorkflowsOf = (
  * seal: what the definition records (`boundWorkflowsOf`). A declared
  * alias it binds nothing under, and a binding the App's code doesn't
  * declare, resolve to nothing. A claim until the version is made current,
- * which checks each again (app-workflow-bindings.ts,
+ * which checks each again (apps/workflow-bindings.ts,
  * `versionBindingChanges`).
  */
 export const sealedWorkflowBindings = (

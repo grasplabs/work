@@ -24,7 +24,7 @@ import { and, eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { appsOriginOf } from "./apps-origin.ts";
+import { appsOriginOf } from "./apps/address/apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";

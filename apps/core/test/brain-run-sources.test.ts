@@ -20,7 +20,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   readableWorkflows,
   runsWithReadableSources,
-} from "../src/app-provenance.ts";
+} from "../src/apps/provenance.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -52,7 +53,6 @@ import {
 } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   shareWorkflowResource,

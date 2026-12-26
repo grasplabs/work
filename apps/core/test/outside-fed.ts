@@ -35,7 +35,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // events from outside (a webhook source's, replies to its runs' mail).
 // And one whose events only an App's page sends, which nobody outside
 // can write. What an App fed by one holds, as the provenance walk counts
-// it (app-provenance.ts `outsideIn`), is for the tests that hold Apps to
+// it (apps/provenance.ts `outsideIn`), is for the tests that hold Apps to
 // it.
 
 /** A workflow of `admin`'s, published from `definition`: its ID. */

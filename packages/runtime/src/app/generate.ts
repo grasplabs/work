@@ -29,7 +29,7 @@ import {
 //   declares no function), never from running the code, so it is the
 //   same bytes for the same files and definition. Nothing builds from the
 //   copy: a draft's check and a seal generate it again from the manifest
-//   inspection read (core's draft-references.ts, app-releases.ts).
+//   inspection read (core's apps/drafts/references.ts, apps/versions/releases.ts).
 //   - `server.ts` (`@server/_generated/server`): the server constructors
 //     and `doc`, specialized to the App's schema and bindings. Its code
 //     is the same for every App (`serverModule(schema, config)`); the
@@ -60,7 +60,7 @@ import {
 //   `FilterApi`), which makes every handler that calls a sibling through
 //   `api` or `internal` a circular type. A function registered some other way (an
 //   alias of a builder, a wrapper) has no reference, and a seal refuses
-//   it (core's app-releases.ts). `workflows` holds each workflow's
+//   it (core's apps/versions/releases.ts). `workflows` holds each workflow's
 //   names, typed as the App's definition declares it
 //   (`binding.workflow` in `grasp.config.ts`): printed from the
 //   declaration, since a run's, history's and inbox's types are built

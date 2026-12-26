@@ -20,7 +20,7 @@ import type { ToolReach } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { diagnosticSchema } from "./app-gate.ts";
+import { diagnosticSchema } from "./apps/drafts/gate.ts";
 import { connectorBuildSchema } from "./connector-build.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformEnv } from "./platform-sandbox.ts";

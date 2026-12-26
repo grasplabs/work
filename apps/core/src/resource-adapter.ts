@@ -11,7 +11,7 @@ import type { AppId, ConnectionId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 
-import type { ResourceContext } from "./function-host.ts";
+import type { ResourceContext } from "./apps/functions/host.ts";
 
 // How a resource binding reaches its provider (resource-bindings.ts): one
 // adapter per kind of target a permission binds to. An adapter runs in
@@ -127,7 +127,7 @@ export const isProviderUnreachable = (error: unknown): boolean =>
 
 /**
  * Where an App's invocation comes from, as core resolved it
- * (app-functions.ts), never as App code or a request says: a person's own
+ * (apps/functions/functions.ts), never as App code or a request says: a person's own
  * call on the App's page (`page`: a page's call, a page's action, a live
  * query it follows), and every function that call runs nested; a chat's
  * agent (`agent`); a Code Mode run (`code_mode`); a workflow's step

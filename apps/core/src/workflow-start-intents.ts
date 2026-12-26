@@ -20,10 +20,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatAuthority, chatContext } from "./agent-scope.ts";
-import { mayDispatchForMember } from "./app-access.ts";
-import { loadRelease } from "./app-releases.ts";
-import { appStartFiles } from "./app-start-files.ts";
-import { startAppBinding } from "./app-workflow-bindings.ts";
+import { mayDispatchForMember } from "./apps/access.ts";
+import type { WorkflowStarts } from "./apps/functions/host.ts";
+import { appStartFiles } from "./apps/functions/start-files.ts";
+import { loadRelease } from "./apps/versions/releases.ts";
+import { startAppBinding } from "./apps/workflow-bindings.ts";
 import {
   auditedBatch,
   outboxed,
@@ -32,7 +33,6 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { permissions } from "./db/core/schema.ts";
-import type { WorkflowStarts } from "./function-host.ts";
 import {
   attemptsExhausted,
   defaultMaxAttempts,
@@ -53,7 +53,7 @@ import type { StartingAgent } from "./workflow-starts.ts";
 // action's `ctx.workflows.<alias>.start`, made as it runs, and a
 // mutation's, the same call, staged in its store's outbox with its commit
 // and made from there by this dispatch. Both are App starts of the
-// workflow the App binds under an alias (app-workflow-bindings.ts), at
+// workflow the App binds under an alias (apps/workflow-bindings.ts), at
 // its version live as each is admitted, decided and admitted as every
 // start is (workflow-starts.ts). Threat
 // model, and how each is closed:
@@ -83,7 +83,7 @@ import type { StartingAgent } from "./workflow-starts.ts";
 //   settles the entry. Decisions that all went stale answer nothing: the
 //   entry is handed over again later (`isStaleRefusal`).
 // - An undeclared workflow: the function host starts only an alias the
-//   App declares (function-host.ts); an alias the App
+//   App declares (apps/functions/host.ts); an alias the App
 //   doesn't bind is `workflow.app_binding_unavailable`.
 // - A rolled-back or failed mutation, or a second attempt of one, that
 //   still starts: its starts are outbox entries written in its commit's
