@@ -8907,7 +8907,6 @@ msgid "Date and time"
 msgstr "Datum en tijd"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "Date and time"
 msgstr "Datum en tijd"
@@ -11574,7 +11573,6 @@ msgid "File"
 msgstr "Bestand"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "File"
 msgstr "Bestand"
@@ -15858,7 +15856,6 @@ msgid "Lisbon"
 msgstr "Lissabon"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -19137,7 +19134,6 @@ msgid "Number"
 msgstr "Getal"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -19385,7 +19381,6 @@ msgid "One of a list of options"
 msgstr "Eén uit een lijst met opties"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "One of a set"
 msgstr "Keuze uit een reeks"
@@ -20618,7 +20613,6 @@ msgid "Person"
 msgstr "Persoon"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "Person"
 msgstr "Persoon"
@@ -26246,8 +26240,7 @@ msgstr "De stappen krijgen dezelfde voorbeeldantwoorden, wat je hier ook verande
 msgid "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
 msgstr "Blijf in je rol. Staat iets niet in je notities, zeg dan dat je het niet weet of niet zeker bent."
 
-#: src/workflows/connected-action.tsx
-#: src/workflows/early-end-field.tsx
+#: src/workflows/field-parts.tsx
 msgid "Still needed before it can run: {names}."
 msgstr "Nog nodig voordat hij kan draaien: {names}."
 
@@ -27079,7 +27072,6 @@ msgid "Text"
 msgstr "Tekst"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -34100,7 +34092,6 @@ msgid "Yes or no"
 msgstr "Ja of nee"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
