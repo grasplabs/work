@@ -1,7 +1,6 @@
 /**
  * What Grasp's Attio holds on one company: its record, the people on its
- * team, its deals and the calls with it; and the deals Grasp won, to start
- * a new organization from. Read from Attio's REST API
+ * team, its deals and the calls with it. Read from Attio's REST API
  * (`https://api.attio.com/v2`) with one read-only API key
  * (`ATTIO_READ_KEY`, Secrets Store), as Stripe is read with one restricted
  * key: not through Attio's MCP server, whose OAuth grant would be a
@@ -29,7 +28,7 @@
  * shows it as not known.
  */
 import "@tanstack/react-start/server-only";
-import { eachLimited } from "@grasp-os/shared/deployer/live-reads";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { z } from "zod";
 
 /** Attio's API, which only ever gets this key. */
@@ -46,11 +45,10 @@ export const attioLimits = {
 } as const;
 
 /**
- * Where a deal stands, as the prototype's CRM has it (grasplabs/prototype
- * `lib/admin-sources.ts`, `SourceRecords.crm.stage`): a lead, a proposal
- * out, or won. Attio's pipeline stages are each workspace's own titles, so
- * they are read by their words; a stage that says none of these (a lost
- * deal, or one named otherwise) has no kind, only its title.
+ * Where a deal stands: a lead, a proposal out, or won. Attio's pipeline
+ * stages are each workspace's own titles, so they are read by their words;
+ * a stage that says none of these (a lost deal, or one named otherwise)
+ * has no kind, only its title.
  */
 export type DealStageKind = "lead" | "proposal" | "won";
 
@@ -291,23 +289,16 @@ class AttioError extends Error {
   }
 }
 
-/**
- * A GET to Attio's API at `path`, or with `query` the deals' one reading
- * POST: its JSON answer, or null for a 404.
- */
+/** A GET to Attio's API at `path`: its JSON answer, or null for a 404. */
 const get = async (
   { key, signal }: Pick<AttioRead, "key" | "signal">,
-  path: string,
-  query?: { limit: number }
+  path: string
 ): Promise<unknown> => {
   const response = await fetch(`${attioApi}${path}`, {
-    ...(query === undefined
-      ? { method: "GET" }
-      : { method: "POST", body: JSON.stringify(query) }),
+    method: "GET",
     headers: {
       authorization: `Bearer ${key}`,
       accept: "application/json",
-      ...(query === undefined ? {} : { "content-type": "application/json" }),
     },
     // A redirect isn't followed (Workers has no "error"): it isn't ok, so no answer.
     redirect: "manual",
@@ -468,13 +459,12 @@ const meetingsOf = async (
 ): Promise<AttioCall[] | null> => {
   const answer = await get(
     read,
-    `/meetings?linked_object=companies&linked_record_id=${encodeURIComponent(read.recordId)}&limit=${attioLimits.calls * 2}`
+    `/meetings?linked_object=companies&linked_record_id=${encodeURIComponent(read.recordId)}&sort=start_desc&starts_before=${encodeURIComponent(new Date().toISOString())}&limit=${attioLimits.calls}`
   );
   const parsed = meetingsSchema.safeParse(answer);
   if (answer === null || !parsed.success) {
     return null;
   }
-  const today = new Date().toISOString().slice(0, 10);
   const ours = (email: string): boolean =>
     people.has(email) ||
     domains.some((domain) => email.endsWith(`@${domain.toLowerCase()}`));
@@ -483,7 +473,7 @@ const meetingsOf = async (
     const linked = meeting.linked_records.some(
       (each) => each.record_id === read.recordId
     );
-    if (on === null || on > today || !linked) {
+    if (on === null || !linked) {
       return [];
     }
     const emails = meeting.participants.map((each) =>
@@ -581,12 +571,12 @@ export const readAttioCompany = async (
     const personIds = targets(about.team, "people", attioLimits.people);
     const dealIds = targets(about.associated_deals, "deals", attioLimits.deals);
     const [personRecords, deals, members] = await Promise.all([
-      eachLimited(
+      mapConcurrently(
         personIds,
         concurrency,
         async (id) => await record(read, "people", id, personSchema)
       ),
-      eachLimited(
+      mapConcurrently(
         dealIds,
         concurrency,
         async (id) => await record(read, "deals", id, dealSchema)

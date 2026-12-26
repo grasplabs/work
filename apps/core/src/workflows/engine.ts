@@ -48,8 +48,8 @@ export interface AdmittedEngineEvent {
   readonly key: string;
   readonly attributes: Readonly<Record<string, string>>;
   /**
-   * Whether it may take the inbox's reserve (@grasp-os/workerflow's
-   * `reservedInboxEvents`): only for what core owes the run itself, a
+   * Whether it may go past the inbox's limits (@grasp-os/workerflow's
+   * `reserved`): only for what core owes the run itself, a
    * child's end, so no sender can crowd it out.
    */
   readonly reserved?: boolean;
@@ -289,7 +289,8 @@ export interface RunEngine {
    * The event the run's inbox took under delivery key `key` (its engine
    * type, encoded payload and when it was accepted, in ms since the
    * epoch), taken or not, the run ended or not; null for none, or a run
-   * the engine has no record of. Accepts nothing.
+   * the engine has no record of. Accepts nothing, but wakes a run whose
+   * wake for that event was lost.
    */
   eventOf: (
     id: string,
@@ -306,10 +307,8 @@ export interface RunEngine {
 /**
  * How many days an ended workflow run keeps its details (its input, what
  * its steps returned, its output, why it failed): 30. Most of those
- * details are the engine's record of the run, and core has Cloudflare
- * Workflows keep it for this long (each instance's `retention`), which can
- * be no longer than the 30 days it keeps an ended instance on the Workers
- * Paid plan.
+ * details are the engine's journal of the run, in the run's own object,
+ * which removes it once this is up (each instance's `retention`).
  */
 export const runRetentionDays = 30;
 

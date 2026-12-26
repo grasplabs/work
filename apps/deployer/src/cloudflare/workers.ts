@@ -5,7 +5,7 @@
  */
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { z } from "zod";
 
 import { CloudflareApiError, isNotFound } from "./api.ts";
@@ -438,45 +438,6 @@ const uploadForm = ({
   ];
 };
 
-const serviceSchema = z.object({
-  default_environment: z.object({
-    script: z.object({ migration_tag: z.string().nullish() }),
-  }),
-});
-
-/**
- * Whether `scriptName` exists, and the tag of the last Durable Object
- * migration it ran, if any: what decides which of a release's migrations
- * its next upload carries. Read as Wrangler reads it.
- */
-export const scriptMigrationState = async (
-  api: CloudflareApi,
-  accountId: string,
-  scriptName: string
-): Promise<{ exists: boolean; migrationTag?: string }> => {
-  try {
-    const { default_environment: environment } = await api.call(
-      {
-        method: "GET",
-        path: `/accounts/${accountId}/workers/services/${scriptName}`,
-      },
-      serviceSchema
-    );
-    const tag = environment.script.migration_tag;
-    return {
-      exists: true,
-      ...(tag === null || tag === undefined || tag === ""
-        ? {}
-        : { migrationTag: tag }),
-    };
-  } catch (error) {
-    if (isNotFound(error)) {
-      return { exists: false };
-    }
-    throw error;
-  }
-};
-
 const queryResultSchema = z.array(
   z.object({
     success: z.boolean(),
@@ -692,7 +653,7 @@ export const applyD1Migrations = async (
 };
 
 /*
- * A placed client's scripts (src/hosting/operation.ts): in its hosting
+ * A placed client's scripts (src/hosting/operation/upload.ts): in its hosting
  * destination's Workers for Platforms dispatch namespace. The calls are the
  * ones Cloudflare documents for user Workers, under
  * `/accounts/{account_id}/workers/dispatch/namespaces/{namespace}/scripts/{script_name}`:
@@ -884,9 +845,9 @@ const dispatchScriptSchema = z.object({
 
 /**
  * What the script `target` names is, as Cloudflare has it: whether it
- * exists, the last Durable Object migration it ran, and, in a namespace,
- * when it was last modified (`modified_on`, to the microsecond), which an
- * upload moves on, and the digest of its code (`etag`).
+ * exists, the last Durable Object migration it ran, when it was last
+ * modified (`modified_on`, to the microsecond), which an upload moves on,
+ * and the digest of its code (`etag`).
  */
 export interface TargetState {
   exists: boolean;
@@ -895,18 +856,11 @@ export interface TargetState {
   etag?: string;
 }
 
-/**
- * The state of the script `target` names (`TargetState`):
- * `scriptMigrationState` for an account's own, the script's details for
- * one in a namespace.
- */
+/** The state of the script `target` names (`TargetState`). */
 export const targetMigrationState = async (
   api: CloudflareApi,
   target: ScriptTarget
 ): Promise<TargetState> => {
-  if (target.namespace === null) {
-    return await scriptMigrationState(api, target.accountId, target.scriptName);
-  }
   try {
     const { script } = await api.call(
       { method: "GET", path: targetPath(target) },

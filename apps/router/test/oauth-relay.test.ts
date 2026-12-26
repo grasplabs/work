@@ -241,6 +241,27 @@ describe("the OAuth relay", () => {
     ]);
   });
 
+  it("takes a state signed with the next generation's secret, which a rotated core holds before the map takes it, and with none further on", async () => {
+    const [next, further] = await Promise.all(
+      [2, 3].map(async (generation) => {
+        const state = await connectionState("acme", "s7ate", {
+          secret: await secretOf("acme", generation),
+        });
+        return await get(
+          `${relay}/callback/connections?${query({ code: "c", state })}`
+        );
+      })
+    );
+
+    expect({
+      next: next?.headers.get("location"),
+      further: [further?.status, further?.headers.get("location")],
+    }).toStrictEqual({
+      next: "https://acme.joingrasp.app/api/connections/callback?code=c&state=s7ate",
+      further: [400, null],
+    });
+  });
+
   it("sends a callback replayed past its time nowhere, and one replayed in time only to the same client again", async () => {
     const old = await connectionState("acme", "s7ate", {
       at: Date.now() - (relayMaxAgeS + 1) * 1000,

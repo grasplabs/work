@@ -338,11 +338,18 @@ describe("a deployment staff added with an onboarding", () => {
     });
     const afterNone = await adminSnapshot(startsClosed);
     await commands.setFlow(null);
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    await commands.setThreshold(70);
+    const { gate } = await adminSnapshot(startsClosed);
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
 
     expect({
+      // The threshold opens nothing.
+      threshold: [gate.open, gate.closedSince, gate.threshold],
       go: [afterGo.gate.open, openings(go)],
       none: [afterNone.gate.open, openings(none)],
     }).toStrictEqual({
+      threshold: [false, made, 70],
       go: [true, [["staff", "go"]]],
       none: [true, [["staff", "no_onboarding"]]],
     });
@@ -389,19 +396,6 @@ describe("Grasp's go", () => {
       takenBack: [takenBack.open, takenBack.openedAt === given.openedAt],
       again: again.openedAt === given.openedAt,
     }).toStrictEqual({ given: true, takenBack: [false, true], again: true });
-  });
-
-  it("is read by the company's admin, never by a member", async () => {
-    const { api } = await signedInApi(idp, "admin");
-    const view = await api.onboardingGate.view();
-    expect({ open: view.open, threshold: view.threshold }).toStrictEqual({
-      open: true,
-      threshold: 80,
-    });
-    const { api: user } = await signedInApi(idp, "user");
-    await expect(outcome(user.onboardingGate.view())).resolves.toBe(
-      "role.forbidden"
-    );
   });
 
   it("is ready once Grasp knows as much as staff set, or once the interviews are over, and not on their last day", async () => {

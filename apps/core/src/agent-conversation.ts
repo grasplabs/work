@@ -60,7 +60,9 @@ import { ChatCodeRuns } from "./chat-code-runs.ts";
 import type { CodeRunOpening, Rests } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
+  isAllowedKey,
   isAskedKey,
+  isRoutineKey,
   isSecretAnswer,
   ownTurnOf,
   piTablePrefix,
@@ -72,7 +74,6 @@ import type {
   ChatHarness,
   ChatHost,
   HeldCheck,
-  openViewer,
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
@@ -91,12 +92,14 @@ import type {
   HeldOutcome,
 } from "./chat-held-calls.ts";
 import type { ShownBody } from "./chat-messages.ts";
+import type { openViewer } from "./chat-shown.ts";
 import { soulsMadeIn } from "./chat-souls.ts";
 import { boundSubject, draftRevisionOf } from "./chat-subjects.ts";
 import {
   chatTeammate,
   helpersIn,
   reviewsIn,
+  routineIn,
   routinesIn,
   soulsIn,
 } from "./chat-teammate.ts";
@@ -256,6 +259,9 @@ const runningKey = "running";
 const cutOffKey = "cutOff";
 /** Whether what cut it off passes by itself (`TurnShown.passes`). */
 const passesKey = "passes";
+
+/** Set as its person allows something while a turn runs, until that turn is over (`allowedMeanwhile`). */
+const allowedMeanwhileKey = "allowedMeanwhile";
 
 /**
  * Why its last turn stopped short (`ChatHost.show`, `ChatState.stopped`),
@@ -1898,15 +1904,15 @@ export class AgentConversation {
 
   /**
    * Of `addresses`, the web addresses of a call of the chat, those its
-   * person typed in it (`ChatTranscript.said`), as connect is told them
-   * (chat-addresses.ts).
+   * person typed in it (`ChatTranscript.typedAddresses`), as connect is
+   * told them (chat-addresses.ts).
    */
   async typedAddresses(
     personId: string,
     addresses: readonly string[]
   ): Promise<string[]> {
     await this.ownedBy(personId);
-    return typedOf(await this.transcript.said(), addresses);
+    return typedOf(await this.transcript.typedAddresses(), addresses);
   }
 
   /**
@@ -2642,7 +2648,7 @@ export class AgentConversation {
       // waits for this page.
       this.#viewer ??= {
         opened: (async () => {
-          const { openViewer: open } = await import("./chat-harness.ts");
+          const { openViewer: open } = await import("./chat-shown.ts");
           // Read alone: pi runs nothing, so nothing is blanked first
           // (settled-calls.ts).
           return await open(await this.#piStorage());
@@ -3204,7 +3210,12 @@ export class AgentConversation {
         chat,
         listed,
         question,
-        { turnId, key: as.key },
+        {
+          turnId,
+          key: as.key,
+          // It may change no more than the turn that asked for what was allowed.
+          ...(isAllowedKey(as.key) ? { goesOn: "again" as const } : {}),
+        },
         ended
       );
       return;
@@ -3256,7 +3267,7 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    as: { turnId: string; key?: string },
+    as: { turnId: string; key?: string; goesOn?: "again" },
     ended?: TurnEnded
   ): Promise<void> {
     if (await this.asked(as.turnId)) {
@@ -4066,6 +4077,7 @@ export class AgentConversation {
             ...soulsIn(teammate, personal, scope),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
+            ...routineIn(personal, scope, key),
             ...helpersIn(
               souls,
               teammate,
@@ -4156,9 +4168,62 @@ export class AgentConversation {
     }
     // The turn it goes on from, by its own record: what that might
     // change, however the chat is bound.
-    return goesOn === undefined
-      ? undefined
-      : await this.work(async (harness) => await harness.lastScope());
+    if (goesOn === undefined) {
+      return undefined;
+    }
+    const last = await this.work(async (harness) => await harness.lastTaken());
+    return last?.scope;
+  }
+
+  /**
+   * How `personId`'s own chat goes on by itself once they allowed what its
+   * agent asked for, as the note sent as `noteId` tells it: on the model,
+   * effort and payer of its last turn. None where a turn read that note or
+   * was stopped or cut off, where it waits on them for something else (a
+   * change it held, a question it asked back), and in a chat a routine or
+   * another Soul asked in, whose turn had limits this one wouldn't. None
+   * either while a turn runs: its end asks again (`allowedMeanwhile`), as
+   * it may be past reading the note.
+   */
+  async goesOnWith(
+    personId: string,
+    noteId: string
+  ): Promise<
+    Pick<Question, "model" | "effort" | "credential" | "viewing"> | undefined
+  > {
+    await this.ownChat(personId);
+    if ((await this.settled()) === "running") {
+      this.#ctx.storage.kv.put(allowedMeanwhileKey, true);
+      return undefined;
+    }
+    const { last, note } = await this.work(async (harness) => ({
+      last: await harness.lastTaken(),
+      note: await harness.noteAt(noteId),
+    }));
+    if (
+      last === undefined ||
+      note === undefined ||
+      isRoutineKey(last.question.key) ||
+      isAskedKey(last.question.key) ||
+      this.write.get() !== undefined ||
+      !(await this.transcript.restsBefore(note))
+    ) {
+      return undefined;
+    }
+    const { question, modelKey, viewing } = last;
+    return {
+      model: question.model,
+      ...(question.effort === undefined ? {} : { effort: question.effort }),
+      ...(viewing === undefined ? {} : { viewing }),
+      credential:
+        modelKey.credential === "personal" ? "personal" : "organization",
+    };
+  }
+
+  /** Whether its person allowed something while the turn that just ended ran (`goesOnWith`): once each time, after that turn is over. */
+  async allowedMeanwhile(): Promise<boolean> {
+    await this.live?.ended.promise;
+    return this.#ctx.storage.kv.delete(allowedMeanwhileKey);
   }
 
   /**

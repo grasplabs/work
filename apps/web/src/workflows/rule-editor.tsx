@@ -362,7 +362,7 @@ const RuleRow = ({
             }}
             trigger={
               <Word
-                aria-label={`${t`Rule about`}: ${about}`}
+                aria-label={t`Rule about: ${about}`}
                 disabled={locked}
                 strong
               >

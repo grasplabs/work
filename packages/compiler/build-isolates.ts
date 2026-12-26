@@ -7,7 +7,8 @@ import { builtinModules } from "node:module";
 import { build } from "vite-plus";
 import type { Plugin, InlineConfig } from "vite-plus";
 
-import { production, chunksOf } from "./build-bundler.ts";
+import { production } from "./build-bundler.ts";
+import { chunksOf } from "./build-chunks.ts";
 import { root, path, runtime } from "./build-sources.ts";
 import { kitModule, compilerAssets, typesModule } from "./src/kit.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";

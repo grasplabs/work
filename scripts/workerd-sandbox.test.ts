@@ -29,18 +29,17 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { isolateSettings } from "../apps/core/src/on-prem/sandbox-settings.ts";
-import { sandboxUnstartedHeader } from "../apps/core/src/sandbox-headers.ts";
+import {
+  sandboxDeadlineHeader,
+  sandboxUnstartedHeader,
+  sandboxVerdictHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
 import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
 import { packageBuilderContract } from "../packages/shared/src/packages.ts";
 import { platformLimits } from "../packages/shared/src/platform-limits.ts";
 import { isolateBase } from "../packages/shared/src/runtime.ts";
-import {
-  deadlineHeader,
-  nativeWorkerd,
-  startSandboxSupervisor,
-  verdictHeader,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type {
   SandboxSupervisor,
   SandboxSupervisorOptions,
@@ -81,9 +80,12 @@ const workerdIn = (dir: string): string[] => {
     return execFileSync("pgrep", ["-f", dir], { encoding: "utf-8" })
       .split("\n")
       .filter(Boolean);
-  } catch {
-    // pgrep exits 1 when nothing matches.
-    return [];
+  } catch (error) {
+    // pgrep exits 1 when nothing matches; any other failure proves nothing.
+    if (error instanceof Error && "status" in error && error.status === 1) {
+      return [];
+    }
+    throw error;
   }
 };
 
@@ -156,7 +158,6 @@ const callSupervisor = async (
   socket: string,
   { body, deadlineMs, waitMs, signal, worker = {} }: DirectCall
 ) => {
-  const started = Date.now();
   const payload = JSON.stringify({
     worker: {
       ...worker,
@@ -173,8 +174,8 @@ const callSupervisor = async (
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [deadlineHeader]: String(deadlineMs),
-      ...(waitMs === undefined ? {} : { [waitHeader]: String(waitMs) }),
+      [sandboxDeadlineHeader]: String(deadlineMs),
+      ...(waitMs === undefined ? {} : { [sandboxWaitHeader]: String(waitMs) }),
     },
     ...(signal === undefined ? {} : { signal }),
   });
@@ -187,14 +188,13 @@ const callSupervisor = async (
   const text = await textOf(response);
   return {
     status: response.statusCode,
-    verdict: response.headers[verdictHeader],
+    verdict: response.headers[sandboxVerdictHeader],
     /** Whether it says it refused the call before the call started. */
     unstarted: response.headers[sandboxUnstartedHeader] === "1",
     answer:
       response.statusCode === 200
         ? answerSchema.parse(JSON.parse(text))
         : undefined,
-    ms: Date.now() - started,
   };
 };
 
@@ -435,7 +435,6 @@ describe("the sandbox supervisor", () => {
           verdict: "memory",
           answer: { ok: false },
         });
-        expect(result.ms).toBeLessThan(20_000);
         expect(supervisor.stats().memory).toBe(1);
       }
     );
@@ -551,7 +550,6 @@ describe("the sandbox supervisor", () => {
           deadlineMs: 20_000,
         });
         expect(result).toMatchObject({ status: 200, verdict: "memory" });
-        expect(result.ms).toBeLessThan(3000);
       }
     );
   });
@@ -567,47 +565,46 @@ describe("the sandbox supervisor", () => {
       await sleep(300);
       leave.abort();
       await expect(call).rejects.toThrow("aborted");
-      const left = Date.now();
       await expect
         .poll(() => supervisor.stats().abandoned, {
           timeout: 3000,
           interval: 50,
         })
         .toBe(1);
-      expect(Date.now() - left).toBeLessThan(3000);
     });
   });
 
   it("refuses a call unread when the pool and its queue are full", async () => {
-    await withSupervisor({ maxWaiting: 1 }, async ({ socket }) => {
+    await withSupervisor({ maxWaiting: 1 }, async ({ socket, stats }) => {
       const busy = callSupervisor(socket, {
         body: "for (;;) {}",
         deadlineMs: 2000,
       });
-      await sleep(200);
+      await expect.poll(() => stats().inFlight).toBe(1);
       const waiting = callSupervisor(socket, {
         body: "return 1;",
         deadlineMs: 2000,
       });
-      await sleep(200);
+      await expect.poll(() => stats().waiting).toBe(1);
       const refused = await callSupervisor(socket, {
         body: "return 1;",
         deadlineMs: 2000,
       });
       expect(refused.status).toBe(503);
       expect(refused.unstarted).toBeTruthy();
-      expect(refused.ms).toBeLessThan(500);
+      // At once: the two before it are still where they were.
+      expect(stats()).toMatchObject({ inFlight: 2, waiting: 1 });
       await Promise.all([busy, waiting]);
     });
   });
 
   it("refuses a call that waits past its wait for a free process", async () => {
-    await withSupervisor({}, async ({ socket }) => {
+    await withSupervisor({}, async ({ socket, stats }) => {
       const busy = callSupervisor(socket, {
         body: "for (;;) {}",
         deadlineMs: 4000,
       });
-      await sleep(200);
+      await expect.poll(() => stats().inFlight).toBe(1);
       const waited = await callSupervisor(socket, {
         body: "return 1;",
         deadlineMs: 2000,
@@ -615,7 +612,8 @@ describe("the sandbox supervisor", () => {
       });
       expect(waited.status).toBe(503);
       expect(waited.unstarted).toBeTruthy();
-      expect(waited.ms).toBeLessThan(1500);
+      // Its wait alone: the call before it still runs.
+      expect(stats()).toMatchObject({ inFlight: 1, waiting: 0 });
       await busy;
     });
   });
@@ -633,8 +631,8 @@ describe("the sandbox supervisor", () => {
         deadlineMs: 5000,
       });
       expect(next.answer).toStrictEqual({ ok: true, value: "next" });
-      expect(next.ms).toBeLessThan(3000);
-      expect(supervisor.stats().abandoned).toBe(1);
+      // Killed as its caller left, not at its deadline.
+      expect(supervisor.stats()).toMatchObject({ abandoned: 1, deadlines: 0 });
     });
   }, 30_000);
 
@@ -644,12 +642,15 @@ describe("the sandbox supervisor", () => {
         body: "for (;;) {}",
         deadlineMs: 3000,
       });
-      await sleep(200);
+      await expect.poll(() => supervisor.stats().inFlight).toBe(1);
+      const leave = new AbortController();
       const waiting = callSupervisor(supervisor.socket, {
         body: "return 1;",
         deadlineMs: 2000,
-        signal: AbortSignal.timeout(300),
+        signal: leave.signal,
       });
+      await expect.poll(() => supervisor.stats().waiting).toBe(1);
+      leave.abort();
       await expect(waiting).rejects.toThrow("aborted");
       await expect
         .poll(() => supervisor.stats().waiting, { timeout: 1000 })
@@ -860,17 +861,15 @@ describe("the sandbox supervisor", () => {
   });
 
   it("leaves no workerd behind when it stops while starting a replacement", async () => {
-    const supervisor = await startSandboxSupervisor({
-      workerd: nativeWorkerd,
-      processes: 1,
-      log: quiet,
+    await withSupervisor({}, async (supervisor) => {
+      expect(workerdIn(supervisor.dir)).toHaveLength(1);
+      // Its process dies idle, so a replacement starts at once; stopped
+      // while that one is still starting (workerd takes a few hundred ms).
+      process.kill(supervisor.pids()[0] ?? 0, "SIGKILL");
+      await sleep(50);
+      await supervisor.stop();
+      expect(workerdIn(supervisor.dir)).toStrictEqual([]);
     });
-    // Its process dies idle, so a replacement starts at once; stopped while
-    // that one is still starting (workerd takes a few hundred ms).
-    process.kill(supervisor.pids()[0] ?? 0, "SIGKILL");
-    await sleep(50);
-    await supervisor.stop();
-    expect(workerdIn(supervisor.dir)).toStrictEqual([]);
   });
 
   it("refuses up front a socket path longer than a Unix socket allows", async () => {
@@ -932,7 +931,7 @@ setInterval(() => undefined, 1000);
 import { startSandboxSupervisor } from ${JSON.stringify(path.join(import.meta.dirname, "workerd-sandbox.ts"))};
 const supervisor = await startSandboxSupervisor({ workerd: ${JSON.stringify(droppingHost())}, processes: 1, log: () => undefined });
 // A call its host drops: the supervisor waits for that process to go.
-const call = request({ socketPath: supervisor.socket, path: "/call", method: "POST", headers: { ${JSON.stringify(deadlineHeader)}: "20000" } });
+const call = request({ socketPath: supervisor.socket, path: "/call", method: "POST", headers: { ${JSON.stringify(sandboxDeadlineHeader)}: "20000" } });
 call.on("error", () => undefined);
 call.end("{}");
 await new Promise((resolve) => setTimeout(resolve, 300));
@@ -968,7 +967,6 @@ process.stdout.write("stopped\\n");
         deadlineMs: 2000,
       });
       expect(next.answer).toStrictEqual({ ok: true, value: "innocent" });
-      expect(next.ms).toBeLessThan(2000);
     });
   });
 

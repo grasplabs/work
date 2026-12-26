@@ -106,6 +106,21 @@ describe(runtimeBoundaryViolations, () => {
     });
   });
 
+  it("refuses App code the recorded vendor answers reach", () => {
+    expect(
+      violationsWith({
+        "packages/runtime/src/connector/fixtures.js":
+          'import { defineTable } from "../app/define-table.js";\nexport const fixtureVendor = () => defineTable;\n',
+      })
+    ).toContainEqual({
+      rule: "connector-entry",
+      chain: [
+        "packages/runtime/src/connector/fixtures.js",
+        "packages/runtime/src/app/define-table.js",
+      ],
+    });
+  });
+
   it("refuses workflow code the connector entry reaches", () => {
     expect(
       violationsWith({

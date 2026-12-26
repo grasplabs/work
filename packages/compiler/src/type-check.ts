@@ -47,6 +47,8 @@ import { errorDiagnostic } from "./diagnostic.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { hostGeneratedFolder, isGeneratedPath } from "./inputs.ts";
 import { pageDataModel, pageReferences, testingSdk } from "./kit.ts";
+import { positionsIn } from "./positions.ts";
+import type { Position } from "./positions.ts";
 
 /** A tsconfig's `compilerOptions`, as JSON. */
 export type CompilerOptions = Readonly<Record<string, unknown>>;
@@ -569,9 +571,6 @@ const tooHeavy = (
   ];
 };
 
-/** Where JavaScript ends a line, as TypeScript counts lines. */
-const lineBreak = /\r\n?|[\n\u2028\u2029]/u;
-
 /**
  * An App file's text from the bytes it was checked as: the text it was
  * encoded from, its byte-order mark kept, and each lone surrogate (which
@@ -584,16 +583,8 @@ const textDecoder = new TextDecoder("utf-8", {
 });
 
 /** Where `position` (UTF-16 offset) is in `bytes` (UTF-8): 1-based. */
-const lineAndColumn = (
-  bytes: Uint8Array,
-  position: number
-): { line: number; column: number } => {
-  const before = textDecoder.decode(bytes).slice(0, position).split(lineBreak);
-  return {
-    line: before.length,
-    column: (before.at(-1)?.length ?? 0) + 1,
-  };
-};
+const lineAndColumn = (bytes: Uint8Array, position: number): Position =>
+  positionsIn(textDecoder.decode(bytes))(position);
 
 /** Where a check declares the packages it types loosely: the host's, never the App's. */
 const looseDeclarations = `${hostGeneratedFolder}packages.d.ts`;
@@ -632,10 +623,9 @@ const placedPackages = ({
     offset += size;
     const found = packageFile.exec(named)?.groups;
     if (found?.key !== undefined && found.path !== undefined) {
-      byKey.set(found.key, [
-        ...(byKey.get(found.key) ?? []),
-        [found.path, bytes],
-      ]);
+      const placed = byKey.get(found.key) ?? [];
+      placed.push([found.path, bytes]);
+      byKey.set(found.key, placed);
     }
   }
   if (offset !== blob.byteLength) {

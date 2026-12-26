@@ -254,9 +254,9 @@ const sortedSecrets = (secrets: readonly Secret[]): [string, string][] =>
  * A fingerprint of `secrets` alone, names and values: HMAC-SHA256 under a
  * key HKDF derives from `key` (`CLIENT_KEY`) for this purpose alone, so it
  * tells nothing about the values and never passes for another MAC. Of a
- * Worker's secrets: two versions with the same one may share traffic
- * (src/rollout/workflow.ts). Of its shared secrets: whether a version
- * runs the ones in Secrets Store now (src/rollout/shared-secrets.ts).
+ * Worker's secrets: part of its upload's fingerprint
+ * (`uploadFingerprint`). Of its shared secrets: whether a version runs
+ * the ones in Secrets Store now (src/rollout/shared-secrets.ts).
  */
 export const secretsFingerprint = async (
   key: string,
@@ -280,7 +280,7 @@ const uploadFingerprintPurpose = "grasp-os console placed upload fingerprint";
  * purpose alone, so the recorded fingerprint tells nothing of the values.
  *
  * Not the release: a release whose Worker sends exactly what the last
- * upload did leaves it be (src/hosting/operation.ts, `upload`), so its
+ * upload did leaves it be (src/hosting/operation/upload.ts, `upload`), so its
  * Durable Objects aren't reset for nothing. It's taken from what goes out
  * rather than from what goes into it, so anything the admin renders
  * differently changes it too.
@@ -335,7 +335,7 @@ export const uploadFingerprint = async (
  * kept, and the lists whose order means nothing (bindings by name, the
  * flags and tags) in order, so Cloudflare listing them otherwise doesn't read as a
  * change. Recorded after an upload and compared before the next
- * (src/hosting/operation.ts, `runsAlready`), so a change made beside the
+ * (src/hosting/operation/upload.ts, `runsAlready`), so a change made beside the
  * admin's that reads back (a binding or setting changed by hand, the
  * script put again, or deleted and made anew) makes the next release's
  * run upload it whole, whatever the deployer recorded. A secret's value set

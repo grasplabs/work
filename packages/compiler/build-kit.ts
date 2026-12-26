@@ -10,7 +10,8 @@ import { parseSync, build } from "vite-plus";
 import type { Plugin, Rolldown, InlineConfig } from "vite-plus";
 import { z } from "zod";
 
-import { production, chunksOf } from "./build-bundler.ts";
+import { production } from "./build-bundler.ts";
+import { chunksOf } from "./build-chunks.ts";
 import {
   realPath,
   path,

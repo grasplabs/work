@@ -2,7 +2,7 @@ import type {
   BrainInput,
   BrainMembersOf,
   BrainOutput,
-} from "../common/brain-recall.ts";
+} from "../common/brain-types.ts";
 import type { MemberName } from "../common/member-names.ts";
 import type { ValueSchema } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";

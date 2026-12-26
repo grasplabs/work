@@ -89,11 +89,7 @@ export const callBrain = async (
   // holding its data may hold (resource-brain.ts `markBrainReadByDefault`).
   const byDefault = target.permissionId === brainDefaultId;
   if (byDefault) {
-    await markBrainReadByDefault(
-      env,
-      { type: "workflow", id: run.workflowId },
-      delegateActorOf(authority)
-    );
+    await markBrainReadByDefault(env, { type: "workflow", id: run.workflowId });
   }
   const reader = byDefault
     ? { permissionId: null, byDefault: true as const }
