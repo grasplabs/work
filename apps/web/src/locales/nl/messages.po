@@ -84,7 +84,7 @@ msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# 
 msgstr "{0, plural, =0 {Niemand gevonden met die naam} one {# persoon gevonden} other {# mensen gevonden}}"
 
 #. placeholder {0}: others.length
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "{0, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{0, plural, one {{first} en nog #} other {{first} en nog #}}"
 
@@ -442,11 +442,11 @@ msgstr "{count, plural, =0 {Er wacht niets op controle.} one {# antwoord wacht o
 msgid "{count, plural, =0 {The connector is removed for everyone at your company. No account is connected to it.} one {The connector is removed for everyone at your company, and the # account connected to it is disconnected.} other {The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.}}"
 msgstr "{count, plural, =0 {De connector verdwijnt voor iedereen in je bedrijf. Er is geen account aan gekoppeld.} one {De connector verdwijnt voor iedereen in je bedrijf, en het # gekoppelde account wordt ontkoppeld.} other {De connector verdwijnt voor iedereen in je bedrijf, en de # gekoppelde accounts worden ontkoppeld.}}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "{count, plural, one {“{name}” may run without a yes.} other {# later steps may run without a yes.}}"
 msgstr "{count, plural, one {‘{name}’ draait mogelijk ook zonder een ja.} other {# latere stappen draaien mogelijk ook zonder een ja.}}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "{count, plural, one {“{name}” runs after both Yes and No.} other {# later steps run after both Yes and No.}}"
 msgstr "{count, plural, one {‘{name}’ draait zowel na Ja als na Nee.} other {# latere stappen draaien zowel na Ja als na Nee.}}"
 
@@ -604,7 +604,7 @@ msgstr "{count, plural, one {# parameter} other {# parameters}}"
 msgid "{count, plural, one {# part that works behind the pages} other {# parts that work behind the pages}}"
 msgstr "{count, plural, one {# onderdeel dat achter de pagina’s werkt} other {# onderdelen die achter de pagina’s werken}}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "{count, plural, one {# path} other {# paths}}"
 msgstr "{count, plural, one {# pad} other {# paden}}"
 
@@ -776,7 +776,7 @@ msgstr "{count, plural, one {De app kan nog niet worden gepubliceerd: # probleem
 msgid "{count, plural, one {Left out # event that didn't fit the connection's connector} other {Left out # events that didn't fit the connection's connector}}"
 msgstr "{count, plural, one {# gebeurtenis weggelaten die niet paste bij de connector van de verbinding} other {# gebeurtenissen weggelaten die niet pasten bij de connector van de verbinding}}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Nog één keer} other {Nog maximaal # keer}}"
 
@@ -2790,7 +2790,7 @@ msgctxt "what a workflow input takes"
 msgid "A list, optional"
 msgstr "Een lijst, optioneel"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "A little longer each time"
 msgstr "Elke keer iets langer"
 
@@ -3375,7 +3375,7 @@ msgstr "{name} toevoegen als eigen MCP-server"
 msgid "Add {section}"
 msgstr "{section} toevoegen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Add a calculation, text or anything else a later step needs."
 msgstr "Voeg een berekening, tekst of iets anders toe dat een latere stap nodig heeft."
 
@@ -3488,7 +3488,7 @@ msgstr "Stap toevoegen aan {way}"
 msgid "Add a subject first."
 msgstr "Vul eerst een onderwerp in."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Add a value"
 msgstr "Waarde toevoegen"
 
@@ -3581,7 +3581,8 @@ msgstr "Bestanden of foto's toevoegen"
 msgid "Add index"
 msgstr "Index toevoegen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Add information"
 msgstr "Informatie toevoegen"
 
@@ -3738,15 +3739,15 @@ msgstr "Toevoegen aan het Brein"
 msgid "Add webhook"
 msgstr "Webhook toevoegen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/trigger-inspector.tsx
 msgid "Add what a run needs to start, such as an amount or a message."
 msgstr "Voeg toe wat een run nodig heeft om te starten, zoals een bedrag of een bericht."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Add what it should work on, such as the message that came in."
 msgstr "Voeg toe waarmee hij moet werken, zoals het bericht dat binnenkwam."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Add what to look for. Without a question, this step searches for nothing."
 msgstr "Voeg toe waarnaar gezocht moet worden. Zonder vraag zoekt deze stap nergens naar."
 
@@ -4915,8 +4916,8 @@ msgstr "Goedkeuren wat {name} bereikt"
 msgid "Approved"
 msgstr "Goedgekeurd"
 
+#: src/workflows/after-step.tsx
 #: src/workflows/insert-data.tsx
-#: src/workflows/step-inspector.tsx
 msgctxt "a person's answer"
 msgid "Approved"
 msgstr "Goedgekeurd"
@@ -4926,11 +4927,11 @@ msgctxt "a sample answer in a test"
 msgid "Approved"
 msgstr "Goedgekeurd"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Approved · Declined · No reply"
 msgstr "Goedgekeurd · Afgewezen · Geen antwoord"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Approved · Declined or no reply"
 msgstr "Goedgekeurd · Afgewezen of geen antwoord"
 
@@ -5225,7 +5226,7 @@ msgstr "Vraag {owner} de toegang van Grasp te verwijderen in de instellingen voo
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step"
 msgid "Ask a person"
 msgstr "Een persoon vragen"
@@ -5254,7 +5255,7 @@ msgstr "Opnieuw vragen"
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step"
 msgid "Ask AI"
 msgstr "AI vragen"
@@ -5561,7 +5562,7 @@ msgstr "Vraagt om {binding} te koppelen"
 msgid "Asking what to keep"
 msgstr "Vraagt wat onthouden moet worden"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Asks what everyone in the company may read, in plain words."
 msgstr "Vraagt in gewone woorden naar wat iedereen in het bedrijf mag lezen."
 
@@ -5640,7 +5641,7 @@ msgstr "Een bestand aan een chat toegevoegd"
 msgid "Attached file"
 msgstr "Toegevoegd bestand"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Attaches files from"
 msgstr "Voegt bestanden toe uit"
 
@@ -5874,7 +5875,7 @@ msgstr "Voordat je een nieuw interview begint, moet je aanvinken dat je ermee ak
 msgid "Berlin"
 msgstr "Berlijn"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Between tries"
 msgstr "Tussen pogingen"
 
@@ -5972,12 +5973,12 @@ msgid "Brain sync"
 msgstr "Synchronisatie met het Brein"
 
 #: src/workflows/canvas/action-picker.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that goes one way or another"
 msgid "Branch"
 msgstr "Splitsing"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Branch on the answer"
 msgstr "Splitsen op het antwoord"
 
@@ -7176,8 +7177,8 @@ msgid "Choose a connection."
 msgstr "Kies een verbinding."
 
 #: src/workflows/canvas/step-summaries.ts
+#: src/workflows/kind-parts.tsx
 #: src/workflows/step-fields.tsx
-#: src/workflows/step-inspector.tsx
 msgid "Choose a date"
 msgstr "Kies een datum"
 
@@ -7498,8 +7499,8 @@ msgstr "Inklokken, verlof aanvragen en collega's opzoeken"
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/erasures.tsx
+#: src/workflows/panel-frame.tsx
 #: src/workflows/start-run.tsx
-#: src/workflows/step-inspector.tsx
 #: src/workflows/test-draft.tsx
 msgid "Close"
 msgstr "Sluiten"
@@ -9013,7 +9014,7 @@ msgstr "Afwijzen"
 msgid "Declined"
 msgstr "Afgewezen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgctxt "a person's answer"
 msgid "Declined"
 msgstr "Afgewezen"
@@ -9057,7 +9058,7 @@ msgstr "Afgewezen over {left} s"
 msgid "Declined on its own at {endsAt}."
 msgstr "Wordt op {endsAt} vanzelf afgewezen."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgctxt "a person's answer"
 msgid "Declined or no reply"
 msgstr "Afgewezen of geen antwoord"
@@ -9498,7 +9499,7 @@ msgstr "Details voor support: release {release}"
 msgid "Details of {name}"
 msgstr "Details van {name}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Details they see"
 msgstr "Details die ze zien"
 
@@ -9800,7 +9801,7 @@ msgid "divided by"
 msgstr "gedeeld door"
 
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Doen"
@@ -9881,7 +9882,7 @@ msgstr "Niet tonen"
 msgid "Don't show similar"
 msgstr "Vergelijkbare niet tonen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Don't try again"
 msgstr "Niet opnieuw proberen"
 
@@ -10399,7 +10400,7 @@ msgctxt "what starts a workflow"
 msgid "Edit"
 msgstr "Bewerken"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/parts-form.tsx
 msgid "Edit “{label}” as a formula"
 msgstr "‘{label}’ bewerken als formule"
 
@@ -10611,7 +10612,7 @@ msgid "Empty"
 msgstr "Leeg"
 
 #: src/workflows/canvas/edge-cards.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgctxt "where a workflow's run ends"
 msgid "End"
 msgstr "Einde"
@@ -10924,7 +10925,7 @@ msgstr "Fout"
 msgid "Error code: {code}"
 msgstr "Foutcode: {code}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Error label"
 msgstr "Foutlabel"
 
@@ -11264,7 +11265,7 @@ msgstr "Alles wat Grasp over {company} heeft geleerd, elk feit terug te leiden t
 msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 msgstr "Alles wat ik doe—documenten lezen, interviews afnemen en het rapport opstellen—draait op AI."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Everything it's given"
 msgstr "Alles wat hij krijgt"
 
@@ -11921,7 +11922,7 @@ msgstr "Diagrammen vinden, maken en bijwerken"
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Content voor websites en apps vinden, bewerken en publiceren"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
 msgstr "Afronden"
@@ -12056,7 +12057,7 @@ msgstr "Voor een adres dat uw bedrijf aan iemand anders heeft gegeven. Wie zich 
 msgid "For another event, ask Grasp in the chat."
 msgstr "Wil je een andere gebeurtenis? Vraag het Grasp in de chat."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "For Apps and steps that react to this stop. Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Voor apps en stappen die op deze stop reageren. Twee of meer woorden in kleine letters met punten ertussen, zoals invoice.rejected."
 
@@ -12461,11 +12462,11 @@ msgstr "Geef een opdracht. Het werk wordt gedaan en jij kijkt het resultaat na."
 msgid "Give me three different takes on our product's one-line pitch"
 msgstr "Geef me drie verschillende versies van de one-liner van ons product"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Give nothing back"
 msgstr "Niets teruggeven"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Give something back"
 msgstr "Iets teruggeven"
 
@@ -12497,35 +12498,35 @@ msgstr "Aan {whom} geven"
 msgid "Given up {date}"
 msgstr "Opgegeven op {date}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back {names}"
 msgstr "Geeft {names} terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back a list"
 msgstr "Geeft een lijst terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back a number"
 msgstr "Geeft een getal terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back a result"
 msgstr "Geeft een resultaat terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back fields"
 msgstr "Geeft velden terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back text"
 msgstr "Geeft tekst terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Gives back yes or no"
 msgstr "Geeft ja of nee terug"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Gives up after"
 msgstr "Geeft op na"
 
@@ -12610,12 +12611,12 @@ msgstr "Doelen"
 msgid "Goes on once it happens."
 msgstr "Gaat verder zodra het gebeurt."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Goes on only while"
 msgstr "Gaat alleen door zolang"
 
 #: src/workflows/event-field.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Goes on when"
 msgstr "Gaat verder als"
 
@@ -12623,15 +12624,15 @@ msgstr "Gaat verder als"
 msgid "Goes one way or the other on a rule."
 msgstr "Gaat de ene of de andere kant op volgens een regel."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Goes through"
 msgstr "Loopt langs"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Goes through every item."
 msgstr "Loopt elk item langs."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Goes to Yes when"
 msgstr "Gaat naar Ja als"
 
@@ -13915,7 +13916,7 @@ msgstr "Hoeveel"
 msgid "How many of {name} talked"
 msgstr "Hoeveel van {name} hebben gesproken"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/trigger-inspector.tsx
 msgid "How should this start?"
 msgstr "Hoe moet hij starten?"
 
@@ -14211,7 +14212,7 @@ msgstr "ID van het postvak of de schijf (optioneel)"
 msgid "ID of the place where it happens"
 msgstr "ID van de plek waar het gebeurt"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "If a step fails"
 msgstr "Als een stap mislukt"
 
@@ -14228,7 +14229,7 @@ msgstr "Als het aanhoudt, kijk op <0>{page}</0> of stap over op een andere aanbi
 msgid "If it lasts, switch provider."
 msgstr "Als het aanhoudt, stap over op een andere aanbieder."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "If no earlier path matches"
 msgstr "Als geen eerder pad past"
 
@@ -14419,7 +14420,7 @@ msgctxt "an advisory's severity"
 msgid "Info"
 msgstr "Info"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/trigger-inspector.tsx
 msgid "Information it starts with"
 msgstr "Informatie waarmee hij start"
 
@@ -14469,7 +14470,7 @@ msgstr "Instructie"
 #: src/apps/app-settings.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/settings/sections.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Instructions"
 msgstr "Instructies"
 
@@ -14740,7 +14741,7 @@ msgstr "Er zijn wijzigingen die niet zijn opgeslagen, of een wijziging waarop no
 msgid "It has changes that aren't saved, or a change it hasn't heard back about. Save them first and it switches once they are, or switch now and lose what isn't saved."
 msgstr "Er zijn wijzigingen die niet zijn opgeslagen, of een wijziging waarop nog geen antwoord is. Sla ze eerst op, dan wisselt de app zodra ze zijn opgeslagen, of wissel nu en verlies wat niet is opgeslagen."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "It has nothing to read yet. Add information to the trigger, or a step before this one."
 msgstr "Hij heeft nog niets om te lezen. Voeg informatie toe aan de trigger, of een stap vóór deze."
 
@@ -15269,7 +15270,7 @@ msgstr "Contacten en relaties bijhouden"
 msgid "Keeping what an agent read through a connection failed"
 msgstr "Het bewaren van wat een agent via een verbinding las is mislukt"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Keeps the file in"
 msgstr "Bewaart het bestand in"
 
@@ -15584,7 +15585,7 @@ msgstr "Leeg laten"
 msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
 msgstr "Laat leeg voor het postvak of de schijf van het account zelf. Vul anders het ID in van het postvak of de schijf die je bedoelt."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Leave it empty for the usual limit."
 msgstr "Laat leeg voor de gebruikelijke limiet."
 
@@ -15592,7 +15593,7 @@ msgstr "Laat leeg voor de gebruikelijke limiet."
 msgid "Leave it empty if the service gave you none. Grasp keeps it sealed and never shows it again."
 msgstr "Laat dit leeg als de dienst je er geen heeft gegeven. Grasp bewaart het verzegeld en toont het nooit meer."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Leave it empty to wait until someone answers."
 msgstr "Laat leeg om te wachten tot iemand antwoordt."
 
@@ -16297,7 +16298,7 @@ msgid "Looks things up in your company’s Brain, and only in what you may see y
 msgstr "Zoekt dingen op in het Brein van je bedrijf, en alleen in wat jij zelf mag zien."
 
 #: src/workflows/canvas/action-picker.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that repeats"
 msgid "Loop"
 msgstr "Lus"
@@ -16921,7 +16922,7 @@ msgstr "Meer boven"
 #: src/frame/panels/head.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-mail-actions.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgid "More actions"
 msgstr "Meer acties"
 
@@ -17806,7 +17807,7 @@ msgstr "Er passen geen gebeurtenissen in het laatste stuk van het log."
 msgid "No events match."
 msgstr "Geen gebeurtenissen gevonden."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "No extra steps"
 msgstr "Geen extra stappen"
 
@@ -18005,7 +18006,7 @@ msgstr "Geen record van deze tabel heeft die ID."
 msgid "No records yet"
 msgstr "Nog geen herinneringen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgctxt "a person's answer"
 msgid "No reply"
 msgstr "Geen antwoord"
@@ -18044,15 +18045,15 @@ msgstr "Geen ruimte meer"
 msgid "No row in the price list fits: {items}"
 msgstr "Geen regel in de prijslijst past bij: {items}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "No rule yet, so every run goes to Yes."
 msgstr "Nog geen regel, dus elke run gaat naar Ja."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "No rule yet, so every run that gets here takes this path."
 msgstr "Er is nog geen regel. Elke uitvoering die hier komt, volgt dit pad."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "No rule yet, so no run takes this path."
 msgstr "Nog geen regel. Dit pad wordt nog niet gevolgd."
 
@@ -19048,7 +19049,9 @@ msgid "Nothing was sent, and nobody was asked."
 msgstr "Er is niets verstuurd en niemand kreeg een vraag."
 
 #: src/brain/brain.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
+#: src/workflows/parts-form.tsx
+#: src/workflows/trigger-inspector.tsx
 msgid "Nothing yet"
 msgstr "Nog niets"
 
@@ -19056,7 +19059,8 @@ msgstr "Nog niets"
 msgid "Nothing yet, so its steps can't read what arrives."
 msgstr "Nog niets, dus de stappen kunnen niet lezen wat er binnenkomt."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Nothing yet."
 msgstr "Nog niets."
 
@@ -19404,7 +19408,7 @@ msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf."
 msgid "Only"
 msgstr "Alleen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Only “{said}”"
 msgstr "Alleen ‘{said}’"
 
@@ -19506,7 +19510,7 @@ msgid "Only the App's owner or an admin can remove this App."
 msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen."
 
 #: src/workflows/event-field.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Only the event whose"
 msgstr "Alleen de gebeurtenis waarvan"
 
@@ -19534,11 +19538,11 @@ msgstr "Alleen degene die dit bestand heeft geüpload kan dat doen. Een beheerde
 msgid "Only the published version of a workflow can be started."
 msgstr "Alleen de gepubliceerde versie van een workflow kan gestart worden."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Only the question"
 msgstr "Alleen de vraag"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Only the question so far."
 msgstr "Tot nu toe alleen de vraag."
 
@@ -19550,7 +19554,7 @@ msgstr "Hier kan alleen het begin van deze e-mail worden getoond."
 msgid "Only the steps this test reaches use theirs."
 msgstr "Alleen de stappen die deze test bereikt, gebruiken hun antwoorden."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Only when an app is too busy"
 msgstr "Alleen als een app het te druk heeft"
 
@@ -20912,7 +20916,7 @@ msgstr "Voorkeur"
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step"
 msgid "Prepare data"
 msgstr "Gegevens voorbereiden"
@@ -21368,7 +21372,7 @@ msgstr "Logs, traces en metrics doorzoeken"
 msgid "Query production data and review SLOs"
 msgstr "Productiegegevens doorzoeken en SLO's bekijken"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Question"
 msgstr "Vraag"
 
@@ -23287,11 +23291,11 @@ msgstr "Runlogs"
 msgid "Run not found"
 msgstr "Run niet gevonden"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Run only after a yes"
 msgstr "Alleen na een ja uitvoeren"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Run only on Yes"
 msgstr "Alleen bij Ja uitvoeren"
 
@@ -23355,7 +23359,7 @@ msgstr "Live"
 msgid "Running a code step"
 msgstr "Voert een codestap uit"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Running later steps only after a yes could leave {others} without data."
 msgstr "Als latere stappen alleen na een ja draaien, kunnen hier gegevens ontbreken: {others}."
 
@@ -23756,7 +23760,7 @@ msgstr "Zeg eerst wat het doet."
 msgid "Say what should change"
 msgstr "Zeg wat er moet veranderen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Say why the run stops."
 msgstr "Zeg waarom de run stopt."
 
@@ -24610,7 +24614,7 @@ msgstr "Verstuurd naar {to}"
 msgid "Sent your reply: {title}"
 msgstr "Je antwoord is verstuurd: {title}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "Separate no reply from declined"
 msgstr "Geen antwoord apart houden van afgewezen"
 
@@ -25964,7 +25968,7 @@ msgid "Start"
 msgstr "Starten"
 
 #: src/workflows/canvas/workflow-canvas.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/trigger-inspector.tsx
 msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Start"
@@ -26273,7 +26277,7 @@ msgstr "Nog bezig"
 msgid "Stockholm"
 msgstr "Stockholm"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it"
 msgid "Stop"
 msgstr "Stop"
@@ -26384,7 +26388,7 @@ msgstr "Gestopt."
 msgid "Stops the run"
 msgstr "Stopt de run"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Stops waiting after"
 msgstr "Stopt met wachten na"
 
@@ -26401,7 +26405,7 @@ msgstr "Onderwerp"
 #: src/chat/call-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/teammates/send-lines.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgctxt "an email's field"
 msgid "Subject"
 msgstr "Onderwerp"
@@ -26427,7 +26431,7 @@ msgstr "Zoals elke werkdag om 09:00 uur."
 msgid "Such as new mail in a mailbox, or a file."
 msgstr "Zoals nieuwe e-mail in een postvak, of een bestand."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Such as: read the message and write a short, friendly reply."
 msgstr "Zoals: lees het bericht en schrijf een kort, vriendelijk antwoord."
 
@@ -26719,7 +26723,7 @@ msgstr "Verwijdert"
 msgid "Takes the first path that fits"
 msgstr "Volgt het eerste pad dat past"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Takes this path when"
 msgstr "Volgt dit pad als"
 
@@ -28156,7 +28160,7 @@ msgstr "De resultaten"
 msgid "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment."
 msgstr "De run is niet gestart omdat Grasp niet kon controleren wat de workflow tussen runs bewaart. Probeer het zo opnieuw."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "The run fails here and says this. Inside a Try step, its other path takes over."
 msgstr "De run mislukt hier en toont deze tekst. Binnen een stap ‘Proberen’ neemt de andere route van die stap het over."
 
@@ -28196,7 +28200,7 @@ msgstr "Dezelfde pijn in andere teams"
 msgid "The same product is in your prices more than once: {items}. Use a list that has it once."
 msgstr "Hetzelfde product staat meer dan één keer in je prijzen: {items}. Gebruik een lijst waarin het één keer staat."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "The same wait each time"
 msgstr "Elke keer even lang wachten"
 
@@ -28276,7 +28280,7 @@ msgstr "De ruimtes zijn veranderd sinds je ze opende. Laad ze opnieuw en breng j
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "De stap heeft zijn werk gedaan en is daarna mislukt. Wat hij al heeft gedaan, blijft gedaan."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "The steps inside run once for each item, one after another."
 msgstr "De stappen erin draaien één keer voor elk item, na elkaar."
 
@@ -28377,11 +28381,11 @@ msgstr "De workflow kan pas starten als {alias} opnieuw is goedgekeurd. Uitvoeri
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "De workflow kan niet starten met deze invoer. Controleer wat je hebt ingevuld en probeer het opnieuw."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "The workflow continues the same way whether it's approved or declined."
 msgstr "De workflow gaat bij goedkeuring en afwijzing op dezelfde manier verder."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "The workflow continues the same way whether it's approved, declined or not answered in time."
 msgstr "De workflow gaat bij goedkeuring, afwijzing of uitblijven van een tijdig antwoord op dezelfde manier verder."
 
@@ -28397,7 +28401,7 @@ msgstr "De workflow is niet gestart, dus er is niets gedaan. Start hem opnieuw."
 msgid "The workflow doesn't accept these settings. Check them and try again."
 msgstr "De workflow accepteert deze instellingen niet. Controleer ze en probeer het opnieuw."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "The workflow finishes here and gives nothing back."
 msgstr "De workflow eindigt hier en geeft niets terug."
 
@@ -28405,7 +28409,7 @@ msgstr "De workflow eindigt hier en geeft niets terug."
 msgid "The workflow is deleted, but its name couldn't be freed up: {reason}"
 msgstr "De workflow is verwijderd, maar de naam kon niet vrijgegeven worden: {reason}"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgid "The workflow may continue without a yes."
 msgstr "De workflow gaat mogelijk ook zonder een ja verder."
 
@@ -28429,7 +28433,7 @@ msgstr "De workflow is gestopt met een eigen fout."
 msgid "The workflow, its runs or an assessment changed. Look at them again, then try again."
 msgstr "De workflow, de uitvoeringen of een beoordeling is gewijzigd. Bekijk ze opnieuw en probeer het dan nog eens."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "the workflow's result"
 msgstr "het resultaat van de workflow"
@@ -28499,7 +28503,7 @@ msgstr "Dan zet ik alles op een rij, en lopen we samen het rapport door: waar he
 msgid "Then its actions are ready to add here."
 msgstr "Daarna kun je de acties van de app hier toevoegen."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Then takes the other path"
 msgstr "Neemt daarna de andere route"
 
@@ -29305,7 +29309,7 @@ msgstr "Deze directorykoppeling bestaat niet meer. Laad de pagina opnieuw."
 msgid "This document is no longer there. Reload the page."
 msgstr "Dit document is er niet meer. Laad de pagina opnieuw."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgid "This doesn't pass yet"
 msgstr "Dit komt nog niet door de controle"
 
@@ -29322,7 +29326,7 @@ msgid "This email address already belongs to an account that signs in another wa
 msgstr "Dit e-mailadres hoort al bij een account dat op een andere manier inlogt. Log op die manier in, of vraag het een beheerder."
 
 #: src/teammates/composer.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "This email address isn’t complete yet."
 msgstr "Dit e-mailadres is nog niet compleet."
 
@@ -29537,7 +29541,8 @@ msgstr "Dit is niet de directory waarmee je bedrijf bij Grasp inlogt. Koppel die
 msgid "This isn't the plan to approve any more. Check the latest plan in the chat."
 msgstr "Dit is niet meer het plan om goed te keuren. Bekijk het nieuwste plan in de chat."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "This isn't valid JSON."
 msgstr "Dit is geen geldige JSON."
 
@@ -30483,7 +30488,7 @@ msgstr "Tot"
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
 #: src/teammates/send-lines.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgctxt "an email's field"
 msgid "To"
 msgstr "Aan"
@@ -30851,7 +30856,7 @@ msgid "True until {until}"
 msgstr "Geldt tot {until}"
 
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step with a way when it fails"
 msgid "Try"
 msgstr "Proberen"
@@ -30980,7 +30985,7 @@ msgstr "Nu uitproberen"
 msgid "Try no answer"
 msgstr "Zonder antwoord proberen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Try only once"
 msgstr "Maar één keer proberen"
 
@@ -31081,7 +31086,7 @@ msgstr "Uitgeschakeld"
 msgid "Turned Stephen on or off in chat apps, or changed who can talk to him"
 msgstr "Stephen aan- of uitgezet in chat-apps, of gewijzigd wie met hem mag praten"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Twice as long each time"
 msgstr "Elke keer twee keer zo lang"
 
@@ -31089,7 +31094,7 @@ msgstr "Elke keer twee keer zo lang"
 msgid "Two fields are named {name}: give each a name of its own."
 msgstr "Twee velden heten {name}: geef elk een eigen naam."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Two or more dotted lower-case words, like invoice.rejected."
 msgstr "Twee of meer woorden in kleine letters met punten ertussen, zoals invoice.rejected."
 
@@ -31952,7 +31957,7 @@ msgstr "Spraakinvoer is gestopt. Probeer het opnieuw, of typ je antwoord."
 
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/step-inspector.tsx
+#: src/workflows/panel-frame.tsx
 msgctxt "a workflow step"
 msgid "Wait"
 msgstr "Wachten"
@@ -32121,11 +32126,11 @@ msgstr "Wacht: er kwamen dit uur te veel e-mails binnen. Grasp probeert het opni
 msgid "Waits are skipped, however long they are."
 msgstr "Wachttijden worden overgeslagen, hoelang ze ook zijn."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Waits between tries"
 msgstr "Wacht tussen pogingen"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Waits for"
 msgstr "Wacht"
 
@@ -32141,7 +32146,7 @@ msgstr "Wacht een tijd, of tot er iets gebeurt, hooguit zo lang."
 msgid "Waits for an admin to grant it"
 msgstr "Wacht tot een beheerder het toekent"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Waits for an answer for"
 msgstr "Wacht op een antwoord gedurende"
 
@@ -32566,7 +32571,7 @@ msgstr "Wat Grasp mag doen: {name}"
 msgid "What happens next"
 msgstr "Wat er nu komt"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/after-step.tsx
 msgctxt "a person's answer"
 msgid "What happens next"
 msgstr "Wat er daarna gebeurt"
@@ -32599,7 +32604,7 @@ msgstr "Wat met dit team gedeeld is, wordt niet meer via het team met de leden g
 msgid "What is this about, and what should I do next?"
 msgstr "Waar gaat dit over, en wat moet ik nu doen?"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What it answers"
 msgstr "Wat hij antwoordt"
 
@@ -32632,7 +32637,8 @@ msgid "What it does in {apps} needs admin approval once; Grasp in the chat can a
 msgstr "Voor de acties in {apps} is eenmalig goedkeuring van een beheerder nodig. Grasp kan die aanvragen in de chat. De workflow werkt voor mensen die {apps} kunnen openen."
 
 #: src/workflows/canvas/edge-cards.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What it gives back"
 msgstr "Wat hij teruggeeft"
 
@@ -32675,7 +32681,7 @@ msgctxt "a workflow's settings row: its apps, connections and files"
 msgid "What it may use"
 msgstr "Wat hij mag gebruiken"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What it reads"
 msgstr "Wat hij leest"
 
@@ -32719,7 +32725,7 @@ msgstr "Hoe hij in Grasp heet; de naam is nooit deel van het adres."
 msgid "What it’s for"
 msgstr "Waarvoor het is"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What it's given"
 msgstr "Wat hij krijgt"
 
@@ -32731,7 +32737,7 @@ msgstr "Wat de stappen bewaren voor latere runs, en wat elke run bij de start le
 msgid "What kind of field?"
 msgstr "Wat voor veld?"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What later steps can use"
 msgstr "Wat latere stappen kunnen gebruiken"
 
@@ -32801,7 +32807,7 @@ msgid "What started it"
 msgstr "Wat hem startte"
 
 #: src/workflows/publish-facts.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/trigger-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
 msgstr "Waarmee het begint"
@@ -32923,7 +32929,7 @@ msgstr "Waar dit interview voor is, is veranderd. Lees het opnieuw voordat je ve
 msgid "What this would send has changed since you saw it. Look at it again, then confirm."
 msgstr "Wat dit zou versturen is veranderd sinds je het zag. Bekijk het opnieuw en bevestig dan."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What to look for"
 msgstr "Waarnaar gezocht wordt"
 
@@ -32939,7 +32945,7 @@ msgstr "Wat van de sporen te tonen"
 msgid "What to talk about"
 msgstr "Waarover je praat"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "What to write"
 msgstr "Wat er geschreven moet worden"
 
@@ -33065,7 +33071,7 @@ msgstr "Welke filters je ook kiest, een JSON-bestand bevat ook de aanroepen met 
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. It also lists the user IDs of the Grasp staff accounts here, which the filter found their events by. For only the events the filters match, choose CSV."
 msgstr "Welke filters je ook kiest, een JSON-bestand bevat ook de aanroepen met onbekende uitkomst van iedereen zoals ze er aan het eind staan, tot 1.000: van wie elke aanroep is, de verbinding, wat hij deed en wanneer. Het bevat ook de gebruikers-ID's van de accounts van Grasp-medewerkers hier, waarmee het filter hun gebeurtenissen vond. Wil je alleen de gebeurtenissen die bij de filters passen, kies dan CSV."
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Whatever went wrong"
 msgstr "Wat er ook misging"
 
@@ -33411,7 +33417,7 @@ msgctxt "a meeting's people"
 msgid "Who comes"
 msgstr "Wie komt er"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Who decides"
 msgstr "Wie beslist"
 
@@ -33497,7 +33503,7 @@ msgstr "Waarom"
 msgid "Why it stopped"
 msgstr "Waarom hij stopte"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Why it stops"
 msgstr "Waarom hij stopt"
 
@@ -33716,9 +33722,9 @@ msgstr "Gewerkt aan <0><1>{name}</1></0>"
 msgid "Worked out as it runs"
 msgstr "Wordt tijdens de run bepaald"
 
+#: src/workflows/kind-parts.tsx
 #: src/workflows/people-field.tsx
 #: src/workflows/step-fields.tsx
-#: src/workflows/step-inspector.tsx
 msgid "Worked out by a formula"
 msgstr "Bepaald door een formule"
 
@@ -33740,7 +33746,7 @@ msgid "Workflow {workflow}"
 msgstr "Workflow {workflow}"
 
 #: src/workflows/canvas/edge-cards.tsx
-#: src/workflows/step-inspector.tsx
+#: src/workflows/end-inspector.tsx
 msgid "Workflow finishes"
 msgstr "Workflow eindigt"
 
@@ -33914,7 +33920,7 @@ msgstr "Eerst een plan maken, dan de app aanpassen"
 msgid "Write a short health report on our latest release: new errors, regressions and what to fix first"
 msgstr "Schrijf een kort gezondheidsrapport over onze laatste release: nieuwe fouten, regressies en wat het eerst moet worden opgelost"
 
-#: src/workflows/step-inspector.tsx
+#: src/workflows/kind-parts.tsx
 msgid "Write a whole number above 0, such as 3."
 msgstr "Typ een heel getal boven 0, zoals 3."
 

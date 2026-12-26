@@ -79,23 +79,21 @@ import {
 } from "./canvas/step-words.ts";
 import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
 import { withEarlyEnds } from "./early-ends.ts";
+import { EndInspector, useEndingWords } from "./end-inspector.tsx";
 import type { CanvasAsk } from "./page-search.ts";
-import type { RunFace } from "./start-run.tsx";
 import {
-  EndInspector,
   PanelHead,
   PanelTitle,
-  StepFacts,
-  StepInspector,
-  TriggerInspector,
   problemsAt,
-  useEndingWords,
   useStepKind,
-} from "./step-inspector.tsx";
+} from "./panel-frame.tsx";
+import type { RunFace } from "./start-run.tsx";
+import { StepFacts, StepInspector } from "./step-inspector.tsx";
 import { useCalledFrom } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
 import { TestDraft } from "./test-draft.tsx";
 import { emailFields } from "./trigger-inputs.ts";
+import { TriggerInspector } from "./trigger-inspector.tsx";
 import { useExpressionParser } from "./use-expression-parser.ts";
 import { useWorkflowEditing } from "./use-workflow-editing.ts";
 import type {
