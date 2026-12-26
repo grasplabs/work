@@ -1400,7 +1400,7 @@ export const teammates = sqliteTable(
  * install, which deletes it once a release no longer ships it. Unmarking
  * deletes the row; who marked, unmarked, installed or removed which is in
  * the audit log. A teammate's owner publishes one snapshot at a time,
- * with an explicitly shared playbook, independent of the private desk.
+ * with an explicitly shared playbook, independent of the private one.
  */
 export const blueprints = sqliteTable(
   "blueprints",
@@ -2657,7 +2657,7 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * The catalog entries an admin stopped offering (connections.ts): one row
+ * The catalog entries an admin stopped offering (offered-connections.ts): one row
  * each, by its source (`native` or `composio`) and its ID there. Nobody
  * starts connecting a hidden entry or uses a connection to it, admins
  * included, until an admin offers it again, which deletes its row.
@@ -3439,7 +3439,7 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (waiting-rpc.ts): an item
+ * What a person set aside of what waits on them (home-set-aside.ts): an item
  * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it

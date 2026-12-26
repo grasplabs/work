@@ -3381,7 +3381,7 @@ export const makeHomeBrief = async (
   // organization's model for small tasks, `smallModelOf`), which has a
   // model exactly when the organization has any. So none is made while it
   // has none, whatever there is to brief on, and nothing is read first:
-  // the rule the feed shows (`canMake`, waiting-rpc.ts).
+  // the rule the feed shows (`canMake`, waiting-brief.ts).
   const modelId = known ?? (await activeSmallModel(env));
   if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");

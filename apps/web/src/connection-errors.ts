@@ -29,7 +29,7 @@ const knownMessage = (code: string): string | undefined =>
   messageIn(authErrors, code);
 
 // Any other code: core's callback sends `internal.unexpected` when finishing
-// failed on Grasp's side (connections.ts `errorCodeOf`).
+// failed on Grasp's side (connection-callback.ts `errorCodeOf`).
 const fallback = msg`The connection didn't finish because of a problem on Grasp's side. Try connecting again.`;
 
 /**
