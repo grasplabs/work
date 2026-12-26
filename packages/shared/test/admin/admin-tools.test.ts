@@ -115,6 +115,59 @@ describe("the admin’s tools", () => {
     expect(call("brief", { organization: "" }).failed).toBeTruthy();
   });
 
+  it("tells two that share a name apart by id, never answering as the first", () => {
+    const twin = adminOrgOf(snapshot, { ...client, id: "twin" });
+    const both = [...views, adminViewOf(twin.org, twin.state, today)];
+    expect(findOrganization(both, twin.org.name)).toContain(
+      "More than one organization fits"
+    );
+    expect(findOrganization(both, "twin")).toBe(both[2]);
+  });
+
+  it("says when AI was used whose price isn't known, rather than that it cost nothing", () => {
+    const { org, state } = adminOrgOf(
+      adminSnapshotSchema.parse({
+        ...snapshot,
+        usage: [
+          {
+            day: "2026-10-13",
+            use: {
+              interviews: {
+                "their-own-model": {
+                  calls: 1,
+                  tokensIn: 9000,
+                  kept: 0,
+                  tokensOut: 1500,
+                  seconds: 0,
+                },
+              },
+            },
+          },
+        ],
+      }),
+      client
+    );
+    const ask = (name: string, input: object, view = views[0]) =>
+      callAdminTool(name, { ...input }, view ? [view] : [], today);
+    const own = adminViewOf(org, state, today);
+    const compared = ask("compare_organizations", { measure: "ai" }, own);
+    const asked = [
+      ["list_organizations", {}],
+      ["get_organization", { organization: org.id }],
+      ["compare_organizations", { measure: "ai" }],
+    ] as const;
+
+    for (const [name, input] of asked) {
+      expect(ask(name, input, own).text).toMatch(
+        /€[\d.]+ plus use of models without a known price/u
+      );
+      expect(ask(name, input).text).not.toContain("known price");
+    }
+    expect(compared.structured?.ranked).toStrictEqual([
+      expect.objectContaining({ id: org.id, unpriced: true }),
+    ]);
+  });
+
   it("ranks by a measure, the most first", () => {
     for (const measure of MEASURES) {
       const answer = call("compare_organizations", { measure });

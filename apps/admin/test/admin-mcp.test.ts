@@ -21,9 +21,10 @@ import { longStream } from "./streamed-body.ts";
 
 // The admin's MCP (GRA-656), from its threat model: only a staff member
 // Access vouches for reaches it, and only from an MCP client, never a page
-// elsewhere riding their cookie; listing reads nothing; a call reads every
-// client once, is audited before it reads, and is limited per person; a
-// tool only reads, and its numbers are the pages'.
+// elsewhere riding their cookie; listing reads nothing; a call reads the
+// one client it names, or else every client once, is audited before it
+// reads, and is limited per person; a tool only reads, and its numbers are
+// the pages'.
 
 const token = "test-deployer-token-admin-mcp-4e19a7";
 const cloudflare = mockCloudflare(token);
@@ -174,6 +175,17 @@ const dailyDigestCall = () =>
       rpc("tools/call", { name: "daily_digest", arguments: {} })
     ),
   });
+
+/** What `brief` answers a staff member of the organization named `organization`. */
+const briefOn = async (organization: string) => {
+  const { answer } = await asStaff(
+    rpc("tools/call", { name: "brief", arguments: { organization } })
+  );
+  return {
+    text: answer.result?.content?.[0]?.text ?? "",
+    failed: answer.result?.isError ?? false,
+  };
+};
 
 describe("the admin's MCP", () => {
   useStoreSecrets({ deployer: token });
@@ -355,6 +367,103 @@ describe("the admin's MCP", () => {
           detail: { organization: acme.clientId },
         },
       ],
+    });
+  });
+
+  it("reads one organization's core alone when the call names it, and every one only to find a name the admin doesn't know", async () => {
+    const acme = await liveClient();
+    acme.core.admin = readySnapshot("Acme");
+    const other = await liveClient();
+    other.core.admin = readySnapshot("Bakkerij Oost");
+    const ask = async (name: string, organization: string) => {
+      const { answer } = await asStaff(
+        rpc("tools/call", { name, arguments: { organization } })
+      );
+      const said = {
+        text: answer.result?.content?.[0]?.text ?? "",
+        failed: answer.result?.isError ?? false,
+        read: [acme, other].map(({ core }) => core.adminReaders.length),
+      };
+      acme.core.adminReaders.length = 0;
+      other.core.adminReaders.length = 0;
+      return said;
+    };
+
+    const byId = await ask("get_organization", acme.clientId);
+    const byName = await ask("brief", acme.name);
+    // What the company calls itself, which only its own core says.
+    const byOwnName = await ask("brief", "Bakkerij Oost");
+    const nobody = await ask("brief", "nobody");
+    // A part of a name may be the whole of another's own: both are read.
+    const byPart = await ask("brief", acme.name.slice(0, -1));
+    acme.core.unhealthy = 1000;
+    const down = await ask("get_organization", acme.clientId);
+    // Only one part fits now, but the one down could be the one meant.
+    const unsure = await ask("brief", "bakkerij");
+
+    expect({
+      byId: [byId.text.includes(acme.clientId), byId.failed, byId.read],
+      byName: [byName.text.includes(acme.clientId), byName.failed, byName.read],
+      byOwnName: [
+        byOwnName.text.includes(other.clientId),
+        byOwnName.failed,
+        byOwnName.read,
+      ],
+      nobody: [nobody.text.includes("No organization fits"), nobody.failed],
+      byPart: byPart.read,
+      down,
+      unsure: unsure.text.includes(
+        "1 organization did not answer and may be the one meant"
+      ),
+    }).toStrictEqual({
+      byId: [true, false, [1, 0]],
+      byName: [true, false, [1, 0]],
+      byOwnName: [true, false, [1, 1]],
+      nobody: [true, true],
+      byPart: [1, 1],
+      down: {
+        text: `Organization ${acme.clientId} did not answer.`,
+        failed: true,
+        read: [0, 0],
+      },
+      unsure: true,
+    });
+  });
+
+  it("never answers as another organization for a name two share, or one that has left", async () => {
+    const acme = await liveClient();
+    acme.core.admin = readySnapshot("Acme");
+    const twin = await liveClient();
+    twin.core.unhealthy = 1000;
+
+    await db
+      .update(clients)
+      .set({ name: acme.name })
+      .where(eq(clients.id, twin.clientId));
+    const shared = await briefOn(acme.name);
+    // Its whole name is a part of the live one's.
+    await db
+      .update(clients)
+      .set({ name: acme.name.slice(0, -1), status: "offboarded" })
+      .where(eq(clients.id, twin.clientId));
+    const left = await briefOn(acme.name.slice(0, -1));
+
+    expect({
+      shared: {
+        failed: shared.failed,
+        both: [acme, twin].every(({ clientId }) =>
+          shared.text.includes(clientId)
+        ),
+      },
+      left,
+      read: acme.core.adminReaders,
+    }).toStrictEqual({
+      shared: { failed: true, both: true },
+      left: {
+        text: `Organization ${twin.clientId} is offboarded.`,
+        failed: true,
+      },
+      read: [],
     });
   });
 
