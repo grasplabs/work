@@ -25452,10 +25452,6 @@ msgstr "{name} omitida"
 msgid "Skipped, may still hold data"
 msgstr "Omitido, puede contener datos todavía"
 
-#: src/error-words.ts
-msgid "Skipped: another path of the workflow finished first."
-msgstr "Omitido: otro camino del flujo de trabajo terminó antes."
-
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"

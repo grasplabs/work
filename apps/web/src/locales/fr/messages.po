@@ -25452,10 +25452,6 @@ msgstr "{name} ignoré"
 msgid "Skipped, may still hold data"
 msgstr "Ignoré, peut encore contenir des données"
 
-#: src/error-words.ts
-msgid "Skipped: another path of the workflow finished first."
-msgstr "Ignorée : une autre branche du workflow s’est terminée en premier."
-
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"

@@ -25452,10 +25452,6 @@ msgstr "{name} übersprungen"
 msgid "Skipped, may still hold data"
 msgstr "Übersprungen, kann noch Daten enthalten"
 
-#: src/error-words.ts
-msgid "Skipped: another path of the workflow finished first."
-msgstr "Übersprungen: Ein anderer Pfad des Workflows war zuerst fertig."
-
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"
