@@ -787,9 +787,9 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
 /** Three people who handle tickets, as the store briefs the drawing. */
 const tellers = {
   tellers: [
-    { person: "lisa", title: "Agent", facts: [], example: "ticket-4411.pdf" },
-    { person: "tim", title: "Agent", facts: [], example: null },
-    { person: "bram", title: "Agent", facts: [], example: null },
+    { person: "lisa", facts: [], example: "ticket-4411.pdf" },
+    { person: "tim", facts: [], example: null },
+    { person: "bram", facts: [], example: null },
   ],
 };
 

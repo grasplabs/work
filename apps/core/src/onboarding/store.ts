@@ -1959,7 +1959,6 @@ export class Onboarding extends CoreObject {
       }
       const before = this.#roster();
       const { removed, erased, forgetting } = this.#writeRoster(roster, {
-        late: false,
         minted,
         hashes,
       });
@@ -2091,25 +2090,20 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
-   * list keeps nothing; with `late`, as staff put the list right, a team
-   * that takes part only now, once the team is told and its moment has
-   * passed, starts now, its lead first (`#lateTeams`). The company's admin
-   * replaces the whole list, so for them no team is new that way;
-   * whoever moved, or is new, in a team with a map is asked about its work
+   * list keeps nothing, and a team taken off it loses its own moment in the
+   * plan (`#lateTeams`): a new team starts as a late one only once the list
+   * is confirmed (`#confirmed`). Whoever moved, or is new, in a team with a map is asked about its work
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
    * (`#keptOff`, GRA-2189).
    */
-
   #writeRoster(
     roster: Roster,
     {
-      late,
       minted,
       hashes,
     }: {
-      late: boolean;
       minted: ReadonlySet<string>;
       /** The keyed hash of each address on `roster`, made before the transaction (`#hashesOf`). */
       hashes: ReadonlyMap<string, string>;
@@ -2207,7 +2201,7 @@ export class Onboarding extends CoreObject {
       this.#db.delete(links).where(eq(links.person, person)).run();
       dropMailAbout(this.ctx.storage.sql, person);
     }
-    this.#lateTeams(late ? before : roster, roster, now);
+    this.#lateTeams(roster, roster, now);
     this.#askNewcomers(before, roster);
     // Someone in a team switched off no longer counts for the company's
     // opinions: nothing of theirs is kept for them, before the recount.
@@ -8990,7 +8984,6 @@ export class Onboarding extends CoreObject {
         .map(({ id, name }) => [id, name])
     );
     const tellers = telling.map(({ person, facts }) => {
-      const who = roster.people.find(({ id }) => id === person);
       const of = asked.get(person);
       let about;
       if (leading.includes(person)) {
@@ -9000,7 +8993,6 @@ export class Onboarding extends CoreObject {
       }
       return {
         person,
-        title: who?.title ?? "",
         facts,
         // A file's name is said in the conversation, never read back or
         // approved (GRA-329): only approved facts leave the store.

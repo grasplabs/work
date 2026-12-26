@@ -235,16 +235,6 @@ export const hoursRangeOf = (
   };
 };
 
-/**
- * How many people's own counts an opportunity's hours rest on, as
- * `listOpportunities` gives it; null for a team lead's count of the whole
- * team, and while the list doesn't give it yet.
- */
-const countFromOf = (each: object): number | null =>
-  "countFrom" in each && typeof each.countFrom === "number"
-    ? each.countFrom
-    : null;
-
 /** The inputs as the analyst and the writer read them: each with its id. */
 const brief = (input: MapInput, analysis?: MapAnalysis): string => {
   const parts = [
@@ -369,7 +359,7 @@ export const mapInputOf = async (
       casesPerWeek: each.casesPerWeek,
       hoursPerWeek: each.hoursPerWeek,
       hoursRange: hoursRangeOf(each),
-      countFrom: countFromOf(each),
+      countFrom: each.countFrom ?? null,
       form: each.form,
       setup: each.setup,
       personApproves: each.personApproves,
