@@ -308,7 +308,6 @@ const seeds: Record<string, (of: Seeding) => Row | Row[] | Promise<Row>> = {
     account: tag,
     listing: 1,
     listing_open: 0,
-    due_at: later,
     last_success_at: now,
     added: 0,
     changed: 0,
@@ -317,7 +316,6 @@ const seeds: Record<string, (of: Seeding) => Row | Row[] | Promise<Row>> = {
     relist_at: later,
     leaves_owed: 0,
     dropped: 0,
-    relist_catch_up: 0,
   }),
   brain_sync_items: ({ tag }) => ({
     connection_id: tag,
