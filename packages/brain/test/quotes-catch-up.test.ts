@@ -15,15 +15,9 @@ import type { BrainBucket } from "../src/bucket.ts";
 import { catchUpDue, catchUpLimits, catchUpStep } from "../src/catch-up.ts";
 import type { CatchUpLimits } from "../src/catch-up.ts";
 import { reindexWords } from "../src/word-index.ts";
+import { shared } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
-import {
-  generator,
-  runAround,
-  series,
-  shared,
-  tick,
-  unique,
-} from "./quote-twins.ts";
+import { generator, runAround, series, tick, unique } from "./quote-twins.ts";
 import type { Event } from "./quote-twins.ts";
 import { copyOf } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";

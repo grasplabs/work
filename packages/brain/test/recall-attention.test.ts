@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { packAcross } from "../src/across.ts";
 import { recallLimit } from "../src/contract.ts";
+import { shared } from "./entity-helpers.ts";
 
 const reader = { person: "reader", groups: ["team:planning"] };
-const shared = () => env.BRAIN_STORE.getByName("brain");
 const own = () => env.BRAIN_STORE.getByName("person:reader");
 const request = (question: string) => ({
   question,
