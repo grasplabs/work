@@ -1,5 +1,3 @@
-import { normalized } from "./brain-scoring.ts";
-import { modelStrings, resultsSinceQuestion } from "./brain-stub-model.ts";
 import type {
   StephenCall,
   StephenCase,
@@ -7,8 +5,7 @@ import type {
 } from "./fixtures/stephen-cases.ts";
 /**
  * The model provider of Stephen's eval in CI (GRA-720): a stand-in behind
- * connect, the one outside system the run mocks, as the Brain baseline's
- * is (brain-stub-model.ts). For each case it does what a careful Stephen
+ * connect, the one outside system the run mocks. For each case it does what a careful Stephen
  * would: one code step that makes the case's reads and Knowledge search
  * through the agent's own `env`, then the case's answer, given only once
  * the evidence it rests on reached the model. A case's changes come in a
@@ -25,6 +22,8 @@ import type {
  * the judge's path through the gateway and ledger is still run.
  */
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
+import { modelStrings, resultsSinceQuestion } from "./model-requests.ts";
+import { normalized } from "./normalized.ts";
 
 /** Identifies the stub in a run's identity, as a model ID would. */
 export const stephenStubModel = "stephen-stub-careful/2026-11-29";

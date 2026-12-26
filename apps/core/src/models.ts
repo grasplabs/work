@@ -48,6 +48,7 @@ import type {
   IdleDeadline,
   Stopped,
 } from "@grasp-os/shared/deadline";
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { alignedWordsOf } from "@grasp-os/shared/interview-speech";
 import { isRecord } from "@grasp-os/shared/json";
@@ -3678,7 +3679,7 @@ const speechRequestOf = (
 /** Base64 as bytes; `undefined` for text that isn't base64. */
 const bytesOf = (base64: string): Uint8Array | undefined => {
   try {
-    return Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
+    return fromBase64(base64);
   } catch {
     return undefined;
   }

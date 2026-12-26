@@ -107,20 +107,9 @@ const schemaOf = (inputSchema: object): Schema =>
   // object (`type`, `properties`, `required`, `additionalProperties`).
   inputSchema;
 
-/**
- * The admin's tools whose data the admin doesn't feed in yet: every
- * company's platform (GRA-971). Served, it would answer that there is
- * nothing, which a model would take as so; until then it isn't served at
- * all.
- */
-const unfed: ReadonlySet<string> = new Set(["platforms"]);
-
-/** The tools this MCP serves: the admin's, but those it can't feed yet. */
-export const servedTools = ADMIN_TOOLS.filter((tool) => !unfed.has(tool.name));
-
 /** Each served tool's argument check, compiled once per isolate. */
 const validators = new Map<string, Validator>(
-  servedTools.map((tool) => [
+  ADMIN_TOOLS.map((tool) => [
     tool.name,
     new Validator(schemaOf(tool.inputSchema), "2020-12"),
   ])
@@ -231,7 +220,7 @@ const serverFor = (
   const { server } = mcp;
   // Listing reads nothing.
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: servedTools.map((tool) => ({ ...tool })),
+    tools: ADMIN_TOOLS.map((tool) => ({ ...tool })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name } = request.params;
@@ -286,7 +275,13 @@ const plain = (
 const bodyOf = async (
   request: Request
 ): Promise<{ body: unknown } | { refused: Response }> => {
-  const text = await boundedText(request, maxBodyBytes);
+  let text: string | undefined;
+  try {
+    text = await boundedText(request.body, maxBodyBytes);
+  } catch {
+    // It took too long to arrive, or broke off.
+    return { refused: plain(408, "The request took too long to arrive.") };
+  }
   if (text === undefined) {
     return { refused: plain(413, "Too large.") };
   }

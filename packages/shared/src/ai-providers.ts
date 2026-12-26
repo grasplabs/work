@@ -6,10 +6,11 @@ import { identifierSchema } from "./ids.ts";
 
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
-// every call (apps/core/src/models.ts); connect holds the credentials and
-// makes the provider's HTTP call (apps/connect/src/ai-providers.ts). Keys
-// belong to a person or organization (sealed in connect), or to Grasp
-// for platform features (connect Worker secrets, named here).
+// every call (apps/core/src/models.ts); connect holds the credentials
+// (apps/connect/src/ai-provider-keys.ts) and makes the provider's HTTP
+// call (apps/connect/src/model-transport.ts). Keys belong to a person
+// or organization (sealed in connect), or to Grasp for platform features
+// (connect Worker secrets, named here).
 //
 // A model is named `<provider>/<model>`, by the provider's catalog in pi
 // (`anthropic/claude-sonnet-5-5`, `openai/gpt-5.4`,

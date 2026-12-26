@@ -71,6 +71,7 @@ import { durableObjectState } from "@grasp-os/chat/state";
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { Chat } from "chat";
 import type { Message, Root, StateAdapter, Thread } from "chat";
@@ -86,7 +87,6 @@ import { channelConversations } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { inJurisdiction } from "../durable-objects.ts";
 import { errorResponse } from "../errors.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
 import { stephenFor } from "../stephen-reach.ts";
 import { offerChannelLink } from "./accounts.ts";
 import { answerInChat } from "./answer.ts";
@@ -94,7 +94,7 @@ import {
   cancelAction,
   confirmAction,
   helpfulAction,
-  lineCard,
+  postableLine,
   notHelpfulAction,
   signInCard,
   startAction,
@@ -812,13 +812,13 @@ const onPresses = (
       locale,
     });
     // The workflow's name, which the model may have written, inert
-    // (inert.ts); on Slack on a card, where no mention in it resolves.
+    // (inert.ts).
     const line = pressSaid(
       pressed.line,
       locale,
       inertInMessage(platform)(pressed.workflow ?? "")
     );
-    await event.thread.post(platform === "slack" ? lineCard(line) : line);
+    await event.thread.post(postableLine(platform, line));
   });
 };
 

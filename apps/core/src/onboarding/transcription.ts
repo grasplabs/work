@@ -4,6 +4,7 @@ import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import {
   transcriptionCloseCodes,
   transcriptionCommitSchema,
@@ -23,7 +24,6 @@ import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
 import { isOwnOrigin } from "../own-origin.ts";
-import { jsonOf } from "../request-body.ts";
 import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import { platformTranscription, transcriptionModel } from "../transcription.ts";

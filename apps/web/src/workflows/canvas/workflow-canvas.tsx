@@ -124,15 +124,15 @@ import type {
 import { FindStep } from "./find-step.tsx";
 import type { FoundStep } from "./find-step.tsx";
 import {
-  useKindWords,
   useStepHint,
+  useStepKindWords,
   useStepLine,
   useWayWords,
 } from "./kind-words.ts";
 import { stepAppOf } from "./step-app.tsx";
 import type { StepAppOf, StepCatalog } from "./step-app.tsx";
 import { kindIconOf, Mark, toneOf } from "./step-mark.tsx";
-import { isNamed, pathName, stepName } from "./step-words.ts";
+import { everyTask, isNamed, pathName, stepName } from "./step-words.ts";
 import { testPathOf } from "./test-path.ts";
 import type { TestPath } from "./test-path.ts";
 
@@ -1277,7 +1277,7 @@ const TestedEnd = ({
   isOutcome: boolean;
 }) => {
   const { t } = useLingui();
-  const kindOf = useKindWords();
+  const kindOf = useStepKindWords();
   return (
     <span {...stylex.props(styles.testedEnd)}>
       <Badge size="sm" variant={skipped ? "secondary" : traceTone.reached}>
@@ -3308,18 +3308,8 @@ const Beyond = ({
 const ROOM = 28;
 
 /** Every step of `tasks`, nested ones too, by its ID. */
-const tasksById = (
-  tasks: readonly DiagramTask[],
-  into = new Map<string, DiagramTask>()
-): Map<string, DiagramTask> => {
-  for (const task of tasks) {
-    into.set(task.id, task);
-    for (const scope of task.scopes) {
-      tasksById(scope.tasks, into);
-    }
-  }
-  return into;
-};
+const tasksById = (tasks: readonly DiagramTask[]): Map<string, DiagramTask> =>
+  new Map(everyTask(tasks).map((task) => [task.id, task]));
 
 /**
  * The step beside `id` in its list (the one before it, else after it),

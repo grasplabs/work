@@ -504,7 +504,7 @@ const rosterConfirmedSchema = z.object({
 
 /**
  * What the new Brain was last given of the company's teams: under which of
- * its ids (`rosterBrainIdKey`), the key of that change (a count that only
+ * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
  * confirmed save gives the Brain the teams afresh.

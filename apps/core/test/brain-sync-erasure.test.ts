@@ -10,6 +10,7 @@ import {
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { runSync } from "../src/brain/sync.ts";
+import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
   idp,
@@ -28,6 +29,7 @@ import {
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -132,6 +134,38 @@ describe("erasing a person's OneDrive sync", () => {
         connect: erased.areas.find(({ area }) => area === "connect")?.state,
         naming: naming?.count,
       }).toStrictEqual({ connect: "complete", naming: 0 });
+    }
+  );
+
+  it(
+    "keeps a disconnect's erase owed while the Brain is out of reach, logged as an error once it is overdue",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      // Read by the company, so kept in the shared store, whose erasing fails.
+      offer([fileOf("memo", `Memo ${markerOf()}`, tenant)]);
+      await run(box);
+      await owner.api.connections.disconnect(connectionId);
+      await drainAuditOutboxes(env);
+
+      const logged = await loggedNowAndLater(
+        "brain.sync.erasure_owed",
+        { connectionId },
+        async () => {
+          await runSync(erasuresFailing());
+        }
+      );
+      await runSync(env);
+      const events = await syncEvents(connectionId);
+
+      expect({
+        logged,
+        erased: events.filter(({ action }) => action === "brain.sync.erased"),
+      }).toStrictEqual({
+        logged: { now: ["warn"], later: ["error"] },
+        erased: [{ action: "brain.sync.erased", detail: { sources: 1 } }],
+      });
     }
   );
 
