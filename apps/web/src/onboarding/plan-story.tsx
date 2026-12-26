@@ -15,12 +15,12 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
+import { wait } from "../core.ts";
 import { formatList } from "../format.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { useCore } from "../use-core.ts";
 import { readingTiming, saidBy, wordsOf } from "../voice/timing.ts";
 import {
-  hold,
   prepare,
   say,
   stopSpeaking,
@@ -62,8 +62,8 @@ import { useRememberLines } from "./step-voice.tsx";
 // last clip stays, his last words under it, and only then Continue fades
 // in, where every step keeps it: at the foot, on the right.
 //
-// With his voice on, the story follows it; off, the pace of speech;
-// paused, it holds. Under reduced motion, and coming back to the step,
+// With his voice on, the story follows it; off, the pace of speech.
+// Under reduced motion, and coming back to the step,
 // the last clip stands at once, still; it can be told again from
 // there, and skipped while it is told. A screen reader hears each part
 // whole, as it comes.
@@ -653,12 +653,12 @@ export const PlanStory = ({
         return;
       }
       latest.current.setOver(true);
-      await hold(index === lines.length - 1 ? 1200 : 300);
+      await wait(index === lines.length - 1 ? 1200 : 300);
       await tell(index + 1);
     };
     if (!shown) {
       void (async () => {
-        await hold(700);
+        await wait(700);
         await tell(0);
       })();
     }
