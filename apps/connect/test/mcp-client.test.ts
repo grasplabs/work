@@ -218,6 +218,45 @@ const untilAborted = async (signal: AbortSignal): Promise<never> => {
   return await promise;
 };
 
+describe("an answer sent as an event stream", () => {
+  it.each([
+    ["\\n", "\n"],
+    ["\\r\\n", "\r\n"],
+    ["\\r", "\r"],
+  ])(
+    "is read a byte at a time, its lines ended by %s",
+    async (_shown, lineEnd) => {
+      const { server } = olderServer({
+        session: null,
+        call: async (_request, id) => {
+          const text = [askedBack(id), answerTo(id)]
+            .map(
+              (message) =>
+                `event: message${lineEnd}data: ${JSON.stringify(message)}${lineEnd}${lineEnd}`
+            )
+            .join("");
+          const bytes = new TextEncoder().encode(text);
+          return await Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start: (controller) => {
+                  for (const byte of bytes) {
+                    controller.enqueue(Uint8Array.of(byte));
+                  }
+                  controller.close();
+                },
+              }),
+              { headers: { "content-type": "text/event-stream" } }
+            )
+          );
+        },
+      });
+
+      await expect(outputOf(server)).resolves.toBe(JSON.stringify("Done"));
+    }
+  );
+});
+
 describe("the session of a server that speaks only older revisions", () => {
   afterEach(() => {
     vi.useRealTimers();

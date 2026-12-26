@@ -140,8 +140,7 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
         : workflowsOf(integration, uses).map((workflow) => ({
             // The name people gave it, else its key.
             name: workflowLabel(workflow),
-            kind: "workflow" as const,
-            href: `/workflows/${encodeURIComponent(workflow.id)}`,
+            id: workflow.id,
           }));
     return {
       id: integration.key,
@@ -154,7 +153,6 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
           size={size}
         />
       ),
-      ...(integration.logo === null ? {} : { markSrc: integration.logo }),
       description: sentenceOf(integration),
       ...(tools === undefined
         ? {}
@@ -164,9 +162,6 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
             // read on its page (app-page.tsx): counts alone here.
             chosen: false,
           }),
-      ...(integration.toolCount === undefined
-        ? {}
-        : { toolCount: integration.toolCount }),
       ...(connection === undefined ? {} : { connection }),
       ...(rows.length === 0 ? {} : { connections: rows }),
       ...(workflows === undefined ? {} : { workflows }),

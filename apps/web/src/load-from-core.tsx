@@ -208,8 +208,10 @@ export const NotLoaded = ({ page }: { page: Loaded<unknown> }) => {
   return <ErrorText>{notLoadedText(page, i18n)}</ErrorText>;
 };
 
-/** What `page` settles to, once it has: nothing before, or with no read. */
-export const useSettled = <T,>(page: Promise<T> | undefined): T | undefined => {
+/** What `page` answers, once it has: nothing before, or with no read. */
+export const useAnswered = <T,>(
+  page: Promise<T> | undefined
+): T | undefined => {
   const [answered, setAnswered] = useState<{ page: Promise<T>; value: T }>();
   useEffect(() => {
     if (page === undefined) {
@@ -237,8 +239,8 @@ export const useSettled = <T,>(page: Promise<T> | undefined): T | undefined => {
  * What `read` last found: what it found before stays while a newer read is
  * on its way, or fails, so a refresh never empties the page.
  */
-export const useLastReady = <T,>(read: Promise<Loaded<T>>): T | undefined => {
-  const page = useSettled(read);
+export const useLastData = <T,>(read: Promise<Loaded<T>>): T | undefined => {
+  const page = useAnswered(read);
   const [last, setLast] = useState<{ data: T }>();
   if (page?.state === "ready" && page.data !== last?.data) {
     setLast({ data: page.data });

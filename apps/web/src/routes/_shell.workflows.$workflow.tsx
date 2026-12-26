@@ -80,7 +80,7 @@ import {
   loadFromCore,
   notLoaded,
   nullIfRefused,
-  useLastReady,
+  useLastData,
 } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
@@ -567,6 +567,7 @@ const BuilderViews = ({
   run,
   workflow,
   runs,
+  decisions,
   activity,
   names,
   catalog,
@@ -591,6 +592,8 @@ const BuilderViews = ({
   run: ((face: RunFace) => ReactNode) | undefined;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
+  /** The answers its runs wait for that the reader may give. */
+  decisions: Loaded<DecisionView[]>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The catalog, for the app each step acts in. */
@@ -663,6 +666,7 @@ const BuilderViews = ({
           <div {...stylex.props(styles.column)}>
             <Traces
               activity={activity}
+              decisions={decisions}
               labels={labels}
               names={names}
               onPartChange={setPart}
@@ -1000,6 +1004,7 @@ const WorkflowResourceView = ({
           backOver={false}
           busy={chat.busy}
           catalog={read.catalog}
+          decisions={going.decisions}
           draft={draft}
           labels={labelsOf(read.versions)}
           latest={latest}
@@ -1065,7 +1070,7 @@ const WorkflowResourcePage = () => {
   } = Route.useLoaderData();
   // Read beside the page rather than before it, "Someone else" standing in
   // until the names come.
-  const people = useLastReady(peopleRead) ?? noPeople;
+  const people = useLastData(peopleRead) ?? noPeople;
   const catalog = useStepCatalog(catalogRead);
   const { identity } = Route.useRouteContext();
   const { workflow } = Route.useParams();

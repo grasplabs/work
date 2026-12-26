@@ -42,6 +42,8 @@ import { inWords } from "../error-words.ts";
 // browser says a download began.
 
 const notSaved = msg`The file wasn't saved. Try again.`;
+const fileMax = fileLimits.bytes / 1024 / 1024;
+const tooLarge = msg`This file is too large to save. An App can save files of up to ${fileMax} MB.`;
 
 /** What a running App's frame's saves take: the person's click, and core's address. */
 export interface SaveSource {
@@ -178,8 +180,8 @@ const madeFile = z.object({ save: z.instanceof(Blob), name: z.string() });
 /**
  * Saves each file the App's page made itself that the frame's bootstrap
  * hands on `port`, for the person's click in the frame (`take`): one
- * file a click, as a save of the App's files, no larger than one of them
- * nor named longer. Its bytes are the page's, never checked: saved as
+ * file a click, as a save of the App's files, and no larger than one of
+ * them: the person is told of one that is. Its bytes are the page's, never checked: saved as
  * plain bytes (`application/octet-stream`), so no address of Grasp's own
  * ever serves them as a page or an image, under the page's name made safe
  * (`madeFileNameOf`). Answers how it stops.
@@ -198,11 +200,11 @@ export const madeFileSaves = (
     // The bootstrap's, whatever it holds: never the bridge's to read.
     event.stopImmediatePropagation();
     const { save: file, name } = made.data;
-    if (
-      file.size > fileLimits.bytes ||
-      name.length > fileLimits.nameLength ||
-      !take()
-    ) {
+    if (!take()) {
+      return;
+    }
+    if (file.size > fileLimits.bytes) {
+      toast.error(i18n._(tooLarge));
       return;
     }
     downloadFile(

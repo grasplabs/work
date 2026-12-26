@@ -1,7 +1,6 @@
 import { cloudflareTransport } from "@grasp-os/mail/cloudflare";
 import { mailErrorCode, mailInternalError } from "@grasp-os/mail/codes";
 import { mailError, mailOf } from "@grasp-os/mail/sender";
-import { clientIdPattern } from "@grasp-os/shared/client-secrets";
 import { log } from "@grasp-os/shared/log";
 import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
 import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
@@ -9,6 +8,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { quotaOf } from "./mail-quota.ts";
 import type { QuotaEnv } from "./mail-quota.ts";
+import { organizationOf } from "./organization.ts";
 
 // The gateway's mail (@grasp-os/mail): every hosted organization's core
 // sends its mail through its `EMAIL` binding, which the deployer binds to
@@ -40,17 +40,6 @@ interface MailEnv extends QuotaEnv {
   MAIL: SendEmail;
   MAIL_LIMIT: RateLimit;
 }
-
-/** The organization a binding's props name, or undefined for none. */
-const organizationOf = (props: unknown): string | undefined => {
-  const organization: unknown =
-    typeof props === "object" && props !== null
-      ? Reflect.get(props, "organization")
-      : undefined;
-  return typeof organization === "string" && clientIdPattern.test(organization)
-    ? organization
-    : undefined;
-};
 
 export class Mail extends WorkerEntrypoint<MailEnv> {
   /** Sends one of the organization's mails, as `send_email`'s `send` does. */

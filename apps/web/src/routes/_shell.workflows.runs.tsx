@@ -24,7 +24,7 @@ import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
-import { loadFromCore, useLastReady } from "../load-from-core.tsx";
+import { loadFromCore, useLastData } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -384,7 +384,7 @@ const useTitle = (): string => {
 
 const WorkflowRuns = () => {
   const page = Route.useLoaderData();
-  const activity = useLastReady(page.activity) ?? undefined;
+  const activity = useLastData(page.activity) ?? undefined;
   const summary =
     activity === undefined ? undefined : <RunsSummary activity={activity} />;
   const { t } = useLingui();

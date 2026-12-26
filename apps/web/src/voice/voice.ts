@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { speechPath } from "@grasp-os/shared/voice";
@@ -190,9 +191,6 @@ const languageNow = () => {
   return parsed.success ? parsed.data : "en";
 };
 
-const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
-
 /** Has core say a line; without an answer to play, the line is timed at the pace of speech. */
 const fetchLine = async (
   text: string,
@@ -222,7 +220,7 @@ const fetchLine = async (
       return reading;
     }
     return {
-      audio: await made.decodeAudioData(bytesOf(answer.data.audio).buffer),
+      audio: await made.decodeAudioData(fromBase64(answer.data.audio).buffer),
       timing: timingOf(text, answer.data.words),
     };
   } catch {

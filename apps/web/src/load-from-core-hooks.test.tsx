@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { useLastReady, useSettled } from "./load-from-core.tsx";
+import { useLastData, useAnswered } from "./load-from-core.tsx";
 import type { Loaded } from "./load-from-core.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -15,11 +15,11 @@ const found = async (data: string): Read =>
   await Promise.resolve({ state: "ready", data });
 
 const Settled = ({ read }: { read: Read }) => {
-  const page = useSettled(read);
+  const page = useAnswered(read);
   return page?.state === "ready" ? page.data : "nothing";
 };
 
-const LastReady = ({ read }: { read: Read }) => useLastReady(read) ?? "nothing";
+const LastReady = ({ read }: { read: Read }) => useLastData(read) ?? "nothing";
 
 describe("a page's read", () => {
   const box = document.createElement("div");

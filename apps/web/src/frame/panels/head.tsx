@@ -36,10 +36,7 @@ import { PanelPlaceContext } from "./float-window.tsx";
 import type { PanelPlacement } from "./float-window.tsx";
 import { NAME_HANDLE } from "./floating.ts";
 import { panelFoot } from "./open-margin.stylex.ts";
-import { SHELL } from "./shell.ts";
 
-// Below this the shell is a phone's: the panels lie over the page, so there is no placement to switch.
-const NARROW_REM = 40;
 // The thread's rows and the box at the panel's foot end on the same two lines, at every width: the
 // rows bring `space-4` of their own (MessageScrollerItem), and the body adds what the box's room
 // (`panelFoot`) has over it.
@@ -176,12 +173,10 @@ export interface PanelHeadProps {
   menu?: readonly DropdownMenuMoreItem[];
   /** Closes the panel: the head's last button. Without it, no close button. */
   onClose?: () => void;
-  /** The panel's own page: a link to it, "Open as a page", where you give one. */
-  pageHref?: string;
   /**
-   * The element that link is drawn as, for a router's link (`pageRender={<Link to="/chat/42" />}`),
-   * so opening the page does not load the whole app again. It takes the item's look and its
-   * name, and keeps its own props. Without it, an `<a href={pageHref}>`.
+   * The panel's own page, "Open as a page", where you give one: a router's link
+   * (`pageRender={<Link to="/chat/42" />}`), which takes the item's look and its name, and keeps
+   * its own props.
    */
   pageRender?: ReactElement<Record<string, unknown>>;
   /**
@@ -200,33 +195,6 @@ const RenameAsked = createContext(0);
 const renamable = (title: ReactNode) =>
   isValidElement<{ onRename?: unknown }>(title) &&
   typeof title.props.onRename === "function";
-
-/** Whether the shell round the head is a phone's (under 40rem), where there is no placement to switch. */
-const useInNarrowShell = (head: HTMLElement | null) => {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const watch = (shell: HTMLElement) => {
-      const rem =
-        Number(
-          getComputedStyle(document.documentElement).fontSize.replace("px", "")
-        ) || 16;
-      const observer = new ResizeObserver(() => {
-        setNarrow(shell.getBoundingClientRect().width < NARROW_REM * rem);
-      });
-      observer.observe(shell);
-      return () => {
-        observer.disconnect();
-      };
-    };
-    const shell = head?.closest<HTMLElement>(SHELL);
-    return shell === null ||
-      shell === undefined ||
-      typeof ResizeObserver === "undefined"
-      ? undefined
-      : watch(shell);
-  }, [head]);
-  return narrow;
-};
 
 /** The "…" menu's items: the placement switch, the page's link, rename, then the host's own. */
 const menuOf = ({
@@ -248,30 +216,24 @@ const menuOf = ({
 const HeadControls = ({
   setPlacement,
   next,
-  pageHref,
   pageRender,
   expanded,
   onExpandedChange,
-  narrow,
   onRename,
   menu,
 }: {
   setPlacement?: (placement: PanelPlacement) => void;
   next: PanelPlacement;
-  pageHref?: string;
   pageRender?: ReactElement<Record<string, unknown>>;
   expanded: boolean;
   onExpandedChange?: (expanded: boolean) => void;
-  narrow: boolean;
   onRename: (() => void) | undefined;
   menu: readonly DropdownMenuMoreItem[];
 }) => {
   const { t } = useLingui();
-  const page = pageHref !== undefined || pageRender !== undefined;
   const items = menuOf({
-    // The switch has nothing to switch on a phone, where both placements are the same panels.
     placement:
-      setPlacement === undefined || narrow
+      setPlacement === undefined
         ? undefined
         : {
             label:
@@ -283,12 +245,11 @@ const HeadControls = ({
               setPlacement(next);
             },
           },
-    page: page
+    page: pageRender
       ? {
           label: t`Open as a page`,
           icon: ArrowUpRightIcon,
-          ...(pageHref === undefined ? {} : { href: pageHref }),
-          ...(pageRender === undefined ? {} : { render: pageRender }),
+          render: pageRender,
         }
       : undefined,
     rename:
@@ -360,15 +321,12 @@ export const PanelHead = ({
   title,
   menu = noItems,
   onClose,
-  pageHref,
   pageRender,
   expanded = false,
   onExpandedChange,
 }: PanelHeadProps) => {
   const { t } = useLingui();
   const place = use(PanelPlaceContext);
-  const [head, setHead] = useState<HTMLDivElement | null>(null);
-  const narrow = useInNarrowShell(head);
   const [renameAsked, setRenameAsked] = useState(0);
   const { setPlacement, handleMovePress, handleMoveKey } = place;
   const hint = useId();
@@ -386,7 +344,6 @@ export const PanelHead = ({
   // move then). The same element and buttons either way, so the one pressed keeps the focus.
   return (
     <div
-      ref={setHead}
       data-slot="app-shell-panel-head"
       data-floating={place.floating ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
@@ -435,11 +392,9 @@ export const PanelHead = ({
       <HeadEnd
         setPlacement={setPlacement}
         next={next}
-        pageHref={pageHref}
         pageRender={pageRender}
         expanded={expanded}
         onExpandedChange={onExpandedChange}
-        narrow={narrow}
         onRename={rename}
         menu={menu}
         onClose={onClose}
