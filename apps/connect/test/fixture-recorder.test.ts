@@ -1,5 +1,5 @@
-import { credentialStandIn } from "@grasp-os/runtime/connector";
-import type { Fixtures } from "@grasp-os/runtime/connector";
+import { credentialStandIn } from "@grasp-os/runtime/connector/fixtures";
+import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
