@@ -115,6 +115,7 @@ const on: LiveHandlers = {
     heardBack.push(part);
   },
   note: () => "ok",
+  reading: () => false,
   ended: () => {
     heardBack.push("ended");
   },

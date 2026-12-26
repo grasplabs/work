@@ -252,11 +252,11 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const what = asking?.what ?? "";
-  /** What was said in a source, which goes with it. */
-  const said =
+  /** How many things were said in a source, which go with it. */
+  const statements =
     asking !== null && "source" in asking.target
-      ? (asking.preview?.statements ?? [])
-      : [];
+      ? (asking.preview?.statements.length ?? 0)
+      : 0;
   return (
     // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
     <ForgetContext value={ask}>
@@ -281,9 +281,9 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
                     was.
                   </Trans>
                 </span>
-                {said.length > 0 ? (
+                {statements > 0 ? (
                   <span {...stylex.props(styles.line)}>
-                    {t`${plural(said.length, { one: "# thing that was said in it goes with it.", other: "# things that were said in it go with it." })}`}
+                    {t`${plural(statements, { one: "# thing that was said in it goes with it.", other: "# things that were said in it go with it." })}`}
                   </span>
                 ) : null}
                 {asking?.failure === undefined ? null : (

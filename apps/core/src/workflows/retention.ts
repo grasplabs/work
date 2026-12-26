@@ -274,7 +274,6 @@ const keptEvidenceReleased = async (env: Env): Promise<Swept> => {
 const startDetailsRemoved = async (
   env: Env,
   dueRows: readonly DueStart[],
-  before: Date,
   now: Date
 ): Promise<void> => {
   const db = drizzle(env.DB);
@@ -501,7 +500,7 @@ export const sweepWorkflowStartDetails = async (
         break;
       }
       // oxlint-disable-next-line no-await-in-loop -- one bounded page after another
-      await startDetailsRemoved(env, page, before, now);
+      await startDetailsRemoved(env, page, now);
       swept += page.length;
       if (page.length < limit) {
         break;

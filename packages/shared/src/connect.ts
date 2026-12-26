@@ -25,6 +25,7 @@ import type { CodedError } from "./errors.ts";
 import { heldEditsSchema, inputPathSchema } from "./held-edits.ts";
 import { hrProviderSchema } from "./hr.ts";
 import {
+  sha256Schema,
   chatIdSchema,
   connectionIdSchema,
   identifierMaxLength,
@@ -45,7 +46,7 @@ export {
 } from "./company-tool-classes.ts";
 export type { CompanyToolClass } from "./company-tool-classes.ts";
 export { catalogGroups } from "./connect-names.ts";
-export type { CatalogGroup } from "./connect-names.ts";
+export type { CatalogGroup, CatalogTag } from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
@@ -821,7 +822,7 @@ const connectorVersionRefSchema = z.strictObject({
  * since, is not approved.
  */
 export const approveConnectorVersionSchema = connectorVersionRefSchema.extend({
-  codeSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  codeSha256: sha256Schema,
 });
 export type ApproveConnectorVersion = z.input<
   typeof approveConnectorVersionSchema
@@ -985,6 +986,7 @@ export interface InstallReturn {
   returnTo: string;
   installed: boolean | undefined;
 }
+
 /**
  * The release a deployment runs, as core's callback names it beside a
  * refusal (`connectionRelease`) to the person who started the flow: for
@@ -1294,7 +1296,7 @@ export interface OrganizationConnection {
 
 /** A connection as core lists it to people: who connected it, by name too. */
 export interface ListedConnection extends ConnectionSummary {
-  /** `connectedBy`'s name, while core knows them. */
+  /** `connectedBy`'s name, while they are a member. */
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
@@ -2712,14 +2714,12 @@ export interface PendingAction {
   binding: HeldBinding | "unreadable" | null;
 }
 
-const inputHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /** Runs a held action its person confirmed, with core's capability for it. */
 export const confirmActionSchema = z.strictObject({
   capability: z.unknown(),
   person: connectionPersonSchema,
   id: z.uuid(),
-  inputHash: inputHashSchema,
+  inputHash: sha256Schema,
   /**
    * The fields the person changed on its card in their own chat, put in the
    * input `inputHash` names as it is taken: what runs is what they saw.
@@ -2992,7 +2992,7 @@ export interface UnknownOutcome {
   input: string | null;
   /**
    * Present when what was sent isn't shown (no `description` or `input`
-   * with it), as `PendingAction.withheld`: only "it happened", which sends
+   * with it): only "it happened", which sends
    * nothing, is taken.
    */
   withheld?: InputWithheld;
@@ -4353,7 +4353,6 @@ export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });
-export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 // Generated connector contracts (spec 12): what an App's connector
 // resource is bound to. A native connector's actions of one family (its

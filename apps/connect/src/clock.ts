@@ -2,7 +2,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
-import { resealAiProviderKeys } from "./ai-providers.ts";
+import { resealAiProviderKeys } from "./ai-provider-keys.ts";
 import { purgeExpiredChatSecrets } from "./chat-secrets.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
 import { purgeExpiredFlows } from "./oauth.ts";

@@ -47,7 +47,7 @@ import {
 } from "./interview-link.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
-import { runMinuteTasks } from "./maintenance.ts";
+import { runClockTask, runMinuteTasks } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
@@ -797,14 +797,15 @@ describe("erasing a person", () => {
 
   it("erases their email and every sign-in, keeping only their name and ID", async () => {
     const { admin, person } = await removedPerson();
-    await env.DB.prepare("UPDATE users SET backdrop = ? WHERE id = ?")
-      .bind("dusk:grid:lime", person.userId)
+    // Two spaces, as a directory may have it: a page shows one to type.
+    const name = "Anouk  Bakker";
+    await env.DB.prepare("UPDATE users SET backdrop = ?, name = ? WHERE id = ?")
+      .bind("dusk:grid:lime", name, person.userId)
       .run();
-    const name = String(person.person.name);
     const email = String(person.person.email);
     const preview = await admin.api.members.erasure(person.userId);
 
-    const erased = await admin.api.members.erase(person.userId, name);
+    const erased = await admin.api.members.erase(person.userId, "Anouk Bakker");
 
     const row = await userRow(person.userId);
     expect({
@@ -1367,7 +1368,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("counts and logs a person's own store still deleting past the Brain's bound for it, once, whatever failed before", async () => {
+  it("counts and logs a person's own store still deleting past the Brain's bound for it, once, whatever failed before, and fails the clock's run each time", async () => {
     const { admin, person } = await removedPerson();
     const name = String(person.person.name);
     await addSource(env, {
@@ -1395,8 +1396,13 @@ describe("erasing a person", () => {
       )
         .bind(askedAt + 60_000, person.userId)
         .run();
-      await runMinuteTasks();
-      await runMinuteTasks();
+      for (const _run of [1, 2]) {
+        // Its record counts failures in a row, so none may pass between.
+        // oxlint-disable-next-line no-await-in-loop -- one run after the other
+        await expect(runClockTask("members.erasures")).rejects.toThrow(
+          "of what it owed failed"
+        );
+      }
     } finally {
       spy.mockRestore();
     }
@@ -1405,6 +1411,8 @@ describe("erasing a person", () => {
     )
       .bind(person.userId)
       .first<{ attempts: number; state: string }>();
+    // Not left stuck: it would fail the clock's run for the tests after it.
+    await finishedByTheClock(person.userId);
     expect({
       area,
       failedLogged: logged.filter((line) =>
@@ -1416,7 +1424,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("counts and logs a teammate that still holds what it knows of them past that bound, once, and nothing before", async () => {
+  it("counts and logs a teammate that still holds what it knows of them past that bound, once, and nothing before, and fails the clock's run until it is done", async () => {
     const { admin, person } = await removedPerson();
     const teammate = `stuck-${crypto.randomUUID()}`;
     // A hand-over no pass takes up again: its next try is years away.
@@ -1458,15 +1466,20 @@ describe("erasing a person", () => {
         "UPDATE person_erasure_areas SET updated_at = ? WHERE user_id = ? AND area = 'teammates'"
       ).bind(askedAt, person.userId),
     ]);
-    await runMinuteTasks();
-    await runMinuteTasks();
+    for (const _run of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await expect(runClockTask("members.erasures")).rejects.toThrow(
+        "of what it owed failed"
+      );
+    }
     const stuck = await now();
     await env.DB.prepare(
       "UPDATE teammate_erasures SET phase = 'done', next_at = NULL, completed_at = 1 WHERE teammate_id = ?"
     )
       .bind(teammate)
       .run();
-    await runMinuteTasks();
+    // Done late is done: this run fails nothing.
+    await runClockTask("members.erasures");
 
     expect({ waiting, stuck, done: await now() }).toStrictEqual({
       waiting: { area: { attempts: 0, state: "pending" }, failedLogged: 0 },
@@ -1485,6 +1498,10 @@ describe("erasing a person", () => {
        BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
     ).run();
     const pending = await admin.api.members.erase(person.userId, name);
+    // The clock's run fails with it, so its record says the job fails.
+    await expect(runClockTask("members.erasures")).rejects.toThrow(
+      "of what it owed failed"
+    );
     await env.DB.prepare(
       `DROP TRIGGER keep_accounts_${person.userId.replaceAll("-", "_")}`
     ).run();

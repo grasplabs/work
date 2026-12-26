@@ -137,12 +137,12 @@ const useTeamWords = ({
   const { t } = useLingui();
   if (fixed) {
     // As the plan's story says it (plan-story.tsx).
-    const teams = unplanned;
-    const names = formatList(teams);
+    const count = unplanned.length;
+    const names = formatList(unplanned);
     const rest =
-      teams.length === 0
+      count === 0
         ? ""
-        : ` ${plural(teams.length, {
+        : ` ${plural(count, {
             one: `${names} follows later, on a day you plan with Grasp’s team.`,
             other: `${names} follow later, on a day you plan with Grasp’s team.`,
           })}`;
@@ -264,11 +264,11 @@ export const TeamStep = ({
     setChoice(next);
   };
   // A day field holding typed text that is no day to plan: the plan waits for one.
-  const [wrong, setWrong] = useState({ first: false, later: false });
+  const [wrong, setWrong] = useState(false);
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
   const next = useNextWords(choice, teams, view.roster, today);
-  const holds = !wrong.first && !wrong.later && choiceHolds(choice, teamIds);
+  const holds = !wrong && choiceHolds(choice, teamIds);
   const send = async () => {
     if (!holds || busy || refreshing) {
       return;
@@ -362,9 +362,7 @@ export const TeamStep = ({
               <SendPlanForm
                 choice={choice}
                 onChange={choose}
-                onWrong={(field, now) => {
-                  setWrong((before) => ({ ...before, [field]: now }));
-                }}
+                onWrong={setWrong}
                 summary={
                   <output aria-live="polite">
                     <Text as="span">{next}</Text>
