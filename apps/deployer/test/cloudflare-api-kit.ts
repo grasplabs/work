@@ -18,6 +18,10 @@ import type {
   BrainReportRequest,
 } from "@grasp-os/shared/brain-report";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
+import type {
+  AdminDeckRequest,
+  OpportunityDeck,
+} from "@grasp-os/shared/opportunity-deck";
 
 import type { AnalyticsState } from "./cloudflare-analytics.ts";
 
@@ -257,6 +261,13 @@ export interface CoreState {
   kickoff?: AdminKickoffView | "shut_out";
   /** The kickoff requests its core took, as each signed request sent them. */
   kickoffAsks: AdminKickoffRequest[];
+  /**
+   * The opportunity deck its core keeps, or `shut_out` for a company that
+   * keeps Grasp's staff out (403). Unset, none made yet.
+   */
+  deck?: OpportunityDeck | "shut_out";
+  /** The deck requests its core took, as each signed request sent them. */
+  deckAsks: AdminDeckRequest[];
   /**
    * What its core answers a signed command with, when it doesn't apply it
    * (@grasp-os/shared/admin-command): core's status and code. Unset, it

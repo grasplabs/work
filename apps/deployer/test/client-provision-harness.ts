@@ -25,11 +25,11 @@ import {
 } from "../src/db/schema.ts";
 import type { DeploySecrets } from "../src/deploy/secrets.ts";
 import { clientInventory } from "../src/hosting/inventory.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
 import {
-  runClientProvision,
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
 import { claimRun, startingMs } from "../src/runners.ts";
 import type { HeldClient } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
@@ -100,7 +100,7 @@ export const clientDispatchNamespace = clientsNamespace("production");
 
 /**
  * The binding kinds a Workers for Platforms user Worker takes, as the
- * operation qualifies them (src/hosting/operation.ts, `wfpBindings`).
+ * operation qualifies them (src/hosting/operation/render.ts, `wfpBindings`).
  */
 export const documented = new Set([
   "d1",

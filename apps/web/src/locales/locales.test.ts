@@ -23,6 +23,8 @@ const files = import.meta.glob<string>("./*/messages.po", {
 
 const fieldLine = /^(?<field>msgctxt|msgid|msgstr) (?<value>".*")$/u;
 const blankLine = /\n\s*\n/u;
+/** A placeholder Lingui had no name for, as `{0}`. */
+const numbered = /\{\d+[,}]/u;
 const numberedTag = /<\/?\d+\/?>/gu;
 /** A language code used as a key, as in `{'de': '…', 'nl': '…'}`. */
 const languageKey = /["'](?:en|de|nl|es|fr)["']\s*:/u;
@@ -170,6 +172,23 @@ describe("translations", () => {
       expect(broken).toStrictEqual([]);
     }
   );
+
+  it("names every placeholder, so a translator knows what it holds", () => {
+    expect(
+      english.map(({ key }) => key).filter((key) => numbered.test(key))
+    ).toStrictEqual([]);
+  });
+
+  it.each([
+    ["nl", /(?<!\p{L})(?:u(?!\/)|uw)(?!\p{L})/iu],
+    ["es", /(?<!\p{L})(?:[Uu]sted(?:es)?|Elija|Use)(?!\p{L})/u],
+  ] as const)("%s speaks to a person informally", (locale, formal) => {
+    expect(
+      catalog(locale)
+        .map(({ str }) => str)
+        .filter((str) => formal.test(str))
+    ).toStrictEqual([]);
+  });
 
   it.each(translated)(
     "%s holds its own sentence, not every language's at once",

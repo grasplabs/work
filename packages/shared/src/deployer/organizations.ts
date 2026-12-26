@@ -76,7 +76,7 @@ export interface GridRow {
    * (apps/deployer/src/rollout/deploy.ts, `deploy.fail`), classified as the pass
    * will treat it (`standingOf`, apps/deployer/src/rollout/plan.ts), and how many
    * imported releases it is behind the one it should run (its pin, or its
-   * channel's), counted from the oldest any of its Workers runs, and why why
+   * channel's), counted from the oldest any of its Workers runs, and why
    * nothing new deploys on its channel, if nothing does: its rollout halted
    * (apps/deployer/src/rollout/scheduler.ts).
    */
@@ -109,6 +109,9 @@ export interface SetupWorker {
   versionId: string | null;
   deployedAt: Date | null;
 }
+
+/** How many of a client's latest admin actions its page shows. */
+export const historyLimit = 50;
 
 /** One admin action on a client, as its history shows it. */
 export interface HistoryEntry {
@@ -267,9 +270,9 @@ export interface ClientSetup {
     startedAt: Date;
   } | null;
   /**
-   * Everything the audit log keeps of it, the newest first: staff's
-   * changes and its provisioning and deploys, the latest
-   * `historyLimit` (apps/deployer/src/clients/queries.ts).
+   * What the audit log keeps of it, the newest first: staff's changes and
+   * its provisioning and deploys, without how far each step was, the
+   * latest `historyLimit`.
    */
   history: HistoryEntry[];
 }

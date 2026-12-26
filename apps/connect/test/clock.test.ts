@@ -69,6 +69,10 @@ describe("connect's clock", () => {
     await alarm();
     const first = await runsByTask();
     expect(ranSince(before, first)).toStrictEqual(each(1));
+    // As core asks for them, for Grasp's admin.
+    await expect(exports.default.clockTasks()).resolves.toStrictEqual(
+      await clock(env).tasks()
+    );
     const states = await clock(env).tasks();
     expect(states.filter(({ outcome }) => outcome !== "ok")).toStrictEqual([]);
 

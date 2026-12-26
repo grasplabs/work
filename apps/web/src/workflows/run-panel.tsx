@@ -1,4 +1,3 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -23,7 +22,6 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import type { Names } from "./activity-words.ts";
-import { titledDecision } from "./reads.ts";
 import { RunBody } from "./run-body.tsx";
 import { RunFacts, useFollowedRun, useRunTitle } from "./run-detail.tsx";
 import { StopRun } from "./stop-run.tsx";
@@ -55,18 +53,15 @@ export interface OpenedRun {
   run: string;
 }
 
-/** The run and the answer it waits for, as read for the panel. */
-interface PanelRead {
-  run: Loaded<WorkflowResourceRun>;
-  decision: DecisionView | undefined;
-}
+/** The run, and whether the reader builds its workflow, as read for the panel. */
+type PanelRead = Loaded<{ run: WorkflowResourceRun; builder: boolean }>;
 
 /** The run as the panel shows it, followed until it ends. */
 const RunShown = ({
   workflow,
   name,
   opened,
-  decision,
+  builder,
   names,
   admin,
   walk,
@@ -75,15 +70,15 @@ const RunShown = ({
   workflow: string;
   name: string;
   opened: WorkflowResourceRun;
-  decision: DecisionView | undefined;
+  builder: boolean;
   names: Names;
   admin: boolean;
   walk: ReactNode;
   onAnswered: () => void;
 }) => {
   const { t } = useLingui();
-  const followed = useFollowedRun(workflow, opened);
-  const { run, builder, stop } = followed;
+  const followed = useFollowedRun(workflow, opened, builder);
+  const { run, waits, stop } = followed;
   const title = useRunTitle()(run);
   const going = run.endedAt === null;
   return (
@@ -91,18 +86,12 @@ const RunShown = ({
       <SheetHeader>
         <SheetTitle>{name}</SheetTitle>
         <SheetDescription>
-          <RunFacts
-            names={names}
-            run={run}
-            title={title}
-            waits={going && decision?.status === "open"}
-          />
+          <RunFacts names={names} run={run} title={title} waits={waits} />
         </SheetDescription>
       </SheetHeader>
       <SheetBody>
         <RunBody
           admin={admin}
-          decision={decision}
           followed={followed}
           level={3}
           names={names}
@@ -126,52 +115,36 @@ const RunShown = ({
 };
 
 /**
- * Reads run `opened` and the answer it waits for; the run is followed from
- * there (`useFollowedRun`), and an answer given shows on its card.
+ * Reads run `opened` and the reader's role on its workflow; the run is
+ * followed from there (`useFollowedRun`).
  */
-const useRunRead = (
-  opened: OpenedRun,
-  titles: ReadonlyMap<string, string>
-): PanelRead | undefined => {
+const useRunRead = (opened: OpenedRun): PanelRead | undefined => {
   const core = useCore();
   const [read, setRead] = useState<{ of: OpenedRun; read: PanelRead }>();
   const { workflow, run } = opened;
   useEffect(() => {
     const left = new AbortController();
     const load = async (): Promise<void> => {
-      const [shown, waiting] = await Promise.all([
-        loadFromCore(
-          core,
-          async (session) => await session.workflowResources.run(workflow, run),
-          left.signal
-        ),
-        loadFromCore(
-          core,
-          async (session) => await session.decisions.waiting(workflow),
-          left.signal
-        ),
-      ]);
-      if (left.signal.aborted) {
-        return;
-      }
-      const asked =
-        waiting.state === "ready"
-          ? waiting.data.find((decision) => decision.run === run)
-          : undefined;
-      setRead({
-        of: { workflow, run },
-        read: {
-          run: shown,
-          decision:
-            asked === undefined ? undefined : titledDecision(asked, titles),
+      const loaded = await loadFromCore(
+        core,
+        async (session) => {
+          const [shown, { role }] = await Promise.all([
+            session.workflowResources.run(workflow, run),
+            session.workflowResources.get(workflow),
+          ]);
+          return { run: shown, builder: role === "builder" };
         },
-      });
+        left.signal
+      );
+      if (!left.signal.aborted) {
+        setRead({ of: { workflow, run }, read: loaded });
+      }
     };
     void load();
     return () => {
       left.abort();
     };
-  }, [core, workflow, run, titles]);
+  }, [core, workflow, run]);
   return read?.of.run === run && read.of.workflow === workflow
     ? read.read
     : undefined;
@@ -246,7 +219,7 @@ export const RunPanel = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const read = useRunRead(opened, workflows);
+  const read = useRunRead(opened);
   const label = t({
     message: "Run",
     context: "one workflow run, beside the list",
@@ -265,20 +238,20 @@ export const RunPanel = ({
         </SheetBody>
       </>
     );
-  } else if (read.run.state === "ready") {
+  } else if (read.state === "ready") {
     body = (
       <RunShown
         // Another run starts from what its own read says.
-        key={read.run.data.id}
+        key={read.data.run.id}
         admin={admin}
-        decision={read.decision}
+        builder={read.data.builder}
         name={name}
         names={names}
         onAnswered={() => {
           // The list says the answered run anew.
           void router.invalidate();
         }}
-        opened={read.run.data}
+        opened={read.data.run}
         walk={walk}
         workflow={opened.workflow}
       />
@@ -293,7 +266,7 @@ export const RunPanel = ({
           <NotLoadedState
             heading="h3"
             notFound={t`Run not found`}
-            page={read.run}
+            page={read}
           />
         </SheetBody>
         <SheetFooter>

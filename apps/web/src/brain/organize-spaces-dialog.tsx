@@ -448,28 +448,28 @@ const SpacesEditor = ({
             <div {...stylex.props(styles.section)}>
               <h3 {...stylex.props(styles.sectionTitle)}>{t`Teams`}</h3>
               <div {...stylex.props(styles.teamList)}>
-                {opened.teams.map((team, index) => (
+                {opened.teams.map(({ id, name }, index) => (
                   <div
-                    key={team.id}
+                    key={id}
                     {...stylex.props(
                       styles.teamRow,
                       index === opened.teams.length - 1 && styles.teamRowLast
                     )}
                   >
-                    <span {...stylex.props(styles.teamName)}>{team.name}</span>
+                    <span {...stylex.props(styles.teamName)}>{name}</span>
                     <div {...stylex.props(styles.teamSelect)}>
                       <Select
                         disabled={locked}
                         items={spaceOptions}
                         onValueChange={(value) => {
                           if (typeof value === "string") {
-                            assignTeam(team.id, value);
+                            assignTeam(id, value);
                           }
                         }}
-                        value={membership[team.id] ?? UNASSIGNED}
+                        value={membership[id] ?? UNASSIGNED}
                       >
                         <SelectTrigger
-                          aria-label={t`Space for ${team.name}`}
+                          aria-label={t`Space for ${name}`}
                           size="sm"
                           variant="ghost"
                         >

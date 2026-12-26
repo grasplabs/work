@@ -22,7 +22,6 @@ interface Ears {
 let stream: MediaStream | null = null;
 let ears: Ears | null = null;
 let level = 0;
-let heardAt = 0;
 let problem: MicProblem | null = null;
 /** The person muted themselves: the microphone gives silence until they are back. */
 let muted = false;
@@ -207,9 +206,6 @@ export const useMicMuted = (): boolean =>
 /** How loud the microphone is right now, 0 to 1, while someone listens; 0 otherwise. */
 export const micLevel = (): number => level;
 
-/** When someone was last heard speaking, on the page's clock; 0 when never. */
-export const lastHeard = (): number => heardAt;
-
 /** How loud an analyser's samples are, 0 to 1, as the root of their mean square. */
 export const loudnessOf = (samples: Uint8Array): number => {
   let sum = 0;
@@ -259,9 +255,6 @@ export const watchLevel = (onTick: (heard: Heard) => void): (() => void) => {
     }
     // Speaking is clearly above the room, however softly someone talks.
     const speaks = loudness > Math.max(0.015, Math.min(room * 2.5, 0.12));
-    if (speaks) {
-      heardAt = now;
-    }
     level = Math.min(1, loudness * 9);
     onTick({ speaks });
   }, tickMs);
