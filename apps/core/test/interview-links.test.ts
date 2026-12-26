@@ -777,6 +777,39 @@ describe("someone's own interview", () => {
     });
   });
 
+  it("approves what they agreed to in the save a farewell carries, that alone, and nothing of a save it refuses (T2, T3)", async () => {
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    const agreed = sharedLine("f1", "step", "Opens the ticket.");
+    const after = sharedLine("f2", "step", "Closes the ticket.");
+    const completed: InterviewProgress = {
+      ...progress(),
+      person: "completed",
+      facts: [agreed, after],
+    };
+    const kept = await leave(me, {
+      save: { version: 0, progress: completed, agreed: ["f1"] },
+    });
+    const drawn = await store.drawInput(ids.oli);
+    // From an older copy: refused, so what it says of the other line counts for nothing.
+    const stale = await leave(me, {
+      save: { version: 0, progress: completed, agreed: ["f1", "f2"] },
+    });
+    const still = await store.drawInput(ids.oli);
+    expect({
+      kept: kept.status,
+      drawn: drawn?.facts,
+      stale: stale.status,
+      still: still?.facts,
+    }).toStrictEqual({
+      kept: 204,
+      drawn: [{ tag: "step", record: "Opens the ticket." }],
+      stale: 204,
+      still: [{ tag: "step", record: "Opens the ticket." }],
+    });
+  });
+
   it("counts each connection's calls before anything is looked up: past sixty a minute it waits, however many interviews it asks for, and another doesn't (L11)", async () => {
     const { me } = await running();
     const watched = watchedEnv();

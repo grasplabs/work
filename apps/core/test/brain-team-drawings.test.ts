@@ -31,6 +31,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   anonymous,
@@ -457,7 +458,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await handOverNow();
     const drawings = await recalled(max, "ticket", "drawing");
     const [drawn] = await onboardingStore(env).standingDrawings();
-    const restingOnMax = await onboardingStore(env).sentFor(ids.max);
+    const restingOnMax = await sentFor(ids.max);
     expect({
       moved,
       drawings: drawings.length,

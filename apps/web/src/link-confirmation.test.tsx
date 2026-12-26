@@ -4,7 +4,14 @@ import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { LinkConfirmDialog } from "./link-confirmation.tsx";
 import type { PendingLink } from "./link-confirmation.tsx";
@@ -46,14 +53,10 @@ const opened = async (pending: PendingLink): Promise<PendingLink[]> => {
   return confirmed;
 };
 
-/** Waits `ms`, letting renders settle. */
+/** Lets `ms` pass on the test's own clock, letting renders settle. */
 const waited = async (ms: number): Promise<void> => {
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, ms);
-    await promise;
+    await vi.advanceTimersByTimeAsync(ms);
   });
 };
 
@@ -78,16 +81,23 @@ const assistiveClick = async (button: HTMLElement): Promise<void> => {
 };
 
 describe("a link's confirmation", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.innerHTML = "";
+    vi.useRealTimers();
   });
 
   it("opens for a screen reader's activate once Open is enabled", async () => {
-    const link = { origin: "https://help.example.com" };
+    const link = {
+      origin: "https://help.example.com",
+      url: "https://help.example.com/guide",
+    };
     const confirmed = await opened(link);
     await waited(pastDelayMs);
 
@@ -97,7 +107,10 @@ describe("a link's confirmation", () => {
   });
 
   it("opens nothing for a pointer's click whose press began while Open was disabled", async () => {
-    const confirmed = await opened({ origin: "https://help.example.com" });
+    const confirmed = await opened({
+      origin: "https://help.example.com",
+      url: "https://help.example.com/guide",
+    });
     // Pressed while Open was disabled, released once it was enabled: the
     // click a page could time its request for.
     await act(async () => {

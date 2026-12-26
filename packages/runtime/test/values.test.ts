@@ -1,4 +1,4 @@
-import { isCronExpression } from "@grasp-os/shared/workflows";
+import { defaultTimeZone, nextScheduledRun } from "@grasp-os/shared/workflows";
 import { describe, expect, test } from "vite-plus/test";
 
 import {
@@ -6,6 +6,11 @@ import {
   cronsNoParserAccepts,
   runValueCases,
 } from "./value-cases.ts";
+
+/** Whether the parser schedules run on finds a time to come in `cron`. */
+const runsOn = (cron: string): boolean =>
+  nextScheduledRun({ cron, timeZone: defaultTimeZone }, new Date()) !==
+  undefined;
 
 // The conformance cases of `v`, in workerd. The same cases run in a browser
 // (values.browser.test.ts); value-cases.ts says why.
@@ -19,14 +24,14 @@ describe("values", () => {
   test.each(acceptedCrons)(
     "a cron expression a schedule value accepts is one schedules run on: %s",
     (cron) => {
-      expect(isCronExpression(cron)).toBeTruthy();
+      expect(runsOn(cron)).toBeTruthy();
     }
   );
 
   test.each(cronsNoParserAccepts)(
     "a cron expression schedules can't run on is refused as a value too: %s",
     (cron) => {
-      expect(isCronExpression(cron)).toBeFalsy();
+      expect(runsOn(cron)).toBeFalsy();
     }
   );
 });

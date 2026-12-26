@@ -4,8 +4,7 @@
  * first conversation with its sponsor, and the sponsor's answers to what
  * it left open, from that organization's Steps. The admin asks the
  * company's own core, as it asks for the admin snapshot
- * (src/clients/admin.ts): through the router's route with the router
- * secret, signed with the key both derive from that client's admin call secret
+ * (src/clients/admin.ts): through the router, signed with the key both derive from that client's admin call secret
  * for this purpose alone, naming the staff member Access let in, whom
  * core's audit log records. Core reads the transcript and keeps it, so
  * what it brought seeds the company's first interviews.
@@ -26,15 +25,12 @@ import type {
   AdminKickoffRequest,
   AdminKickoffView,
 } from "@grasp-os/shared/admin-kickoff";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import { adminCallOf } from "./admin-call.ts";
+import { adminCallOf, errorCodeOf, signedCoreFetch } from "./admin-call.ts";
 
 /**
  * How long the company's core may take: reading a long conversation takes
@@ -92,19 +88,6 @@ const kickoffCodes: ReadonlySet<string> = new Set([
 const isKickoffCode = (code: string): code is KickoffRefusal =>
   kickoffCodes.has(code);
 
-const encoder = new TextEncoder();
-
-/** Core's error code in an answer that isn't OK, if it gave one. */
-const codeOf = async (response: Response): Promise<string | null> => {
-  try {
-    const body: unknown = await response.json();
-    const parsed = z.object({ code: z.string() }).safeParse(body);
-    return parsed.success ? parsed.data.code : null;
-  } catch {
-    return null;
-  }
-};
-
 /** Why core refused, in the page's terms, from its status and code. */
 const refusalOf = (status: number, code: string | null): KickoffRefusal => {
   if (code === staffAccessOffCode) {
@@ -136,33 +119,20 @@ export const askKickoff = async (
     staff: { email: staff.email },
     ask,
   };
-  const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(core.callSecret, adminKickoffPurpose, ["sign"]);
-  const signature = toHex(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
-  );
   const limit = deadline(kickoffTimeoutMs);
   try {
     return await Promise.race([
       (async (): Promise<KickoffAnswer> => {
-        const response = await core.address.fetch(
-          `${core.address.origin}${adminKickoffPath}`,
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              [platformUpdateSignatureHeader]: signature,
-            },
-            body,
-            // Never followed: a redirect would send the signed body and the
-            // transcript wherever it points. A 3xx isn't ok, so it reads as
-            // not answered.
-            redirect: "manual",
-            signal: limit.signal,
-          }
-        );
+        const response = await signedCoreFetch(core, {
+          path: adminKickoffPath,
+          purpose: adminKickoffPurpose,
+          request,
+          signal: limit.signal,
+        });
         if (!response.ok) {
-          return refusal(refusalOf(response.status, await codeOf(response)));
+          return refusal(
+            refusalOf(response.status, await errorCodeOf(response))
+          );
         }
         const kickoff = adminKickoffViewSchema.safeParse(
           await response.json().catch(() => null)

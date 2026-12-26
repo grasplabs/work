@@ -489,8 +489,7 @@ const useDetailRows = (
   ]);
   const kindOf = (ref: NoteRef) =>
     ref.to === undefined ? undefined : byId.get(ref.to)?.kind;
-  const isTool = (ref: NoteRef): boolean =>
-    kindOf(ref) === "tool" || kindOf(ref) === "app";
+  const isTool = (ref: NoteRef): boolean => kindOf(ref) === "tool";
   const linked = note.linked.flatMap((group) => group.refs);
   const kept = note.points.filter((point) => !shown.has(point.label));
   // Every tool it is linked to joins the property that already names tools ("They use", "Tools"), where it has one.
@@ -559,13 +558,9 @@ const useDetailRows = (
         const [first] = said;
         const more = said.length - 1;
         if (first) {
+          const words = statementWords(first.id, first.text);
           return [
-            [
-              ref.to ?? "",
-              more > 0
-                ? `${statementWords(first.id, first.text)} ${t`and ${more} more`}`
-                : statementWords(first.id, first.text),
-            ],
+            [ref.to ?? "", more > 0 ? t`${words} and ${more} more` : words],
           ];
         }
       }
@@ -806,7 +801,7 @@ const StillOpen = ({
 
 /** What a tool is, before its title: its logo. None for any other note. */
 const logoOf = (note: Note): ReactNode =>
-  note.kind === "tool" || note.kind === "app" ? (
+  note.kind === "tool" ? (
     <AppLogo logo={note.logoSrc} name={note.title} />
   ) : undefined;
 
@@ -1057,17 +1052,11 @@ const NoteContent = ({
   hash: string;
 }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
   const canForget = useCanForget();
-  // Once a source is gone its page is too: back to the brain. One thing said goes and the page stays.
-  const forget = useForget((target) => {
-    if ("source" in target) {
-      void navigate({ to: "/brain" });
-    }
-  });
+  const forget = useForget();
   const onRemove = canForget
     ? (statement: Statement) => {
-        forget.ask({ statements: [statement.id] }, t`what was said`);
+        forget({ statements: [statement.id] }, t`what was said`);
       }
     : undefined;
   const statements = note.statementIds.flatMap((id) => {
@@ -1089,15 +1078,10 @@ const NoteContent = ({
       : undefined,
     onRemove,
   };
-  return (
-    <>
-      {onArticle(note) ? (
-        <ArticleNote {...parts} />
-      ) : (
-        <BrainPageNote {...parts} />
-      )}
-      {forget.element}
-    </>
+  return onArticle(note) ? (
+    <ArticleNote {...parts} />
+  ) : (
+    <BrainPageNote {...parts} />
   );
 };
 

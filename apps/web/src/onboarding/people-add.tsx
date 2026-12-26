@@ -34,14 +34,8 @@ import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import type { AddTo, Picks, Typed } from "./people-picks.ts";
 import { typedOf } from "./people-picks.ts";
-import {
-  csvRows,
-  exampleList,
-  StaffListError,
-  staffListOf,
-  withListAdded,
-} from "./staff-list.ts";
-import { XlsxError, xlsxMost, xlsxRows } from "./xlsx.ts";
+import { readStaffList } from "./read-staff-list.ts";
+import { exampleList, withListAdded } from "./staff-list.ts";
 
 // Adding people the list doesn't have, on the leads step: someone the
 // directory left out, a lead outside it, or everyone where no directory
@@ -60,31 +54,6 @@ const styles = stylex.create({
 
 /** The value of the team choice that makes a new team. */
 const newTeam = "__new";
-
-const xlsxName = /\.xlsx$/iu;
-
-/** A staff list read, added to the people there are; or why it could not be. */
-const readList = async (
-  file: File,
-  noTeam: string,
-  picks: Picks
-): Promise<Picks | "headings" | "empty" | "large" | "unreadable"> => {
-  if (file.size > xlsxMost.bytes) {
-    return "large";
-  }
-  try {
-    const rows = xlsxName.test(file.name)
-      ? await xlsxRows(await file.arrayBuffer())
-      : csvRows(await file.text());
-    const read = staffListOf(rows, noTeam).roster;
-    return withListAdded(read, picks.people.length === 0 ? null : picks);
-  } catch (error) {
-    if (error instanceof StaffListError || error instanceof XlsxError) {
-      return error.reason;
-    }
-    return "unreadable";
-  }
-};
 
 export const PeopleAdd = ({
   open,
@@ -123,9 +92,8 @@ export const PeopleAdd = ({
   const add = () => {
     const { typed, wrong } = typedOf(text);
     if (wrong.length > 0) {
-      setProblem(
-        t`These aren’t email addresses: ${formatList(wrong.slice(0, 5))}.`
-      );
+      const addresses = formatList(wrong.slice(0, 5));
+      setProblem(t`These aren’t email addresses: ${addresses}.`);
       return;
     }
     if (typed.length === 0) {
@@ -143,7 +111,9 @@ export const PeopleAdd = ({
   };
   const upload = async (file: File): Promise<void> => {
     setProblem(null);
-    const read = await readList(file, noTeam, picks);
+    const read = await readStaffList(file, noTeam, (list) =>
+      withListAdded(list, picks.people.length === 0 ? null : picks)
+    );
     if (typeof read !== "string") {
       onList(read, read.people.length - picks.people.length);
       close(false);

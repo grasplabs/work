@@ -7,6 +7,7 @@ import type {
   ChatPartial,
   ChatProvenance,
   ChatQueued,
+  ChatReading,
   ChatStop,
   ChatToolEvent,
   ChatUpdate,
@@ -36,7 +37,16 @@ export interface ChatView {
   partial: ChatPartial | null;
   /** The calls the chat's code made, oldest first: the latest core keeps. */
   tools: ChatToolEvent[];
+  /** How far the call that reads many files now is, if one does. */
+  reading?: ChatReading | undefined;
   running: boolean;
+  /**
+   * The last message there was as the turn that runs began, or its latest
+   * response: whatever the agent said up to it wasn't that turn's last word.
+   * By a response too, as two turns can follow on one another with no update
+   * between them that says nothing ran.
+   */
+  ranAfter?: number | undefined;
   /** The questions sent while it runs that its agent hasn't taken yet, oldest first. */
   queued: ChatQueued[];
   provenance: ChatProvenance;
@@ -120,6 +130,38 @@ const mergedTools = (
     .slice(-chatToolEventsKept);
 };
 
+/**
+ * What waits as core sent it, `now`, with what the page has, `had`, of each
+ * kind core is still reading (`stop` is `null`): nothing new is known of it,
+ * so a card that shows stays, and what isn't known stays unknown.
+ */
+const waitsAfter = (
+  had: ChatWaits | undefined,
+  now: ChatWaits | undefined
+): ChatWaits | undefined => {
+  const unread = new Set<string>(
+    now?.refused.flatMap(({ kind, stop }) => (stop === null ? [kind] : []))
+  );
+  if (now === undefined || had === undefined || unread.size === 0) {
+    return now;
+  }
+  const isUnread = ({ kind }: { kind: string }) => unread.has(kind);
+  return {
+    at: unread.has("step") ? had.at : now.at,
+    waiting: [...now.waiting, ...had.waiting.filter(isUnread)],
+    more: {
+      ...now.more,
+      ...Object.fromEntries(
+        Object.entries(had.more).filter(([kind]) => unread.has(kind))
+      ),
+    },
+    refused: [
+      ...now.refused.filter(({ stop }) => stop !== null),
+      ...had.refused.filter(isUnread),
+    ],
+  };
+};
+
 /** `now`, unless unsent or the same as `had`: then `had` itself, so nothing reads again for it. */
 const sameOr = <T>(had: T, now: T | undefined): T =>
   now === undefined || JSON.stringify(now) === JSON.stringify(had) ? had : now;
@@ -138,19 +180,26 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     (update.replaced ?? []).map((message) => [message.id, message] as const)
   );
   const added = update.messages.filter(({ id }) => id > last);
+  // The same list for each word of an answer: the thread works its rows
+  // out again only for another.
+  const messages =
+    replaced.size === 0 && added.length === 0
+      ? kept
+      : [
+          ...kept.map((message) => replaced.get(message.id) ?? message),
+          ...added,
+        ];
+  // Nothing written, and the update right after what `view` holds: one after
+  // a gap (a chat opened, a watch taken up again) doesn't say when its turn began.
+  const next = view.loaded && view.resuming !== true && update.partial === null;
+  const before = next ? view.messages : messages;
   return {
-    // The same list for each word of an answer: the thread works its rows
-    // out again only for another.
-    messages:
-      replaced.size === 0 && added.length === 0
-        ? kept
-        : [
-            ...kept.map((message) => replaced.get(message.id) ?? message),
-            ...added,
-          ],
+    messages,
     partial: applyPartial(view.partial, update.partial),
     tools: mergedTools(view.tools, update.tools),
+    reading: update.reading,
     running: update.running,
+    ranAfter: next && view.running ? view.ranAfter : before.at(-1)?.id,
     queued: update.queued ?? [],
     // Sent first, then only when it changes.
     provenance: update.provenance ?? view.provenance,
@@ -158,7 +207,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     cutOff: update.cutOff,
     worked: sameOr(view.worked, update.worked),
     binding: sameOr(view.binding, update.binding),
-    waits: sameOr(view.waits, update.waits),
+    waits: sameOr(view.waits, waitsAfter(view.waits, update.waits)),
     checking: update.checking,
     waiting: update.waiting,
     loaded: true,
@@ -193,11 +242,12 @@ export const withOlder = (
 
 /**
  * The pauses before trying again to start following while core fails: only
- * a few, so a chat whose core keeps failing says so. The first try, as the
- * chat opens, waits a few seconds for the tab's connection, and says core
- * can't be reached if none comes; a try after the connection dropped waits
- * for the next one as long as it takes, so a chat (or the list) is
- * followed again the moment core is back, however long it was gone.
+ * a few, so a chat whose core keeps failing says so, and then goes on
+ * trying as after a drop. Each try as the chat opens waits a few seconds
+ * for the tab's connection, and says core can't be reached if none comes;
+ * every one after it said so, or after a drop, waits for the next
+ * connection as long as it takes, so a chat (or the list) is followed the
+ * moment core is back, however long it was gone.
  */
 const startRetryMs = [1000, 2000, 4000] as const;
 
@@ -244,12 +294,18 @@ const retryingUntilSignedOut = async <T>(
 
 /**
  * The pauses before following again once a follow ended by itself (its
- * connection dropped, or core let go of it): longer each time it ends
- * soon after it began, so no way a follow can end ever makes a tight
- * loop; back to the first once a follow lasted `steadyMs`. Each with full
+ * connection dropped, or core let go of it) or couldn't start: longer each
+ * time it ends soon after it began, so no way a follow can end ever makes a
+ * tight loop; back to the first once a follow lasted `steadyMs`. Each with full
  * jitter, so tabs that lost core together don't come back together.
  */
 const followAgainMs = [0, 1000, 2000, 4000, 8000, 15_000] as const;
+
+/** Waits out the pause before trying again, after `times` ends or failures in a row. */
+export const pauseAfter = async (times: number): Promise<void> => {
+  const pause = followAgainMs[Math.min(times, followAgainMs.length - 1)] ?? 0;
+  await wait(Math.random() * pause);
+};
 
 /** How long a follow must have lasted for its next end to start the pauses over. */
 const steadyMs = 30_000;
@@ -257,10 +313,10 @@ const steadyMs = 30_000;
 /** What a follow's hold is: how it is let go of, and why core let go of it. */
 type Hold = Pick<SubscriptionApi, "release" | "endedBy"> & Disposable;
 
-/** Why core let go of `hold`, if it says; nothing when it can't be asked. */
-const endedBy = async (hold: Hold | null): Promise<"displaced" | null> => {
+/** Why core let go of `hold`, if it says; null when it can't be asked. */
+const endedBy = async (hold: Hold): Promise<"displaced" | null> => {
   try {
-    return (await hold?.endedBy()) ?? null;
+    return await hold.endedBy();
   } catch {
     return null;
   }
@@ -287,9 +343,11 @@ const onceVisible = (back: () => void): void => {
  * person follows the same thing in more places than core keeps
  * (`displaced`) is followed again only once the page comes back to the
  * front: following again at once would only push out the person's next
- * oldest, which would do the same. `onFailed` gets why following stopped
- * for good, and whether that is because core has no such thing for the
- * person (`agent.chat_not_found`). Returns what stops it.
+ * oldest, which would do the same. `onFailed` gets why it can't be
+ * followed, and whether that is because core has no such thing for the
+ * person (`agent.chat_not_found`): over for good when core refused it, and
+ * tried on when core was out of reach or failing (`isTransient`), until it
+ * is followed or stopped. Returns what stops it.
  */
 export const follow = (
   core: CoreConnection,
@@ -316,42 +374,57 @@ export const follow = (
   let release: (() => void) | undefined;
   /** Follows in a row that ended soon after they began. */
   let endedSoon = 0;
+  /** Whether `onFailed` was told, and nothing was followed since: one try after each pause then. */
+  let told = false;
+  /** Follows again after a pause, longer each time in a row (`endedSoon`). */
+  const startAgain = async (): Promise<void> => {
+    await pauseAfter(endedSoon);
+    if (!closed) {
+      // oxlint-disable-next-line no-use-before-define -- each starts the other
+      void start(true);
+    }
+  };
   const start = async (again: boolean): Promise<void> => {
     let current = true;
     /** The follow's hold, once it was made (none if it wasn't). */
     const held = Promise.withResolvers<Hold | null>();
     const startedAt = Date.now();
-    /** It ended by itself: followed again, once, as the header says. */
-    const ended = (): void => {
-      if (!current || closed) {
+    let tries = 0;
+    /**
+     * The follow try `mine` made ended by itself: followed again, once, as
+     * the header says. A try that failed ends as well, its callback let go
+     * of, which counts for nothing: what comes after it is this start's.
+     */
+    const ended = async (mine: number): Promise<void> => {
+      const hold = await held.promise;
+      if (hold === null || mine !== tries || !current || closed) {
         return;
       }
       current = false;
       onDropped?.();
       endedSoon = Date.now() - startedAt >= steadyMs ? 0 : endedSoon + 1;
-      void (async () => {
-        if ((await endedBy(await held.promise)) === "displaced") {
-          onceVisible(() => {
-            if (!closed) {
-              void start(true);
-            }
-          });
-          return;
-        }
-        const pause =
-          followAgainMs[Math.min(endedSoon, followAgainMs.length - 1)] ?? 0;
-        await wait(Math.random() * pause);
-        if (!closed) {
-          void start(true);
-        }
-      })();
+      if ((await endedBy(hold)) === "displaced") {
+        onceVisible(() => {
+          if (!closed) {
+            void start(true);
+          }
+        });
+        return;
+      }
+      await startAgain();
     };
     // Not marked safe twice: a follow is a subscription, and a dropped one
     // is followed again by this loop's own tries (`retrying`), after its
     // pause, from where the view got to, which a repeat would skip.
     const attempt = async () =>
       await core.withSession(
-        async (session) => await watch(session, ended),
+        async (session) => {
+          tries += 1;
+          const mine = tries;
+          return await watch(session, () => {
+            void ended(mine);
+          });
+        },
         again || untilSignedOut ? stopping.signal : undefined
       );
     try {
@@ -359,7 +432,7 @@ export const follow = (
         ? await retryingUntilSignedOut(attempt, stopping.signal)
         : await retrying(
             attempt,
-            startRetryMs,
+            told ? [] : startRetryMs,
             // No connection came in its few seconds: say so, rather than
             // wait on, as a page does when core is out of reach. Stopped:
             // nothing more to try.
@@ -368,6 +441,7 @@ export const follow = (
               isTransient(failure) &&
               !(failure instanceof CoreTimeoutError)
           );
+      told = false;
       held.resolve(followed);
       release = () => {
         current = false;
@@ -382,7 +456,9 @@ export const follow = (
       // the follow with a stub.
       const stub: unknown = followed;
       if (stub instanceof RpcStub) {
-        stub.onRpcBroken(ended);
+        stub.onRpcBroken(() => {
+          void ended(tries);
+        });
       }
     } catch (error) {
       held.resolve(null);
@@ -392,6 +468,11 @@ export const follow = (
           failureText(error),
           agentErrors.codeOf(error) === "agent.chat_not_found"
         );
+        if (isTransient(error)) {
+          told = true;
+          endedSoon += 1;
+          await startAgain();
+        }
       }
     }
   };
@@ -405,8 +486,8 @@ export const follow = (
 
 /**
  * Follows `chatId` over `core`: `onUpdate` gets every update, `onFailed`
- * why following stopped for good, and whether that is because core has no
- * such chat for the person (`gone`: deleted, or not theirs). Any other
+ * why it can't be followed (`follow`), and whether that is because core has
+ * no such chat for the person (`gone`: deleted, or not theirs). Any other
  * refusal (too many pages following chats, say) leaves the chat theirs, and
  * only says why. After a drop it watches again after the last message the
  * page has. Returns what stops it.
@@ -420,6 +501,7 @@ export const followChat = (
   onDropped?: () => void
 ): (() => void) => {
   let after: number | null = null;
+  let stopped = false;
   const received = (update: ChatUpdate): void => {
     const last = update.messages.at(-1);
     if (last !== undefined) {
@@ -427,15 +509,28 @@ export const followChat = (
     }
     onUpdate(update);
   };
-  return follow(
+  const stop = follow(
     core,
     async (session, ended) =>
       await session.chats.watch(
         chatId,
         after,
-        Object.assign(received, { [Symbol.dispose]: ended })
+        Object.assign(received, {
+          [Symbol.dispose]: () => {
+            // A watch can end after its first update and before core's
+            // answer: no follow yet, and the page is behind all the same.
+            if (!stopped) {
+              onDropped?.();
+            }
+            ended();
+          },
+        })
       ),
     onFailed,
     onDropped === undefined ? {} : { onDropped }
   );
+  return () => {
+    stopped = true;
+    stop();
+  };
 };

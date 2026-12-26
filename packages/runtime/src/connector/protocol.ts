@@ -2,10 +2,8 @@
 // the `_meta` keys of a call and its result, the JSON-RPC methods of a
 // sync, the egress's own answers, and how a route's path template matches
 // a request. Plain values, with no schema: every connector bundles this
-// and evaluates it each time an isolate loads, so it
-// imports nothing but the path segment rule `v` shares, how much a
-// poll may answer (@grasp-os/shared/poll-limits, which core reads too)
-// and what a declared host is (hosts.ts), none of which imports anything. The manifest's schemas, which only
+// and evaluates it each time an isolate loads, so what it imports is as
+// small and takes no Zod either. The manifest's schemas, which only
 // connect and its build read, are in manifest.ts.
 
 import { isPathSegment, segmentValuePattern } from "../common/value-formats.ts";
@@ -417,42 +415,6 @@ export const syncReadMillis = 15_000;
  * (`cursor`, null from its start).
  */
 export const placesMethod = "grasp-os/places";
-
-/** Most characters of a sync's place, as connect takes one. */
-const maxPlaceLength = 256;
-
-/**
- * A place's characters: none that can step out of one path segment
- * (`/ \ ? # % ; :`) and no control character.
- */
-const placeCharacters = /^[^/\\?#%;:\p{Cc}]+$/u;
-
-/**
- * Whether `value` is a place a sync may list or offer to pick: one path
- * segment of at most `maxPlaceLength` characters, nothing that steps out
- * of it, not `.` or `..`, and not `own`. The rule connect holds a place to
- * too (shared sync.ts `syncPlaceSchema`), checked here first, inside the
- * connector's isolate, which takes no Zod.
- */
-export const isSyncPlace = (value: unknown): value is string =>
-  typeof value === "string" &&
-  value.length <= maxPlaceLength &&
-  value.isWellFormed() &&
-  placeCharacters.test(value) &&
-  value !== "." &&
-  value !== ".." &&
-  value !== "own";
-
-/**
- * A listing of places' cursor: a position of at most 2,048 characters in
- * an alphabet with no `/ ? # % :`, never a link, as connect and core keep
- * it (shared sync.ts `syncCursorSchema`).
- */
-const placesCursor = /^[\w.~=+!*-]{1,2048}$/u;
-
-/** Whether `value` is a listing of places' cursor (`placesCursor`). */
-export const isPlacesCursor = (value: unknown): value is string =>
-  typeof value === "string" && placesCursor.test(value);
 
 /**
  * Control and format characters, bidirectional overrides among them: what

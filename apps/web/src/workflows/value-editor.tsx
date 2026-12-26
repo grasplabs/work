@@ -40,6 +40,7 @@ import type { Caret } from "./readable-data.ts";
 import { dataOf } from "./step-data.ts";
 import { namedApart, valueOfWords, wordsOf } from "./text-with-data.ts";
 import { unfinishedIn, unfinishedNumber } from "./typed-number.ts";
+import { expressionOf } from "./workflow-edit.ts";
 
 // What a step passes on, as fields to fill in: each by its name, holding
 // text (with data among its words), a number, yes or no, a list, details of
@@ -128,12 +129,9 @@ const unsafeNames: ReadonlySet<string> = new Set([
   "$expr",
 ]);
 
-const formulaOf = (value: unknown): string | undefined =>
-  isRecord(value) && typeof value.$expr === "string" ? value.$expr : undefined;
-
 /** Whether `value` is details by name, which are filled in one by one. */
 export const isDetails = (value: unknown): value is Record<string, unknown> =>
-  isRecord(value) && formulaOf(value) === undefined;
+  isRecord(value) && expressionOf(value) === undefined;
 
 /** Writes a value: kept while it is typed, or saved at once (`now`). */
 export type OnValue = (value: unknown, now: boolean) => void;
@@ -605,7 +603,7 @@ const ValueRow = ({
 }: ValueProps & { head: ReactNode; tools: ReactNode; among?: boolean }) => {
   const { t } = useLingui();
   const literals = useLiterals();
-  const formula = formulaOf(value);
+  const formula = expressionOf(value);
   const item = formula === undefined ? undefined : dataOf(data, formula);
   const { typing, words, named, handleWords } = useWords(value, data, onValue);
   const { isWritten, setWritten, calculation } = useFormula(formula, data);

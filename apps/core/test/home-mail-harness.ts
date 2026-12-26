@@ -405,10 +405,13 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       world.down = status;
       await set();
     },
-    /** Google fails the next mail sent: after taking it (a lost answer), or refusing it. */
+    /**
+     * Google fails the next mail sent from this mailbox, never another's:
+     * after taking it (a lost answer), or refusing it.
+     */
     failSend: async (how: "lost" | "refused"): Promise<void> => {
       await google({
-        failNext: "send",
+        failNext: `${encodeURIComponent(mailbox)}/messages/send`,
         failStatus: how === "lost" ? 503 : 400,
       });
     },
@@ -538,6 +541,10 @@ export const askedText = ({ body }: SentRequest): string =>
 const isDraft = (request: SentRequest): boolean =>
   askedText(request).includes("# Home draft");
 
+/** Whether a Soul is asked for a reply. */
+const isSouls = (request: SentRequest): boolean =>
+  askedText(request).includes("Write one plain-text email");
+
 /** What a call takes of a working day's mail: the triage of a dozen mails, and one draft. */
 const usual = {
   triage: { inputTokens: 4000, outputTokens: 500 },
@@ -585,7 +592,10 @@ export const homeModel = async ({
   triage,
   draft,
   rewrite,
+  soul,
 }: {
+  /** What a Soul's own writer answers. */
+  soul?: (asked: string) => unknown;
   rewrite?: (asked: string) => unknown;
   triage: (asked: string) => {
     cards: unknown[];
@@ -602,6 +612,9 @@ export const homeModel = async ({
     if (isDraft(request)) {
       return await draft(asked);
     }
+    if (isSouls(request)) {
+      return soul?.(asked) ?? null;
+    }
     return asked.includes("# Home triage") ? triage(asked) : null;
   };
   const provider = await answeringProvider(async (requests) => {
@@ -617,5 +630,6 @@ export const homeModel = async ({
         .map(askedText)
         .filter((asked) => asked.includes("# Home triage")),
     drafts: () => provider.requests.filter(isDraft).map(askedText),
+    souls: () => provider.requests.filter(isSouls).map(askedText),
   };
 };

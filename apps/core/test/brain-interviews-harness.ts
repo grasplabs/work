@@ -32,6 +32,7 @@ import {
   ticketsReply,
   told,
   zendeskClaim,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids, Key, rosterOf } from "./onboarding-team.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -535,9 +536,9 @@ export const promptsHold = (
 ) => requests.some(({ body }) => JSON.stringify(body).includes(word));
 
 /** The piece of work `person`'s interview asks them about, in their team's language. */
-export const askedOf = async (person: string): Promise<string | undefined> => {
-  const context = await onboardingStore(env).contextOf(person);
-  return context?.work;
+export const askedOf = async (person: string): Promise<string> => {
+  const context = await turnOf(person);
+  return context.work;
 };
 
 /** The names of a team's pieces of work, as Grasp's staff read them. */
