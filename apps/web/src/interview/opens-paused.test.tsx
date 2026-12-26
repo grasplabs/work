@@ -35,6 +35,7 @@ import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
   askedNames,
   coreFailing,
+  hashingAtOnce,
   reachFakeInterview,
 } from "./test-interview.ts";
 import type { Asked } from "./test-interview.ts";
@@ -197,6 +198,7 @@ const opened = async (
 describe("opening a spoken interview again before anything was pressed", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now });
+    hashingAtOnce();
   });
 
   afterEach(async () => {
@@ -212,6 +214,7 @@ describe("opening a spoken interview again before anything was pressed", () => {
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
