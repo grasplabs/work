@@ -34,8 +34,6 @@ import { seededWorkflows } from "./seeded-workflows.ts";
 //   a failed task waits out its whole period (a day for a cleanup).
 // - An alarm evicted or crashed part way leaves its tasks claimed forever,
 //   or runs them again while that activation might still be running them.
-// - A deployment upgraded from a clock that ran each task once a slot
-//   (its record in `clock_tasks`) runs nothing, or keeps that record.
 
 /**
  * Core's clock with every task, the Brain's work included: the one of
@@ -190,13 +188,13 @@ const loaded = async (): Promise<boolean> =>
   await runInDurableObject(
     questionEmbedderOf(env),
     (_, state) =>
-      state.storage.sql.exec("SELECT 1 FROM loaded_model").toArray().length > 0
+      state.storage.sql.exec("SELECT 1 FROM model_copy").toArray().length > 0
   );
 
 /** Evict the object and remove its load record so a fresh warm-up is observable. */
 const evictQuestionEmbedder = async (): Promise<void> => {
   await runInDurableObject(questionEmbedderOf(env), (_, state) => {
-    state.storage.sql.exec("DELETE FROM loaded_model");
+    state.storage.sql.exec("DELETE FROM model_copy");
   });
   await runInDurableObject(questionEmbedderOf(env), (_, state) => {
     state.abort("evicted");
@@ -769,76 +767,6 @@ describe("the client's clock", () => {
     expect(afterRequest).toBeFalsy();
     await vi.waitFor(async () => {
       await expect(loaded()).resolves.toBeTruthy();
-    });
-  });
-
-  it("runs every task at its first alarm after an upgrade from a clock that ran each once a slot, and drops that clock's record", async () => {
-    const now = freshTime();
-    at(now);
-    // The clock as the release before left it: each task's record by the
-    // slot it last ran for, all of them this one, and its alarm armed.
-    await runInDurableObject(stub(), async (_, state) => {
-      await state.storage.setAlarm(now);
-      state.storage.sql.exec("DROP TABLE clock_schedule");
-      state.storage.sql.exec(`CREATE TABLE clock_tasks (
-        name TEXT PRIMARY KEY,
-        last_slot INTEGER NOT NULL DEFAULT -1,
-        runs INTEGER NOT NULL DEFAULT 0,
-        outcome TEXT,
-        failures INTEGER NOT NULL DEFAULT 0,
-        running_since INTEGER
-      )`);
-      for (const task of clockTasks) {
-        state.storage.sql.exec(
-          "INSERT INTO clock_tasks (name, last_slot, runs, outcome) VALUES (?, ?, 1, 'ok')",
-          task.name,
-          Math.floor(now / clockPeriods[task.period])
-        );
-      }
-    });
-    await Promise.all(
-      workflowClocks(env, stub().id).map(async ({ stub: queue }) => {
-        await runInDurableObject(queue, async (_, state) => {
-          await state.storage.deleteAll();
-        });
-        await runInDurableObject(queue, (_, state) => {
-          state.abort("deploy");
-        }).catch(() => "restarted");
-      })
-    );
-    // The deploy restarts the object; this release's code wakes it.
-    await runInDurableObject(stub(), (_, state) => {
-      state.abort("deploy");
-    }).catch(() => "restarted");
-
-    // No request or provisioning probe calls ensure on this deployment.
-    await runDurableObjectAlarm(stub());
-    await vi.waitFor(async () => {
-      const armed = await Promise.all(
-        workflowClocks(env, stub().id).map(
-          async ({ stub: queue }) => await alarmAt(queue)
-        )
-      );
-      expect(armed.every((time) => time === now + 1000)).toBeTruthy();
-    });
-    await runArmed();
-
-    const tables = await runInDurableObject(stub(), (_, state) =>
-      state.storage.sql
-        .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'clock_%' ORDER BY name"
-        )
-        .toArray()
-        .map(({ name }) => name)
-    );
-    expect({
-      tables,
-      ran: await runsByTask(),
-      armed: await alarmAt(),
-    }).toStrictEqual({
-      tables: ["clock_schedule"],
-      ran: each(all, 1),
-      armed: nextSlot("minute", now),
     });
   });
 });

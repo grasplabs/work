@@ -6,7 +6,7 @@
  * into its own storage, checking each against its SHA-256: the tokenizer
  * and encoder in parts, the token table a row per token, exactly as many
  * rows as its header names, and records the model's files and the table's
- * rows and width (`loaded_model`). Then, and after every eviction, it
+ * rows and width (`model_copy`). Then, and after every eviction, it
  * streams the tokenizer and encoder into a fresh instance of the module,
  * one stored part at a time, so a load never holds a whole file; checks
  * the token table against that record through its primary key alone (its last ID, and the
@@ -198,24 +198,9 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     );
     // One row once every file is in and checked: the model's files, by
     // hash, and the token table's rows and their width as copied.
-    sql.exec(`CREATE TABLE IF NOT EXISTS loaded_model (
-      id INTEGER PRIMARY KEY CHECK (id = 1), files TEXT NOT NULL, format TEXT NOT NULL)`);
-    // The rows and width came later, so they are added where missing and
-    // may be null: a row without them was written before them, and is
-    // copied again.
-    const columns = new Set(
-      sql
-        .exec<{ name: string }>(
-          "SELECT name FROM pragma_table_info('loaded_model')"
-        )
-        .toArray()
-        .map(({ name }) => name)
-    );
-    for (const column of ["rows", "row_bytes"]) {
-      if (!columns.has(column)) {
-        sql.exec(`ALTER TABLE loaded_model ADD COLUMN ${column} INTEGER`);
-      }
-    }
+    sql.exec(`CREATE TABLE IF NOT EXISTS model_copy (
+      id INTEGER PRIMARY KEY CHECK (id = 1), files TEXT NOT NULL, format TEXT NOT NULL,
+      rows INTEGER NOT NULL, row_bytes INTEGER NOT NULL)`);
   }
 
   private async keepWarm(ms: number): Promise<void> {
@@ -520,23 +505,18 @@ export class Embedder extends DurableObject<EmbedderEnv> {
 
   /**
    * The token table as recorded after its copy, when the storage holds this
-   * model's files and this release recorded them in full.
+   * model's files.
    */
   private recorded(): TableRecord | null {
     const [stored] = this.ctx.storage.sql
       .exec<{
         files: string;
         format: string;
-        rows: number | null;
-        row_bytes: number | null;
-      }>("SELECT files, format, rows, row_bytes FROM loaded_model")
+        rows: number;
+        row_bytes: number;
+      }>("SELECT files, format, rows, row_bytes FROM model_copy")
       .toArray();
-    if (
-      stored?.files !== filesOf(this.model) ||
-      !isRowFormat(stored.format) ||
-      stored.rows === null ||
-      stored.row_bytes === null
-    ) {
+    if (stored?.files !== filesOf(this.model) || !isRowFormat(stored.format)) {
       return null;
     }
     return {
@@ -574,7 +554,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
 
   /** Forgets the copy of the model, so the next call copies it again. */
   private forget(): void {
-    this.ctx.storage.sql.exec("DELETE FROM loaded_model");
+    this.ctx.storage.sql.exec("DELETE FROM model_copy");
     this.loading = undefined;
   }
 
@@ -595,7 +575,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     const { sql } = this.ctx.storage;
     const clear = (): void => {
       this.ctx.storage.transactionSync(() => {
-        sql.exec("DELETE FROM loaded_model");
+        sql.exec("DELETE FROM model_copy");
         sql.exec("DELETE FROM model_part");
         sql.exec("DELETE FROM token_row");
       });
@@ -608,7 +588,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       }
       const table = await this.copyTokens();
       sql.exec(
-        "INSERT INTO loaded_model (id, files, format, rows, row_bytes) VALUES (1, ?, ?, ?, ?)",
+        "INSERT INTO model_copy (id, files, format, rows, row_bytes) VALUES (1, ?, ?, ?, ?)",
         filesOf(this.model),
         table.format,
         table.rows,
