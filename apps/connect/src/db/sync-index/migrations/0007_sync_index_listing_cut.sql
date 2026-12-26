@@ -1,0 +1,1 @@
+ALTER TABLE `state` RENAME COLUMN "relist_cut" TO "listing_cut";

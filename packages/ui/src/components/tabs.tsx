@@ -737,8 +737,13 @@ const watchSides = (element: HTMLElement) => {
     const room = element.scrollWidth - element.clientWidth;
     // Right to left, scrollLeft runs from 0 to minus the room.
     const along = Math.abs(element.scrollLeft);
-    element.toggleAttribute("data-under-start", room > 1 && along > 1);
-    element.toggleAttribute("data-under-end", room > 1 && along < room - 1);
+    // Tabs beyond a side, not the row's own padding there: a tab scrolled into view stops at the
+    // row's edge, and stands clear of the fade.
+    const style = getComputedStyle(element);
+    const start = pixels(style.paddingInlineStart) + 1;
+    const end = pixels(style.paddingInlineEnd) + 1;
+    element.toggleAttribute("data-under-start", room > 1 && along > start);
+    element.toggleAttribute("data-under-end", room > 1 && along < room - end);
     const reach = cutReach(element);
     element.style.setProperty(nameOf(tabsFadeVars.start), `${reach.start}px`);
     element.style.setProperty(nameOf(tabsFadeVars.end), `${reach.end}px`);

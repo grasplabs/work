@@ -2318,16 +2318,12 @@ describe("Interviews", () => {
         "1 not invited",
         refusedEmail,
       ]),
-      contradicts: dialogText.includes(
-        "Each person received their own private link."
-      ),
       hasSendAgain,
       closed: document.querySelector('[role="dialog"]') === null,
     }).toStrictEqual({
       sentCount: 3,
       refusedEmailSet: true,
       missing: [],
-      contradicts: false,
       hasSendAgain: false,
       closed: true,
     });

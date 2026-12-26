@@ -87,10 +87,10 @@ export type Party = "grasp" | "company";
 /**
  * Who each kind of need waits on. Grasp: its go or its call on opening
  * short, the first conversation, what that left open and what sources
- * disagree on, interviews to read, work heard from too few, and resuming
- * paused interviews. The company: its agreements, its leads and quiet
- * teams, work its people describe in two ways or that is two workflows,
- * and an invoice to pay.
+ * disagree on, interviews to read, work heard from too few, resuming
+ * paused interviews, and background jobs that fail. The company: its
+ * agreements, its leads and quiet teams, work its people describe in two
+ * ways or that is two workflows, and an invoice to pay.
  */
 export const partyOf = (need: Need): Party => {
   switch (need.kind) {
@@ -101,7 +101,8 @@ export const partyOf = (need: Need): Party => {
     case "conflict":
     case "read":
     case "few":
-    case "paused": {
+    case "paused":
+    case "jobs": {
       return "grasp";
     }
     case "agreement":
@@ -173,6 +174,9 @@ export const needAction = (need: Need): string => {
     }
     case "overdue": {
       return "Open the contract";
+    }
+    case "jobs": {
+      return "Open Setup";
     }
     case "blocked":
     case "split":

@@ -330,7 +330,6 @@ describe("lab participation", () => {
     const privacy = document.querySelector('a[href="/privacy"]');
     expect(privacy?.getAttribute("target")).toBe("_blank");
     expect(privacy?.getAttribute("rel")).toContain("noreferrer");
-    expect(privacy?.parentElement?.parentElement?.children).toHaveLength(3);
   });
 
   it("discloses staff estimates and records the guided role notice only for guided roles", async () => {

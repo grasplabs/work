@@ -44,27 +44,25 @@ export const PHASES = [
 export type Phase = (typeof PHASES)[number];
 
 /** What Stephen marks in what someone says: each mark becomes one fact. */
-export const TAGS = [
-  "step",
-  "system",
-  "handoff",
-  "wait",
-  "exception",
-  "rule",
-  "judgment",
-  "workaround",
-  "ai",
-  "wish",
-  "number",
-  "done",
-  "stop",
-  "case",
-  "term",
-  "next",
-  "work",
-  "task",
-] as const;
-export type Tag = (typeof TAGS)[number];
+export type Tag =
+  | "step"
+  | "system"
+  | "handoff"
+  | "wait"
+  | "exception"
+  | "rule"
+  | "judgment"
+  | "workaround"
+  | "ai"
+  | "wish"
+  | "number"
+  | "done"
+  | "stop"
+  | "case"
+  | "term"
+  | "next"
+  | "work"
+  | "task";
 
 /**
  * How Stephen may sound, in the voice's own directions: these and no others. His feelings stay

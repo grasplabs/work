@@ -52,18 +52,18 @@ export const pick = async (
 /**
  * One run of the sync on `given`, as core's clock runs it a poll after the
  * last, with connect's own sources of `connectionId` due as its minute
- * passes.
+ * passes. Answers how many owed erasures failed.
  */
 export const runOnce = async (
   connectionId: string,
   given: Env = env
-): Promise<void> => {
+): Promise<number> => {
   await connectDb()
     .prepare("UPDATE event_sources SET poll_at = 0 WHERE connection_id = ?")
     .bind(connectionId)
     .run();
   later(pollMs);
-  await syncOn(given);
+  return await syncOn(given);
 };
 
 /** Runs the sync until what the libraries hold now is read. */

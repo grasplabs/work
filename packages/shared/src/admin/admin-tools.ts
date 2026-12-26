@@ -1,3 +1,4 @@
+import { failingJobsLine } from "./admin-account.ts";
 import { briefOf } from "./admin-brief.ts";
 import { ADMIN_PHASES, brainOf, healthOf, phaseOf } from "./admin-health.ts";
 import type { AdminPhase, HealthSignal } from "./admin-health.ts";
@@ -299,6 +300,9 @@ export const needText = (
   switch (need.kind) {
     case "overdue": {
       return `${many(need.count, "invoice is", "invoices are")} overdue in Stripe, ${money(need.amount, need.currency)} in all, the oldest due on ${need.since}.`;
+    }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
     }
     case "paused": {
       return "Grasp paused the interviews: nobody can open or finish theirs until Grasp resumes them.";
