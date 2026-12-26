@@ -2619,14 +2619,6 @@ export const dependencyRequests = sqliteTable(
       table.subjectType,
       table.subjectId
     ),
-    // The approvals the malware re-check is due to read: by when each was
-    // last found clean, never checked first. Led by that time, not the
-    // status, so the approvers' list of what is in force keeps reading the
-    // subject index in its order.
-    index("dependency_requests_malware_idx").on(
-      table.malwareCheckedAt,
-      table.status
-    ),
   ]
 );
 
@@ -4011,6 +4003,7 @@ export const eventWaits = sqliteTable(
       table.eventType,
       table.matchHash
     ),
+    index("event_waits_expires").on(table.expiresAt),
   ]
 );
 
@@ -4074,6 +4067,7 @@ export const keptEventTakes = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.eventId, table.runId] }),
     uniqueIndex("kept_event_takes_wait").on(table.runId, table.step),
+    index("kept_event_takes_taken").on(table.takenAt),
   ]
 );
 
