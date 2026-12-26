@@ -29372,6 +29372,10 @@ msgstr "Diese Datei ist nicht mehr angehängt. Hängen Sie sie erneut an."
 msgid "This file is still used in a record. Remove it from the record first."
 msgstr "Diese Datei wird noch in einem Eintrag verwendet. Entfernen Sie sie zuerst aus dem Eintrag."
 
+#: src/pages/page-saves.ts
+msgid "This file is too large to save. An App can save files of up to {fileMax} MB."
+msgstr "Diese Datei ist zu groß zum Speichern. Eine App kann Dateien bis {fileMax} MB speichern."
+
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Diese Datei ist zu groß. Eine Datei darf bis zu {chatFileMax} MB groß sein, mit bis zu 1 MB Text, ein Bild bis zu {pictureMax} MB und {picturePixels} Pixel pro Seite."

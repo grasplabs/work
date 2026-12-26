@@ -29372,6 +29372,10 @@ msgstr "Dit bestand is niet meer bijgevoegd. Voeg het opnieuw toe."
 msgid "This file is still used in a record. Remove it from the record first."
 msgstr "Dit bestand wordt nog in een record gebruikt. Haal het eerst uit het record."
 
+#: src/pages/page-saves.ts
+msgid "This file is too large to save. An App can save files of up to {fileMax} MB."
+msgstr "Dit bestand is te groot om op te slaan. Een App kan bestanden tot {fileMax} MB opslaan."
+
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Dit bestand is te groot. Een bestand mag tot {chatFileMax} MB zijn, met tot 1 MB tekst, en een afbeelding tot {pictureMax} MB en {picturePixels} pixels per zijde."
