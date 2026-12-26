@@ -20,6 +20,7 @@ export {
   brainItem,
   contentBytes,
   eventAbout,
+  fileContentBytes,
   mailAbout,
 } from "./brain-item.ts";
 export { syncContentResultSchemaOf } from "./brain-content.ts";
@@ -67,7 +68,13 @@ export type {
   RouteText,
   VendorErrors,
 } from "./api.ts";
-export { ToolError, isWriteMethod, serveConnector } from "./server.ts";
+export {
+  ToolError,
+  codeOf,
+  isWriteMethod,
+  restart,
+  serveConnector,
+} from "./server.ts";
 export type { Connector } from "./server.ts";
 export {
   descriptionMaxLength,
@@ -151,7 +158,7 @@ export {
   syncContentMethod,
 } from "./protocol.ts";
 export type { EgressKind } from "./protocol.ts";
-export { segmentValuePattern } from "../common/value-formats.ts";
+export { isPathSegment, segmentValuePattern } from "../common/value-formats.ts";
 export {
   areItsFields,
   atIssuersHost,
@@ -203,9 +210,15 @@ export type {
   RuledTool,
   ToolHints,
 } from "./tool-rules.ts";
-export { checkReadable, contentAs, fromBase64 } from "./content.ts";
+export {
+  checkReadable,
+  contentAs,
+  fromBase64,
+  maxReadBytes,
+} from "./content.ts";
 export { toBase64 } from "@grasp-os/shared/encoding";
 export { http, httpProblem } from "./http.ts";
+export { isLocalTime, isTimeZone, withSeconds } from "./local-time.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";
 export { httpRunnerBusy, runExclusive } from "./runner.ts";

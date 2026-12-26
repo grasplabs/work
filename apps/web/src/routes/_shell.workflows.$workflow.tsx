@@ -562,6 +562,7 @@ const BuilderViews = ({
   run,
   workflow,
   runs,
+  decisions,
   activity,
   names,
   catalog,
@@ -586,6 +587,8 @@ const BuilderViews = ({
   run: ((face: RunFace) => ReactNode) | undefined;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
+  /** The answers its runs wait for that the reader may give. */
+  decisions: Loaded<DecisionView[]>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The catalog, for the app each step acts in. */
@@ -658,6 +661,7 @@ const BuilderViews = ({
           <div {...stylex.props(styles.column)}>
             <Traces
               activity={activity}
+              decisions={decisions}
               labels={labels}
               names={names}
               onPartChange={setPart}
@@ -995,6 +999,7 @@ const WorkflowResourceView = ({
           backOver={false}
           busy={chat.busy}
           catalog={read.catalog}
+          decisions={going.decisions}
           draft={draft}
           labels={labelsOf(read.versions)}
           latest={latest}

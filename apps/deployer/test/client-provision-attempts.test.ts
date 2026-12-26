@@ -446,17 +446,6 @@ describe("provisioning a placed client", () => {
       held?.lose();
     }
   });
-
-  // Its later releases and rollbacks (spec 40.3, 40.4): the same
-  // operation, run again for the release, onto the same stable scripts
-  // and the client's own resources. How they can fail, each tried below:
-  // - a release of a client not live yet, or over an operation still
-  //   running another release, or two at once;
-  // - a script taken back past a Durable Object migration it ran, by a
-  //   rollback or a release to an older one, refused before any upload;
-  // - a rollback with nothing before to go back to;
-  // - a release that stops part way, resumed: nothing made twice, and its
-  //   hostname not moved until it passes its probe.
 });
 
 /** `endedEarlier` of an operation `status` by run `runId` with `error`, for run-1's try. */

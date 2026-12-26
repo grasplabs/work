@@ -205,6 +205,14 @@ export class ToolError extends Error {
   }
 }
 
+/** The code of a `ToolError`, if `error` is one. */
+export const codeOf = (error: unknown): string | undefined =>
+  error instanceof ToolError ? error.details?.code : undefined;
+
+/** What a sync throws at a checkpoint it can't go on from: read it all again. */
+export const restart = (why: string): ToolError =>
+  new ToolError(why, { code: "restart" });
+
 /** A JSON object, as MCP messages carry them. */
 export type JsonObject = Record<string, unknown>;
 

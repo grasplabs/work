@@ -1,6 +1,7 @@
 import { mailErrorCode, passingMailErrors } from "@grasp-os/mail/codes";
 import { clientAddress } from "@grasp-os/shared/client-address";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { errorName } from "@grasp-os/shared/log";
 import { platformMailSender } from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { boundedText } from "@grasp-os/shared/request-body";
@@ -41,6 +42,27 @@ const verified = z.object({
   hostname: z.string(),
 });
 
+/** What Turnstile answers when the fault is ours or its own, never the visitor's. */
+const faults = z.object({
+  "error-codes": z
+    .array(z.string())
+    .transform((codes) =>
+      codes.filter((code) =>
+        [
+          "missing-input-secret",
+          "invalid-input-secret",
+          "bad-request",
+          "internal-error",
+        ].includes(code)
+      )
+    ),
+});
+
+/** Staff see why everyone is refused: a wrong secret, or Turnstile down. */
+const unverified = (why: string): void => {
+  console.error("research.turnstile_failed", { why });
+};
+
 export const verifyEnrollment = async (
   env: Settings,
   token: string,
@@ -69,15 +91,25 @@ export const verifyEnrollment = async (
     );
     if (!response.ok) {
       await response.body?.cancel();
+      unverified(`status_${response.status}`);
       return false;
     }
-    const body = await boundedText(response, 16_384);
+    const body = await boundedText(response.body, 16_384);
+    if (body === undefined) {
+      unverified("too_large");
+      return false;
+    }
+    const answer: unknown = JSON.parse(body);
+    const [fault] = faults.safeParse(answer).data?.["error-codes"] ?? [];
+    if (fault !== undefined) {
+      unverified(fault);
+    }
     return (
-      body !== undefined &&
-      verified.safeParse(JSON.parse(body)).data?.hostname ===
-        new URL(originOf(env)).hostname
+      verified.safeParse(answer).data?.hostname ===
+      new URL(originOf(env)).hostname
     );
-  } catch {
+  } catch (error) {
+    unverified(errorName(error));
     return false;
   }
 };
