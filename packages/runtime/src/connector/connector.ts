@@ -20,6 +20,7 @@ export {
   brainItem,
   contentBytes,
   eventAbout,
+  fileContentBytes,
   mailAbout,
 } from "./brain-item.ts";
 export { syncContentResultSchemaOf } from "./brain-content.ts";
@@ -89,11 +90,13 @@ export {
   ToolError,
   callMetaOf,
   checkOneWrite,
+  codeOf,
   failure,
   invalidCode,
   isWriteMethod,
   lookUp,
   recoveryOf,
+  restart,
   runFailure,
   serveConnector,
 } from "./server.ts";
@@ -217,6 +220,7 @@ export {
 export type { EgressKind } from "./protocol.ts";
 export {
   forbiddenInValue,
+  isPathSegment,
   segmentValuePattern,
 } from "../common/value-formats.ts";
 export {
@@ -286,6 +290,7 @@ export {
 } from "./content.ts";
 export { toBase64 } from "@grasp-os/shared/encoding";
 export { http, httpProblem } from "./http.ts";
+export { isLocalTime, isTimeZone, withSeconds } from "./local-time.ts";
 export { httpServer } from "./http-server.ts";
 export type { HttpCall } from "./http-server.ts";
 export { httpRunnerBusy, runExclusive } from "./runner.ts";

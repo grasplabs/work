@@ -87,7 +87,6 @@ import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
 import { appStoreFor, openStore } from "./data-stores.ts";
 import {
   appReleaseStores,
-  businessStoreVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
@@ -2045,26 +2044,6 @@ export const sealRelease = async (
             // being deleted: otherwise NULL, which the column refuses, and
             // the whole seal with it. So of a seal binding the store and
             // its deletion's closing mark, one wins.
-            // The store's definition in core's inventory, numbered as it
-            // first appears; the binding below names its version.
-            db
-              .insert(businessStoreVersions)
-              .values({
-                storeId: store.storeId,
-                version: sql`COALESCE((SELECT MAX(version) FROM business_store_versions
-                  WHERE store_id = ${store.storeId}), 0) + 1`,
-                schemaHash: store.schemaHash,
-                functionManifestHash: store.functionManifestHash,
-                sourceTreeHash: row.tree,
-                createdAt: new Date(),
-              })
-              .onConflictDoNothing({
-                target: [
-                  businessStoreVersions.storeId,
-                  businessStoreVersions.schemaHash,
-                  businessStoreVersions.functionManifestHash,
-                ],
-              }),
             db.insert(appReleaseStores).values({
               appId: app,
               version,
@@ -2073,9 +2052,6 @@ export const sealRelease = async (
                 AND ${liveStoreSql(sql`${store.storeId}`, Date.now())})`,
               schemaHash: store.schemaHash,
               manifestHash: hash,
-              storeVersion: sql`(SELECT version FROM business_store_versions
-                WHERE store_id = ${store.storeId} AND schema_hash = ${store.schemaHash}
-                  AND function_manifest_hash = ${store.functionManifestHash})`,
             }),
           ]),
       ...declared.map(({ alias, kind, contractId, fingerprint }) =>

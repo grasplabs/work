@@ -71,6 +71,7 @@ import { stepDeciders, stepSummaries } from "./canvas/step-summaries.ts";
 import type { StepSummaries } from "./canvas/step-summaries.ts";
 import {
   diagramApart,
+  everyTask,
   isNamed,
   pathName,
   recordName,
@@ -456,16 +457,9 @@ const ParserFailed = ({ failed }: { failed: boolean }) => {
   ) : null;
 };
 
-/** Every step of `tasks`, nested ones too, in order. */
-const allTasks = (tasks: readonly DiagramTask[]): DiagramTask[] =>
-  tasks.flatMap((task) => [
-    task,
-    ...task.scopes.flatMap((scope) => allTasks(scope.tasks)),
-  ]);
-
 /** Every task `diagram` draws, if there is one. */
 const tasksIn = (diagram: WorkflowDiagram | null): DiagramTask[] =>
-  diagram === null ? [] : allTasks(diagram.tasks);
+  diagram === null ? [] : everyTask(diagram.tasks);
 
 /** Whether what `open` opens is of one of `ids`, each what opens it: a whole choice has its first path, which has only itself. */
 const isOf = (open: string, ids: readonly string[]): boolean =>
@@ -502,7 +496,7 @@ const useOpenStep = (diagram: WorkflowDiagram | null, ask?: CanvasAsk) => {
   const step =
     diagram === null
       ? null
-      : (allTasks(diagram.tasks).find(
+      : (everyTask(diagram.tasks).find(
           ({ id }) => open !== null && id === stepIdIn(open)
         ) ?? null);
   return {
@@ -1150,7 +1144,7 @@ export const WorkflowFlow = ({
   const testableWorkflow = workflowForTest(draft, workflow);
   const tasks = tasksIn(diagram);
   // As cards and words say them; a panel has its step's own title, to change.
-  const named = diagram === null ? [] : allTasks(diagramApart(diagram).tasks);
+  const named = diagram === null ? [] : everyTask(diagramApart(diagram).tasks);
   // What its calls answer, for the steps after them: read once for each
   // action, where its builder may read them, as the panel's own fields are.
   const { called } = useCalledFrom(actions, draft.source, named, edits);

@@ -1446,10 +1446,10 @@ describe("what waits", slow, () => {
     // What core keeps of the folder, by which its held mail is known.
     await env.DB.prepare(
       `INSERT INTO brain_sync_sources
-        (connection_id, feed, place, person_id, provider, listing, listing_open, due_at, last_success_at, added, changed, removed, relisting, relist_at, leaves_owed, dropped, relist_catch_up)
-       VALUES (?, 'mail', ?, ?, 'microsoft', 1, 0, ?, ?, 0, 0, 0, 0, ?, 0, 0, 0)`
+        (connection_id, feed, place, person_id, provider, listing, listing_open, last_success_at, added, changed, removed, relisting, relist_at, leaves_owed, dropped)
+       VALUES (?, 'mail', ?, ?, 'microsoft', 1, 0, ?, 0, 0, 0, 0, ?, 0, 0)`
     )
-      .bind(myId, outlookFolder, person.userId, now, longAgo, now)
+      .bind(myId, outlookFolder, person.userId, longAgo, now)
       .run();
 
     const feed = await person.api.waiting.list();

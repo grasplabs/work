@@ -37,6 +37,7 @@ import { freshProgress, withoutLine } from "./progress.ts";
 import {
   coreFailing,
   dropped,
+  hashingAtOnce,
   reachFakeInterview,
   refusedWith,
 } from "./test-interview.ts";
@@ -288,11 +289,6 @@ const hashingHeld = () => {
       await vi.advanceTimersByTimeAsync(0);
     },
   };
-};
-
-/** The browser's hashing answering at once, in the test's own time. */
-const hashingAtOnce = (): void => {
-  vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new ArrayBuffer(32));
 };
 
 /** What the page asked core to do, in order. */
