@@ -33597,6 +33597,10 @@ msgid "Withdrew a run's held start"
 msgstr "Den zurückgehaltenen Start einer Ausführung zurückgezogen"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "Das Teilen eines Skills durch Löschen des Skills zurückgezogen"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "Eine Version des eigenen Connectors des Unternehmens zurückgezogen"
 

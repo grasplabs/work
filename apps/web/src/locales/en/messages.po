@@ -33597,6 +33597,10 @@ msgid "Withdrew a run's held start"
 msgstr "Withdrew a run's held start"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "Withdrew a skill's share by deleting the skill"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "Withdrew a version of the company's own connector"
 
