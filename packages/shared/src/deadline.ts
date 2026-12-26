@@ -139,12 +139,13 @@ export const whenAborted = async (signal: AbortSignal): Promise<never> => {
 /**
  * What `work` answers, or, once `ms` are over or `caller` aborts, a
  * rejection: a `TimeoutError` for the time, the caller's reason for its
- * abort. Work that loses the race goes on, unheard: its answer or its
+ * abort. `work` is given a signal that aborts then, to stop what it has
+ * under way; work that goes on is unheard: its answer or its
  * failure is dropped, never left unhandled. Every timer and listener is
  * gone once it settles.
  */
 export const withinTime = async <T>(
-  work: () => Promise<T>,
+  work: (signal: AbortSignal) => Promise<T>,
   ms: number,
   caller?: AbortSignal
 ): Promise<T> => {
@@ -159,7 +160,7 @@ export const withinTime = async <T>(
   }
   const settled = (async () => {
     try {
-      return { value: await work() };
+      return { value: await work(limit.signal) };
     } catch (error) {
       return { error };
     }
