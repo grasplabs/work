@@ -4,7 +4,7 @@ import { sha256Hex } from "./encoding.ts";
 
 // Who may read an item where it lives, as the system it lives in lists
 // them (GRA-1761): what a sync hands core for each item, and core turns
-// into the Brain's readers (core's source-readers.ts `principalOfReader`).
+// into the Brain's readers (core's source-readers.ts `readerPrincipalsOf`).
 // Each reader is named in the company's own tenant by what that provider's
 // ID tokens vouch for, which core matches only against accounts a person
 // proved are theirs, by signing in with them or connecting them.

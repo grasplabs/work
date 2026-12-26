@@ -3,7 +3,7 @@
 // (the groups are data), two tiles to a row, one on a phone. Each tile is the provider's mark in its
 // square, its name and its host, muted. A tile already connected ends in a quiet "Add another"; a
 // tile that opens the key step ends in a chevron. Choosing one moves the sheet to its key step: back,
-// the tile as its head, the key (masked, show and hide, Paste), a name if `nameField`, the link to where
+// the tile as its head, the key (masked, show and hide, Paste), the link to where
 // keys are made, and Cancel and Connect. The host checks the key: `onConnect` resolves, and the step
 // says it connected, or rejects, and the key is cleared and the reason stands under it.
 //
@@ -48,18 +48,12 @@ export interface AddConnectionProps {
    * is the provider's reason, or with nothing for "That key didn't work".
    */
   onConnect: (choice: AddConnectionChoice) => Promise<{ quiet: boolean }>;
-  /** A tile with `opens="host"` was chosen: the sheet closes, and the host opens its own way in. */
-  onSelect?: (provider: string) => void;
-  /** Open now. Pass it with `onOpenChange` to open and close the sheet yourself. */
-  open?: boolean;
-  /** Open when the page loads. @default false */
-  defaultOpen?: boolean;
+  /** Whether the sheet is open: the host's to keep. */
+  open: boolean;
   /** Runs when the sheet opens or closes. */
-  onOpenChange?: (open: boolean) => void;
+  onOpenChange: (open: boolean) => void;
   /** Any of the words, in place of the English ones. */
   words?: Partial<AddConnectionWords>;
-  /** Ask for an optional name for the key, handed to `onConnect`. Give it only where the host keeps the name. @default false */
-  nameField?: boolean;
 }
 
 const arrive = stylex.keyframes({
@@ -125,17 +119,12 @@ const findProvider = (
 export const AddConnection = ({
   groups,
   onConnect,
-  onSelect,
-  open: openGiven,
-  defaultOpen = false,
+  open,
   onOpenChange,
   words: given,
-  nameField = false,
 }: AddConnectionProps) => {
   const words = { ...useAddConnectionWords(), ...given };
   const formId = useId();
-  const [openOwn, setOpenOwn] = useState(defaultOpen);
-  const open = openGiven ?? openOwn;
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [values, setValues] = useState(empty);
@@ -170,16 +159,7 @@ export const AddConnection = ({
     provider === undefined
       ? "tiles"
       : `${provider.id}:${status === "done" ? "done" : "form"}`;
-  const setOpen = (next: boolean) => {
-    setOpenOwn(next);
-    onOpenChange?.(next);
-  };
   const choose = (picked: AddConnectionProvider) => {
-    if ((picked.opens ?? "key") === "host") {
-      onSelect?.(picked.id);
-      setOpen(false);
-      return;
-    }
     setValues(empty);
     setRevealed(false);
     setStatus("idle");
@@ -224,7 +204,7 @@ export const AddConnection = ({
     if ("quiet" in outcome) {
       setValues(empty);
       if (outcome.quiet) {
-        setOpen(false);
+        onOpenChange(false);
         return;
       }
       setStatus("done");
@@ -263,7 +243,7 @@ export const AddConnection = ({
           details.cancel();
           return;
         }
-        setOpen(next);
+        onOpenChange(next);
       }}
     >
       <SheetTrigger asChild>
@@ -298,7 +278,6 @@ export const AddConnection = ({
               ) : (
                 <KeyStep
                   provider={provider}
-                  nameField={nameField}
                   values={values}
                   onValues={(next) => {
                     setValues(next);

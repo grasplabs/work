@@ -68,6 +68,7 @@ import type {
   ModelErrorCode,
   ModelWait,
 } from "@grasp-os/shared/models";
+import { asksBeside, holdsMail } from "@grasp-os/shared/pasted-mail";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
@@ -103,9 +104,11 @@ import type {
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain/rpc.ts";
+import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,
   guardedStream,
+  mailAnswererOf,
   mustWithhold,
   noteKind,
   noticeKind,
@@ -118,6 +121,7 @@ import {
   withhold,
 } from "./chat-agent.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./chat-ask-soul.ts";
+import type { Hears } from "./chat-ask-soul.ts";
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
@@ -154,8 +158,9 @@ import {
 } from "./chat-shown.ts";
 import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
+import { proposeNoteTool } from "./chat-teammate-notes.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
-import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
+import { answeredAtIn, asksPerson, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -1608,6 +1613,8 @@ export class ChatHarness {
    * waits for them, and for the runs they start, before it settles.
    */
   readonly #joining = new Set<Promise<unknown>>();
+  /** Where the calls that asked a Soul hear that it may be done, by the ask's ID: lost with a restart, after which those asleep are found (`#soulWaits`). */
+  readonly #hears = new Map<string, Hears>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
   /** What this object saw of the turn under way, for its record. */
@@ -2739,9 +2746,16 @@ export class ChatHarness {
     // audited as the first was. Who reads the answer decides what it may
     // hand over (turn-recall.ts). A refusal of the setup's is said first.
     // A continue asks nothing new: its question's recall is in the context.
+    // Nor is anything recalled for a mail pasted to a teammate, unless
+    // something else is asked beside it: whoever writes its reply looks up
+    // what it needs itself (teammate-writing.ts).
     const [, recall] = await allInOrder([
       settingUp,
-      continues || isCardAnswer(request.question.key)
+      continues ||
+      isCardAnswer(request.question.key) ||
+      (mailAnswererOf(request.context) !== undefined &&
+        holdsMail(request.question.text) &&
+        !asksBeside(request.question.text))
         ? undefined
         : this.#recall(
             turn,
@@ -3273,9 +3287,11 @@ export class ChatHarness {
     );
   }
 
-  /** Has the call that waits for ask `id` look at how it stands, if one sleeps. */
+  /** Has the call that waits for ask `id` look at how it stands, at once or as soon as it sleeps. */
   async soulAnswered(id: string): Promise<void> {
-    const wait = this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
+    const wait =
+      this.#hears.get(id) ??
+      this.#soulWaits().find(({ key }) => waitsForAsk(key, id));
     if (wait !== undefined) {
       await this.#harness.signal(
         wait.taskId,
@@ -4694,6 +4710,21 @@ export class ChatHarness {
                 }
               ),
             }),
+        // As the routine's, only where its card is.
+        ...(request.context.reviews === undefined ||
+        scope.via !== "web" ||
+        scope.plan === true ||
+        scope.unattended === true ||
+        request.context.asked === true
+          ? {}
+          : {
+              note: proposeNoteTool(
+                env,
+                scope.personId,
+                request.context.reviews,
+                async () => await this.#recentQuestions()
+              ),
+            }),
         ...(request.context.helpers === undefined
           ? {}
           : {
@@ -4710,7 +4741,8 @@ export class ChatHarness {
                     ? {}
                     : { credential: request.modelKey.credential }),
                 },
-                request.turnId
+                request.turnId,
+                this.#hears
               ),
             }),
         // Only where the answer reaches the person alone, in a turn they
@@ -4775,12 +4807,27 @@ export class ChatHarness {
   /**
    * Only placed questions count, including queued ones. A user role alone
    * can be a host note or a summary. Even for a question only the first
-   * part is theirs: files, connection notes and recall follow it.
+   * part is theirs: files, connection notes and recall follow it. Of that,
+   * nothing they quote (`unquoted`), and none of what others wrote with
+   * them: an answer to the agent's own questions (`asksPerson`), or a
+   * routine's task they didn't type whole, whose `typed` holds only words
+   * to find addresses by (routines.ts `typedInTask`). Of the last three,
+   * whatever is left of them: never an older one in place of one left out,
+   * which may correct it.
    */
   async #recentQuestions() {
-    const limit = 3;
+    let left = 3;
     const messages: string[] = [];
     let latest: EntryId | undefined;
+    // A question, until what came before it says whether it only answers.
+    let asked: { id: EntryId; words: string } | undefined;
+    const take = () => {
+      if (asked !== undefined && asked.words !== "") {
+        latest ??= asked.id;
+        messages.unshift(asked.words);
+      }
+      asked = undefined;
+    };
     let cursor: Cursor | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- newest first, until three questions
@@ -4792,20 +4839,31 @@ export class ChatHarness {
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        if (
+        if (message?.role === "assistant") {
+          if (asksPerson(message)) {
+            asked = undefined;
+          }
+          take();
+        } else if (
           kind === questionKind &&
           message?.role === "user" &&
           !isCardAnswer(questionDataOf(data).key)
         ) {
-          latest ??= id;
-          messages.unshift(questionText(message));
-          if (messages.length === limit) {
-            break;
+          take();
+          if (left > 0) {
+            left -= 1;
+            const text = questionText(message);
+            const { typed = text } = questionDataOf(data);
+            asked = { id, words: typed === text ? unquoted(text).trim() : "" };
           }
+        }
+        if (left === 0 && asked === undefined) {
+          break;
         }
       }
       cursor = page.next;
-    } while (cursor !== undefined && messages.length < limit);
+    } while (cursor !== undefined && (left > 0 || asked !== undefined));
+    take();
     return {
       messages,
       answering:

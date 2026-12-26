@@ -170,8 +170,11 @@ describe("a client connector's draft", () => {
       files: await drafts.files(subject),
       draft: await drafts.get(subject),
       events: await eventsOn(subject),
+      titled: JSON.stringify(await allEvents(subject)).includes("Warehouse"),
     }).toMatchObject({
       id: true,
+      // Its title is what someone typed: never in the log.
+      titled: false,
       empty: {},
       written: { base: null, changed: ["src/connector.ts"] },
       second: { revision: 2, changed: ["README.txt", "src/connector.ts"] },

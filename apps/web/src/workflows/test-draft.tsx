@@ -816,7 +816,7 @@ const useValueWords = () => {
 };
 
 /** What the button that tries another way says: what it changes, in the rule's own terms. */
-const useWayWords = () => {
+const useOtherWayWords = () => {
   const { t } = useLingui();
   const valueWords = useValueWords();
   return (other: Pick<OtherWay, "way"> & { to?: Turned }): string => {
@@ -1824,7 +1824,7 @@ const ChangeSamples = ({ test }: { test: Test }) => {
 };
 
 /** What the button that starts a test on what was picked says. */
-const useStartWords = () => {
+const useTestButtonWords = () => {
   const { t } = useLingui();
   return ({ on }: Test): string => {
     if (on.kind === "example") {
@@ -1871,8 +1871,8 @@ const Next = ({
   locked: boolean;
 }) => {
   const { t } = useLingui();
-  const startWords = useStartWords();
-  const wayWords = useWayWords();
+  const startWords = useTestButtonWords();
+  const wayWords = useOtherWayWords();
   const { tested, on, stale } = test;
   const ended = shown?.run.status === "completed" || shown?.stop !== undefined;
   const other =
@@ -1927,7 +1927,7 @@ const SetupRows = ({
   names: WorkflowPeople;
 }) => {
   const { t } = useLingui();
-  const startWords = useStartWords();
+  const startWords = useTestButtonWords();
   const branch = branchOf(draft, tasks, test.used, test.drafts);
   const decides = test.parts.find(({ key }) => key === branch?.key);
   return (

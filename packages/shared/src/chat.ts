@@ -12,6 +12,7 @@ import type {
 import type { DependencyRequest } from "./dependencies.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { sha256Schema } from "./ids.ts";
 import { lazy } from "./lazy.ts";
 import type {
   ChatQuestionCredential,
@@ -30,7 +31,12 @@ import type { Role } from "./roles.ts";
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
-import type { SoulMade, SoulProposal, SoulYes } from "./teammates.ts";
+import type {
+  NoteProposal,
+  SoulMade,
+  SoulProposal,
+  SoulYes,
+} from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -277,6 +283,19 @@ export const chatListOptionsSchema = z
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
+
+/** Which of the person's chats `ChatsApi.listForSubject` gives. */
+export const subjectChatsOptionsSchema = chatListOptionsSchema.extend({
+  /**
+   * Of their chats with a teammate, only those they asked something in
+   * themselves, or went on with (Continue, Try again): never one that only
+   * their routine or another chat of theirs asked in. Allow alone doesn't
+   * make such a chat theirs: a daily routine may ask for it every time.
+   */
+  asked: z.boolean().optional(),
+});
+
+export type SubjectChatsOptions = z.infer<typeof subjectChatsOptionsSchema>;
 
 /**
  * How a chat's questions are answered: `plan`, where its agent only reads
@@ -1461,6 +1480,14 @@ export interface ChatRating {
   value: string;
 }
 
+/** The reply a Soul put on its desk: to whom, and its draft, or null where the person doesn't check its drafts. */
+export const chatReplySchema = z.object({
+  draftId: z.string().nullable(),
+  subject: z.string(),
+  to: z.string().nullable(),
+});
+export type ChatReply = z.infer<typeof chatReplySchema>;
+
 /**
  * One stored message of a chat, oldest first by `id`. The agent's
  * instructions and the APIs it was shown aren't among them.
@@ -1612,6 +1639,10 @@ export type ChatMessage =
       connectorProposal?: ChatConnectionProposal;
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
+      /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
+      note?: NoteProposal;
+      /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
+      reply?: ChatReply;
       webSources?: WebSource[];
       /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
       webQueries?: string[];
@@ -2205,7 +2236,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     id: z.uuid(),
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
-    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    inputHash: sha256Schema,
     /** The fields they changed on its card, which run in its place. */
     edits: heldEditsSchema.optional(),
   }),
@@ -2274,7 +2305,7 @@ export interface ChatsApi {
    */
   listForSubject: (
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ) => Promise<ChatSummary[]>;
   /**
    * The organization's members, by name, that a question can mention

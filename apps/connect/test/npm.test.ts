@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 import { z } from "zod";
@@ -95,13 +96,14 @@ const until = async <T>(
   what: string,
   check: () => T | undefined
 ): Promise<T> => {
-  const deadline = Date.now() + waitMs;
+  // Not `Date`'s clock, which a test may set.
+  const deadline = performance.now() + waitMs;
   for (;;) {
     const value = check();
     if (value !== undefined) {
       return value;
     }
-    if (Date.now() > deadline) {
+    if (performance.now() > deadline) {
       throw new Error(`Timed out waiting for ${what}`);
     }
     // oxlint-disable-next-line no-await-in-loop -- polling, one look at a time
@@ -961,7 +963,7 @@ describe("keeping metadata a while", () => {
     // `public, max-age=300`); none for plain-pad.
     const said: Record<string, Record<string, string>> = {
       "/left-pad": { "cache-control": "public, max-age=86400" },
-      "/aged-pad": { "cache-control": "max-age=300", age: "290" },
+      "/aged-pad": { "cache-control": "max-age=300", age: "100" },
       "/private-pad": { "cache-control": 'private="x, y", max-age=300' },
       "/other-pad": { "cache-control": "max-age=300" },
       // Past what a cache counts, as old as that, and an age not given
@@ -1062,7 +1064,7 @@ describe("keeping metadata a while", () => {
         "huge-pad": 2,
         "unaged-pad": 2,
       },
-      keptFor: { left: "max-age=300", aged: "max-age=10", plain: null },
+      keptFor: { left: "max-age=300", aged: "max-age=200", plain: null },
     });
   });
 });
@@ -1090,6 +1092,25 @@ describe("refusing metadata as busy", () => {
       refused: "package.registry_busy",
       cancelled: true,
       ended: new Set(["package.registry_unavailable"]),
+      after: "ok",
+    });
+  });
+
+  it("counts no share past the time its read may take: one whose request was cut off never gives it back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const held = await heldReads(metadataBudgetBytes / metadataReadBytes);
+    await registry.publish(leftPad);
+    const during = await outcome(connect.npmMetadata("left-pad"));
+    vi.setSystemTime(Date.now() + 30_000);
+    const after = await outcome(connect.npmMetadata("left-pad"));
+    held.holds.letGo = true;
+    await Promise.all(held.ending);
+    expect({ expired: held.holds.expired, during, after }).toStrictEqual({
+      expired: false,
+      during: "package.registry_busy",
       after: "ok",
     });
   });

@@ -114,6 +114,7 @@ import { pendingCard } from "./make-card.tsx";
 import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
 import { shownMentionsOf } from "./mentions.tsx";
+import { NoteCard } from "./note-card.tsx";
 import { ChatNote } from "./note.tsx";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { QuestionRail } from "./question-rail.tsx";
@@ -125,6 +126,7 @@ import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
 import { readingStyles, speaking } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
+import { ReplyCard } from "./reply-card.tsx";
 import { RoutineLine } from "./routine-request.tsx";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { SecretRequestCard } from "./secret-request-card.tsx";
@@ -139,6 +141,7 @@ import type { ThreadSoul } from "./soul-line.tsx";
 import type { SourceName } from "./sources.tsx";
 import { Speaker } from "./speaker.tsx";
 import { StarterTip } from "./starter-tip.tsx";
+import { soulAskedOf } from "./step-result.ts";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
@@ -178,6 +181,18 @@ type Asked = Extract<ChatMessage, { role: "user" }>;
 type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 
 const styles = stylex.create({
+  // Where the thread is narrow, at its end: in the middle it stood on the
+  // buttons of a card, which begin at the start.
+  toEnd: {
+    justifySelf: {
+      default: "stretch",
+      "@container (width < 36rem)": "end",
+    },
+    marginInlineEnd: {
+      default: 0,
+      "@container (width < 36rem)": space["4"],
+    },
+  },
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
     // Its rows run up to the message box, whose edge alone ends them.
@@ -451,11 +466,17 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
   /** What a call of a tool that names nothing of its own did. */
   const plainLineOf = (call: ChatToolCall, done: boolean): string => {
     switch (call.tool) {
+      case "teammateWrite": {
+        return done ? t`Wrote the reply` : t`Writing the reply`;
+      }
       case "editWorkflow": {
         return done ? t`Edited a workflow` : t`Editing a workflow`;
       }
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
+      }
+      case "proposeNote": {
+        return done ? t`Asked what to keep` : t`Asking what to keep`;
       }
       case "connectionsList": {
         return done ? t`Checked connected apps` : t`Checking connected apps`;
@@ -605,9 +626,11 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   skillsRead: "read",
   teammateDesk: "read",
   teammateDraft: "read",
+  teammateWrite: "write",
   listRoutines: "read",
   answerBefore: "read",
   proposeRoutine: "write",
+  proposeNote: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
@@ -785,6 +808,7 @@ const useAnswerSteps = (): ((
               result: step.call.tool.startsWith("connections")
                 ? undefined
                 : result?.text,
+              asked: soulAskedOf(step.call.tool, result),
               calls: [],
             };
           }
@@ -828,7 +852,7 @@ const useWorkingLabel = (): ((
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const time = formatDuration(modelWait.seconds * 1000, "narrow");
+      const time = formatDuration(modelWait.seconds * 1000);
       return t({
         message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
@@ -907,6 +931,8 @@ interface AnswerTurn {
    * its own: it is where the thread goes, as a question's row is.
    */
   again?: true;
+  /** It has a reply further up written again: that one's card stands here now, and nowhere else. */
+  rewrites?: true;
   /**
    * What waits for the person (`ChatThread`'s `forYou`), when this answer
    * is the thread's last: in the answer, a block of it like its words, at
@@ -1177,12 +1203,28 @@ const rowsOf = (
   // its first reply, so no result joins the answer before it.
   let answering: AnswerTurn | undefined;
   const keys = new Set<string>();
+  // A reply changed since stands under the answer that changed it, once.
+  const replied = new Map(
+    messages.flatMap((message) =>
+      message.role === "result" && typeof message.reply?.draftId === "string"
+        ? [[message.reply.draftId, message.id] as const]
+        : []
+    )
+  );
+  const moved = new Set<number>();
   for (const message of messages) {
     if (message.role === "user") {
       answering = undefined;
     }
     if (message.role === "result") {
-      answering?.results.push(message);
+      const { reply, ...result } = message;
+      const at = replied.get(reply?.draftId ?? "") ?? message.id;
+      answering?.results.push(at === message.id ? message : result);
+      if (at !== message.id) {
+        moved.add(at);
+      } else if (answering !== undefined && moved.has(at)) {
+        answering.rewrites = true;
+      }
     } else if (message.role === "unanswered") {
       addWithdrawn(rows, message);
     } else if (message.role === "user" && asksAgain(rows, message)) {
@@ -1204,6 +1246,25 @@ const rowsOf = (
   }
   return { rows, again };
 };
+
+/**
+ * The draft of the last reply a Soul wrote here, while something the person
+ * asked isn't answered yet: only that one can be changed from the chat, and
+ * until then nobody knows whether it will be.
+ */
+const askedOver = (
+  messages: readonly ChatMessage[],
+  running: boolean,
+  pending: PendingQuestion | undefined,
+  queued: readonly ChatQueued[]
+): string | undefined =>
+  running || pending !== undefined || queued.length > 0
+    ? messages
+        .flatMap((message) =>
+          message.role === "result" ? [message.reply?.draftId] : []
+        )
+        .findLast((draftId) => typeof draftId === "string")
+    : undefined;
 
 /**
  * `said`, the thread's rows, while Grasp works on the last question: its
@@ -1554,7 +1615,9 @@ interface AnswerContext extends StepContext {
   /** Whether the chat is with a Soul, known from its ID before the Soul is read. */
   withSoul: boolean;
   /** Hears what the Soul does now, for its own line (soul-line.tsx). */
-  onWorks: (words?: string) => void;
+  onWorks: (words?: string | null) => void;
+  /** Nothing was asked since: its Soul's line is free for the reply it has written. */
+  isNewest: boolean;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
   /** Nothing of the answer has come yet: what was asked is all there is to say. */
@@ -1590,6 +1653,8 @@ interface AnswerContext extends StepContext {
   waiting: string | undefined;
   /** The Soul waiting for the person's yes, by the message that proposed it. */
   soulWaiting: number | undefined;
+  /** The draft that what the person just asked may change (`askedOver`). */
+  replyAsked: string | undefined;
   /** What Build it made of each plan, by the call that proposed it. */
   built: ReadonlyMap<string, ChatBuilt>;
   /** What an App's plan cards do, in its chat; none elsewhere. */
@@ -1615,13 +1680,18 @@ const AnswerAfter = ({
     const proposal = context.results.get(callId)?.connectorProposal;
     return proposal === undefined ? [] : [{ callId, proposal }];
   });
+  const notes = reply.tools.flatMap(({ callId }) => {
+    const note = context.results.get(callId)?.note;
+    return note === undefined ? [] : [{ callId, note }];
+  });
   const { appPlan } = reply;
   if (
     reply.secretRequest === undefined &&
     reply.planned === undefined &&
     reply.soul === undefined &&
     appPlan === undefined &&
-    proposals.length === 0
+    proposals.length === 0 &&
+    notes.length === 0
   ) {
     return null;
   }
@@ -1639,6 +1709,9 @@ const AnswerAfter = ({
       )}
       {proposals.map(({ callId, proposal }) => (
         <ConnectorProposalCard key={callId} proposal={proposal} />
+      ))}
+      {notes.map(({ callId, note }) => (
+        <NoteCard key={callId} note={note} />
       ))}
       {reply.planned === undefined ? null : (
         <ThreadPlan
@@ -1751,6 +1824,8 @@ const AnswerBody = ({
     <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
   );
   const { asking } = context;
+  // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
+  const [sawIt] = useState(turn.live);
   const asked = turn.live ? undefined : replies.at(-1)?.asked;
   let says = text === "" ? null : words;
   if (actions !== undefined && (says !== null || asked !== undefined)) {
@@ -1817,6 +1892,30 @@ const AnswerBody = ({
               ];
         })
       )}
+      {/* The reply it wrote to a mail pasted here, under its words: not before the last, or they push it down.
+          One written again left its place further up, so it is here at once: gone meanwhile, the page
+          jumped, and the draft and Send in sight were another mail's. */}
+      {stepped.flatMap((step) =>
+        step.tools.flatMap(({ callId }) => {
+          const reply = context.results.get(callId)?.reply;
+          return reply === undefined || (turn.live && turn.rewrites !== true)
+            ? []
+            : [
+                <MessageAfter key={callId}>
+                  <ReplyCard
+                    asked={reply.draftId === context.replyAsked}
+                    onWorks={
+                      sawIt && context.isNewest && turn.rewrites !== true
+                        ? context.onWorks
+                        : undefined
+                    }
+                    reply={reply}
+                    soul={context.soul}
+                  />
+                </MessageAfter>,
+              ];
+        })
+      )}
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
@@ -1875,7 +1974,7 @@ const workTime = (durationMs: number) => {
     seconds % 60,
   ]
     .filter((amount) => amount > 0)
-    .map((amount) => formatDuration(amount * 1000, "narrow"))
+    .map((amount) => formatDuration(amount * 1000))
     .join(" ");
 };
 
@@ -1897,10 +1996,7 @@ const useWorkSummary = () => {
     }
     const time = worked
       ? workTime(durationMs)
-      : formatDuration(
-          Math.max(1, Math.round(durationMs / 1000)) * 1000,
-          "narrow"
-        );
+      : formatDuration(Math.max(1, Math.round(durationMs / 1000)) * 1000);
     return worked ? t`Worked for ${time}` : t`Thought for ${time}`;
   };
 };
@@ -2955,7 +3051,7 @@ const ThreadRow = ({
 );
 
 /** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
-const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+const useThreadFacts = (messages: readonly ChatMessage[], running: boolean) => {
   const answerThinking = useAnswerThinking(messages, running);
   const turns = turnsOf(messages);
   return {
@@ -2985,6 +3081,10 @@ const isWithSoul = (
   soulId: string | undefined,
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
+
+/** What is said of `doing`. A mail pasted to a Soul is written on at once: nothing is read before. */
+const saidOf = (doing: WorkState | undefined, withSoul: boolean): WorkState =>
+  doing === undefined || (doing === "reading" && withSoul) ? "thinking" : doing;
 
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
@@ -3125,9 +3225,9 @@ export const ChatThread = ({
 }) => {
   const { t } = useLingui();
   /** What the Soul does now. */
-  const [works, setWorks] = useState<string>();
+  const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
-  const said = useSaid(messages, running);
+  const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
   const { worked, recovered, built } = said;
   const { shown, doing, step } = progressOf(said.turns, partial, running);
@@ -3147,7 +3247,7 @@ export const ChatThread = ({
       : answerThinking.byReply.get(replies[0].id);
   const liveThinking = liveRow && thinkingOf(liveRow);
   const fallback = workingLabelOf(
-    doing ?? "thinking",
+    saidOf(doing, isWithSoul(soulId, soul)),
     file,
     checking,
     modelWait
@@ -3166,6 +3266,7 @@ export const ChatThread = ({
   const waiting = pendingCard(messages, running)?.callId;
   const withSoul = isWithSoul(soulId, soul);
   const soulWaiting = pendingSoul(messages, running, readOnly);
+  const replyAsked = askedOver(messages, running, pending, queued);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
   // anew for each word, and with it every row.
@@ -3174,6 +3275,7 @@ export const ChatThread = ({
     soul,
     withSoul,
     onWorks: setWorks,
+    isNewest: false,
     sourceNames,
     recovered,
     held,
@@ -3185,6 +3287,7 @@ export const ChatThread = ({
     built,
     waiting,
     soulWaiting,
+    replyAsked,
     thinkingOnly: false,
     opening: false,
     workingLabel: "",
@@ -3198,6 +3301,7 @@ export const ChatThread = ({
     sources: undefined,
     asking: undefined,
   };
+  const isSettled = !running && pending === undefined;
   const ownOf = (turn: AnswerTurn): Partial<RowContext> | undefined => {
     const isLast = turn.id === lastAnswerRow?.id;
     if (!turn.live && !isLast && !holdsPlan(turn, appPlan)) {
@@ -3226,6 +3330,7 @@ export const ChatThread = ({
       appPlan,
       sources: isLast && !turn.live ? sources : undefined,
       asking: isLast ? asking : undefined,
+      isNewest: isLast && isSettled,
     };
   };
   const logId = useId();
@@ -3342,12 +3447,13 @@ export const ChatThread = ({
                       ))}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
+            {/* In the provider, so it starts again with the log it reads. */}
+            <QuoteSelection logId={logId} onQuote={onQuote} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>
-      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };

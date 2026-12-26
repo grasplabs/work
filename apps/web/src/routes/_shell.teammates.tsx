@@ -54,41 +54,38 @@ import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */
-  view?: "company" | "new" | "work";
+  view?: "company" | "new" | "work" | undefined;
   /** The team whose people's Souls the company's page lists. */
-  team?: string;
-  for?: string;
-  item?: string;
+  team?: string | undefined;
+  for?: string | undefined;
+  item?: string | undefined;
   /** The piece of `item`'s work that is open. */
-  draft?: string;
-  invalid?: boolean;
+  draft?: string | undefined;
 }
 const idOf = (prefix: string) =>
-  z
-    .string()
-    .regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"))
-    .optional();
-const searchSchema = z.strictObject({
-  view: z.enum(["company", "new", "work"]).optional(),
-  team: z.string().min(1).optional(),
-  for: z.string().min(1).optional(),
-  item: idOf("tm"),
-  draft: idOf("tmdraft"),
-});
-const validateSearch = (value: Record<string, unknown>): Search => {
-  const { success, data } = searchSchema.safeParse(value);
-  if (
-    !success ||
-    (data.view === "work"
-      ? data.item === undefined
-      : data.view !== undefined && data.item !== undefined) ||
-    (data.draft !== undefined && data.item === undefined) ||
-    (data.view !== "company" && data.team !== undefined) ||
-    (data.view !== "new" && data.for !== undefined)
-  ) {
-    return { invalid: true };
-  }
-  return data;
+  z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
+const views = z.enum(["company", "new", "work"]);
+const named = z.string().min(1);
+/**
+ * What the address asks for, where a Soul it names comes first. A value it
+ * doesn't know, or one of another of these pages, is left out: every key is
+ * named, or the router would keep what the address said.
+ */
+const validateSearch = (search: Record<string, unknown>): Search => {
+  const item = idOf("tm").safeParse(search.item).data;
+  const asked = views.safeParse(search.view).data;
+  // "work" is a Soul's own, and the only page beside its own that names one.
+  const view = (asked === "work") === (item !== undefined) ? asked : undefined;
+  return {
+    view,
+    item,
+    draft:
+      item === undefined
+        ? undefined
+        : idOf("tmdraft").safeParse(search.draft).data,
+    team: view === "company" ? named.safeParse(search.team).data : undefined,
+    for: view === "new" ? named.safeParse(search.for).data : undefined,
+  };
 };
 
 /** With more Souls of their own than this a person looks for one, on a phone too. */
@@ -723,9 +720,6 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
-  if (search.invalid === true) {
-    return <Nowhere />;
-  }
   if (open.view === "one") {
     return (
       <OpenOne
@@ -764,13 +758,19 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   return <Views canCreate={canCreate} open={open} you={you} />;
 };
 
-/** What on the page core may still be writing or sending; `waiting`, what waits on the person, stands on the first page alone. */
+/** What on the page core may still be writing, sending or learning from; `waiting`, what waits on the person, stands on the first page alone. */
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
 ): readonly Piece[] => {
   if (open.view === "work") {
-    return open.threads?.items ?? open.requests?.items ?? [];
+    const { threads, requests } = open;
+    const learning = threads !== null && "learning" in threads;
+    return [
+      ...(threads?.items ?? requests?.items ?? []),
+      // What it asks its owner comes a moment after the reply it learned from went out.
+      ...(learning ? [{ state: "writing" }] : []),
+    ];
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
 };

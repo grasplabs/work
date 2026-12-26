@@ -49,6 +49,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { lazyPromise } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import {
   isPackageAssetType,
   packageFileOf,
@@ -86,13 +87,13 @@ import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
 import { appStoreFor, openStore } from "./data-stores.ts";
 import {
   appReleaseStores,
-  businessStoreVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
+import { keepRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -123,7 +124,7 @@ import {
   storeArtifacts,
   verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
-import { packageFilesReader, readEachAtOnce } from "./server-packages.ts";
+import { packageFilesReader, readsAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 import { readAppVersion, storedDefinition } from "./versions.ts";
@@ -619,7 +620,7 @@ const verifiedRelease = async (
   // path's text set later keeps its place.
   const texts = new Map(wanted.map(({ path }): [string, string] => [path, ""]));
   // As a package load reads its files: a failure stops the rest.
-  await readEachAtOnce(wanted, async (entry) => {
+  await mapConcurrently(wanted, readsAtOnce, async (entry) => {
     texts.set(entry.path, await artifactText(read, entry));
   });
   const contractsText = texts.get(generatedPaths.contracts);
@@ -871,7 +872,7 @@ const verifiedCold = new WeakSet<Release>();
  * Whether the load that answered `release` had to verify it (or wait on
  * its verifying) rather than find it verified: one that may have taken
  * seconds, which a call admitted before it checks its start again for
- * (call-admission.ts `rolesAtStart`).
+ * (call-admission.ts `rolesAdmitted`).
  */
 export const verifiedNow = (release: Release): boolean =>
   verifiedCold.has(release);
@@ -915,13 +916,7 @@ export const releaseFrom = async (
         // A load that ran on past being taken for abandoned keeps what is
         // there already: the same release, as the hash is the same.
         if (!verified.has(hash)) {
-          verified.set(hash, loaded);
-          if (verified.size > verifiedMax) {
-            const [oldest] = verified.keys();
-            if (oldest !== undefined) {
-              verified.delete(oldest);
-            }
-          }
+          keepRecent(verified, verifiedMax, hash, loaded);
         }
         return loaded;
       }
@@ -1381,7 +1376,7 @@ const sealedSource = (
  * (`inspectForSeal`, `checkedCode`), with the modules generated for it
  * and the workflows it binds: passed, with nothing to say, as nothing
  * that doesn't check is sealed. What a draft's server check takes for its
- * own once the draft sealed (save-builds.ts `checkedDraftCode`), rather
+ * own once the draft sealed (draft-check-builds.ts `checkedDraftCode`), rather
  * than check the same code again.
  */
 export const sealedCheck = { ok: true } as const;
@@ -2049,26 +2044,6 @@ export const sealRelease = async (
             // being deleted: otherwise NULL, which the column refuses, and
             // the whole seal with it. So of a seal binding the store and
             // its deletion's closing mark, one wins.
-            // The store's definition in core's inventory, numbered as it
-            // first appears; the binding below names its version.
-            db
-              .insert(businessStoreVersions)
-              .values({
-                storeId: store.storeId,
-                version: sql`COALESCE((SELECT MAX(version) FROM business_store_versions
-                  WHERE store_id = ${store.storeId}), 0) + 1`,
-                schemaHash: store.schemaHash,
-                functionManifestHash: store.functionManifestHash,
-                sourceTreeHash: row.tree,
-                createdAt: new Date(),
-              })
-              .onConflictDoNothing({
-                target: [
-                  businessStoreVersions.storeId,
-                  businessStoreVersions.schemaHash,
-                  businessStoreVersions.functionManifestHash,
-                ],
-              }),
             db.insert(appReleaseStores).values({
               appId: app,
               version,
@@ -2077,9 +2052,6 @@ export const sealRelease = async (
                 AND ${liveStoreSql(sql`${store.storeId}`, Date.now())})`,
               schemaHash: store.schemaHash,
               manifestHash: hash,
-              storeVersion: sql`(SELECT version FROM business_store_versions
-                WHERE store_id = ${store.storeId} AND schema_hash = ${store.schemaHash}
-                  AND function_manifest_hash = ${store.functionManifestHash})`,
             }),
           ]),
       ...declared.map(({ alias, kind, contractId, fingerprint }) =>

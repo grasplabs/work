@@ -10,13 +10,13 @@ import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { roleSchema } from "@grasp-os/shared/roles";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { organizationId } from "./auth/auth.ts";
 import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { modelSettings, usableAnswerTokens } from "./models.ts";
@@ -188,9 +188,7 @@ const requireDeciders = async (
   const teamsFound = new Set(found.map(({ id }) => id));
   for (const { type, id } of named) {
     if (type === "role") {
-      if (!roleSchema.safeParse(id).success) {
-        throw invalid("deciders: There's no such role.");
-      }
+      // One of the roles there are, as `decidersSchema` holds it.
       continue;
     }
     if (type === "team") {
@@ -378,7 +376,7 @@ const requireConnectionServes = async (
       "target.permissionId: Not the workflow's own active grant on a connection."
     );
   }
-  const [owner] = await env.CONNECT.connectionOwners([held.objectId]);
+  const [owner] = await connectionAccessOf(env, [held.objectId]);
   if (owner === undefined || owner.status === "disconnected") {
     throw invalid("target.permissionId: Its connection isn't connected.");
   }

@@ -1904,15 +1904,15 @@ export class AgentConversation {
 
   /**
    * Of `addresses`, the web addresses of a call of the chat, those its
-   * person typed in it (`ChatTranscript.said`), as connect is told them
-   * (chat-addresses.ts).
+   * person typed in it (`ChatTranscript.typedAddresses`), as connect is
+   * told them (chat-addresses.ts).
    */
   async typedAddresses(
     personId: string,
     addresses: readonly string[]
   ): Promise<string[]> {
     await this.ownedBy(personId);
-    return typedOf(await this.transcript.said(), addresses);
+    return typedOf(await this.transcript.typedAddresses(), addresses);
   }
 
   /**

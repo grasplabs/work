@@ -95,6 +95,7 @@ export const OpenQuestions = ({
   questions,
   sources,
   busy,
+  first,
   onAnswer,
 }: {
   teammateId: string;
@@ -105,6 +106,8 @@ export const OpenQuestions = ({
   /** What it was written from. */
   sources: readonly Preview[];
   busy: boolean;
+  /** Answering comes before anything else that can be done with the reply. */
+  first: boolean;
   /** Has it written again with what was answered; whether it is. */
   onAnswer: (instruction: string) => Promise<boolean>;
 }) => {
@@ -141,7 +144,9 @@ export const OpenQuestions = ({
           <FieldLabel>{alone(question)}</FieldLabel>
           {rulesOn(sources, question).map((words) => (
             <FieldDescription key={words}>
-              <Trans>Your company has this about it: “{words}”</Trans>
+              <Trans>
+                {name} found this about it: “{words}”
+              </Trans>
             </FieldDescription>
           ))}
           <Input
@@ -162,7 +167,7 @@ export const OpenQuestions = ({
           focusableWhenDisabled
           size="sm"
           type="submit"
-          variant="outline"
+          variant={first ? "default" : "outline"}
         >
           <Trans>Write it with this</Trans>
         </Button>

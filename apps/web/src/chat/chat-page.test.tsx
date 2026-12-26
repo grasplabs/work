@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax, chatListPage } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
   ChatBuild,
@@ -57,7 +57,7 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { draftFor, forgetDrafts } from "./drafts.ts";
+import { draftFor, draftKeyOf, forgetDrafts } from "./drafts.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -72,6 +72,7 @@ import {
   restoreQuestions,
 } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
+import { useBoxDraft } from "./use-ask.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
 // faked at the session: only the address's chat shows there and is asked
@@ -138,13 +139,19 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat; ask?: ReturnType<typeof useAskInChat> } = {};
+const seen: {
+  chat?: GlobalChat;
+  box?: ReturnType<typeof useBoxDraft>;
+  ask?: ReturnType<typeof useAskInChat>;
+} = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const draft = useBoxDraft(chat.composer);
   const ask = useAskInChat();
   useEffect(() => {
     seen.chat = chat;
+    seen.box = draft;
     seen.ask = ask;
   });
   return null;
@@ -421,6 +428,17 @@ const opened = async (
     await router.load();
   });
   await settled();
+  /** The list's first page again, as after a dropped connection. */
+  const listAgain = (firstPage: ChatSummary[]) => {
+    act(() => {
+      pushList?.({
+        kind: "first",
+        chats: firstPage,
+        archived: 0,
+        searchComplete: true,
+      });
+    });
+  };
   /** Core pushes `chats` changed in the person's list. */
   const listChanged = (...changed: ChatSummary[]) => {
     act(() => {
@@ -452,6 +470,7 @@ const opened = async (
     rename,
     router,
     listChanged,
+    listAgain,
     markRead,
     removed,
   };
@@ -1351,6 +1370,38 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("changes nothing the page reads of the chat with a key, the first one too, only the box's own words", async () => {
+    await opened("chat-1");
+    const { chat } = seen;
+    await typed("Who owes");
+    await typed(" us?");
+
+    expect({ same: seen.chat === chat, words: seen.box?.text }).toStrictEqual({
+      same: true,
+      words: "Who owes us?",
+    });
+  });
+
+  it("clears only the words it sent, not those another tab put in the draft as it went", async () => {
+    const { asked } = await opened("chat-1");
+    await typed("Who owes us?");
+    await act(async () => {
+      // As storage has it before the tab is told of the other's change.
+      localStorage.setItem(
+        draftKeyOf(identity.userId, "chat-1", "chat"),
+        JSON.stringify({ text: "Since when?", mentions: [] })
+      );
+      box()?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ asked, left: seen.box?.text }).toStrictEqual({
+      asked: ["send chat-1 Who owes us?"],
+      left: "Since when?",
+    });
+  });
+
   it("starts the next chat's page with an empty box, nothing typed for the last one", async () => {
     const { router } = await opened("chat-a");
     await typed("Half a thought for A");
@@ -1581,7 +1632,7 @@ describe("a chat's own page", () => {
     expect({
       hasCompare: box()?.textContent.includes("Compare"),
       hasLater: box()?.textContent.includes("Only this month"),
-      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      inline: seen.box?.inlineFiles.map(({ file }) => file.name),
     }).toStrictEqual({
       hasCompare: true,
       hasLater: true,
@@ -1619,9 +1670,9 @@ describe("a chat's own page", () => {
     await settled();
     await press(buttonNamed("Edit"));
     const back = {
-      words: seen.chat?.composer.text.trimEnd(),
-      over: seen.chat?.composer.files.map(({ name }) => name),
-      inWords: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      words: seen.box?.text.trimEnd(),
+      over: seen.box?.files.map(({ name }) => name),
+      inWords: seen.box?.inlineFiles.map(({ file }) => file.name),
     };
     await sent();
 
@@ -1643,15 +1694,15 @@ describe("a chat's own page", () => {
       seen.ask?.("Summarise this", "Summary");
     });
     const offer = seen.chat === undefined ? undefined : askOfferOf(seen.chat);
-    const before = seen.chat?.composer.text.trim();
+    const before = seen.box?.text.trim();
     act(() => {
       offer?.onAdd();
     });
     expect({
       before,
       offered: offer?.text,
-      after: seen.chat?.composer.text,
-      files: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      after: seen.box?.text,
+      files: seen.box?.inlineFiles.map(({ file }) => file.name),
     }).toStrictEqual({
       before: "",
       offered: "Summarise this",
@@ -1680,8 +1731,8 @@ describe("a chat's own page", () => {
       ]);
     });
     expect({
-      tray: seen.chat?.composer.files.map(({ name }) => name),
-      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      tray: seen.box?.files.map(({ name }) => name),
+      inline: seen.box?.inlineFiles.map(({ file }) => file.name),
       problem: seen.chat?.composer.failure,
     }).toStrictEqual({
       tray: [...before, "four.csv", "five.csv"],
@@ -1967,7 +2018,7 @@ describe("a chat's own page", () => {
     await settled();
 
     expect({
-      text: seen.chat?.composer.text,
+      text: seen.box?.text,
       ways: waysOn(),
       focused: document.activeElement === box(),
     }).toStrictEqual({
@@ -2507,6 +2558,88 @@ describe("a chat's own page", () => {
       notFound: document.body.textContent.includes("This page is not here"),
       box: box(),
     }).toStrictEqual({ notFound: true, box: null });
+  });
+
+  it("shows the open chat's new name at its head, given in the sidebar or on another device, as core pushes it", async () => {
+    const { listChanged } = await opened("chat-a");
+    await settled();
+    listChanged({ ...summaryOf("chat-a"), title: "Named on a phone" });
+
+    expect(seen.chat?.summary?.title).toBe("Named on a phone");
+  });
+
+  it("keeps a new name core pushed while the open chat was being read, whatever that read answers", async () => {
+    const before = Promise.withResolvers<ChatSummary>();
+    const renamed = { ...summaryOf("chat-a"), title: "Named on a phone" };
+    const { listChanged } = await opened(
+      "chat-a",
+      async () => await before.promise
+    );
+    listChanged(renamed);
+    await settled();
+    await act(async () => {
+      before.resolve(summaryOf("chat-a"));
+      await before.promise;
+    });
+    await settled();
+
+    expect(seen.chat?.summary?.title).toBe("Named on a phone");
+  });
+
+  it("shows a new name core pushed at the head while the chat's own read is still on its way", async () => {
+    // The route's read answers with the old name; the chat's own doesn't yet.
+    let reads = 0;
+    const { listChanged } = await opened("chat-a", async (id) => {
+      reads += 1;
+      return await (reads === 1
+        ? Promise.resolve(summaryOf(id))
+        : Promise.withResolvers<ChatSummary>().promise);
+    });
+    listChanged({ ...summaryOf("chat-a"), title: "Named on a phone" });
+    await settled();
+
+    expect(headTitle().words).toBe("Named on a phone");
+  });
+
+  it("shows the name the page loaded, not one the list had from before the connection dropped", async () => {
+    let reads = 0;
+    const { listChanged, listAgain } = await opened("chat-a", async (id) => {
+      reads += 1;
+      return await (reads === 1
+        ? Promise.resolve({ ...summaryOf(id), title: "Renamed meanwhile" })
+        : Promise.withResolvers<ChatSummary>().promise);
+    });
+    // Older than the list's first page: core said it once, then the connection dropped.
+    const old = { ...summaryOf("chat-a"), lastAt: "2026-01-01T09:00:00.000Z" };
+    const newer = Array.from({ length: chatListPage }, (_, at) =>
+      summaryOf(`newer-${at}`)
+    );
+    listAgain(newer);
+    listChanged(old);
+    const said = headTitle().words;
+    listAgain(newer);
+    await settled();
+
+    expect({ said, now: headTitle().words }).toStrictEqual({
+      said: old.title,
+      now: "Renamed meanwhile",
+    });
+  });
+
+  it("reads the open chat's name again after the connection dropped", async () => {
+    let title = "Old";
+    const { listAgain } = await opened("chat-a", async (id) => {
+      await Promise.resolve();
+      return { ...summaryOf(id), title };
+    });
+    // Renamed on another device while the connection was gone, and past the list's first page.
+    title = "Named on a phone";
+    listAgain(
+      Array.from({ length: chatListPage }, (_, at) => summaryOf(`newer-${at}`))
+    );
+    await settled();
+
+    expect(headTitle().words).toBe("Named on a phone");
   });
 
   it("never gives the chat open now a name core took for another one", async () => {
@@ -3068,7 +3201,7 @@ describe("a chat's own page", () => {
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
-      files: seen.chat?.composer.files.map(({ name }) => name),
+      files: seen.box?.files.map(({ name }) => name),
     }).toStrictEqual({
       withPicture: { stop: false, send: true, working: false },
       stoppable: { stop: true, send: false, working: true },
