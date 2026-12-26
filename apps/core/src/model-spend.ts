@@ -481,7 +481,7 @@ export const monthSpend = async (
 
 /**
  * What one member spent in `month`: on their own keys (`personal`) and on
- * The company's AI (`workspace`, strictly organization keys or Grasp AI, never
+ * the company's AI (`workspace`, strictly organization keys or Grasp AI, never
  * platform features), scoped strictly to `person_id = userId`.
  */
 export const personalMonthSpend = async (
