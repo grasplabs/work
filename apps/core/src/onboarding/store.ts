@@ -7785,8 +7785,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team that didn't take part takes part from now on, as the company's
-   * list then says: its lead's link goes out first, by the plan. False for
-   * a team not on the list.
+   * list then says: it starts as a late one, its lead first (`#lateTeams`),
+   * and is due to be given to the Brain again. False for a team not on the
+   * list.
    */
   askIn(team: string, by: AuditActor): boolean {
     const [row] = this.#db
@@ -7798,12 +7799,18 @@ export class Onboarding extends CoreObject {
       return false;
     }
     if (row.off) {
+      const before = this.#roster();
       this.ctx.storage.transactionSync(() => {
         this.#db
           .update(teams)
           .set({ off: false })
           .where(eq(teams.id, team))
           .run();
+        const roster = this.#roster();
+        if (roster !== null) {
+          this.#lateTeams(before, roster, new Date().toISOString());
+        }
+        this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
       this.#deliverAudit();

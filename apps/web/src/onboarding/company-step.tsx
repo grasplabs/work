@@ -44,12 +44,11 @@ import {
   connectionReturnOf,
   useConnectionReturn,
 } from "./connection-return.ts";
+import { readStaffList } from "./read-staff-list.ts";
 import {
-  csvRows,
   directoryListOf,
   exampleList,
   StaffListError,
-  staffListOf,
   addedTo,
 } from "./staff-list.ts";
 import {
@@ -60,7 +59,6 @@ import {
 } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useLeaving } from "./step-voice.tsx";
-import { XlsxError, xlsxMost, xlsxRows } from "./xlsx.ts";
 
 // Who works there: from the organization's Microsoft or Google sign-in,
 // connected here and read through Grasp's own read-only connection
@@ -103,35 +101,6 @@ const styles = stylex.create({
   or: { display: "flex", alignItems: "center", gap: space[3] },
   orLine: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
 });
-
-/** The first few people on the list, by name; someone core erased has none. */
-const xlsxName = /\.xlsx$/iu;
-
-/**
- * Who works where, from a staff list file, with what the admin set on the
- * one saved before kept; or why it could not be read. A file larger than
- * a workbook may be is refused before it is read, a CSV file too.
- */
-const readStaffList = async (
-  file: File,
-  noTeam: string,
-  saved: Roster | null
-): Promise<RosterInput | "headings" | "empty" | "large" | "unreadable"> => {
-  if (file.size > xlsxMost.bytes) {
-    return "large";
-  }
-  try {
-    const rows = xlsxName.test(file.name)
-      ? await xlsxRows(await file.arrayBuffer())
-      : csvRows(await file.text());
-    return addedTo(staffListOf(rows, noTeam).roster, saved);
-  } catch (error) {
-    if (error instanceof StaffListError || error instanceof XlsxError) {
-      return error.reason;
-    }
-    return "unreadable";
-  }
-};
 
 /** Where connecting a directory comes back to: this step. */
 const companyStep = "/setup?step=company";
@@ -799,7 +768,9 @@ export const CompanyStep = (props: StepProps) => {
   const upload = async (file: File): Promise<void> => {
     setReading("list");
     setProblem(null);
-    const found = await readStaffList(file, noTeam, roster);
+    const found = await readStaffList(file, noTeam, (read) =>
+      addedTo(read, roster)
+    );
     setReading(null);
     if (typeof found !== "string") {
       if (await keep(found, "list")) {

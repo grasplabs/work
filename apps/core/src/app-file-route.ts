@@ -21,7 +21,7 @@ import type { UploadState } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import {
   authErrors,
   internalErrors,
@@ -304,12 +304,6 @@ const jsonBody = async (request: Request): Promise<unknown> => {
   }
 };
 
-/** The SHA-256 of `bytes`, as lower-case hex. */
-const sha256Of = async (bytes: Uint8Array): Promise<string> =>
-  toHex(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))
-  );
-
 /**
  * Whether the chunks of an upload are, together, the file it declared:
  * its size and hash, and bytes of its type (text all UTF-8, no NUL).
@@ -335,7 +329,7 @@ const verifyUpload = async (
       bytes !== null &&
       // The object is the one recorded, as recorded.
       // oxlint-disable-next-line no-await-in-loop -- the file's bytes, in order
-      (await sha256Of(bytes)) === chunk.sha256 &&
+      (await sha256HexOfBytes(bytes)) === chunk.sha256 &&
       size <= upload.size &&
       (index > 0 || typeOfBytes(bytes, upload.mimeType) !== undefined) &&
       (!isText || text.add(bytes));
@@ -587,7 +581,7 @@ const receiveChunk = async (
     hash === undefined ||
     bytes === undefined ||
     bytes.byteLength === 0 ||
-    (await sha256Of(bytes)) !== hash
+    (await sha256HexOfBytes(bytes)) !== hash
   ) {
     throw fileErrors.create("file.content_mismatch");
   }

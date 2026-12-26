@@ -258,7 +258,7 @@ export const rpcParamNames: ParamNames = {
     "confirm": ["decision","revision","answer"],
     "get": ["decision"],
     "review": ["decision","answer"],
-    "waiting": ["workflow"],
+    "waiting": ["workflow","run"],
   },
   "DependenciesRpc": {
     "decide": ["request","decision"],

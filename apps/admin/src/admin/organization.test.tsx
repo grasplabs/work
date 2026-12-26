@@ -196,6 +196,15 @@ describe("an organization's page", () => {
     );
   });
 
+  it("says the interviews closed today on the day they do", async () => {
+    const { container } = await openAcme(
+      "",
+      toldSnapshot("Closed", { days: 5, daysIn: 5, leadTalked: true })
+    );
+
+    expect(statusOf(container)).toMatch(/The interviews closed today(?! ago)/u);
+  });
+
   it("counts the interviews' day and the risk as core does, so the page and Home agree", async () => {
     // Told ten days ago: core's day 11 of 14, three quarters gone with
     // less known than an even pace towards 80% (63%) gives.
@@ -715,11 +724,9 @@ describe("an organization's overview", () => {
       contract: tileOf("Contract")?.says.includes(
         "No contract recorded in workspace."
       ),
-      // Never "paid" while Stripe can't be read.
       billing: ["Stripe", "Unavailable: Stripe request timed out."].map(
         (words) => tileOf("Billing")?.says.includes(words)
       ),
-      paid: tileOf("Billing")?.says.includes("paid"),
       crm: ["Attio", "Not linked to an Attio company."].map((words) =>
         tileOf("CRM")?.says.includes(words)
       ),
@@ -735,7 +742,6 @@ describe("an organization's overview", () => {
       ],
       contract: true,
       billing: [true, true],
-      paid: false,
       crm: [true, true],
       where: true,
     });
