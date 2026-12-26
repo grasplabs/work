@@ -27,7 +27,6 @@ import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { automaticSubject } from "./home-mail-text.ts";
-import { htmlToPlainText } from "./html-text.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   checkedClassOf,
@@ -357,6 +356,8 @@ export const gmailSignature = async (
   if (html === null || html === "") {
     return null;
   }
+  // Imported here, as it pulls in an HTML parser only a signature needs.
+  const { htmlToPlainText } = await import("./html-text.ts");
   const text = htmlToPlainText(html, true)
     .toWellFormed()
     .split("\n")
