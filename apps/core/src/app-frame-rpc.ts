@@ -18,6 +18,7 @@ import {
   rateLimited,
 } from "@grasp-os/shared/pages";
 import type { PageFrameApi, QuerySnapshotPush } from "@grasp-os/shared/pages";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
@@ -32,7 +33,6 @@ import { requireDelivery } from "./page-delivery.ts";
 import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import { countedRequest } from "./pages-rpc.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
-import { boundedText, jsonOf } from "./request-body.ts";
 import { CoreRpcTarget, frameRpcAccounting } from "./rpc-target.ts";
 import { connectionAuthority, serveRpc } from "./rpc.ts";
 import type { SessionCheck } from "./session-check.ts";

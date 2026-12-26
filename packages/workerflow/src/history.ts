@@ -94,7 +94,7 @@ export const terminalTypes = [
 const terminalList = terminalTypes.map((type) => `'${type}'`).join(", ");
 
 /** Now, in milliseconds, as SQLite tells it inside a trigger. */
-const now = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+export const now = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 /** The event a step's row ending in `new.state` tells of. */
 const stepEnded = `CASE new.type

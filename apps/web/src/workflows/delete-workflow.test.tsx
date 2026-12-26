@@ -16,6 +16,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
+import { press, settled } from "../test-dom.ts";
 import { DeleteWorkflow } from "./delete-workflow.tsx";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 
@@ -26,17 +27,7 @@ import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 // workflow is gone but its name isn't free; and anyone who doesn't build
 // it is offered nothing.
 
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
 let root: Root | undefined;
-
-/** Lets every reply already on its way arrive. */
-const settled = async (): Promise<void> => {
-  for (let turn = 0; turn < 10; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one turn after another
-    await Promise.resolve();
-  }
-};
 
 /** A step of the workflow with something typed that can't be saved, as its page guards it. */
 const Unfinished = () => {
@@ -129,34 +120,9 @@ const shown = async (
   };
 };
 
-/**
- * A button's words, as shown: a Damsko Button that says how its press went
- * stacks its words over the words for each state, in one cell, the words
- * first; the others are what it keeps for its width.
- */
-const shownWords = (each: Element): string =>
-  (
-    each.querySelector(
-      "[data-slot=button-content] > span:first-child:not(:only-child)"
-    ) ?? each
-  ).textContent.trim();
-
-/** Presses the button whose text is `text` (the last one: a dialog's own comes last). */
-const press = async (text: string): Promise<void> => {
-  await act(async () => {
-    [...document.querySelectorAll("button")]
-      .findLast((each) => shownWords(each) === text)
-      ?.click();
-    await settled();
-  });
-};
-
 /** Ticks the release box. */
 const tickRelease = async (): Promise<void> => {
-  await act(async () => {
-    document.querySelector<HTMLElement>('[role="checkbox"]')?.click();
-    await settled();
-  });
+  await press(document.querySelector('[role="checkbox"]'));
 };
 
 describe("deleting a workflow from its page", () => {
@@ -216,7 +182,7 @@ describe("deleting a workflow from its page", () => {
 
   it("says what core refuses, releasing nothing and staying on the page", async () => {
     const bound =
-      "This workflow can't be deleted: another workflow or a trigger still uses it.";
+      "This workflow can't be deleted: a trigger, an App or a run still uses it.";
     const { asked, at } = await shown("builder", true, { delete: bound });
     await press("Delete");
     await tickRelease();
@@ -235,7 +201,7 @@ describe("deleting a workflow from its page", () => {
 
   it("says the workflow is gone but its name isn't free when core refuses the release", async () => {
     const pinned =
-      "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
+      "This name is still used by a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
     const { at } = await shown("builder", true, { release: pinned });
     await press("Delete");
     await tickRelease();

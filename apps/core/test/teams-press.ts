@@ -24,7 +24,7 @@ export const carriedOnWith = "Both mails are decided.";
  * The first message posted in `conversation` after the card `cardId`
  * that holds `text`, once there is one: what a turn that held writes
  * ends in once they are decided, which it posts when it goes on in the
- * chat's own object, with nothing waiting on it (answer.ts `postReply`).
+ * chat's own object, with nothing waiting on it (channel-conversation.ts).
  */
 export const carriedOn = async (
   conversation: string,

@@ -4,6 +4,7 @@ import {
   teamGroupTeamsMax,
 } from "@grasp-os/shared/brain";
 import type { Team, TeamGroup, Workspace } from "@grasp-os/shared/brain";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -36,7 +37,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ErrorText } from "../error-text.tsx";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 interface DraftSpace {
@@ -307,7 +307,7 @@ const SpacesEditor = ({
           payload
         );
       } catch (error) {
-        changed = codeOf(error) === "brain.spaces_changed";
+        changed = errorCodeOf(error) === "brain.spaces_changed";
         throw error;
       }
     });
@@ -448,28 +448,28 @@ const SpacesEditor = ({
             <div {...stylex.props(styles.section)}>
               <h3 {...stylex.props(styles.sectionTitle)}>{t`Teams`}</h3>
               <div {...stylex.props(styles.teamList)}>
-                {opened.teams.map((team, index) => (
+                {opened.teams.map(({ id, name }, index) => (
                   <div
-                    key={team.id}
+                    key={id}
                     {...stylex.props(
                       styles.teamRow,
                       index === opened.teams.length - 1 && styles.teamRowLast
                     )}
                   >
-                    <span {...stylex.props(styles.teamName)}>{team.name}</span>
+                    <span {...stylex.props(styles.teamName)}>{name}</span>
                     <div {...stylex.props(styles.teamSelect)}>
                       <Select
                         disabled={locked}
                         items={spaceOptions}
                         onValueChange={(value) => {
                           if (typeof value === "string") {
-                            assignTeam(team.id, value);
+                            assignTeam(id, value);
                           }
                         }}
-                        value={membership[team.id] ?? UNASSIGNED}
+                        value={membership[id] ?? UNASSIGNED}
                       >
                         <SelectTrigger
-                          aria-label={t`Space for ${team.name}`}
+                          aria-label={t`Space for ${name}`}
                           size="sm"
                           variant="ghost"
                         >

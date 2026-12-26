@@ -313,7 +313,9 @@ const PlatformFigures = ({ all }: { all: PlatformSpend }) => {
   const limited = all.byOrganization.filter(
     ({ graspAi }) => graspAi !== null && graspAi.limit > 0
   ).length;
-  const near = all.byOrganization.filter(nearLimit).length;
+  const near = all.byOrganization.filter(({ graspAi }) =>
+    nearLimit(graspAi)
+  ).length;
   const compared = pace === null ? null : againstLast(pace, lastMonth);
   return (
     <StatGroup aria-label="Platform AI spend summary" columns={3}>
@@ -360,7 +362,7 @@ const OrganizationRows = ({ all }: { all: PlatformSpend }) => {
   const listed = all.byOrganization.filter(
     (organization) =>
       organization.thisMonth + organization.lastMonth > 0 ||
-      nearLimit(organization)
+      nearLimit(organization.graspAi)
   );
   const top = listed.slice(0, topOrganizationsMost);
   if (top.length === 0) {
@@ -397,7 +399,7 @@ const OrganizationRows = ({ all }: { all: PlatformSpend }) => {
                   {`${spent(organization.thisMonth)} in ${thisMonth} · ${spent(organization.lastMonth)} in ${lastMonth}`}
                 </ItemDescription>
               </ItemContent>
-              {nearLimit(organization) ? (
+              {nearLimit(organization.graspAi) ? (
                 <ItemActions>
                   <Badge variant="warning">
                     {`Near limit: ${limitWords(organization) ?? ""}`}

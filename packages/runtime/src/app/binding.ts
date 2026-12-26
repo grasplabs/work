@@ -16,7 +16,6 @@ import {
   declared,
   declaredForBrowser,
   declaredWorkflow,
-  filesOperations,
   known,
   refuse,
 } from "./binding-checks.ts";
@@ -42,6 +41,7 @@ import type {
   ConnectorAction,
   ConnectorContract,
 } from "./connector-contracts.ts";
+import { filesOperations } from "./file-link-references.ts";
 import type { FilesOperation } from "./file-link-references.ts";
 import { workflowReferenceLimits } from "./workflow-references.ts";
 
@@ -51,9 +51,8 @@ import { workflowReferenceLimits } from "./workflow-references.ts";
 // - `model`: answers from the workspace's model (`ctx.ai.generate`);
 // - `connectors`: some actions of a connector, through connect
 //   (`ctx.connections.<alias>`);
-// - `brain`: recalling from the Brain, and selecting and reading its
-//   skills, of what everyone in the company may read (`ctx.brain.recall`,
-//   `ctx.brain.skills`);
+// - `brain`: reading the Brain (recall, skills, entities) of what everyone
+//   in the company may read, and remembering in it (`ctx.brain`);
 // - `workflows`: independent workflows the App starts
 //   (`ctx.workflows.<alias>.start`). An App never calls another App: Apps
 //   that belong together are one App, and a workflow moves data between
@@ -228,9 +227,10 @@ export const binding = Object.freeze({
     }) as ConnectorBinding<Alias, Contract, Actions>;
   },
   /**
-   * The Brain: `operations: ["recall"]` (`ctx.brain.recall`), and its
-   * skills, `"skills.select"` and `"skills.read"`
-   * (`ctx.brain.skills.select`, `ctx.brain.skills.read`). A recall reads
+   * The Brain, each operation called by its name on `ctx.brain`: `"recall"`;
+   * its skills, `"skills.select"` and `"skills.read"`; its entities and
+   * their memories, `"entities.get"` and `"entities.find"`; and what the
+   * App itself remembers, `"remember"` and `"forget"`. A recall reads
    * what everyone in the company may read and, when the permission an
    * admin binds it to names teams, what those teams may read, of the teams
    * the person a call acts for is in; skills, only what everyone in the

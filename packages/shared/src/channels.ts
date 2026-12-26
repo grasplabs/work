@@ -1,5 +1,4 @@
 import { chatPlatformSchema } from "./chat.ts";
-import type { ChatChannel } from "./chat.ts";
 
 // The door chat platforms post to (core's src/channels/door.ts): one path
 // per platform, `/api/channels/<platform>`, reached without a session, as
@@ -9,10 +8,6 @@ import type { ChatChannel } from "./chat.ts";
 
 /** Where every chat platform posts, under its own name. */
 export const channelsApiPath = "/api/channels";
-
-/** The path a platform posts to. */
-export const channelPath = (platform: Exclude<ChatChannel, "web">): string =>
-  `${channelsApiPath}/${platform}`;
 
 const platformSegment = /^\/api\/channels\/(?<platform>[^/]+)$/u;
 

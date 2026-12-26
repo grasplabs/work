@@ -1,3 +1,4 @@
+import { mailErrorCode, passingMailErrors } from "@grasp-os/mail/codes";
 import { deploymentConfig } from "@grasp-os/shared/config";
 import {
   mailFromSchema,
@@ -86,23 +87,6 @@ export const mailFlowOf = (sent: SendOutcome): boolean | undefined => {
     : undefined;
 };
 
-/** Email Sending's codes worth trying again: its own passing failures. */
-const retryable: ReadonlySet<string> = new Set([
-  "E_INTERNAL_SERVER_ERROR",
-  "E_DELIVERY_FAILED",
-]);
-
-/** The `E_…` code of an error Email Sending threw, if it has one. */
-const codeOf = (error: unknown): string | undefined => {
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" && /^E_[A-Z_]+$/u.test(code)
-    ? code
-    : undefined;
-};
-
 /** Who the deployment's mail is from (`MAIL_FROM`); undefined while unset. */
 export const mailFrom = (env: Pick<Env, "MAIL_FROM">): MailFrom | undefined =>
   deploymentConfig(mailFromSchema, "MAIL_FROM", env.MAIL_FROM);
@@ -173,7 +157,7 @@ export const sendMail = async (
     const { messageId } = await transport.send(message);
     return { outcome: "sent", messageId };
   } catch (error) {
-    const code = codeOf(error);
+    const code = mailErrorCode(error);
     if (code === undefined) {
       return { outcome: "retry", reason: "mail.unreachable" };
     }
@@ -191,7 +175,7 @@ export const sendMail = async (
         limit: Number.isSafeInteger(limit) ? Number(limit) : null,
       };
     }
-    return retryable.has(code)
+    return passingMailErrors.has(code)
       ? { outcome: "retry", reason: code }
       : { outcome: "failed", reason: code };
   }

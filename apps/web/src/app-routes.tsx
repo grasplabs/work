@@ -6,7 +6,12 @@ import { useEffect } from "react";
 import { CoreConnection } from "./core-connection.ts";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
-import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
+import {
+  keepNoFailedPreload,
+  navigation,
+  readAheadFor,
+  startPagesAtTheirTop,
+} from "./navigation.ts";
 import { loadAnewOnNavigation } from "./newer-build.ts";
 import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
@@ -52,12 +57,13 @@ const router = createRouter({
     },
   },
   ...navigation(),
-  // The page's card scrolls on its own (frame/app-frame.tsx), so a new
-  // page starts at the top of it, not only of the window.
-  scrollToTopSelectors: ['[data-slot="app-shell-page"]'],
   defaultErrorComponent: RouteError,
   defaultNotFoundComponent: () => <NotFound />,
 });
+
+// The page's card scrolls on its own (frame/app-frame.tsx), so a new
+// page starts at the top of it, not only of the window.
+startPagesAtTheirTop(router, '[data-slot="app-shell-page"]');
 
 /**
  * The pattern of the route the page is on (such as `/apps/$app`), never

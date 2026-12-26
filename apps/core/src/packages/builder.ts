@@ -8,6 +8,7 @@ import {
   kitTyped,
   lockedKey,
   packageAssetAddress,
+  builderVersionHeader,
   packageBuilderContract,
   packageManifestBytes,
   packageManifestSchema,
@@ -22,9 +23,9 @@ import type {
   PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
-import { jsonOf } from "../request-body.ts";
 import { markRateLimited } from "./builder-backoff.ts";
 import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 
@@ -104,9 +105,6 @@ const versionWaitMs = 30_000;
 
 /** The most core reads of a small answer: the builder's version (`{ "version": … }`), or a refusal. */
 const smallAnswerBytes = 4096;
-
-/** The header each answer names the version of the builder that made it in. */
-const versionHeader = "x-builder-version";
 
 /**
  * The builder's version, as it answers `GET /version`: what core keys
@@ -462,7 +460,7 @@ const askBuilder = async <T>(
   const { status } = response;
   if (
     (status === 200 || status === 422) &&
-    response.headers.get(versionHeader) !== version
+    response.headers.get(builderVersionHeader) !== version
   ) {
     // Made by another version than the one it would be kept under, a
     // refusal as much as a build.

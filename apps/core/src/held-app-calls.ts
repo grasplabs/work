@@ -2,6 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -48,8 +49,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   card shows whole, and the person confirms its SHA-256; another
 //   request is another hold.
 // - Confirmed twice, or replayed: it is decided once, in the write that
-//   takes it from waiting (the Workspace's), which empties its request, so
-//   it runs at most once.
+//   takes it from waiting (the chat's own object's), which empties its
+//   request, so it runs at most once.
 // - Authority lost between asking and confirming: holding checks the
 //   agent's grant and the person's role in the App as the call would, so a
 //   write that couldn't run is refused at once; confirming checks both
@@ -68,7 +69,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   withdrawn the same way, its function's name emptied too
 //   (`chat.app_call.withdrawn`), as no rule finds what of a request quotes
 //   it. Listing and confirming check first, and
-//   are refused while that can't be asked (Workspace `#dropErasedCopies`).
+//   are refused while that can't be asked (agent-conversation.ts
+//   `#dropErasedCopies`).
 // - What the App answers never reaches the model: the agent is told
 //   how it ended alone (`heldAppCallDecided`), and reads the App again
 //   if it needs to, under the checks every read has.
@@ -77,9 +79,6 @@ import { requireWorkContext } from "./work-contexts.ts";
 // them (`chat.app_call.confirmed`, `.declined`), and how a confirmed one
 // ended once it did (`.ended`, its outcome alone, taken from the App's
 // answer before anything after the call can fail).
-
-/** How long a confirmed write waits for the App's answer: as a chat's code does. */
-const functionCallMs = 30_000;
 
 /** Whether `permissions` hold `action` on App `app` (an `app` permission). */
 export const grantsAppAction =
@@ -291,7 +290,7 @@ const runConfirmed = async (
     app,
     row.request,
     "agent",
-    Date.now() + functionCallMs,
+    Date.now() + waitedCallWallMs,
     stillAllowed,
     undefined,
     {

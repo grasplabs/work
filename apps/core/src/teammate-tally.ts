@@ -28,7 +28,7 @@ export const became = `case
   when d.state='dismissed' then iif(json_extract(d.proof,'$.noReplyReason') is null,'unused','noAnswer')
   when json_extract(d.mail,'$.state') is not 'sent' and d.copied_edited is null then 'unknown'
   when iif(json_extract(d.mail,'$.state')='sent',json_extract(d.mail,'$.edited'),d.copied_edited) then 'changed'
-  when json_array_length(d.proof,'$.asked')>0 then 'askedAgain'
+  when exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.text')<>'' or json_extract(value,'$.by') is null) then 'askedAgain'
   else 'asWritten' end`;
 
 /**

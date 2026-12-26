@@ -9,6 +9,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { gateView } from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -288,6 +289,12 @@ const erasedWhileChecked = async (action: "withdraw" | "delete") => {
   });
   await erasing;
   return await checkedOf(tickets);
+};
+
+/** How much of what Grasp knows the review counts for, from 0 to 1. */
+const reviewKnown = async () => {
+  const { parts } = await gateView(env, await onboardingStore(env).view());
+  return parts.find(({ source }) => source === "review")?.known;
 };
 
 describe("what needs the admin", { timeout: 120_000 }, () => {
@@ -692,13 +699,9 @@ describe("what needs the admin", { timeout: 120_000 }, () => {
     const ids = await team();
     const { tickets } = await drawn(ids);
     const { api } = await signedInApi(idp, "admin");
-    const reviewOf = async () => {
-      const { parts } = await api.onboardingGate.view();
-      return parts.find(({ source }) => source === "review")?.known;
-    };
-    const before = await reviewOf();
+    const before = await reviewKnown();
     await api.onboarding.settle(tickets, "other");
-    const after = await reviewOf();
+    const after = await reviewKnown();
     // Half for what is settled, and half for the work known: tickets,
     // which everyone who does it told, is known once one way holds; the
     // rota, Lea's own, waits for more than her overview.

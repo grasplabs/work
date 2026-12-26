@@ -399,11 +399,11 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     expect({
       current: made.version,
       sweeps: sweeps > 0,
-      readBack: release.manifestHash,
+      readBack: release.manifestHash.length,
     }).toStrictEqual({
       current: 1,
       sweeps: true,
-      readBack: release.manifestHash,
+      readBack: 64,
     });
   });
 
@@ -706,7 +706,12 @@ describe("revocation", { timeout: 120_000 }, () => {
         )
         .map((event) => event.detail)
     ).toStrictEqual([
-      { version: 1, manifestHash: first.manifestHash, reason: "Leaks data" },
+      {
+        version: 1,
+        manifestHash: first.manifestHash,
+        reason: "Leaks data",
+        versions: 1,
+      },
     ]);
   });
 });

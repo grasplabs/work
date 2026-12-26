@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       cases:
-        description: "Case IDs to run, comma-separated (R1,X2); empty for all"
+        description: "Case IDs to run, comma-separated (R1,X2); empty for all, and the mails of Souls"
         required: false
         default: ""
       model:

@@ -9,8 +9,8 @@ import { rotateClientSecrets } from "../src/deploy/rotation.ts";
 import {
   runClientProvision,
   runOperationPhase,
-  startClientRelease,
 } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
 import {
   appliedMigrations,
   attempt,

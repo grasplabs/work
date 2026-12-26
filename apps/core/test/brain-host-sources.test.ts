@@ -114,6 +114,12 @@ const fileOf = async (text: string): Promise<string | null> => {
   return file === null ? null : await file.text();
 };
 
+/** How many of `texts` the bucket holds a file of. */
+const filesOf = async (texts: readonly string[]): Promise<number> => {
+  const found = await Promise.all(texts.map(fileOf));
+  return found.filter((file) => file !== null).length;
+};
+
 /** The Brain's one store. */
 const store = () => env.BRAIN_STORE.getByName("brain");
 
@@ -222,12 +228,16 @@ const holdNextFileWrite = async () => {
 };
 
 /**
- * Has the store's bucket refuse to delete the file holding `text`, alone or
- * with others, as an R2 that keeps failing for it would; deleting the rest
- * goes through. Answers how to give the store its own bucket back.
+ * Has the store's bucket refuse to delete the files holding `texts`, alone
+ * or with others, as an R2 that keeps failing for them would; deleting the
+ * rest goes through. Answers how to give the store its own bucket back.
  */
-const refuseDeleting = async (text: string): Promise<() => void> => {
-  const key = `sources/${await hashOf(text)}`;
+const refuseDeleting = async (...texts: string[]): Promise<() => void> => {
+  const refusedKeys = new Set(
+    await Promise.all(
+      texts.map(async (text) => `sources/${await hashOf(text)}`)
+    )
+  );
   return await runInDurableObject(store(), (instance) => {
     const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
@@ -237,7 +247,7 @@ const refuseDeleting = async (text: string): Promise<() => void> => {
     const refusing = {
       delete: async (keys: string | string[]) => {
         const named = [keys].flat();
-        if (named.includes(key)) {
+        if (named.some((key) => refusedKeys.has(key))) {
           throw new Error("Refused by the test");
         }
         await bucket.delete(named);
@@ -1026,6 +1036,54 @@ describe(
         sameTick: stuckText,
         graceLater: null,
       });
+    });
+
+    it("sweeps on past a full batch, whether R2 deletes it or refuses it", async () => {
+      const reader = await person();
+      const readers = await owner(reader);
+      // What earlier tests left is swept first, so the batch is this test's.
+      later(fileGraceMs + 1);
+      await workBrain(env, new Date(), noProducers);
+      const leave = async (texts: readonly string[]) => {
+        await nextFileWrites(texts.length, async (_state, write) => {
+          await write();
+          throw new Error("Failed by the test, the file stored");
+        });
+        await Promise.all(
+          texts.map(async (text) => {
+            await expect(
+              addSource(env, {
+                source: newSource(),
+                change: newChange(),
+                text,
+                readers,
+              })
+            ).rejects.toThrow("Failed by the test");
+          })
+        );
+      };
+      const batch = Array.from({ length: 100 }, () => `Batch ${word()}`);
+      const behind = `Behind ${word()}`;
+      await leave(batch);
+      later(1);
+      await leave([behind]);
+
+      later(fileGraceMs + 1);
+      const restore = await refuseDeleting(...batch);
+      await workBrain(env, new Date(), noProducers);
+      restore();
+      await workBrain(env, new Date(), noProducers);
+      const afterRefusal = [await filesOf(batch), await filesOf([behind])];
+      // The whole batch at once, and what comes after it in the next tick.
+      await leave([behind]);
+      later(fileGraceMs + 1);
+      await workBrain(env, new Date(), noProducers);
+      await workBrain(env, new Date(), noProducers);
+
+      expect({
+        afterRefusal,
+        graceLater: [await filesOf(batch), await filesOf([behind])],
+      }).toStrictEqual({ afterRefusal: [100, 0], graceLater: [0, 0] });
     });
 
     it("is finished by a retry long after, though the clock sweeps while it writes the file", async () => {

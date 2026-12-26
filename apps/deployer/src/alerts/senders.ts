@@ -93,8 +93,8 @@ const discordSender = async (env: Env): Promise<AlertSender | null> => {
     }
   };
   // A message too long for one post goes as several, in order. One that
-  // Discord refuses stops it: the whole message is tried again next run,
-  // the posts before it again too.
+  // Discord refuses stops it: the whole message is tried again when it's
+  // next due, the posts before it again too.
   const post: AlertSender = async (message) => {
     for (const body of discordPostsOf(message)) {
       // oxlint-disable-next-line no-await-in-loop -- in order

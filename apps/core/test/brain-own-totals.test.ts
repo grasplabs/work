@@ -25,7 +25,7 @@ const reportAs = async (
     `person:${person}`,
     async () => await Promise.resolve([])
   );
-  await host.report(overview);
+  await host.report(overview, false);
 };
 
 /** Staff's totals of people's own stores. */

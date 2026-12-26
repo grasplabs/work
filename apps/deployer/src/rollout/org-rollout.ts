@@ -60,17 +60,19 @@ import { clientDeploys } from "../db/schema.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { runOperationPhase } from "../hosting/operation.ts";
+import type { Stopped } from "../hosting/operation.ts";
 import {
   detailOf,
   detailOfReason,
+  recordUnstarted,
+} from "../hosting/operation/failure.ts";
+import { startClientRelease } from "../hosting/operation/start.ts";
+import {
   operationErrorCode,
   provisionOf,
-  recordUnstarted,
-  runOperationPhase,
-  startClientRelease,
   stepReached,
-} from "../hosting/operation.ts";
-import type { Stopped } from "../hosting/operation.ts";
+} from "../hosting/operation/state.ts";
 import { claimRun, takeAttempt } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import {
@@ -85,7 +87,7 @@ import { recordApiUsage } from "./api-budget.ts";
 import { failureCodeOf, recordEnd, stopCodeOf } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runRolloutPass } from "./scheduler.ts";
-import { runningRelease, targetClient } from "./targets.ts";
+import { oneRelease, targetClient } from "./targets.ts";
 
 /** What an organization's rollout is started with: identifiers only, as its journal keeps them. */
 const orgRolloutParamsSchema = z.object({
@@ -296,7 +298,7 @@ const start = async (
   if (client === undefined) {
     throw stop("not_active", `${clientId} is gone`);
   }
-  const running = runningRelease(client);
+  const running = oneRelease(client.workers);
   try {
     await startClientRelease(db, env.RELEASES, "system", held, {
       releaseId,
@@ -512,7 +514,7 @@ const runsWhole = async (
   releaseId: string
 ): Promise<boolean> => {
   const client = await targetClient(db, clientId);
-  return client !== undefined && runningRelease(client) === releaseId;
+  return client !== undefined && oneRelease(client.workers) === releaseId;
 };
 
 /**

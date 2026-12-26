@@ -1,19 +1,19 @@
 import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { useMessageScroller } from "@grasp-os/ui/components/message-scroller";
 import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useEffectEvent } from "react";
+import type { ReactNode } from "react";
 
+import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
-import { Composer } from "./composer.tsx";
-import type { Thread } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Running } from "./running.tsx";
 
-// The foot of a teammate's page: the box to give it work, or why it can't
-// be given any now.
+// The foot of a teammate's work: the way to its chat, where it is given more,
+// or why it can't be given any now.
 
 const styles = stylex.create({
   bar: {
@@ -27,7 +27,14 @@ const styles = stylex.create({
     borderRadius: radius.xl,
     backgroundColor: colors.muted,
   },
-  foot: { paddingInline: space["4"], paddingBlockEnd: space["4"] },
+  chat: { alignSelf: "center" },
+  foot: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    paddingInline: space["4"],
+    paddingBlockEnd: space["4"],
+  },
 });
 
 /** Why it can't be given work now, and for whoever may the way out of that. */
@@ -69,39 +76,55 @@ const AtRest = ({ teammate }: { teammate: OpenTeammate }) => {
   );
 };
 
+/** Something new is asked in its own chat, as any message is. */
+const InItsChat = ({ teammate }: { teammate: OpenTeammate }) => {
+  const { busy, chatWith } = useChatWith();
+  const { name } = teammate;
+  return (
+    <Button
+      disabled={busy}
+      focusableWhenDisabled
+      onClick={() => {
+        void chatWith(teammate);
+      }}
+      style={styles.chat}
+      variant="outline"
+    >
+      <Trans>Chat with {name}</Trans>
+    </Button>
+  );
+};
+
 export const Foot = ({
   teammate,
-  threads,
-  onOpen,
-  onSent,
+  children,
 }: {
   teammate: OpenTeammate;
-  threads: readonly Thread[];
-  onOpen: (draftId: string) => void;
-  onSent?: () => void;
-}) => {
-  const { scrollToEnd } = useMessageScroller();
-  const { show } = usePagePanelShown();
-  return (
-    <div {...stylex.props(pageStyles.column, styles.foot)}>
-      {teammate.rights.includes("assign") ? (
-        <Composer
-          onCalendars={() => {
-            show(true);
-          }}
-          onOpen={onOpen}
-          onSent={() => {
-            onSent?.();
-            scrollToEnd();
-          }}
-          teammate={teammate}
-          threads={threads}
-        />
-      ) : (
-        <div {...stylex.props(look.row, look.small, look.muted, styles.bar)}>
-          <AtRest teammate={teammate} />
-        </div>
-      )}
-    </div>
-  );
+  children?: ReactNode;
+}) => (
+  <div {...stylex.props(pageStyles.column, styles.foot)}>
+    {canBeAsked(teammate) ? (
+      <InItsChat teammate={teammate} />
+    ) : (
+      <div {...stylex.props(look.row, look.small, look.muted, styles.bar)}>
+        <AtRest teammate={teammate} />
+      </div>
+    )}
+    {children}
+  </div>
+);
+
+/** Where nothing was asked of it yet there is nothing to see: its chat opens in the place of this page. */
+export const NothingYet = ({ teammate }: { teammate: OpenTeammate }) => {
+  const { chatWith } = useChatWith();
+  const asked = canBeAsked(teammate);
+  const go = useEffectEvent(() => {
+    void chatWith(teammate, { replace: true });
+  });
+  useEffect(() => {
+    if (asked) {
+      go();
+    }
+  }, [asked]);
+  return null;
 };

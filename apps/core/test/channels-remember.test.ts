@@ -26,10 +26,19 @@ import { breakOwnStore } from "./brain-own-store.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { answeringProvider, connectModels } from "./model-provider.ts";
+import {
+  answeringProvider,
+  connectModels,
+  fakeProvider,
+} from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import {
+  linkedPerson,
+  messageFrom as slackMessageFrom,
+  post as postToSlack,
+} from "./slack-door.ts";
 import {
   failsOnce,
   handOver,
@@ -508,14 +517,14 @@ const retiredInLog = async (userId: string): Promise<unknown[]> =>
     { timeout: 20_000 }
   );
 
-/** The person's Teams direct message's chat, once there is one. */
-const directChatOf = async (userId: string) =>
+/** The chat of the person's direct message on `platform`, once there is one. */
+const directChatOf = async (userId: string, platform: "teams" | "slack") =>
   await vi.waitFor(
     async () => {
       const [direct] = await chatIdsOf(
         workspace(env, personalWorkspaceId(userId)),
         userId,
-        "teams"
+        platform
       );
       expect(direct).toBeDefined();
       return direct?.id ?? "";
@@ -918,23 +927,50 @@ describe("Undo pressed where the notice isn't", () => {
   );
 });
 
-/** What a reply quoting the bot, the quote marked `itemtype`, saved. */
-const repliedWith = async (itemtype: string) => {
+/** Words on a depot, and a model that saves the middle of them as the person's. */
+const depotWords = () => {
   const depot = `d${unique()}`;
   const word = marker();
   const { statement } = depotSaid(depot, word);
-  // The model quotes the middle of the bot's words, as theirs.
-  const ann = await member(
-    idp,
-    toolStep("remember", {
-      about: { kind: "customer", name: `Depot ${depot}` },
-      type: "fact",
-      statement,
-      quote: `opens at ${word}`,
-    }),
-    checked(true),
-    says("Noted.")
+  return {
+    name: `Depot ${depot}`,
+    statement,
+    replies: [
+      toolStep("remember", {
+        about: { kind: "customer", name: `Depot ${depot}` },
+        type: "fact",
+        statement,
+        quote: `opens at ${word}`,
+      }),
+      checked(true),
+      says("Noted."),
+    ],
+  };
+};
+
+/** What the turn in `userId`'s direct message on `platform` saved about `name`. */
+const savedIn = async (
+  { userId, provider }: { userId: string; provider: FakeProvider },
+  platform: "teams" | "slack",
+  name: string
+) => {
+  const results = await toolResults(
+    workspace(env, personalWorkspaceId(userId)),
+    await directChatOf(userId, platform)
   );
+  return {
+    outcomes: results.flatMap(({ tool, isError }) =>
+      tool === "remember" ? [isError] : []
+    ),
+    checks: checksSent(provider),
+    kept: await keptFor(userId, name),
+  };
+};
+
+/** What a reply quoting the bot, the quote marked `itemtype`, saved. */
+const repliedWith = async (itemtype: string) => {
+  const { name, statement, replies } = depotWords();
+  const ann = await member(idp, ...replies);
   // Teams puts the quoted message into the reply's text, as HTML,
   // with its structure: a blockquote marked as a reply, naming its
   // author.
@@ -948,21 +984,10 @@ const repliedWith = async (itemtype: string) => {
       ],
     })
   );
-  const chatId = await directChatOf(ann.userId);
-  const results = await toolResults(
-    workspace(env, personalWorkspaceId(ann.userId)),
-    chatId
-  );
-  return {
-    outcomes: results.flatMap(({ tool, isError }) =>
-      tool === "remember" ? [isError] : []
-    ),
-    checks: checksSent(ann.provider),
-    kept: await keptFor(ann.userId, `Depot ${depot}`),
-  };
+  return await savedIn(ann, "teams", name);
 };
 
-describe("a Teams reply that quotes a message", () => {
+describe("a message in a chat app that quotes another", () => {
   it(
     "never passes the bot's quoted words off as the person's own in their direct message, however Teams spells the quote's mark",
     slow,
@@ -972,6 +997,95 @@ describe("a Teams reply that quotes a message", () => {
         asTeamsWrites: await repliedWith("http://schema.skype.com/Reply"),
         otherwise: await repliedWith("HTTPS://Schema.Skype.com/reply"),
       }).toStrictEqual({ asTeamsWrites: none, otherwise: none });
+    }
+  );
+
+  it(
+    "keeps what someone writes right under a quote in Slack as their own word",
+    slow,
+    async () => {
+      const { name, statement, replies } = depotWords();
+      const { userId, slackUser } = await linkedPerson(idp);
+      const provider = await fakeProvider(...replies);
+      const message = slackMessageFrom(slackUser);
+      message.event.text = `&gt; When does it open?\n${statement} from now on.`;
+      await postToSlack(message, { caught: false });
+
+      await expect(
+        savedIn({ userId, provider }, "slack", name)
+      ).resolves.toStrictEqual({
+        outcomes: [false],
+        checks: 1,
+        kept: [statement],
+      });
+    }
+  );
+
+  it.each([
+    ["in its text", (html: string) => ({ text: html, textFormat: "xml" })],
+    [
+      "beside its text, which is plain",
+      (html: string, plain: string) => ({
+        text: plain,
+        textFormat: "plain",
+        attachments: [
+          { contentType: "text/html", content: `<div>${html}</div>` },
+        ],
+      }),
+    ],
+  ])(
+    "never passes off words someone quotes themselves in Teams as their own, its HTML %s",
+    slow,
+    async (_name, sentAs) => {
+      const { name, statement, replies } = depotWords();
+      const ann = await member(idp, ...replies);
+      const html = `<blockquote><p>Ben:</p>\n\n<p><blockquote>So</blockquote>${statement} from now on.</p></blockquote><blockquote><pre>${statement}</pre></blockquote><p>Thanks!</p>`;
+      await post(
+        messageFrom(ann.teams, sentAs(html, `Ben:\n${statement}\nThanks!`))
+      );
+
+      await expect(savedIn(ann, "teams", name)).resolves.toStrictEqual({
+        outcomes: [true],
+        checks: 0,
+        kept: [],
+      });
+    }
+  );
+
+  it("answers a quoted reply that says only an emoji", slow, async () => {
+    const ann = await member(idp, says("Glad to hear."));
+    const quoted = `<blockquote itemscope="" itemtype="http://schema.skype.com/Reply" itemid="1729000000003"><p itemprop="preview">Done.</p></blockquote>`;
+    await post(
+      messageFrom(ann.teams, {
+        text: "Done. 👍",
+        textFormat: "plain",
+        attachments: [
+          {
+            contentType: "text/html",
+            content: `${quoted}<p><emoji id="yes" alt="👍" title="Yes"></emoji></p>`,
+          },
+        ],
+      })
+    );
+
+    const sent = JSON.stringify(ann.provider.requests.map(({ body }) => body));
+    expect(sent).toContain("👍");
+  });
+
+  it(
+    "never passes off words someone quotes in Slack as their own",
+    slow,
+    async () => {
+      const { name, statement, replies } = depotWords();
+      const { userId, slackUser } = await linkedPerson(idp);
+      const provider = await fakeProvider(...replies);
+      const message = slackMessageFrom(slackUser);
+      message.event.text = `&gt; ${statement} from now on.\n\nThanks!`;
+      await postToSlack(message, { caught: false });
+
+      await expect(
+        savedIn({ userId, provider }, "slack", name)
+      ).resolves.toStrictEqual({ outcomes: [true], checks: 0, kept: [] });
     }
   );
 

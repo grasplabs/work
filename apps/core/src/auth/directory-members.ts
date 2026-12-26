@@ -1,6 +1,6 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
@@ -10,6 +10,7 @@ import { auditedBatch } from "../audit-outbox.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
+import { accountNaming, entra, entraPersonOf } from "../directory-ties.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
 import { mayAct, organizationId } from "./auth.ts";
 import { directoryProviderId, signInConfig } from "./config.ts";
@@ -52,7 +53,7 @@ import { directoryProviderId, signInConfig } from "./config.ts";
  * The domain of the address a member made from the directory has until
  * they sign in (after their lower-case ID): none, no mail reaches it.
  */
-const placeholderDomain = "@directory.invalid";
+export const placeholderDomain = "@directory.invalid";
 
 /** Whether `email` is such a placeholder: an address no mail reaches. */
 export const isPlaceholderEmail = (email: string): boolean =>
@@ -207,63 +208,46 @@ export const madeMembersRecorded = (
 };
 
 /**
- * Makes the person the directory holds under `oid` a member, unless the
- * directory made them already or an admin removed them. Answers the
- * member's user id, or null for someone removed or erased.
+ * Makes the person the directory holds under `oid` a member, unless an
+ * account names them already: the directory made them, they signed in
+ * meanwhile, or an admin removed them. Answers the member's user id; null
+ * for someone removed, suspended or erased; undefined for someone who
+ * signed in and is no member yet.
  */
 export const memberFromDirectory = async (
   env: Env,
   oid: string,
   person: DirectoryPerson,
   now = new Date()
-): Promise<string | null> => {
+): Promise<string | null | undefined> => {
   if (await isErasedSubject(env, [entraSubject(oid)])) {
     return null;
   }
   const db = drizzle(env.DB);
   const userId = crypto.randomUUID();
-  const madeAlready = sql`EXISTS (
-    SELECT 1 FROM ${accounts}
-    WHERE ${accounts.providerId} = ${directoryProviderId}
-      AND ${accounts.accountId} = ${oid}
+  const named = sql`EXISTS (
+    SELECT 1 FROM ${accounts} WHERE ${accountNaming(entra, oid)}
   )`;
   // One batch: the user, their account and membership, and its event, all
-  // or none; nothing at all when another message made them first. The
+  // or none; nothing at all when another message, the daily read or their
+  // own first sign-in made them first, as the daily read asks too. The
   // tenant is the deployment's own, the only one its directory is read in
   // (onboarding/directory.ts `connectionOf`), so the daily read ties them.
-  const entry: Made = [oid, userId, person.name];
+  const entry: Made = [oid.toLowerCase(), userId, person.name];
   const entries = JSON.stringify([entry]);
   await auditedBatch(env, db, [
     ...madeMemberStatements(
       db,
       entries,
       signInConfig(env)?.entra?.tenantId?.toLowerCase() ?? null,
-      sql`NOT ${madeAlready}`,
+      sql`NOT ${named}`,
       now.getTime()
     ),
     madeMembersRecorded(db, entries, now.getTime()),
   ]);
-  const [made] = await db
-    .select({ userId: accounts.userId })
-    .from(accounts)
-    .where(
-      and(
-        eq(accounts.providerId, directoryProviderId),
-        eq(accounts.accountId, oid)
-      )
-    );
-  if (made === undefined) {
-    return null;
+  const known = await entraPersonOf(env, oid);
+  if (known?.standing === "member") {
+    return known.userId;
   }
-  const [member] = await db
-    .select({ id: members.id })
-    .from(members)
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        eq(members.userId, made.userId),
-        mayAct(made.userId)
-      )
-    );
-  return member === undefined ? null : made.userId;
+  return known?.standing === "banned" ? null : undefined;
 };

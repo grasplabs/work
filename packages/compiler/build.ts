@@ -45,12 +45,8 @@ import { build, parseSync } from "vite-plus";
 import type { InlineConfig, Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
-import {
-  buildBundler,
-  chunksOf,
-  esbuildWasm,
-  production,
-} from "./build-bundler.ts";
+import { buildBundler, esbuildWasm, production } from "./build-bundler.ts";
+import { chunksOf } from "./build-chunks.ts";
 import { withBuildLock } from "./build-lock.ts";
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";

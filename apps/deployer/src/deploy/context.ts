@@ -91,7 +91,7 @@ type SharedSecret =
  * through the router's sign-in broker, which alone holds Grasp's Entra
  * and Google apps' secrets (apps/router's sign-in-broker.ts): a core that
  * still holds them from a release before loses them on its next deploy,
- * as a deploy removes every secret it doesn't give (hosting/operation.ts,
+ * as a deploy removes every secret it doesn't give (hosting/operation/upload.ts,
  * `removeStrays`). Each is named as the Worker secret it becomes.
  *
  * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every connector that
@@ -110,7 +110,7 @@ type SharedSecret =
  * release that reads it.
  *
  * Grasp's AI provider keys go to connect alone, which makes every
- * provider call (connect's src/ai-providers.ts): never to core, which
+ * provider call (connect's src/model-transport.ts): never to core, which
  * holds no key, and never into the deployer's database. And only ever to
  * Grasp Cloud: a deploy runs only in the stage's Workers for Platforms
  * destination, which the admin's own deployer reaches. On-prem never
@@ -126,10 +126,6 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
     ...platformKeySecrets,
   ],
 };
-
-/** The deployer's API token, from Secrets Store. */
-export const deployerToken = async (env: Env): Promise<string> =>
-  await storeSecret(env, "DEPLOYER_API_TOKEN");
 
 /**
  * The Cloudflare API as the deployer: a member of every client account,
@@ -286,7 +282,7 @@ export interface DeployContext {
     smoke?: SmokeOptions;
     /**
      * The clients' dispatch namespace, as the router binds it: how a core
-     * placed on Workers for Platforms is reached (hosting/operation.ts).
+     * placed on Workers for Platforms is reached (hosting/operation/go-live.ts).
      */
     dispatcher?: ClientDispatcher;
     /**

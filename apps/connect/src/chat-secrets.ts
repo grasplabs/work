@@ -7,14 +7,14 @@ import type {
   SealedChatSecret,
   ChatCredential,
 } from "@grasp-os/shared/connect";
-import { and, eq, gt, like, lte, not, sql } from "drizzle-orm";
+import { and, eq, gt, lte, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { recordEvents } from "./audit.ts";
 import { chatSecrets } from "./db/schema.ts";
 import { erasureBegan } from "./erased-people.ts";
-import { vaultFor, resealBatchSize } from "./vault.ts";
+import { vaultFor } from "./vault.ts";
 
 type Binding = ChatCredential & { userId: string; target: string };
 const aad = ({ secretRef, userId, chatId, callId, target }: Binding) =>
@@ -187,47 +187,4 @@ export const purgeExpiredChatSecrets = async (env: Env): Promise<void> => {
   await drizzle(env.DB)
     .delete(chatSecrets)
     .where(lte(chatSecrets.expiresAt, new Date()));
-};
-export const resealChatSecrets = async (env: Env): Promise<void> => {
-  const vault = await vaultFor(env);
-  if (vault?.sealedWithPrevious === undefined) {
-    return;
-  }
-  const db = drizzle(env.DB);
-  const rows = await db
-    .select({
-      id: chatSecrets.id,
-      userId: chatSecrets.userId,
-      chatId: chatSecrets.chatId,
-      callId: chatSecrets.callId,
-      target: chatSecrets.target,
-      sealed: chatSecrets.sealed,
-    })
-    .from(chatSecrets)
-    .where(
-      and(
-        eq(chatSecrets.status, "sealed"),
-        like(chatSecrets.sealed, vault.sealedWithPrevious)
-      )
-    )
-    .limit(resealBatchSize);
-  await Promise.all(
-    rows.map(async (row) => {
-      const context = aad({ ...row, secretRef: row.id });
-      const sealed = await vault.seal(
-        await vault.open(row.sealed, context),
-        context
-      );
-      await db
-        .update(chatSecrets)
-        .set({ sealed })
-        .where(
-          and(
-            eq(chatSecrets.id, row.id),
-            eq(chatSecrets.status, "sealed"),
-            eq(chatSecrets.sealed, row.sealed)
-          )
-        );
-    })
-  );
 };

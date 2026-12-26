@@ -313,8 +313,8 @@ const turnAt = async (
  * triggers that started drop out of its takers then (`connectorTakers`),
  * and those held back take their turn again first. An event cut off
  * where it was the minute's first to take turns, none of them getting
- * anywhere (each to be tried again: held back at its hourly limit, core
- * failing), is delivered again (`failed`), its attempt counted: left, it
+ * anywhere (each to be tried again: held back at its hourly limit or for
+ * a refusal that may pass, core failing), is delivered again (`failed`), its attempt counted: left, it
  * would spend every minute's share the same way, and connect would never
  * give up on it. An event all of whose triggers had their turn, one of
  * which may go another time, is delivered again whole (`failed`).
@@ -394,19 +394,22 @@ const triggersStarted = async (
 
 /**
  * Routes `each` to waiting runs (`routeConnectorEvent`), its stamp read
- * if its triggers didn't read it now (`stamped`): whether it is done, and
+ * if its triggers didn't read it now (`stampedOf`): whether it is done, and
  * the D1 queries it made, counted on a copy of `env` whose `DB` counts
  * them (a proxy, so the env stays its object's own).
  */
 const routedOne = async (
   env: Env,
   each: Read,
-  stamped: Stamped | undefined
+  stampedOf: Started["stampedOf"]
 ): Promise<{ done: boolean; queries: number }> => {
   const { counted, spent } = countedWork(env);
   try {
-    const run =
-      stamped ?? (await stampedEventRun(counted, each.read.delivered));
+    // Read already, and most often of no run: its entry says so.
+    const { id } = each.outboxed;
+    const run = stampedOf.has(id)
+      ? stampedOf.get(id)
+      : await stampedEventRun(counted, each.read.delivered);
     const outcome = await routeConnectorEvent(
       counted,
       each.read.event,
@@ -466,11 +469,7 @@ const routedAll = async (
       }
     } else {
       // oxlint-disable-next-line no-await-in-loop -- one event at a time
-      const { done, queries } = await routedOne(
-        env,
-        each,
-        triggers.stampedOf.get(id)
-      );
+      const { done, queries } = await routedOne(env, each, triggers.stampedOf);
       spent += queries;
       if (failedBefore) {
         // Delivered again whole, its triggers with it.

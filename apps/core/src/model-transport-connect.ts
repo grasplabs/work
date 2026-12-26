@@ -22,7 +22,7 @@ import type { ModelRef } from "./model-catalog.ts";
 import type { TransportRoute } from "./model-transport.ts";
 
 // The provider's own API, reached through connect, which holds every key
-// (connect's ai-providers.ts): a person's, the organization's, or Grasp's for
+// (connect's ai-provider-keys.ts): a person's, the organization's, or Grasp's for
 // platform features. Core runs pi's adapter for the provider's API as for
 // any route, with a fetch that hands each request, as the adapter made it,
 // to connect over the `CONNECT` service binding (`modelFetch`), with a
@@ -279,15 +279,7 @@ const cutOffBy = (
   });
 };
 
-/**
- * Hands one admitted request to connect with its grant, until `endsAt`,
- * which connect cuts it off at too, or until `signal` is aborted, when
- * connect is told to stop it, so a provider still thinking bills nothing
- * more, and its answer, should one come anyway, is cancelled unread. A
- * request connect couldn't
- * get an answer for throws; one it refused before sending comes back as
- * its refusal.
- */
+/** Whose key `target` names, as the grant connect checks says it. */
 const grantCredentialOf = (target: ConnectTarget) => {
   if (target.credential === "personal") {
     return {
@@ -307,6 +299,14 @@ const grantCredentialOf = (target: ConnectTarget) => {
   return { credential: "platform" as const };
 };
 
+/**
+ * Hands one admitted request to connect with its grant, until `endsAt`,
+ * which connect cuts it off at too, or until `signal` is aborted, when
+ * connect is told to stop it, so a provider still thinking bills nothing
+ * more, and its answer, should one come anyway, is cancelled unread. A
+ * request connect couldn't get an answer for throws; one it refused before
+ * sending comes back as its refusal.
+ */
 const sendThroughConnect = async (
   env: ConnectEnv,
   target: ConnectTarget,
@@ -360,7 +360,7 @@ export interface SentBy {
 
 /**
  * The URL of `path` at `target`'s provider, for a platform feature's
- * request of its own (speech, a recording written down): the host its
+ * request of its own (speech): the host its
  * project's region sends to (`platformRouteOf`). None for a provider
  * without a fixed one.
  */
@@ -370,8 +370,8 @@ const platformUrl = (target: ConnectTarget, path: string): URL | undefined => {
 };
 
 /**
- * Sends one request of a platform feature (speech, a recording written
- * down, an agent's conversation token) to `path` at `target`'s provider
+ * Sends one request of a platform feature (speech, an agent's
+ * conversation token) to `path` at `target`'s provider
  * through connect, as `sentBy` names it: the placeholder where the key
  * goes, which connect replaces with Grasp's key, and only the headers
  * given. A POST with its body, or the GET for an agent's token, with none.
@@ -432,7 +432,7 @@ export const connectSocket = async (
   env: ConnectEnv,
   target: ConnectTarget,
   pathAndQuery: string,
-  { providerRequest, endsAt, signal }: SentBy
+  { providerRequest, endsAt }: Omit<SentBy, "signal">
 ): Promise<WebSocket> => {
   const url = platformUrl(target, pathAndQuery);
   if (url === undefined) {
@@ -452,10 +452,7 @@ export const connectSocket = async (
     [aiGrantHeader]: grant,
     ...placeholderHeaders(target.provider),
   });
-  const answered = await env.CONNECT.fetch(url, {
-    headers,
-    ...(signal === undefined ? {} : { signal }),
-  });
+  const answered = await env.CONNECT.fetch(url, { headers });
   const socket = answered.webSocket;
   if (socket === null) {
     await answered.body?.cancel();

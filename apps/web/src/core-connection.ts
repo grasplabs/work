@@ -25,6 +25,7 @@ import {
   withTimeout,
 } from "./core.ts";
 import type { Session } from "./core.ts";
+import { forgetClosedBanners } from "./frame/closed-banners.ts";
 import { forgetOriginals } from "./home/home-originals.ts";
 import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
@@ -77,9 +78,9 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 
 /**
  * Forgets what a page left signed out forgets of whoever was signed in:
- * their open chats, their pinned chats and Apps, which Apps they made or closed a notice of, and the
- * mails Home read, and the pictures of Souls. Not
- * what they typed and didn't send (`forgetTyped`), nor what the tab
+ * their open chats, their pinned chats and Apps, which Apps they made or
+ * closed a notice of, the page banners they closed, the mails Home read,
+ * and the pictures of Souls. Not what they typed and didn't send (`forgetTyped`), nor what the tab
  * keeps for a sign-in under way (a chat link), which the next sign-in
  * needs.
  */
@@ -89,6 +90,7 @@ const forgetSignedOut = (): void => {
   forgetAppPins();
   forgetMadeTips();
   forgetClosedNotices();
+  forgetClosedBanners();
   forgetOriginals();
   forgetUnsaved();
   forgetStills();

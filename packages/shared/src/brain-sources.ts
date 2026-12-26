@@ -172,6 +172,25 @@ export const firstLineOf = (text: string): string =>
 /** Most characters of a question: the Brain's own limit, which the search box holds to too. */
 export const brainQuestionMaxLength = 2000;
 
+/**
+ * How a long text opens and how it closes, `max` characters of it: the
+ * subject and the offer a short reply may accept, or a pasted mail and what
+ * is asked above or under it.
+ */
+export const bothEnds = (
+  text: string,
+  max: number = brainQuestionMaxLength
+): string => {
+  if (text.length <= max) {
+    return text;
+  }
+  if (max <= 2) {
+    return text.slice(0, Math.max(0, max));
+  }
+  const half = Math.floor((max - 1) / 2);
+  return `${text.slice(0, half)}…${text.slice(-half)}`;
+};
+
 /** How many tokens a search's pack may hold (the Brain's own estimate). */
 export const brainSearchBudget = 4000;
 

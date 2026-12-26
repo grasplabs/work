@@ -432,17 +432,14 @@ describe("checking a workflow", () => {
       // Steps that have no result.
       noResult: codesAt(reading("linger.id")),
       flow: codesAt(reading("known")),
-      // The v1 forms no longer read anything.
-      steps: codesAt(reading("steps.send.output.id")),
-      input: codesAt(reading("input.who")),
+      unknown: codesAt(reading("nobody.id")),
       fine: codesOf(reading("send.id + greet.line")),
     }).toStrictEqual({
       later: { "/steps/0/args/subject/$expr": "workflow.unreadable" },
       nested: { [at]: "workflow.unreadable" },
       noResult: { [at]: "workflow.unreadable" },
       flow: { [at]: "workflow.unreadable" },
-      steps: { [at]: "expression.global" },
-      input: { [at]: "expression.global" },
+      unknown: { [at]: "expression.global" },
       fine: "ok",
     });
   });

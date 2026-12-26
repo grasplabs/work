@@ -24,6 +24,8 @@ export type TriggerSeed =
       name: string;
       /** Each input field from the message: `/subject`, `/from/address`, `/text`. */
       fields: Record<string, string>;
+      /** What the fields no message gives start with. */
+      defaults?: Record<string, string | string[]>;
     }
   | { kind: "schedule"; cron: string; timeZone: string };
 
@@ -38,7 +40,7 @@ export const triggerOf = (
         workflowId,
         config: {
           name: trigger.name,
-          input: { fields: trigger.fields, defaults: {} },
+          input: { fields: trigger.fields, defaults: trigger.defaults ?? {} },
         },
       }
     : {
@@ -57,6 +59,7 @@ export const appTriggers: Readonly<Record<string, TriggerSeed>> = {
     kind: "email",
     name: "Aanvragen",
     fields: { client: "/from/address" },
+    defaults: { town: "", documents: [] },
   },
   "email-triage": {
     kind: "email",

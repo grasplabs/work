@@ -28,8 +28,9 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
+import { useOpenedAt } from "../current-page.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { UnmarkedLink } from "../frame/unmarked-link.tsx";
 import { WayOut } from "../frame/way-out.tsx";
@@ -44,7 +45,13 @@ import {
 import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
 import type { Note } from "./brain.ts";
-import { OrganizeSpacesDialog } from "./organize-spaces-dialog.tsx";
+
+// Loads the first time it opens: this section is in the sidebar of every page.
+const OrganizeSpacesDialog = lazy(async () => {
+  const { OrganizeSpacesDialog: dialog } =
+    await import("./organize-spaces-dialog.tsx");
+  return { default: dialog };
+});
 
 const styles = stylex.create({
   spacesWrap: {
@@ -158,6 +165,8 @@ const SpacesTreeBlock = ({
 }) => {
   const { t } = useLingui();
   const [organizeOpen, setOrganizeOpen] = useState(false);
+  // Kept once opened, so it closes as a dialog does, not all at once.
+  const [organized, setOrganized] = useState(false);
   const expanded = activeSpaceValues(items, current);
   const label = useId();
 
@@ -172,6 +181,7 @@ const SpacesTreeBlock = ({
           <button
             onClick={() => {
               setOrganizeOpen(true);
+              setOrganized(true);
             }}
             type="button"
             {...stylex.props(styles.organizeBtn, focusRing)}
@@ -187,34 +197,17 @@ const SpacesTreeBlock = ({
         items={items}
         key={expanded[0] ?? "collapsed"}
       />
-      {canOrganize ? (
-        <OrganizeSpacesDialog
-          onOpenChange={setOrganizeOpen}
-          open={organizeOpen}
-          workspace={workspace}
-        />
+      {canOrganize && organized ? (
+        <Suspense fallback={null}>
+          <OrganizeSpacesDialog
+            onOpenChange={setOrganizeOpen}
+            open={organizeOpen}
+            workspace={workspace}
+          />
+        </Suspense>
       ) : null}
     </div>
   );
-};
-
-const RESERVED_PATHS = new Set([
-  "/brain/interviews",
-  "/brain/memories",
-  "/brain/opportunities",
-  "/brain/skills",
-  "/brain/sources",
-]);
-
-const noteIdFromPath = (pathname: string): string | undefined => {
-  if (
-    !pathname.startsWith("/brain/") ||
-    pathname.startsWith("/brain/sections/") ||
-    RESERVED_PATHS.has(pathname)
-  ) {
-    return undefined;
-  }
-  return decodeURIComponent(pathname.slice("/brain/".length));
 };
 
 const buildLibraryRows = (
@@ -273,6 +266,7 @@ export const useBrainSection = (
   const { t } = useLingui();
   const { pathname, search } = useLocation();
   const match = useMatch({ from: "/_shell/brain", shouldThrow: false });
+  const onNote = useOpenedAt()({ to: "/brain/$noteId" });
   if (pathname !== "/brain" && !pathname.startsWith("/brain/")) {
     return undefined;
   }
@@ -283,11 +277,12 @@ export const useBrainSection = (
   }
   const { workspace, brain } = read;
   const atlas = atlasOf(workspace, brain);
-  const noteId = noteIdFromPath(pathname);
+  // The Brain's other pages fit the note's route too: only a note it has counts.
+  const noteId = brain.notes.find(
+    ({ id }) => onNote !== false && id === onNote.noteId
+  )?.id;
 
-  const toolCount = brain.notes.filter(
-    (note) => note.kind === "tool" || note.kind === "app"
-  ).length;
+  const toolCount = brain.notes.filter((note) => note.kind === "tool").length;
   const sourceCount = brain.notes.filter(
     (note) => note.kind === "source"
   ).length;

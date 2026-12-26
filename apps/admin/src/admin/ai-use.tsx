@@ -2,9 +2,8 @@
  * What one company takes in AI, and what that costs Grasp, composed as
  * the organization's Overview is, under what staff set for its Grasp's AI
  * (src/admin/grasp-ai.tsx): what it cost first (a month against the month
- * before and against what the contract covers, and everything so far),
- * then that over time, split by model or by use, with the line the
- * contract covers; then what it took (tokens, minutes by voice), each use
+ * before, and everything so far), then that over time, split by model or
+ * by use; then what it took (tokens, minutes by voice), each use
  * with the models that did it, and each model; last what Grasp's own AI
  * features cost on Grasp's keys for it. Everything so far, or one month
  * alone. Every figure is the model's (`usageOf`, `usageIn`): what core
@@ -30,7 +29,6 @@ import type {
   Use,
   UsePeriod,
 } from "@grasp-os/shared/admin/admin-usage";
-import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -39,7 +37,6 @@ import {
   ChartContainer,
   ChartGrid,
   ChartLegend,
-  ChartReferenceLine,
   ChartTooltip,
   ChartXAxis,
   ChartYAxis,
@@ -91,14 +88,12 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { Choice } from "./choice.tsx";
-import { MissingFigure } from "./figures.tsx";
 import { GraspAiSettings } from "./grasp-ai.tsx";
 import { useOrganization } from "./organization.tsx";
 import { EmptyPart } from "./page-part.tsx";
 import { OrganizationPlatformSpend } from "./platform-spend.tsx";
 import { sectionTo, sectionWords } from "./sections.ts";
 import {
-  allowanceUse,
   euro,
   euros,
   formatDay,
@@ -377,7 +372,7 @@ const daysOf = (month: string, until: string): string[] => {
 
 /**
  * What was spent over time, as bars split by model or by use: month by
- * month over everything so far, with the line the contract covers; else
+ * month over everything so far; else
  * every day of one month, up to the day the view is counted to, a day
  * nothing was used on standing at nothing. Each point is named as people
  * read it ("Oct 2026", "2 Nov"), so the tooltip and the table a screen
@@ -387,7 +382,6 @@ const OverTime = ({
   month,
   monthly,
   split,
-  covered,
   period,
 }: {
   /** The month shown day by day, when it is not month by month. */
@@ -395,7 +389,6 @@ const OverTime = ({
   /** Month by month: every month together, while there is more than one. */
   monthly: boolean;
   split: Split;
-  covered: number | null;
   period: UsePeriod;
 }) => {
   const { view } = useOrganization();
@@ -432,7 +425,6 @@ const OverTime = ({
       most = row;
     }
   }
-  const line = monthly ? covered : null;
   return (
     <ChartContainer
       aria-label={
@@ -458,9 +450,6 @@ const OverTime = ({
       {series.map(({ key }) => (
         <ChartBar dataKey={key} key={key} stackId="spend" />
       ))}
-      {line === null ? null : (
-        <ChartReferenceLine y={line}>Contract</ChartReferenceLine>
-      )}
       <ChartTooltip valueFormatter={euro} />
       <ChartLegend />
     </ChartContainer>
@@ -689,60 +678,6 @@ const changeLineOf = (
   return `${spend > before.spend ? "Up" : "Down"} from ${euro(before.spend)} in ${then}`;
 };
 
-/**
- * The month's spend against what the contract covers, as a figure: what
- * share of it the month took, or why there is nothing to measure it
- * against (the contract isn't known, isn't signed, or covers no AI).
- */
-const ContractFigure = ({
-  spend,
-  month,
-  partial,
-}: {
-  spend: number;
-  month: string;
-  partial: boolean;
-}) => {
-  const { view } = useOrganization();
-  const { contract } = view;
-  if (view.unknown.contract) {
-    return (
-      <MissingFigure
-        label="Contract allowance"
-        missing="Not known"
-        why="Contract not recorded in workspace yet"
-      />
-    );
-  }
-  if (contract.status !== "signed") {
-    return (
-      <MissingFigure
-        label="Contract allowance"
-        missing="Not signed"
-        why="No signed monthly allowance to compare against"
-      />
-    );
-  }
-  if (contract.aiIncluded <= 0) {
-    return (
-      <MissingFigure
-        label="Contract allowance"
-        missing="No AI included"
-        why="Signed contract includes no monthly AI allowance"
-      />
-    );
-  }
-  const summary = allowanceUse(spend, contract.aiIncluded, partial);
-  return (
-    <Stat
-      label="Contract allowance"
-      value={summary.value}
-      variant={summary.over ? "warning" : "default"}
-      change={`${summary.detail} in ${formatMonth(month)}`}
-    />
-  );
-};
-
 /** Nothing used yet: what starts it, and the way to it. */
 const NothingUsed = () => {
   const { admin } = useOrganization();
@@ -783,13 +718,7 @@ const beforeOf = (
       };
 };
 
-/** What the contract covers of AI a month: none while it isn't known, isn't signed, or covers none. */
-const coveredOf = ({ unknown, contract }: AdminView): number | null =>
-  !unknown.contract && contract.status === "signed" && contract.aiIncluded > 0
-    ? contract.aiIncluded
-    : null;
-
-/** The spend in short: a month against the one before and the contract, and everything so far. */
+/** The spend in short: a month against the one before, and everything so far. */
 const Spend = ({
   month,
   choice,
@@ -800,7 +729,6 @@ const Spend = ({
 }) => {
   const { view } = useOrganization();
   const { usage } = view;
-  const covered = coveredOf(view);
   // The month the figures are about: the one picked, or the one the view
   // is counted to, which `thisMonth` is, used in or not.
   const shown = month ?? view.asOf.slice(0, 7);
@@ -824,24 +752,20 @@ const Spend = ({
         description={
           usage.counted
             ? `${basis} Earlier usage is inferred from activity.`
-            : "Sample prices estimate costs for interviews, participants and workflow runs. These cover different activities from the USD budget."
+            : "Sample prices estimate costs for the first conversation, research and interviews. These cover different activities from the USD budget."
         }
         id="spend"
         title="Estimated usage cost (EUR)"
         variant="group"
       />
-      <StatGroup aria-label="Estimated AI cost summary" columns={3}>
+      <StatGroup aria-label="Estimated AI cost summary" columns={2}>
         <Stat
           change={partial ? "Excludes unpriced usage" : comparison}
           label={formatMonth(shown)}
           value={
             partial && inMonth.spend === 0 ? "Not priced" : euro(inMonth.spend)
           }
-          variant={
-            covered !== null && inMonth.spend > covered ? "warning" : "default"
-          }
         />
-        <ContractFigure month={shown} partial={partial} spend={inMonth.spend} />
         <Stat
           change={partialTotal ? "Excludes unpriced usage" : since}
           label="Total to date"
@@ -894,8 +818,8 @@ const Took = ({ period, scope }: { period: UsePeriod; scope: string }) => {
 
 /**
  * What it took, what that cost and what did it, once anything is used:
- * the spend first (a month against the one before and the contract, and
- * everything so far), then the spend over time, then what it took by use
+ * the spend first (a month against the one before, and everything so
+ * far), then the spend over time, then what it took by use
  * and by model. Everything so far, or one month alone.
  */
 const Used = () => {
@@ -908,11 +832,6 @@ const Used = () => {
   const monthly = month === null && usage.months.length > 1;
   const now = usageIn(usage, month);
   const partial = taken(now.models.other);
-  const covered = partial ? null : coveredOf(view);
-  const allowance =
-    covered !== null && monthly
-      ? `Compared against the ${euros(covered)} monthly contract allowance.`
-      : undefined;
   // Day by day: the month picked, or the one month there is.
   const daily = month ?? usage.months[0]?.month ?? view.asOf.slice(0, 7);
 
@@ -936,7 +855,7 @@ const Used = () => {
             description={
               partial
                 ? "Estimated costs include only models with a price."
-                : allowance
+                : undefined
             }
             id="over-time"
             size="sm"
@@ -948,7 +867,6 @@ const Used = () => {
             variant="group"
           />
           <OverTime
-            covered={covered}
             month={daily}
             monthly={monthly}
             period={now}

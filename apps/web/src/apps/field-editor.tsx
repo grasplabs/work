@@ -60,11 +60,13 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
+import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { formatCompact } from "../format.ts";
+import { numberText, typedNumber } from "../workflows/typed-number.ts";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
 import { kindIcon, pickedKinds, useFieldKinds } from "./field-kinds.tsx";
 import type { KindOption } from "./field-kinds.tsx";
@@ -194,10 +196,21 @@ interface Option {
   value: string;
 }
 
-/** A field as it is edited: its name as typed, its type, a choice's options. */
+/** The fewest and the most a field takes, as typed: empty for no bound. */
+interface TypedBounds {
+  min: string;
+  max: string;
+}
+
+/**
+ * A field as it is edited: its name and bounds as typed, its type, a
+ * choice's options.
+ */
 interface Draft {
   name: string;
+  /** Its kind and what that takes, but its bounds and options (`typeOf`). */
   type: FieldType;
+  bounds: TypedBounds;
   options: Option[];
   required: boolean;
 }
@@ -240,21 +253,64 @@ const blankType = (kind: FieldKind, tables: readonly string[]): FieldType => {
 const optionsOf = (values: readonly string[]): Option[] =>
   values.map((value) => ({ id: crypto.randomUUID(), value }));
 
+/** A bound as a person types it: empty for none. */
+const boundText = (bound: number | null): string =>
+  bound === null ? "" : numberText(bound, i18n.locale);
+
+/** `type`'s bounds as a person types them. */
+const boundsOf = (type: FieldType): TypedBounds =>
+  "min" in type
+    ? { min: boundText(type.min), max: boundText(type.max) }
+    : { min: "", max: "" };
+
 /** A draft of `field` as it is; a new field's of `kind`. */
 const draftOf = (
   field: DataModelField | undefined,
   kind: FieldKind,
   tables: readonly string[]
-): Draft => ({
-  name: field?.name ?? "",
-  type: field?.type ?? blankType(kind, tables),
-  options: optionsOf(field?.type.kind === "choice" ? field.type.values : []),
-  required: field?.required ?? false,
-});
+): Draft => {
+  const type = field?.type ?? blankType(kind, tables);
+  return {
+    name: field?.name ?? "",
+    type,
+    bounds: boundsOf(type),
+    options: optionsOf(type.kind === "choice" ? type.values : []),
+    required: field?.required ?? false,
+  };
+};
 
-/** A number as typed: none while the box is empty. */
-const numberOf = (text: string): number | null =>
-  text.trim() === "" || Number.isNaN(Number(text)) ? null : Number(text);
+/**
+ * A bound as typed, for a field of `type` that has `held`: `held` itself
+ * while its text stands as it came, which can show fewer decimals than it
+ * has; null while the box is empty, undefined while it reads as none. Text
+ * counts its characters, in whole numbers from 0.
+ */
+const boundOf = (
+  type: FieldType,
+  held: number | null,
+  text: string
+): number | null | undefined => {
+  if (text === boundText(held)) {
+    return held;
+  }
+  if (text.trim() === "") {
+    return null;
+  }
+  const bound = typedNumber(text, i18n.locale);
+  const counts =
+    bound !== undefined && Number.isSafeInteger(bound) && bound >= 0;
+  return type.kind === "number" || counts ? bound : undefined;
+};
+
+/** Both of `type`'s bounds as typed (`boundOf`); null each for a type of none. */
+const typedBounds = (type: FieldType, { min, max }: TypedBounds) =>
+  "min" in type
+    ? { min: boundOf(type, type.min, min), max: boundOf(type, type.max, max) }
+    : { min: null, max: null };
+
+/** Whether the fewest is more than the most. */
+const crossed = (min: number | null, max: number | null): boolean =>
+  min !== null && max !== null && min > max;
 
 /** The type a draft declares; undefined while it lacks what its kind needs. */
 const typeOf = (draft: Draft): FieldType | undefined => {
@@ -272,8 +328,11 @@ const typeOf = (draft: Draft): FieldType | undefined => {
   if (type.kind === "link") {
     return type.table === "" ? undefined : type;
   }
-  if ("min" in type && type.min !== null && type.max !== null) {
-    return type.min > type.max ? undefined : type;
+  if ("min" in type) {
+    const { min, max } = typedBounds(type, draft.bounds);
+    return min === undefined || max === undefined || crossed(min, max)
+      ? undefined
+      : { ...type, min, max };
   }
   return type;
 };
@@ -358,50 +417,51 @@ const moved = <T,>(items: readonly T[], from: number, to: number): T[] => {
 
 /** Two number boxes side by side: the fewest and the most a field takes. */
 const Bounds = ({
-  min,
-  max,
+  type,
+  bounds,
   minLabel,
   maxLabel,
-  whole,
   disabled,
   onChange,
 }: {
-  min: number | null;
-  max: number | null;
+  type: FieldType;
+  bounds: TypedBounds;
   minLabel: string;
   maxLabel: string;
-  /** Whole numbers only, from 0: a count of characters. */
-  whole: boolean;
   disabled: boolean;
-  onChange: (bounds: { min: number | null; max: number | null }) => void;
+  onChange: (bounds: TypedBounds) => void;
 }) => {
-  const crossed = min !== null && max !== null && min > max;
+  const { min, max } = typedBounds(type, bounds);
+  const isCrossed = crossed(min ?? null, max ?? null);
+  const minWrong = min === undefined || isCrossed;
+  const maxWrong = max === undefined || isCrossed;
+  const inputMode = type.kind === "number" ? "decimal" : "numeric";
   return (
     <div {...stylex.props(styles.pair)}>
-      <Field data-invalid={crossed}>
+      <Field data-invalid={minWrong}>
         <FieldLabel>{minLabel}</FieldLabel>
         <Input
-          aria-invalid={crossed || undefined}
+          aria-invalid={minWrong || undefined}
           aria-label={minLabel}
           disabled={disabled}
-          inputMode={whole ? "numeric" : "decimal"}
+          inputMode={inputMode}
           onValueChange={(typed) => {
-            onChange({ min: numberOf(typed), max });
+            onChange({ ...bounds, min: typed });
           }}
-          value={min === null ? "" : String(min)}
+          value={bounds.min}
         />
       </Field>
-      <Field data-invalid={crossed}>
+      <Field data-invalid={maxWrong}>
         <FieldLabel>{maxLabel}</FieldLabel>
         <Input
-          aria-invalid={crossed || undefined}
+          aria-invalid={maxWrong || undefined}
           aria-label={maxLabel}
           disabled={disabled}
-          inputMode={whole ? "numeric" : "decimal"}
+          inputMode={inputMode}
           onValueChange={(typed) => {
-            onChange({ min, max: numberOf(typed) });
+            onChange({ ...bounds, max: typed });
           }}
-          value={max === null ? "" : String(max)}
+          value={bounds.max}
         />
       </Field>
     </div>
@@ -706,15 +766,14 @@ const KindOptions = ({
             }}
           />
           <Bounds
+            bounds={draft.bounds}
             disabled={disabled}
-            max={type.max}
             maxLabel={t`Most characters`}
-            min={type.min}
             minLabel={t`Fewest characters`}
             onChange={(bounds) => {
-              retyped({ ...type, ...bounds });
+              onChange({ ...draft, bounds });
             }}
-            whole
+            type={type}
           />
         </>
       );
@@ -731,15 +790,14 @@ const KindOptions = ({
             }}
           />
           <Bounds
+            bounds={draft.bounds}
             disabled={disabled}
-            max={type.max}
             maxLabel={t`Highest`}
-            min={type.min}
             minLabel={t`Lowest`}
             onChange={(bounds) => {
-              retyped({ ...type, ...bounds });
+              onChange({ ...draft, bounds });
             }}
-            whole={false}
+            type={type}
           />
         </>
       );
@@ -954,13 +1012,11 @@ const FieldEditor = ({
             <KindSelect
               disabled={disabled}
               onPick={(picked) => {
-                setDraft({
-                  ...draft,
-                  type:
-                    field?.type.kind === picked
-                      ? field.type
-                      : blankType(picked, tables),
-                });
+                const type =
+                  field?.type.kind === picked
+                    ? field.type
+                    : blankType(picked, tables);
+                setDraft({ ...draft, type, bounds: boundsOf(type) });
               }}
               options={typeOptions}
               value={draft.type.kind}

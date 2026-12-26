@@ -35,7 +35,7 @@ export const revocable = (provider: ProviderConfig | undefined): boolean =>
 /**
  * The statement that owes the revoke of connection `connectionId`'s
  * tokens, as `connection_tokens` holds them now, when `when` holds: a copy
- * of them sealed as they are, for the cron trigger to revoke with once the
+ * of them sealed as they are, for the clock to revoke with once the
  * connection's own row is gone. Goes in the batch that gives them up,
  * before the statement that deletes them.
  */
@@ -83,6 +83,27 @@ export const giveUpOwed = (
     sql`SELECT ${tokenRevocations.id}, ${tokenRevocations.connectionId}, ${tokenRevocations.reason}, ${reason}, ${tokenRevocations.attempts}, ${tokenRevocations.createdAt}, ${Date.now()}
       FROM ${tokenRevocations} WHERE ${where}`
   );
+
+/**
+ * The statement that keeps the revoke of connection `connectionId`'s
+ * tokens as given up at once, when `when` holds, as they don't open:
+ * the grant may still be live, so the company's admins revoke it by hand
+ * (src/revocations-by-hand.ts). Goes in the batch that gives the tokens
+ * up, before the statement that deletes them.
+ */
+export const giveUpUnreadable = (
+  db: DrizzleD1Database,
+  connectionId: string,
+  owedFor: OwedReason,
+  when: SQL
+) => {
+  const now = Date.now();
+  return db.insert(givenUpRevocations).select(
+    sql`SELECT ${crypto.randomUUID()}, ${connectionTokens.connectionId}, ${owedFor}, ${"unreadable" satisfies GivenUpReason}, 0, ${now}, ${now}
+      FROM ${connectionTokens}
+      WHERE ${connectionTokens.connectionId} = ${connectionId} AND ${when}`
+  );
+};
 
 /**
  * Ends the owed revoke `id` of connection `connectionId` as `action`, with

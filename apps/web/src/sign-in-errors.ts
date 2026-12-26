@@ -62,7 +62,7 @@ export const signInErrorSearch = (
  * as the address writes it, encoded, so it holds no space or control
  * character the sign-in page refuses.
  */
-export const returnPathOf = (pathname: string, searchStr: string): string => {
+export const returnPathFrom = (pathname: string, searchStr: string): string => {
   const search = new URLSearchParams(searchStr);
   search.delete("error");
   search.delete("error_description");

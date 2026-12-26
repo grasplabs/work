@@ -1,22 +1,13 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 
-import { namePattern, refuser } from "./declaration.ts";
-import { requiredChild, sealedChild } from "./sealed-descriptors.ts";
+import { namePattern } from "./declaration.ts";
+import { refuse, requiredChild, sealedChild } from "./sealed-descriptors.ts";
 import type { DescriptorDraft, Sealed } from "./sealed-descriptors.ts";
-import {
-  isSemanticKind,
-  unsafeKeys,
-  ValueDefinitionError,
-  valueLimits,
-} from "./value-descriptor.ts";
+import { isSemanticKind, unsafeKeys, valueLimits } from "./value-descriptor.ts";
 import type {
-  ValueDefinitionCode,
   ValueDescriptor,
   ValueKindDescriptor,
 } from "./value-descriptor.ts";
-
-const refuse: (code: ValueDefinitionCode, message: string) => never =
-  refuser(ValueDefinitionError);
 
 export const flag = (draft: DescriptorDraft, key: string): boolean => {
   const value = draft[key];
@@ -131,11 +122,6 @@ const isName = (value: unknown): value is string =>
   typeof value === "string" &&
   value.length > 0 &&
   value.length <= valueLimits.nameLength;
-
-/**
- * A table's name, as `v.id(tableName)` states it: a letter, then letters,
- * digits and underscores. Whether the table exists is the schema's to check.
- */
 
 interface Body {
   readonly children: readonly Sealed[];

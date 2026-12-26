@@ -21,7 +21,7 @@ import { Route } from "../routes/_shell.settings.members.tsx";
 // faked: a role is changed from the member's row, and making someone an
 // admin, who may then change anyone's role and remove anyone, asks first;
 // turned down, nothing is sent; confirmed, core is asked once. Grasp's
-// staff see the page as an admin does, the way to erase someone included.
+// staff see the page as an admin does, but no way to erase someone.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -78,9 +78,22 @@ const bo: RemovedPerson = {
   addressKeptOut: false,
 };
 
+/** Cy, whose erasure an admin started and is under way. */
+const cy: RemovedPerson = {
+  ...bo,
+  userId: "cy",
+  name: "Cy",
+  email: "cy@acme.test",
+  erasure: {
+    requestedAt: "2026-11-03T09:00:00.000Z",
+    completedAt: null,
+    areas: [{ area: "identity", state: "pending" }],
+  },
+};
+
 /**
  * The page, for an admin (or one of Grasp's staff, `staff`), with Ada a
- * user and Bo removed: every role core was asked to set. Given `read`,
+ * user, Bo and Cy removed: every role core was asked to set. Given `read`,
  * the members come once it settles, and the page waits for them in its
  * loading state.
  */
@@ -100,7 +113,8 @@ const shown = async ({
       },
       invitations: async () => await Promise.resolve([]),
       guests: async () => await Promise.resolve([]),
-      removed: async () => await Promise.resolve({ people: [bo], more: false }),
+      removed: async () =>
+        await Promise.resolve({ people: [bo, cy], more: false }),
       setRole: async (userId: string, role: Role): Promise<void> => {
         await Promise.resolve();
         set.push([userId, role]);
@@ -293,16 +307,20 @@ describe("Settings › Members and roles", () => {
         document.querySelector(
           '[aria-label="Actions for Bo (bo@acme.test)"]'
         ) !== null,
+      follows:
+        document.querySelector(
+          '[aria-label="Actions for Cy (cy@acme.test)"]'
+        ) !== null,
     };
     unmounted();
     return view;
   };
 
-  it("shows Grasp's staff the members and the people removed, and the way to erase them, as an admin sees them", async () => {
+  it("shows Grasp's staff the members and the people removed as an admin sees them, but no way to erase them, only to follow an erasure", async () => {
     expect({ admin: await seen(false), staff: await seen(true) }).toStrictEqual(
       {
-        admin: { ada: true, bo: true, erases: true },
-        staff: { ada: true, bo: true, erases: true },
+        admin: { ada: true, bo: true, erases: true, follows: true },
+        staff: { ada: true, bo: true, erases: false, follows: true },
       }
     );
   });

@@ -224,5 +224,3 @@ export const platformLimits = {
   /** App JS and CSS loaded in all before a preview's modules are reset. */
   previewResetBytes: 32 * mib,
 } as const;
-
-export type PlatformLimit = keyof typeof platformLimits;

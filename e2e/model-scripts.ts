@@ -769,7 +769,7 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
 export const scriptedAnswer = (body: unknown): Answer | undefined => {
   if (
     JSON.stringify(body)?.includes(
-      "Write one concise, courteous plain-text email for a human to review"
+      "Write one plain-text email as the best colleague at this company would"
     )
   ) {
     return says(
@@ -782,6 +782,24 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         lines: [],
         uncounted: [],
         noReplyReason: null,
+      })
+    );
+  }
+
+  if (JSON.stringify(body)?.includes("You set up a new Soul")) {
+    return says(
+      JSON.stringify({
+        role: "Customer questions",
+        starter: "answers",
+        playbook: [
+          "I answer customer questions. Quotes I leave to others.",
+          "- Write short and friendly.",
+          "- Ask me first when a date is asked for. Meanwhile answer the rest.",
+          "## Use when somebody wants to change their subscription",
+          "1. Ask which subscription it is.",
+          "## Good to know",
+          "- Which subscriptions there are:",
+        ].join("\n"),
       })
     );
   }

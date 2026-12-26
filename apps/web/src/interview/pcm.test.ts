@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { joined, pcmBytes, resampler, transcriptionRate } from "./pcm.ts";
+import { pcmBytes, resampler, transcriptionRate } from "./pcm.ts";
 
 // What the microphone gives, made into what live transcription takes:
 // 16,000 numbers of 16 bits a second, whatever the device's own rate.
@@ -47,12 +47,12 @@ describe(resampler, () => {
     const sound = tone(0.5, 44_100);
     const whole = resampler(44_100)(sound);
     const inBatches = resampler(44_100);
-    const parts: Int16Array[] = [];
+    const parts: number[] = [];
     // Batches of a size that never falls on a number's end.
     for (let at = 0; at < sound.length; at += 1000) {
-      parts.push(inBatches(sound.subarray(at, at + 1000)));
+      parts.push(...inBatches(sound.subarray(at, at + 1000)));
     }
-    expect([...joined(parts)]).toStrictEqual([...whole]);
+    expect(parts).toStrictEqual([...whole]);
   });
 
   it("keeps a tone as loud and as high", () => {

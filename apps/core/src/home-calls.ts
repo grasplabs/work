@@ -22,10 +22,12 @@ import { signInConfig } from "./auth/config.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { dayStart } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
+import { workspace } from "./durable-objects.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { automaticSubject } from "./home-mail-text.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   checkedClassOf,
   classesOn,
@@ -208,7 +210,7 @@ const toolsOf = (owner: ConnectionOwner) =>
  */
 export const homeReachOf = async (
   env: Env,
-  person: Identity,
+  person: Omit<Identity, "expiresAt">,
   connections?: HomeConnections
 ): Promise<HomeReach> => {
   const authority = homeAuthority(person.userId);
@@ -355,7 +357,8 @@ export const gmailSignature = async (
     return null;
   }
   const { htmlToPlainText } = await import("./home-brief.ts");
-  const text = htmlToPlainText(html)
+  const text = htmlToPlainText(html, true)
+    .toWellFormed()
     .split("\n")
     .map((line) =>
       line
@@ -367,6 +370,23 @@ export const gmailSignature = async (
     .join("\n");
   return text || null;
 };
+
+/** The signature `person`'s mailbox has for its mail; null for none, as always for Outlook, which gives none. */
+export const mailboxSignature = async (
+  env: Env,
+  personId: string,
+  { provider, connectionId }: Pick<HomeSuite, "provider" | "connectionId">
+): Promise<string | null> =>
+  provider === "google"
+    ? await workspace(env, personalWorkspaceId(personId)).homeSignature(
+        personId,
+        connectionId
+      )
+    : null;
+
+/** `body` as it goes out: with its mailbox's signature under it, where there is one. */
+export const signed = (body: string, signature: string | null): string =>
+  signature === null ? body : `${body}\n\n${signature}`;
 
 /** The latest message of a thread as its mailbox has it now. */
 export interface LatestMessage {
@@ -1048,13 +1068,14 @@ export const inputCheckOf = (schema: string): z.ZodType => {
 
 /**
  * The input a lookup of `words` gives a tool whose input is `schema` (JSON
- * Schema, as text), or null when the tool takes no search words, or needs
- * anything the schema doesn't itself say: nothing is guessed, and no model
- * fills it in.
+ * Schema, as text), beside the `fixed` input its skill gives it, or null
+ * when the tool takes no search words, or needs anything neither the skill
+ * nor the schema says: nothing is guessed, and no model fills it in.
  */
 export const lookupInputOf = (
   schema: string,
-  words: string
+  words: string,
+  fixed: Readonly<Record<string, unknown>> = {}
 ): Record<string, unknown> | null => {
   let parsed: z.output<typeof inputSchema>;
   let accepts: z.ZodType;
@@ -1073,9 +1094,9 @@ export const lookupInputOf = (
   if (field === undefined) {
     return null;
   }
-  const input: Record<string, unknown> = { [field]: words };
+  const input: Record<string, unknown> = { ...fixed, [field]: words };
   for (const name of required) {
-    if (name !== field) {
+    if (!Object.hasOwn(input, name)) {
       const {
         default: usual,
         const: only,

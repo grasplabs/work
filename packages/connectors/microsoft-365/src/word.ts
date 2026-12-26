@@ -201,12 +201,13 @@ const isHiddenDrawing = ({ attributes }: XmlElement): boolean => {
 };
 
 /**
- * Whether `tag` is a run property that hides the run's text (`vanish`,
- * `specVanish`), as Word hides it unless a person asks to see it: the
- * property's own, not one a style gives, which is left to the marking.
+ * Whether `tag` is a run property that hides the run's text (`vanish`), as
+ * Word hides it unless a person asks to see it: the property's own, not
+ * one a style gives, which is left to the marking. Not `specVanish`, which
+ * Word ignores where `vanish` doesn't stand beside it.
  */
 const hidesRun = (tag: XmlElement, name: string): boolean => {
-  if (name !== "vanish" && name !== "specVanish") {
+  if (name !== "vanish") {
     return false;
   }
   const value = wordAttribute(tag, "val");

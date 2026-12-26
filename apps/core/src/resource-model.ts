@@ -1,9 +1,5 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import {
-  descriptorFromText,
-  jsonSchemaOf,
-  schemaFromDescriptor,
-} from "@grasp-os/runtime/host";
+import { jsonSchemaOf, readValueSchema } from "@grasp-os/runtime/host";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { jsonOf, functionErrors } from "@grasp-os/shared/functions";
@@ -64,7 +60,7 @@ const requestSchema = z.strictObject({
  * return is checked. An answer that doesn't fit is asked again.
  */
 const answerSchema = (descriptor: ValueDescriptor) => {
-  const schema = schemaFromDescriptor(JSON.stringify(descriptor));
+  const schema = readValueSchema(descriptor);
   return (
     z
       .unknown()
@@ -174,9 +170,7 @@ const generate = async (
   const { prompt, instructions } = requestSchema.parse(args[0]);
   // The value asked for, as the function host read it already.
   const output =
-    args[1] === undefined
-      ? undefined
-      : descriptorFromText(JSON.stringify(args[1]));
+    args[1] === undefined ? undefined : readValueSchema(args[1]).descriptor;
   try {
     const answer = await models(env).call({
       model: target.model,

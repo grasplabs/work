@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { readOrganization } from "../src/organization.ts";
 import { mockIdp } from "./idp.ts";
 import { signInConfig, testInbox } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -27,11 +28,26 @@ describe("the organization", () => {
     await expect(person.api.organization.get()).resolves.toStrictEqual({
       name: "Acme",
       timeZone: "UTC",
-      dataRegion: "eu",
+      dataRegion: null,
       signInDomains: signInConfig.domains,
       inbox: testInbox,
       logo: null,
     });
+  });
+
+  it("says its data is kept in the EU only where the deployment keeps it there", async () => {
+    const regions = await Promise.all(
+      [{}, { DURABLE_OBJECT_JURISDICTION: "none" }].map(
+        async (jurisdiction) => {
+          const { DURABLE_OBJECT_JURISDICTION: _, ...unset } = env;
+          return await readOrganization({ ...unset, ...jurisdiction });
+        }
+      )
+    );
+    expect(regions.map(({ dataRegion }) => dataRegion)).toStrictEqual([
+      "eu",
+      null,
+    ]);
   });
 
   it("takes an admin's new name and time zone, and everyone reads them", async () => {

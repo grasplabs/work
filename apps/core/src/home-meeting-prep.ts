@@ -1,6 +1,7 @@
 import { withinTime } from "@grasp-os/shared/deadline";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
+import { errorName, log } from "@grasp-os/shared/log";
 import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 
 import { recallAs } from "./brain/index.ts";
@@ -151,7 +152,8 @@ export const withMeetingPrep = async (
         ? { ...item, meetingPrep }
         : item;
     });
-  } catch {
+  } catch (error) {
+    log.warn("home.meeting_prep_failed", { errorName: errorName(error) });
     return items;
   }
 };

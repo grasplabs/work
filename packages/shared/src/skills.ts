@@ -14,6 +14,10 @@ export const skillErrors = defineErrorFamily({
   "skills.not_in_team": "You can share a skill only with a team you're in.",
   "skills.name_taken":
     "You already have a skill with this name. Choose another name.",
+  "skills.lookup_unfit":
+    "This skill can't look things up with this workflow. It has to be live in the version the skill names, only read from your apps, take an address and answer with records.",
+  "skills.lookup_loose":
+    "This skill's workflow found something for an address that nobody has. It may only answer with what belongs to exactly the address it is given.",
 });
 
 /**
@@ -207,14 +211,6 @@ export interface SkillsOverview {
 }
 
 /**
- * Skills over `/rpc` (`session.skills`): a person's own, which they write
- * and delete; sharing one with the company or one of their teams, which
- * waits for an admin; and, for admins, deciding shares and retiring
- * shared skills. Only a
- * person on their own session reaches it: agents never write, share or
- * approve a skill.
- */
-/**
  * An owner-only draft. A refinement replaces exactly the private version
  * shown, and only on acceptance. Chat evidence never leaves as chat text.
  */
@@ -235,6 +231,13 @@ export interface SkillProposal {
       };
 }
 
+/**
+ * Skills over `/rpc` (`session.skills`): a person's own, which they write
+ * and delete; sharing one with the company or one of their teams, which
+ * waits for an admin; and, for admins, deciding shares and retiring
+ * shared skills. Only a person on their own session reaches it: agents
+ * never write, share or approve a skill.
+ */
 export interface SkillsApi {
   /** Skills this member can preview for a connector, even before connecting it. */
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;

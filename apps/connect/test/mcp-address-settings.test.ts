@@ -609,7 +609,13 @@ describe("a built-in whose release fixes settings in its server's address", () =
       confirmed: "connect.connection_inactive",
       heldOutcome: "connect.connection_inactive",
       access: [
-        { id: connectionId, ownerUserId: anna.userId, status: "needs_reauth" },
+        {
+          id: connectionId,
+          ownerUserId: anna.userId,
+          status: "needs_reauth",
+          source: "connector",
+          provider: "sample-ledger",
+        },
       ],
       shape: "connect.connection_inactive",
       contract: "connect.connection_inactive",

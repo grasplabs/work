@@ -6,6 +6,7 @@ import type {
   CodemodeRemoteMessage,
   CodemodeRemoteRequest,
 } from "@earendil-works/pi-codemode/portable";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
@@ -62,11 +63,6 @@ const assetOf = async (
   return response;
 };
 
-const hex = (bytes: ArrayBuffer): string =>
-  [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /** The sandbox's code, read once per isolate of core's. */
 const codes = new WeakMap<Fetcher, SandboxCode>();
 
@@ -84,14 +80,13 @@ export const sandboxCode = async (assets: Fetcher): Promise<SandboxCode> => {
       async (response) => await response.arrayBuffer()
     ),
   ]);
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
+  const hash = await sha256HexOfBytes(
     new Uint8Array([
       ...new TextEncoder().encode(source),
       ...new Uint8Array(quickjs),
     ])
   );
-  const code = { source, quickjs, hash: hex(digest).slice(0, 32) };
+  const code = { source, quickjs, hash: hash.slice(0, 32) };
   codes.set(assets, code);
   return code;
 };

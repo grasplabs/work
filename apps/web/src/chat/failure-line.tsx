@@ -1,8 +1,14 @@
+import type { ChatStop } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { CircleAlertIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
+import { failureText } from "../error-words.ts";
 import { ChatNote } from "./note.tsx";
+
+/** Why core couldn't read a kind of what waits (`ChatWaitsPart`), for its {@link FailureLine}: nothing while it still reads it. */
+export const unreadText = (stop: ChatStop | null): string | undefined =>
+  stop === null ? undefined : failureText(stop, "own");
 
 /**
  * Why something in the chat failed, in core's words, where it failed: the

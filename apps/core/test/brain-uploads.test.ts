@@ -46,6 +46,7 @@ import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
@@ -1635,6 +1636,7 @@ describe("uploading a file straight into the Brain", () => {
       );
       let refused: unknown;
       let owed: unknown;
+      let told: unknown;
       try {
         refused = await outcome(async () => {
           await removing.uploader.api.brainSources.deleteUpload(
@@ -1643,14 +1645,27 @@ describe("uploading a file straight into the Brain", () => {
         });
         await completeOwedRemovals(env);
         owed = await removalOf(removing);
+        told = await loggedNowAndLater(
+          "brain.upload.removal_owed",
+          { uploadId: removing.source.id },
+          async () => {
+            await completeOwedRemovals(env);
+          }
+        );
       } finally {
         await env.DB.exec(`DROP TRIGGER IF EXISTS ${heldCompletion}`);
       }
       await completeOwedRemovals(env);
       await completeOwedRemovals(env);
 
-      expect({ refused, owed, done: await removalOf(removing) }).toStrictEqual({
+      expect({
+        refused,
+        owed,
+        told,
+        done: await removalOf(removing),
+      }).toStrictEqual({
         refused: { refused: "internal.unexpected" },
+        told: { now: ["warn"], later: ["error"] },
         // Out of use in the Brain, and owed in core: no event yet, and
         // none that says it failed.
         owed: {

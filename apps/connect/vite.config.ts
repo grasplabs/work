@@ -77,10 +77,12 @@ export default defineProject({
     // Checks the runtime is workerd, then brings the connect database up to
     // the committed migrations: one after the other, as listed (Vitest's
     // default runs them at once), so the check reports before the
-    // migrations fail on their `cloudflare:` imports.
+    // migrations fail on their `cloudflare:` imports. Last, a request no
+    // fake serves fails its test.
     setupFiles: [
       "../../scripts/assert-workerd.ts",
       "./test/apply-migrations.ts",
+      "./test/network-guard.ts",
     ],
     sequence: { setupFiles: "list" },
     // Logs go straight to workerd's output, not to Vitest: one from another

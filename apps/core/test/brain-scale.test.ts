@@ -13,9 +13,9 @@ import { z } from "zod";
 
 import { searchBrainBudget } from "../src/brain/search.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { percentile, seededRandom } from "./brain-scoring.ts";
 import { killStore } from "./brain-store-copy.ts";
 import { resetStorage } from "./reset-storage.ts";
+import { percentile, seededRandom } from "./statistics.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 import { testBinding } from "./test-env.ts";
 

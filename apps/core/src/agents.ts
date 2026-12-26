@@ -11,8 +11,18 @@ import { organizationId } from "./auth/membership-sql.ts";
 import { agents } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
-// Historical records only. Chat uses the platform identity independently
-// of any row here. The first agent has a default even without a row.
+// Historical records only, since agents can no longer be made (#4101):
+// kept so an admin, or the person whose agent it was, finds and deletes its
+// documents. Chat uses the platform identity independently of any row here.
+// All of it but the first agent's name, which permissions-open.ts shows, goes
+// in the release after the last deployment has deleted those documents:
+// agent-builder.ts, agent-documents.ts, agent-reach.ts, agent-wakes.ts, the
+// methods of connections.ts that read them, their tables (`agents`,
+// `agent_apps`, `agent_documents`, `agent_reach`, `agent_tool_classes`,
+// `agent_wakes`), the settings of previous agents and what is kept of chats
+// that set one up.
+//
+// The first agent has a default even without a row.
 
 /** The first agent's ID: the organization's, which it has had all along. */
 export const firstAgentId = organizationId;

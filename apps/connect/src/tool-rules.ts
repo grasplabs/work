@@ -57,8 +57,15 @@ export const keptToolClasses = async (
   if (rows.length === 0) {
     return new Map();
   }
+  // Only what the rules read (`RuledTool`), never a tool's description or
+  // output schema, which its server may make long.
   const kept = await drizzle(db)
-    .select()
+    .select({
+      connectionId: connectionTools.connectionId,
+      name: connectionTools.name,
+      inputSchema: connectionTools.inputSchema,
+      annotations: connectionTools.annotations,
+    })
     .from(connectionTools)
     .where(
       and(

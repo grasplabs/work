@@ -1,7 +1,7 @@
 /**
  * How the deployer reaches a client's core for its own checks (the smoke
  * check and probe before the hostname is in the router's map, drift): its
- * script in the clients' dispatch namespace (src/core-address.ts).
+ * script in the clients' dispatch namespace (`@grasp-os/shared/deployer/core-address`).
  */
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 

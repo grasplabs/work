@@ -362,11 +362,10 @@ const checkReach = async (
  * it (core's connections.ts `addConnector`). Connect reads its manifest by
  * loading its code, and keeps it only as the platform generated it: the
  * source must be exactly `mcpConnectorSource` of the manifest's own fields,
- * so no source a person or an agent wrote is kept or run (GRA-2325, until
- * GRA-1378). Its code is taken as core built it, not built again here:
- * it is run only to read that manifest, in an isolate that reaches
- * nothing, and must be built again from its source, or checked against
- * it, before GRA-1378 runs it for anything else. Then its server is
+ * so no source a person or an agent wrote is kept or run (GRA-2325);
+ * what they write is proposed instead (client-connectors.ts). Its code is
+ * taken as core built it, not built again here: it is run only to read
+ * that manifest, in an isolate that reaches nothing. Then its server is
  * checked: inside the company's network as its manifest says, through the
  * company network's route, or else its name resolved to public addresses
  * only. Then its sign-in learned and connect registered there (or the
@@ -1656,14 +1655,12 @@ const connectorToolsNow = async (
   off: boolean
 ): Promise<ConnectorTools> => {
   const db = drizzle(env.DB);
-  // One row a name, as the list read last holds it, however many people
-  // connected: what is read grows with the connector's tools alone.
+  // One row a name, as the list read last holds it. Everyone's names are
+  // ranked, but descriptions and schemas read only for the rows shown.
   const newest = db
     .select({
+      connectionId: connectionTools.connectionId,
       name: connectionTools.name,
-      description: connectionTools.description,
-      inputSchema: connectionTools.inputSchema,
-      annotations: connectionTools.annotations,
       rank: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${connectionTools.name} ORDER BY ${connections.toolListReadAt} DESC)`.as(
         "rank"
       ),
@@ -1673,7 +1670,22 @@ const connectorToolsNow = async (
     .where(activeOf(id))
     .as("newest");
   const [rows, blockedRows, [first], [tried]] = await db.batch([
-    db.select().from(newest).where(eq(newest.rank, 1)),
+    db
+      .select({
+        name: connectionTools.name,
+        description: connectionTools.description,
+        inputSchema: connectionTools.inputSchema,
+        annotations: connectionTools.annotations,
+      })
+      .from(newest)
+      .innerJoin(
+        connectionTools,
+        and(
+          eq(connectionTools.connectionId, newest.connectionId),
+          eq(connectionTools.name, newest.name)
+        )
+      )
+      .where(eq(newest.rank, 1)),
     db
       .select({ name: connectorBlockedTools.name })
       .from(connectorBlockedTools)

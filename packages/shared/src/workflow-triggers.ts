@@ -8,6 +8,7 @@ import {
 } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { jsonPointerPattern, valueAtPointer } from "./json.ts";
+import { oneLineText } from "./one-line-text.ts";
 import type { PermissionRequest, PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -125,7 +126,7 @@ export const emailTriggerNameSchema = z
   .trim()
   .min(1)
   .max(80)
-  .regex(/^[^\r\n]+$/u, "One line");
+  .regex(oneLineText, "One line");
 
 /**
  * An email trigger's configuration: how each message to its address
@@ -387,18 +388,31 @@ export type ArrivalRefusal = (typeof arrivalRefusals)[number];
  * What became of a message to an email trigger: never who sent it, what it
  * said, or which run it started.
  */
-export interface TriggerArrival {
+export type TriggerArrival = {
   /** When it first came, or for one that started a run, when that was. */
   at: string;
-  /**
-   * It started a run, however that ended; it waits at the hourly limit and
-   * is tried again; it was dropped after a day of waiting; or it was
-   * refused.
-   */
-  outcome: "started" | "waiting" | "dropped" | "refused";
-  /** Why it was refused; null for one that wasn't, or whose reason wasn't kept. */
-  reason: ArrivalRefusal | null;
-}
+} & (
+  | {
+      /** It started a run, however that ended. */
+      outcome: "started";
+      reason: null;
+    }
+  | {
+      /** It waits and is tried again, or was dropped after a day of waiting. */
+      outcome: "waiting" | "dropped";
+      /**
+       * What it waited for: `cannot_start`, its start was refused for what
+       * may pass (an approval or a parameter's value is missing, or too many
+       * runs haven't ended); null, room at the trigger's hourly limit.
+       */
+      reason: "cannot_start" | null;
+    }
+  | {
+      outcome: "refused";
+      /** Why; null where that wasn't kept. */
+      reason: ArrivalRefusal | null;
+    }
+);
 
 /** How far back `WorkflowTriggersApi.arrivals` reads, and how many it answers. */
 export const arrivalsListed = { days: 7, most: 10 } as const;
@@ -446,7 +460,7 @@ export interface WorkflowTriggersApi {
    * `triggerEventsBinding`), which wait for an admin; all audited.
    * Deleting the trigger revokes them.
    */
-  create: (input: unknown) => Promise<CreatedWorkflowTrigger>;
+  create: (input: unknown) => Promise<WorkflowTrigger>;
   /**
    * Replaces trigger `id`'s configuration with `config`, the whole of it,
    * in its kind's schema (`WorkflowTrigger.config`), for its owner while
@@ -467,6 +481,3 @@ export interface WorkflowTriggersApi {
   /** Deletes trigger `id`, for whoever may disable it; audited. */
   delete: (id: string) => Promise<void>;
 }
-
-/** A trigger as it was created. */
-export type CreatedWorkflowTrigger = WorkflowTrigger;

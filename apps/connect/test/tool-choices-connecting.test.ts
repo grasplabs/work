@@ -292,6 +292,7 @@ describe("a new connection to a native suite", () => {
 
     expect({ reads, counted: await connectEvent(connectionId) }).toStrictEqual({
       reads: [
+        "calendar.calendars.primary.events.get",
         "calendar.calendars.primary.events.list",
         "drive.changes.list",
         "drive.files.own.list",
@@ -302,7 +303,7 @@ describe("a new connection to a native suite", () => {
         "gmail.users.messages.list",
         "gmail.users.threads.get",
       ],
-      counted: [9],
+      counted: [10],
     });
   });
 

@@ -1,14 +1,15 @@
 // The same as making.js where nothing can be painted live: one still picture for every step, drawn with what every canvas can (plain.js).
 // Stephen stands there with the light beside him, it grows with every answer, and then somebody stands there. All that is asked of it is true at
 // once, so the chat goes on as it does everywhere else.
+import { formOf, headSeen } from "./film/shapes.js";
 import { isNight } from "./figure.js";
 import { casting, split } from "./maker.js";
 import { nameOf, partsOf } from "./mix.js";
 import { plainOnes } from "./plain.js";
 import { hold, release } from "./who.js";
 
-const FEET = 0.55; // so far down the picture they stand: under it he speaks
-const LIGHT = [30, 38, 46, 54]; // how large the light is after every answer, for a picture 700 high
+const FEET = 0.36; // so far down the picture they stand: under it he speaks
+const LIGHT = [19, 24, 29, 34]; // how large the light is after every answer, for a picture 700 high
 const make = (tag, css) => Object.assign(document.createElement(tag), { style: css });
 
 /** See mountMaking. */
@@ -30,23 +31,28 @@ export function mountStill(host, { theme, look = {}, from = null } = {}) {
   const him = from?.stephen?.name ?? nameOf(partsOf(look.stephen ?? { soul: "cairn" }));
   keep(him);
   const dark = theme === "dark" || (theme !== "light" && isNight(host) > 0.5);
-  let grown = 0, it = null, day = false, gone = false;
+  let grown = 0, it = null, day = false, left = false, gone = false;
 
   const places = () => {
     const w = root.clientWidth, h = root.clientHeight;
     if (!w || !h) return null;
     // Between the words on the page and its upper edge, and the two of them beside each other on a phone too.
-    const k = Math.min(h * 0.145, w * 0.17), y = h * FEET, x = w / 2;
+    const k = Math.min(h * 0.092, w * 0.11), y = h * FEET, x = w / 2;
     const stephen = [x - 1.15 * k, y], other = [x + 1.35 * k, y];
     const light = { x: x + 1.05 * k, y: y - 1.5 * k, r: ((LIGHT[Math.min(grown, 3)] * h) / 700) * Math.min(1, w / 600) };
-    return { w, h, k, feet: { stephen, other }, stephen: { x: stephen[0], y: y - 2.3 * k, r: 0.5 * k }, light, ...(day ? { soul: { x: other[0], y: y - 1.6 * k, r: 0.5 * k } } : {}) };
+    const soul = () => {
+      const { build, skull } = formOf(it.name), [wide, over] = headSeen(it.name);
+      return { x: other[0], y: y - ((build.seat[1] + skull.half[1]) * (build.size ?? 1) + over) * k, r: wide * k };
+    };
+    return { w, h, k, feet: { stephen, other }, stephen: { x: stephen[0], y: y - 2.3 * k, r: 0.5 * k }, light, ...(day && it ? { soul: soul() } : {}) };
   };
   function draw() {
     const p = places();
     if (!p || gone) return;
     const dpr = Math.min(2, devicePixelRatio || 1), at = (feet) => feet.map((v) => v * dpr);
     const them = [{ name: him, at: at(p.feet.stephen), unit: p.k * dpr, turn: 0 }];
-    if (day && it) them.push({ name: it.name, at: at(p.feet.other), unit: p.k * dpr, turn: 0 });
+    if (day && it) them.push({ name: it.name, at: at(p.feet.other), unit: p.k * dpr, turn: 0, whole: !left });
+    if (left) them.shift();
     plainOnes(canvas, them, Math.round(p.w * dpr), Math.round(p.h * dpr));
     night.hidden = day && !dark;
     night.style.display = night.hidden ? "none" : "";
@@ -70,8 +76,7 @@ export function mountStill(host, { theme, look = {}, from = null } = {}) {
   return {
     there: Promise.resolve(),
     places,
-    look: nothing, key: nothing, listen: nothing, think: nothing, say: nothing,
-    async take() { return true; },
+    look: nothing, key: nothing, listen: nothing, think: nothing, say: nothing, hears: nothing,
     async grow(n, { design } = {}) {
       whom(design);
       grown = n;
@@ -87,7 +92,11 @@ export function mountStill(host, { theme, look = {}, from = null } = {}) {
       return true;
     },
     get soul() { return day ? { do: nothing, feel: nothing, say: nothing, listen: nothing, think: nothing } : null; },
-    async home() { return true; },
+    async home() {
+      left = true;
+      draw();
+      return true;
+    },
     film: null,
     stop() {
       if (gone) return;

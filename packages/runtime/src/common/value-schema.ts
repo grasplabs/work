@@ -1,20 +1,12 @@
-import { refuser } from "./declaration.ts";
 import { seal } from "./descriptor-seal.ts";
-import { fieldDescriptors } from "./sealed-descriptors.ts";
+import { refuse, fieldDescriptors } from "./sealed-descriptors.ts";
 import type { DescriptorDraft } from "./sealed-descriptors.ts";
-import { descriptorVersion, ValueDefinitionError } from "./value-descriptor.ts";
-import type {
-  ValueDefinitionCode,
-  ValueDescriptor,
-  ValueSchema,
-} from "./value-descriptor.ts";
+import { descriptorVersion } from "./value-descriptor.ts";
+import type { ValueDescriptor, ValueSchema } from "./value-descriptor.ts";
 import { validateValue } from "./value-interpreter.ts";
 
 /** A schema of any kind, as the builders pass them around. */
 export type AnySchema = ValueSchema<unknown, unknown>;
-
-const refuse: (code: ValueDefinitionCode, message: string) => never =
-  refuser(ValueDefinitionError);
 
 /** A descriptor with one thing about it changed, sealed again. */
 const changed = (

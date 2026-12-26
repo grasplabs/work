@@ -36,6 +36,7 @@ import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { folded } from "../folded.ts";
@@ -304,14 +305,25 @@ export const BrainList = <Row extends ListRow>({
   /** What the filter chooses, as a screen reader says it. */
   filterLabel: string;
   search: ListSearch;
-  onSearch: (next: ListSearch) => void;
+  /** Takes the address to a search; done once it is there, or to a later one. */
+  onSearch: (next: ListSearch) => Promise<void>;
 }) => {
   const { t } = useLingui();
   const textOf = useCellText();
   const all = groups.flatMap((group) => group.rows);
+  // What was typed or chosen shows at once, the address a moment later; an
+  // address changed by anything else, a link or Back, shows as it is.
+  const [sent, setSent] = useState({ search, onTheWay: 0 });
+  const now = sent.onTheWay === 0 ? search : sent.search;
+  const goTo = async (next: ListSearch): Promise<void> => {
+    setSent(({ onTheWay }) => ({ search: next, onTheWay: onTheWay + 1 }));
+    await onSearch(next);
+    setSent((last) => ({ ...last, onTheWay: last.onTheWay - 1 }));
+  };
+  const typed = now.q ?? "";
   // A choice the address names that this list doesn't have shows every row.
-  const chosen = options.find((option) => option.value === search.show);
-  const query = folded(search.q ?? "").trim();
+  const chosen = options.find((option) => option.value === now.show);
+  const query = folded(typed).trim();
   const headings = groups.some((group) => group.name !== undefined);
   // A row is found by every word shown with it, its group's heading too where headings show.
   const words = new Map(
@@ -361,7 +373,7 @@ export const BrainList = <Row extends ListRow>({
                     <InputGroupInput
                       aria-label={t`Search this list`}
                       onValueChange={(value) => {
-                        onSearch({
+                        void goTo({
                           ...(chosen === undefined
                             ? {}
                             : { show: chosen.value }),
@@ -370,7 +382,7 @@ export const BrainList = <Row extends ListRow>({
                       }}
                       placeholder={t`Search this list`}
                       type="search"
-                      value={search.q ?? ""}
+                      value={typed}
                     />
                     <InputGroupClear aria-label={t`Clear search`} />
                   </InputGroup>
@@ -384,9 +396,9 @@ export const BrainList = <Row extends ListRow>({
                       if (next === undefined) {
                         return;
                       }
-                      onSearch({
+                      void goTo({
                         ...(next === "all" ? {} : { show: next }),
-                        ...(search.q === undefined ? {} : { q: search.q }),
+                        ...(typed === "" ? {} : { q: typed }),
                       });
                     }}
                     size="default"
@@ -424,7 +436,7 @@ export const BrainList = <Row extends ListRow>({
                 <EmptyContent>
                   <Button
                     onClick={() => {
-                      onSearch({});
+                      void goTo({});
                     }}
                     size="sm"
                     variant="outline"

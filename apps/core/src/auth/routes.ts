@@ -1,4 +1,5 @@
 import { requestErrors } from "@grasp-os/shared/errors";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { emailMissing } from "@grasp-os/shared/sign-in";
 import { z } from "zod";
 
@@ -180,11 +181,20 @@ export const handleAuthRequest = async (
     return await codeRefusal(await auth.handler(request));
   }
   if (callbackPath.test(path)) {
-    return callbackAnswer(
-      await auth.handler(request),
-      new URL(request.url),
-      config.origin
-    );
+    let response: Response;
+    try {
+      response = await auth.handler(request);
+    } catch (error) {
+      // A browser on its way back from signing in: the sign-in page tells
+      // them it didn't work, by the code Better Auth sends for a failure of
+      // the database it caught itself.
+      log.error("auth.callback_failed", { requestId, ...errorFields(error) });
+      return new Response(null, {
+        status: 302,
+        headers: { location: "/?error=internal_server_error" },
+      });
+    }
+    return callbackAnswer(response, new URL(request.url), config.origin);
   }
   return await auth.handler(request);
 };

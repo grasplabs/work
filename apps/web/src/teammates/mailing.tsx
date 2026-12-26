@@ -1,3 +1,4 @@
+import { recipientEmailSchema } from "@grasp-os/shared/held-edits";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import type { Card as DraftCard, Mailbox } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
@@ -8,16 +9,20 @@ import { Link } from "@tanstack/react-router";
 
 import { codeText } from "../error-words.ts";
 import { Why } from "../why-tooltip.tsx";
+import { ofTeammate, useKept } from "./kept.ts";
 import { useMailboxes } from "./mailboxes.ts";
 import type { Without } from "./mailboxes.ts";
 import type { Message } from "./message.ts";
 import { Unread } from "./pages.tsx";
+import type { Words } from "./undo-draft.ts";
 
 // Sending a reply that was checked from the person's own mailbox: from
 // which, why it waits, and what stands in its place where there is none.
 
 /** The reply as it stands on the page, and how it is given to core. */
 interface Writing extends Pick<Message, "subject" | "text"> {
+  /** Whom it goes to (`useWhom`). */
+  to: string | null;
   busy: boolean;
   /** On its way to core. */
   sending: boolean;
@@ -33,19 +38,39 @@ export interface Mailing {
   send: (twice?: boolean) => void;
 }
 
-/** Whether a reply is one to send at all: core offers it, and it goes to someone. */
-const canGo = ({ actions, to }: DraftCard): boolean =>
-  actions.includes("approveSend") && to !== null;
+/** Whom a draft goes to: as its request said, else as said here, which stays for an undo to come back to. */
+export const useWhom = ({ teammateId, draftId, to }: DraftCard) => {
+  const [said, setSaid] = useKept<Pick<Words, "to">>(
+    ofTeammate(teammateId, `to ${draftId}`)
+  );
+  return {
+    to: to ?? said?.to ?? null,
+    sayTo: (next: string) => {
+      setSaid({ to: next }, true);
+    },
+  };
+};
 
 /** Why what stands here can't be sent as it is; undefined once it can. */
 const useSendHeld = (
   { body, block }: DraftCard,
-  { subject, text }: Writing,
-  hasMailbox: boolean
+  { to, subject, text }: Writing,
+  hasMailbox: boolean,
+  asked: boolean
 ): string | undefined => {
   const { t } = useLingui();
+  if (asked) {
+    return t`Wait for the answer to your last message. It may change this reply.`;
+  }
   if (!hasMailbox) {
     return t`Choose a mailbox first.`;
+  }
+  const address = to?.trim() ?? "";
+  if (address === "") {
+    return t`Add someone to send it to first.`;
+  }
+  if (!recipientEmailSchema.safeParse(address).success) {
+    return t`Enter a valid email address.`;
   }
   if (subject.trim() === "") {
     return t`Add a subject first.`;
@@ -62,12 +87,22 @@ const useSendHeld = (
 };
 
 /** What there is of the person's own mailboxes to send it from, and the way to. */
-export const useMailing = (card: DraftCard, doing: Writing) => {
-  const goes = canGo(card);
+export const useMailing = (
+  card: DraftCard,
+  doing: Writing,
+  /** The person asked something that may change it (`Checked`). */
+  asked: boolean
+) => {
+  const goes = card.actions.includes("approveSend");
   const from = useMailboxes(card, goes);
   const { without, mailbox, mailboxes } = from;
   const reading = without === undefined && mailboxes.length === 0;
-  const held = useSendHeld(card, doing, reading || mailbox !== undefined);
+  const held = useSendHeld(
+    card,
+    doing,
+    reading || mailbox !== undefined,
+    asked
+  );
   const mailing: Mailing | undefined =
     goes && without === undefined
       ? {

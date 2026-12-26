@@ -22,7 +22,7 @@ export const versions: Record<string, string> = {};
 
 export const cwd = (): string => "/";
 
-/** `callback` called with `args` once the code running now is done, before any timer. */
+/** `task` called with `args` once the code running now is done, before any timer. */
 export const nextTick = <T extends unknown[]>(
   task: (...args: T) => void,
   ...args: T

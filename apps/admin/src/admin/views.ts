@@ -16,6 +16,7 @@ import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
 import type { ListBilling } from "../billing/billing.ts";
 import type { ClientAdmin, ListedAdmin } from "../clients/admin.ts";
+import { coreRefusalWords } from "./words.ts";
 
 /**
  * One organization: the client as the admin reads it, on a list or its own
@@ -82,6 +83,15 @@ export const organizationsOf = (
   admins: readonly ListedAdmin[]
 ): Organization[] => admins.map(organizationOf);
 
+/**
+ * How many organizations are missing from what a model reads, so it
+ * doesn't take one whose core didn't answer for one with nothing to say.
+ */
+export const unansweredNote = (count: number): string =>
+  count === 1
+    ? "1 organization did not answer and is not counted above."
+    : `${count} organizations did not answer and are not counted above.`;
+
 /** Why a client's core isn't read now, in words: not deployed yet, or not answering. */
 export const unreadWords = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
@@ -124,7 +134,7 @@ export const unreadWhy = (
       : "Workspace data will be available after deployment.";
   }
   if (admin.error === "staff_access_off") {
-    return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
+    return coreRefusalWords.shut_out;
   }
   return `Workspace data unavailable · ${whyWords[admin.error]}.`;
 };

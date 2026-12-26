@@ -1,5 +1,13 @@
-/** The operations a files binding declares. */
+/** An operation a files binding declares. */
 export type FilesOperation = "upload" | "read" | "attach" | "delete";
+
+/** The operations a files binding may declare. */
+export const filesOperations: readonly FilesOperation[] = [
+  "upload",
+  "read",
+  "attach",
+  "delete",
+];
 
 /** A generated reference to a files binding: its alias and operations. */
 export interface FilesReference<

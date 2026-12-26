@@ -14,6 +14,8 @@ import {
   pictureMoment,
 } from "@grasp-os/shared/page-frame-names";
 
+import { markupAllowed } from "./markup.ts";
+
 /* oxlint-disable typescript/unbound-method, typescript/prefer-for-of, eslint/prefer-destructuring -- every browser method is taken unbound as this script starts and called through the `apply` taken then, arrays are read by index, and promises go on by the `then` taken then (`onSettled`), never `await`: a method, `Function.prototype.call`, an array's iterator and a promise's `then` are the page's, or another frame's of this address, to replace by then (see the top) */
 
 // The script that starts an App's page in its frame, before any code of
@@ -35,8 +37,8 @@ import {
 
 // It also tells the page each time the person acts in this
 // frame, on the one port the page's bridge runs over: the page counts a
-// page's navigation, a save or a link as the person's only on such an
-// act (frame-acts.ts), never on activation the frame may have focused
+// page's navigation or a save as the person's only on such an act
+// (frame-acts.ts), never on activation the frame may have focused
 // itself into. The page's code shares this realm, so what reports runs
 // before any of it, and keeps what it needs where that code never
 // reaches:
@@ -74,9 +76,9 @@ import {
 // outlives new input, and a click's own press goes before it.
 // What the frame sends once its own activation has ended (which this
 // script reads with the getter taken at start, in the frame's own order)
-// goes after `false` too: a save or a link asked long after its click
-// pays with none. So a save or a link is asked in a click's handler; one
-// asked on a press alone gets no act (a link asks the person first). The
+// goes after `false` too: a save asked long after its click pays with
+// none. So a save is asked in a click's handler; one asked on a press
+// alone gets no act. A link needs none: the page always asks. The
 // report carries nothing: what counts is that it came over this port as
 // no text, which only this script posts. The page's own port and the
 // page's window are its own to post on, and the page reads no act from
@@ -112,7 +114,7 @@ import {
 //   `Element.prototype.innerHTML`'s getter, returns markup of the page's
 //   choosing).
 // - It lets markup through unless a tag in it is named in
-//   `markupRefused`: every element that holds a document of its own,
+//   `markupRefused` (markup.ts): every element that holds a document of its own,
 //   `frameset` (which holds frames), `link` (an address the parser sets,
 //   past the locks on `href` below), `meta` (a refresh navigates) and
 //   `base`; or it declares an XML entity. The HTML and XML parsers make
@@ -158,7 +160,9 @@ import {
 //   `Document.parseHTML`), which builds elements with a parser of its own
 //   that Trusted Types doesn't govern, and whose configuration can be
 //   widened to make a `<link>` with an address; `Document.parseHTMLUnsafe`
-//   too, whatever Trusted Types does with it.
+//   too, whatever Trusted Types does with it, and every method for markup
+//   a browser adds beside them (`appendHTML`, `streamHTMLUnsafe`), known
+//   by the end of its name.
 // - An element's `contentWindow` and `contentDocument` answer null.
 // - `document.open`, `write` and `writeln` are refused: opening the
 //   document again clears every listener of the document and the
@@ -175,6 +179,10 @@ import {
 //   `rel` the browser supports; giving one an `href` is refused, by
 //   its property and every way an attribute is set, so a link connects
 //   nowhere. Pages style with the kit, and load nothing a link would.
+//   A page may load an image from any https address, which carries data
+//   out as well (security-headers.ts says why it may): what this closes
+//   beyond that is a plain-http host, and a lookup or a handshake made
+//   without a request.
 // - Markup pasted or dropped never becomes nodes: the window's first
 //   capturing listener cancels the browser's own handling of every
 //   `paste` and `drop`, before anything about it is read, so it holds
@@ -232,8 +240,7 @@ import {
 //   frame refuses, nor a getter's answer), is an address the page made of a
 //   file (`URL.createObjectURL`, which this script keeps the file of until
 //   the page lets go of it: never `data:`, `javascript:`, `http:` or another
-//   document's `blob:`), no larger than core lets an App's file be and its
-//   name no longer, with no target but `_self`, no key held, and the
+//   document's `blob:`), with no target but `_self`, no key held, and the
 //   person's own click or one made while the person acts in the frame itself
 //   (its transient activation, after a press, key or click in it since it
 //   last lost the focus: Chromium counts an act on Grasp's page, one site
@@ -245,7 +252,8 @@ import {
 //   file, read as the click starts, goes to Grasp's page a task later, once
 //   the page's own listeners heard the click, and only if none cancelled it,
 //   as a browser would follow it. Grasp's page saves it for the person's act
-//   in the frame, one file for one act, as it saves the App's, as plain
+//   in the frame, one file for one act and no larger than core lets an
+//   App's file be, or says it is too large, as it saves the App's, as plain
 //   bytes under the page's name made safe (the frontend's page-saves.ts).
 //   Nothing the page changes on the click's way changes what is saved, and
 //   it may let go of the address (`URL.revokeObjectURL`) as soon as its
@@ -318,14 +326,6 @@ interface FrameConfig {
   readonly mark: string;
   readonly build?: string;
   readonly preload: readonly { address: string; integrity: string }[];
-  /** A file the page made itself, as Grasp's page saves it (`downloadOf`). */
-  readonly madeFiles: MadeFileLimits;
-}
-
-/** How large a file the page made may be, and how long its name. */
-interface MadeFileLimits {
-  readonly bytes: number;
-  readonly nameLength: number;
 }
 
 /** Trusted Types, which TypeScript's DOM types don't declare yet. */
@@ -522,59 +522,7 @@ const isRefused = (node: unknown): boolean =>
     apply(some, nestedInterfaces, [
       (entry: [string, object, object]) => apply(hasInstance, entry[1], [node]),
     ]));
-const codeAt = String.prototype.charCodeAt;
-const fromCode = String.fromCodePoint;
 const { startsWith } = String.prototype;
-const markupRefused = new Set([
-  ...pageNestedDocuments,
-  "frameset",
-  "link",
-  "meta",
-  "base",
-]);
-const less = 60;
-const greater = 62;
-const slash = 47;
-const colon = 58;
-/**
- * Whether `text` names no refused tag: each name a tag of it could have,
- * read as the parsers read it, from a "<" (and an end tag's "/") to a
- * space or control character, "/", ">" or the next "<", each part of a
- * prefixed name on its own.
- */
-const markupAllowed = (text: string): boolean => {
-  for (let at = 0; at < text.length; at += 1) {
-    if (apply(codeAt, text, [at]) !== less) {
-      continue;
-    }
-    let part = "";
-    for (let next = at + 1; ; next += 1) {
-      const code = next < text.length ? apply(codeAt, text, [next]) : greater;
-      if (
-        code <= 32 ||
-        code === 127 ||
-        code === slash ||
-        code === colon ||
-        code === less ||
-        code === greater
-      ) {
-        if (
-          apply(has, markupRefused, [part]) ||
-          apply(startsWith, part, ["!entity"])
-        ) {
-          return false;
-        }
-        if (code !== colon && !(code === slash && part === "")) {
-          break;
-        }
-        part = "";
-      } else {
-        part += fromCode(code >= 65 && code <= 90 ? code + 32 : code);
-      }
-    }
-  }
-  return true;
-};
 if (trustedTypesEnforced) {
   trustedTypes.createPolicy("default", {
     __proto__: null,
@@ -668,15 +616,32 @@ for (const [name, found, prototype] of nestedInterfaces) {
   lock(window, name, { value: standIn, writable: false });
 }
 lock(window, "XSLTProcessor", { value: undefined, writable: false });
-for (const [owner, name] of [
-  [Element.prototype, "setHTML"],
-  [ShadowRoot.prototype, "setHTML"],
-  [Document, "parseHTML"],
-  [Document, "parseHTMLUnsafe"],
-] as const) {
-  const found: unknown = Reflect.get(owner, name);
-  if (typeof found === "function") {
-    lock(owner, name, { writable: false, value: refuse });
+// By their form, not a list of names: browsers go on adding them
+// (`appendHTML`, `streamHTMLUnsafe`). What this keeps, each with reasons of
+// its own: `insertAdjacentHTML`, whose markup the policy checks,
+// `setHTMLUnsafe`, whose guard is below, and `getHTML`, which only reads.
+const markupMethodsKept = new Set([
+  "getHTML",
+  "insertAdjacentHTML",
+  "setHTMLUnsafe",
+]);
+for (const owner of [
+  Document,
+  Document.prototype,
+  DocumentFragment.prototype,
+  ShadowRoot.prototype,
+  Element.prototype,
+  CharacterData.prototype,
+  DocumentType.prototype,
+]) {
+  for (const name of Object.getOwnPropertyNames(owner)) {
+    if (
+      /HTML(?:Unsafe)?$/u.test(name) &&
+      !markupMethodsKept.has(name) &&
+      typeof describe(owner, name)?.value === "function"
+    ) {
+      lock(owner, name, { writable: false, value: refuse });
+    }
   }
 }
 const attrNameOf = getterOf(Attr.prototype, "localName");
@@ -737,29 +702,26 @@ lock(Element.prototype, "toggleAttribute", {
       : apply(toggleAttribute, this, [named]);
   },
 });
-for (const [owner, name, set] of [
-  [
-    Element.prototype,
-    "setAttributeNode",
-    loose(Element.prototype.setAttributeNode),
-  ],
-  [
-    Element.prototype,
-    "setAttributeNodeNS",
-    loose(Element.prototype.setAttributeNodeNS),
-  ],
-  [
-    NamedNodeMap.prototype,
-    "setNamedItem",
-    loose(NamedNodeMap.prototype.setNamedItem),
-  ],
-  [
-    NamedNodeMap.prototype,
-    "setNamedItemNS",
-    loose(NamedNodeMap.prototype.setNamedItemNS),
-  ],
+for (const [name, set] of [
+  ["setAttributeNode", loose(Element.prototype.setAttributeNode)],
+  ["setAttributeNodeNS", loose(Element.prototype.setAttributeNodeNS)],
 ] as const) {
-  lock(owner, name, {
+  lock(Element.prototype, name, {
+    writable: false,
+    value: function value(this: unknown, attr: unknown): Attr | null {
+      if (isLink(this) && isAddress(attrNameOf(attr))) {
+        refuse();
+      }
+      return apply(set, this, [attr]);
+    },
+  });
+}
+// A map of attributes doesn't say whose they are: refused on any element.
+for (const [name, set] of [
+  ["setNamedItem", loose(NamedNodeMap.prototype.setNamedItem)],
+  ["setNamedItemNS", loose(NamedNodeMap.prototype.setNamedItemNS)],
+] as const) {
+  lock(NamedNodeMap.prototype, name, {
     writable: false,
     value: function value(this: unknown, attr: unknown): Attr | null {
       if (isAddress(attrNameOf(attr))) {
@@ -1024,9 +986,6 @@ const mapGet: (this: Map<string, Blob>, address: string) => Blob | undefined =
 const mapSet = Map.prototype.set;
 const mapDelete = Map.prototype.delete;
 const sizeOf = getterOf(Blob.prototype, "size");
-// What core lets a file the page made be (`FrameConfig.madeFiles`), once the
-// page runs: none before.
-let madeLimits: MadeFileLimits = { bytes: 0, nameLength: 0 };
 const { trim, indexOf } = String.prototype;
 const cutText = String.prototype.slice;
 /**
@@ -1074,8 +1033,8 @@ lock(URL, "revokeObjectURL", {
  * its target none or `_self`, the click with no key held (`event`, none
  * for `click()`), and the person's (`trusted`, a click the browser made)
  * or made while the person acts in the frame, the first since their
- * click (`canSave`). Within the file limits core set (`madeLimits`). Null
- * otherwise.
+ * click (`canSave`). Null otherwise. How large it may be is Grasp's page's
+ * to say, which can tell the person.
  */
 const downloadOf = (
   link: unknown,
@@ -1099,8 +1058,6 @@ const downloadOf = (
     if (
       file === undefined ||
       name === null ||
-      sizeOf(file) > madeLimits.bytes ||
-      name.length > madeLimits.nameLength ||
       !(
         target === null ||
         target === "" ||
@@ -1675,7 +1632,6 @@ const isRuntime = (value: unknown): value is FrameRuntime =>
  * hands it (`start`), the entry with its key, and the page's run.
  */
 const runFrame = (bundle: FrameConfig): void => {
-  madeLimits = bundle.madeFiles;
   // What the entry uses, taken before any code of the page's runs: none of
   // it read through a prototype the page's code could fill, nor one
   // another frame of this address beside it on the page could, which
@@ -1893,8 +1849,8 @@ const runFrame = (bundle: FrameConfig): void => {
   // sent, the ask a click's handler makes after that click's `true`. Where
   // the person acts (`acting`), what the frame sends once its own
   // activation has ended goes after a word that it ended (`false`), which
-  // drops every act before it: a save or a link asked long after its click
-  // pays with no act.
+  // drops every act before it: a save asked long after its click pays with
+  // no act.
   const relayed = (port: MessagePort, acting: boolean): MessagePort => {
     const channel = new Channel();
     const port1 = port1Of(channel);

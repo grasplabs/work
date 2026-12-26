@@ -1,6 +1,5 @@
-import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
 import { readAtMost } from "@grasp-os/shared/http";
-import { referenceBytes } from "@grasp-os/shared/teammates";
+import { referenceBytes, referencesMax } from "@grasp-os/shared/teammates";
 import type { Input } from "@grasp-os/shared/teammates";
 import { t } from "@lingui/core/macro";
 
@@ -22,7 +21,7 @@ export const problemWithFiles = (
     }
     return t`${name} can’t be read. Use a PDF, Word, text or CSV file.`;
   }
-  return files.length > chatFilesPerQuestionMax ||
+  return files.length > referencesMax ||
     files.reduce((sum, { size }) => sum + size, 0) > referenceBytes
     ? t`Choose up to five files of 10 MB together.`
     : undefined;

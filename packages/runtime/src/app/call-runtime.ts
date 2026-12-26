@@ -94,7 +94,7 @@ const partOf = (part: unknown): string => {
 };
 
 /** How a call runs: its work in its own context, then what it wrote. */
-export type RunCall = <Answer>(
+type RunCall = <Answer>(
   start: MutationStart | null,
   work: () => Promise<Answer>
 ) => Promise<{ answer: Answer; lines: CallLine[] }>;

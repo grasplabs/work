@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import type { Json } from "./json.ts";
+import type { storeIntentKinds } from "./stores.ts";
 
 // Submissions: one logical change a caller asks for, such as a mutation
 // of a business store, kept as a receipt under the caller's idempotency
@@ -53,11 +54,7 @@ export const submissionErrors = defineErrorFamily({
  * is delivered.
  */
 export interface SubmissionIntent {
-  kind:
-    | "app.form_sent"
-    | "app.notify"
-    | "workflow.send_event"
-    | "workflow.start";
+  kind: (typeof storeIntentKinds)[number];
   data: Json;
 }
 export type SubmissionIntentKind = SubmissionIntent["kind"];

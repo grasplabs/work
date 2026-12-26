@@ -30,7 +30,8 @@ export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
   resource_missing:
     "A binding needs a resource the client's inventory doesn't have, or hasn't observed yet.",
   // One code for a database a person deleted and one that isn't the one
-  // recorded (apps/deployer/src/hosting/operation.ts): the words hold for both.
+  // recorded (apps/deployer/src/hosting/operation/migrate.ts): the words hold
+  // for both.
   foreign_resource:
     "A database or other resource the release needs is missing from the client's account, or isn't the one recorded as its own (made again under its name, or another client's): look in the account before releasing again.",
   unsupported_binding: "The release has a binding the admin doesn't map.",
@@ -158,8 +159,6 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
   ...manifestWords,
   migration_lists_differ:
     "Two of the release's Workers give one database different migrations: release a fix.",
-  database_outside_eu:
-    "A D1 database the release uses is outside the EU: make it again in the EU, then retry.",
   bucket_outside_eu:
     "An R2 bucket the release uses is outside the EU: make it again in the EU, then retry.",
   d1_migration_failed: "A database migration failed to apply: release a fix.",

@@ -52,10 +52,12 @@ import { flushSync } from "react-dom";
 
 import { ErrorText } from "../error-text.tsx";
 import { failureText } from "../error-words.ts";
+import { useFocusLanding } from "../focus-landing.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "./held-dialog.ts";
+import { RunReadFailed } from "./run-detail.tsx";
 import { SectionCard } from "./section-card.tsx";
 import {
   askedKey,
@@ -531,10 +533,16 @@ interface Read {
   triggers: WorkflowTrigger[];
   /** The organization's inbox, which email triggers receive mail at; null where none is set. */
   inbox: string | null;
-  /** What a run asks for, for a builder: by the live version, or by the draft before the first; undefined when it couldn't be read. */
+  /** What a run asks for, for a builder: by the live version, or by the draft before the first, as last read: what is half filled in for it is kept while it can't be read again; undefined when it never could be. */
   form: WorkflowStartForm | undefined;
-  /** What the draft of a live workflow asks for; undefined when it couldn't be read, and before one is live. */
+  /** Whether it couldn't be read the last time. */
+  formUnread: boolean;
+  /** Which asking for it to be read this answers. */
+  generation: number;
+  /** What the draft of a live workflow asks for, as last read; undefined when it never could be, and before one is live. */
   draft: WorkflowStartForm | undefined;
+  /** Whether that couldn't be read the last time. */
+  draftUnread: boolean;
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
   sources: EventSource[];
@@ -587,6 +595,7 @@ const toldOf = (
   of: FormOf["of"],
   {
     form,
+    formUnread,
     draft,
     connections,
     connectionsFailure,
@@ -596,6 +605,7 @@ const toldOf = (
 ): FormOf => ({
   workflow,
   form,
+  formUnread,
   of,
   // A draft that doesn't read says nothing of what it will ask for.
   ahead:
@@ -661,7 +671,10 @@ export const WorkflowTriggers = ({
   // Where focus goes as the list, the choice and the form take each other's
   // place, as the button pressed goes with it.
   const stage = useRef<HTMLDivElement>(null);
+  // The link filled in, or passed over for one the person began themselves.
+  const filled = useRef<StartPrefill>(undefined);
   const show = (next?: Setting): void => {
+    filled.current = prefill;
     flushSync(() => {
       setSetting(next);
     });
@@ -705,14 +718,17 @@ export const WorkflowTriggers = ({
           );
         if (!stopped) {
           setFailure(undefined);
-          setRead({
+          setRead((before) => ({
             triggers,
             inbox: organization.inbox,
             sources,
-            form,
-            draft,
+            form: form ?? before?.form,
+            formUnread: builder && form === undefined,
+            draftUnread: builder && of === "live" && draft === undefined,
+            draft: of === "live" ? (draft ?? before?.draft) : undefined,
+            generation,
             ...accounts,
-          });
+          }));
         }
       } catch (error) {
         if (!stopped) {
@@ -730,6 +746,19 @@ export const WorkflowTriggers = ({
   const readAgain = (): void => {
     setGeneration((current) => current + 1);
   };
+  // Try again goes with what it brought.
+  const [retried, setRetried] = useState<number>();
+  const tryAgain = (): void => {
+    setRetried((before) => (before ?? 0) + 1);
+    readAgain();
+  };
+  const formUnread = read?.formUnread === true || read?.draftUnread === true;
+  useFocusLanding(
+    retried === undefined
+      ? undefined
+      : `${retried} ${failure ?? ""} ${formUnread}`,
+    () => stage.current
+  );
   // The page says what starts it too: on its canvas, its bar and Settings.
   const changed = (): void => {
     readAgain();
@@ -737,7 +766,6 @@ export const WorkflowTriggers = ({
   };
 
   // Filled in once what it is filled in for is known, as if it were typed.
-  const filled = useRef<StartPrefill>(undefined);
   const fillIn = useEffectEvent((given: StartPrefill, from: Read) => {
     if (filled.current !== given) {
       filled.current = given;
@@ -746,16 +774,24 @@ export const WorkflowTriggers = ({
     }
   });
   useEffect(() => {
-    if (builder && prefill !== undefined && read !== undefined) {
+    if (builder && prefill !== undefined && read?.form !== undefined) {
       fillIn(prefill, read);
     }
   }, [builder, prefill, read]);
 
-  if (failure !== undefined) {
-    return <ErrorText>{failure}</ErrorText>;
-  }
+  const unread = (
+    <RunReadFailed
+      failure={
+        failure ??
+        (formUnread
+          ? t`Grasp couldn't read what this workflow needs to start.`
+          : undefined)
+      }
+      retry={tryAgain}
+    />
+  );
   if (read === undefined) {
-    return <LoadingLines lines={4} />;
+    return failure === undefined ? <LoadingLines lines={4} /> : unread;
   }
   const { triggers, form, draft, inbox } = read;
   const none = triggers.length === 0;
@@ -822,21 +858,24 @@ export const WorkflowTriggers = ({
       ) : null}
     </>
   );
+  const back = (
+    <div {...stylex.props(styles.foot)}>
+      <Button
+        onClick={() => {
+          show();
+        }}
+        variant="ghost"
+      >
+        {t({ message: "Back", context: "to the step before" })}
+      </Button>
+    </div>
+  );
   const choice = (
     <>
       <SectionCard aria-label={t`Start it automatically`} flush>
         <KindChoice onPick={show} />
       </SectionCard>
-      <div {...stylex.props(styles.foot)}>
-        <Button
-          onClick={() => {
-            show();
-          }}
-          variant="ghost"
-        >
-          {t({ message: "Back", context: "to the step before" })}
-        </Button>
-      </div>
+      {back}
     </>
   );
   const editing =
@@ -856,7 +895,7 @@ export const WorkflowTriggers = ({
     }
     const shared = {
       told,
-      onReadAgain: readAgain,
+      stale: failure !== undefined || read.generation !== generation,
       // The fields stand under the list, for the draft's own to change.
       onEditFields:
         of === "draft" && onSettingUp !== undefined
@@ -878,6 +917,11 @@ export const WorkflowTriggers = ({
       },
     };
     if (editing !== undefined) {
+      // What it keeps is shown by what the workflow asks for: until that
+      // is read there is nothing to change.
+      if (form === undefined) {
+        return back;
+      }
       return (
         <EditTrigger
           {...shared}
@@ -904,6 +948,8 @@ export const WorkflowTriggers = ({
   };
   return (
     <div ref={stage} tabIndex={-1} {...stylex.props(styles.stage)}>
+      {/* What was read before stays, and so what is being filled in. */}
+      {unread}
       <ErrorText>{read.connectionsFailure}</ErrorText>
       {shown()}
     </div>

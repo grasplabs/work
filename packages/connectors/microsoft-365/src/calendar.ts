@@ -1,4 +1,12 @@
-import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  isLocalTime,
+  isTimeZone,
+  page,
+  tool,
+  ToolError,
+  v,
+  withSeconds,
+} from "@grasp-os/sdk/connector";
 import type { Api } from "@grasp-os/sdk/connector";
 
 import {
@@ -183,49 +191,6 @@ const checkRange = (start: string, end: string, maxDays?: number): void => {
   }
 };
 
-const minutesOnly = "2026-10-26T14:30".length;
-
-/** The same time with its seconds, so that two compare as strings. */
-const withSeconds = (time: string): string =>
-  time.length === minutesOnly ? `${time}:00` : time;
-
-/** A wall-clock time without an offset, `2026-10-26T14:30`, or with seconds. */
-const localTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u;
-
-/**
- * Whether `time` is a wall-clock time that exists: `Date.parse` moves
- * 30 February on to 2 March, and 24:00 on to the next day, so the time it
- * read must read back the same.
- */
-const isRealTime = (time: string): boolean => {
-  const parsed = Date.parse(`${time}Z`);
-  return (
-    localTime.test(time) &&
-    !Number.isNaN(parsed) &&
-    new Date(parsed).toISOString().startsWith(withSeconds(time))
-  );
-};
-
-/**
- * An IANA time zone, `Europe/Amsterdam`. Its alphabet keeps it inside the
- * quotes of Graph's `Prefer` header.
- */
-const timeZonePattern = /^[A-Za-z][\w+-]*(?:\/[\w+-]+)*$/u;
-
-/** Whether `timeZone` is a time zone the runtime knows, in that alphabet. */
-const isTimeZone = (timeZone: string): boolean => {
-  if (!timeZonePattern.test(timeZone)) {
-    return false;
-  }
-  try {
-    // oxlint-disable-next-line no-new -- constructing it is the check
-    new Intl.DateTimeFormat("en", { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /** A write's start or end (Graph's dateTimeTimeZone): a wall-clock time in a time zone. */
 const writtenTime = v.object({
   dateTime: v.string().max(19),
@@ -248,7 +213,7 @@ const checkTimes = (start: WrittenTime, end: WrittenTime): string => {
     ["start", start],
     ["end", end],
   ] as const) {
-    if (!isRealTime(time.dateTime)) {
+    if (!isLocalTime(time.dateTime)) {
       throw new ToolError(
         `Invalid input: ${name}.dateTime isn't a wall-clock time, such as 2026-10-26T14:30`,
         { code: "invalid" }

@@ -1,7 +1,6 @@
 // The chat in which somebody gets a colleague. What happens is film/making.js; here is what the page has to do with it: the room, where in the
 // window everything is, what the page says (somebody types, an answer is there), and whom it is to become. The words are the page's own.
 import { createMaking, eggOf } from "./film/making.js";
-import { clamp, smooth } from "./film/math.js";
 import { isNight } from "./figure.js";
 import { onStage } from "./loop.js";
 import { mountStill } from "./making-still.js";
@@ -45,7 +44,7 @@ export function mountMaking(host, options = {}) {
     now = stands();
   }) : stands();
   const pass = (key) => [key, (...all) => now[key](...all)];
-  return Object.defineProperties(Object.fromEntries(["places", "look", "key", "listen", "think", "say", "take", "grow", "name", "born", "home", "stop"].map(pass)), {
+  return Object.defineProperties(Object.fromEntries(["places", "look", "key", "listen", "think", "say", "hears", "grow", "name", "born", "home", "stop"].map(pass)), {
     /** Comes true with the first picture. */
     there: { value: there },
     /** He himself, once he is there. */
@@ -126,44 +125,7 @@ function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, f
       p.globalCompositeOperation = "lighter";
     }
     film.sparks.paint(back, front, see, { much: 0.85 * (1 - film.gone) });
-    words();
   }
-  /** The words that go into it, as dust: a grain, and behind it the way it has just come. */
-  function words() {
-    const { dust, flown, flies } = film;
-    if (flown > 6) return;
-    for (const g of dust) {
-      const u = (flown - g.at) / g.long;
-      if (u <= 0 || u >= 1) continue;
-      const [x, y, k] = px(flies(g, u)), [bx, by] = px(flies(g, Math.max(0, u - 0.035)));
-      const a = smooth(0, 0.12, u) * (1 - 0.6 * smooth(0.86, 1, u)), r = Math.max(1.2, g.r * k * (1 - 0.35 * u)), tint = g.tint < 0.45 ? "255,255,255" : g.tint < 0.8 ? "255,214,150" : "196,176,255";
-      if (Math.hypot(x - bx, y - by) > r) {
-        front.globalAlpha = 0.34 * a;
-        front.strokeStyle = `rgb(${tint})`;
-        front.lineWidth = r * 1.1;
-        front.lineCap = "round";
-        front.beginPath();
-        front.moveTo(bx, by);
-        front.lineTo(x, y);
-        front.stroke();
-      }
-      front.globalAlpha = a;
-      front.drawImage(spot(tint), x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
-    }
-  }
-  const spots = {};
-  function spot(tint) {
-    if (spots[tint]) return spots[tint];
-    const c = make("canvas", ""), g = (c.width = c.height = 64, c.getContext("2d")), f = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    for (let i = 0; i <= 8; i++) {
-      const x = i / 8, w = Math.exp(-((x / 0.2) ** 2));
-      f.addColorStop(x, `rgba(${tint.split(",").map((v) => Math.round(+v + (255 - v) * w))},${clamp(w + 0.34 * Math.exp(-((x / 0.42) ** 2)) * (1 - x)).toFixed(3)})`);
-    }
-    g.fillStyle = f;
-    g.fillRect(0, 0, 64, 64);
-    return (spots[tint] = c);
-  }
-
   // ------------------------------------------------------------ painting
   let told = null;
   const place = takePlace({
@@ -227,10 +189,8 @@ function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, f
     listen(on, loud = 0) { film.listen(on, loud); },
     think(on) { film.think(on); },
     say(on) { film.say(on); },
-    /** The words in this box go up into the light. text: what they are; the more there are the longer that takes. */
-    async take(r, text = "") {
-      return film.take({ x: r.x / w, y: r.y / h, w: r.w / w, h: r.h / h }, Math.min(2.2, 1.35 + 0.055 * text.trim().split(/\s+/).length));
-    },
+    /** An answer was given: it grows by it. */
+    hears() { film.hears(); },
     async grow(n, { design } = {}) {
       const to = await whom(design);
       return gone ? false : film.grow(n, to);

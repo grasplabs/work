@@ -38,5 +38,8 @@ export default defineProject({
     // The guides' Apps the examples test writes hold App tests
     // (`tests/*.test.ts`) of their own, which Grasp runs, never vitest.
     exclude: ["**/node_modules/**", ".examples/**"],
+    // Each guide's code is type-checked and run, beside core's tests on the
+    // same CI runner. The same default as core's (apps/core/vite.config.ts).
+    testTimeout: 60_000,
   },
 });

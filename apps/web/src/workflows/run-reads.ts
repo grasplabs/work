@@ -20,8 +20,8 @@ import { failureText } from "../error-words.ts";
 // The one rule it holds: what the page shows is current (the last read
 // came back, and every run it names that still goes has a follow open or
 // opening), or the page says it isn't (`onFailed`, with Try again). So a
-// read that fails says so; a follow that fails for good says so and is
-// forgotten, so the next read that came back follows that run anew (and
+// read that fails says so; a follow that couldn't start says so and is
+// let go of, so the next read that came back follows that run anew (and
 // says so again if it fails again); nothing that fails reads by itself,
 // so a failure never loops.
 
@@ -120,7 +120,7 @@ export const followRunReads = <T>(
       }
     })();
   };
-  /** A follow failed for good: said, unless nothing more is read. */
+  /** A follow couldn't start: said, unless nothing more is read. */
   const followFailed = (reason: string): void => {
     if (!done) {
       onFailed(reason);
@@ -155,9 +155,10 @@ export const followRunReads = <T>(
             )
           ),
         (reason) => {
-          // Forgotten, if it is still this follow: the next read that
+          // Let go of, if it is still this follow: the next read that
           // comes back follows the run anew. Nothing is read for it.
           if (following.get(runId) === stop) {
+            stop();
             following.delete(runId);
           }
           followFailed(reason);
@@ -174,7 +175,7 @@ export const followRunReads = <T>(
       unfollow();
     },
     retry: () => {
-      // A follow that failed for good is followed anew with the read.
+      // A follow that couldn't start is followed anew with the read.
       unfollow();
       readNow();
     },

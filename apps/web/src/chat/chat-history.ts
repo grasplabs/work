@@ -20,7 +20,7 @@ export const daysAgo = (at: Date, now: Date): number =>
   Math.round((startOfDay(now) - startOfDay(at)) / aDay);
 
 /** The period a chat last used at `lastAt` is in, as of `now`. */
-export const periodOf = (lastAt: string, now: Date): ChatPeriod => {
+const periodOf = (lastAt: string, now: Date): ChatPeriod => {
   const days = daysAgo(new Date(lastAt), now);
   if (days <= 0) {
     return "today";

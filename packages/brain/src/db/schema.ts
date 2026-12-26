@@ -92,6 +92,12 @@ export const sourceVersions = sqliteTable(
     source: text().notNull(),
     version: integer().notNull(),
     evidenceWeek: text("evidence_week"),
+    /**
+     * The title its producer gave with the text, which every passage's
+     * context names (chunks.ts): kept, so a version made of this one's text
+     * (other readers, a restore) is cut and found the same. Null for none.
+     */
+    title: text(),
     file: text()
       .notNull()
       .references(() => files.hash),
@@ -589,10 +595,10 @@ export const erasures = sqliteTable(
     /** Its key in the ledger (erasure.ts `ledgerKeyOf`). */
     key: text().primaryKey(),
     /**
-     * `source`, or `writer` (a writer's memories, erasure.ts
-     * `eraseWriter`). `person`: a person's erasure the shared store
-     * recorded until it refused what only one person may read (GRA-1903);
-     * nothing reads one, and none was ever released.
+     * `source`; `writer`, a writer's memories (erasure.ts `eraseWriter`);
+     * or `person`, a person's erasure in the shared store (erasure.ts
+     * `erasePersonShared`), which keeps them closed to what is added later
+     * (people.ts `isErasedPerson`).
      */
     kind: text({ enum: ["source", "person", "writer"] }).notNull(),
     /**

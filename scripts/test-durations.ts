@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
+import { median } from "./median.ts";
 import { byKey } from "./test-shards.ts";
 
 /**
@@ -105,14 +106,6 @@ export const fileSecondsIn = (log: string): Map<string, number> => {
 /** The durations as the file keeps them: seconds per `<project> <file>`. */
 export const parseDurations = (json: string): Record<string, number> =>
   z.record(z.string(), z.number()).parse(JSON.parse(json));
-
-const median = (values: readonly number[]): number => {
-  const sorted = values.toSorted((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] ?? 0)
-    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-};
 
 /**
  * `known` updated from `logs`: each file the logs name takes the median of

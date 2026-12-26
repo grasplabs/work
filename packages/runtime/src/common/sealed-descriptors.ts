@@ -21,7 +21,7 @@ export interface Sealed {
 /** Every descriptor `seal` made; nothing else counts as one. */
 export const sealed = new WeakMap<object, Sealed>();
 
-const refuse: (code: ValueDefinitionCode, message: string) => never =
+export const refuse: (code: ValueDefinitionCode, message: string) => never =
   refuser(ValueDefinitionError);
 
 export const sealedChild = (value: unknown): Sealed => {

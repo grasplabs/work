@@ -25,6 +25,8 @@ import type { SentReply } from "./home-send-grace.ts";
 // reads that come meanwhile still list its mail as open. A Soul's reply on
 // its way out is followed by its own card (home-draft-body.tsx): once core
 // lists it no more, it stays open here for as long as that card says so.
+// Its row stays in its place too, until Home is opened again: otherwise the
+// next press could land on another mail.
 
 /** Beat between the left row's strike-through and the right card settling. */
 export const DEPART_BEAT_MS = durations.mark;
@@ -87,6 +89,11 @@ export const useDeparted = (
   }, [thisRead]);
   // The Souls' replies on their way out, as their cards say.
   const [going, setGoing] = useState<HomeItem[]>([]);
+  // Each Soul's reply as Home first listed it. Its time and its urgency
+  // change as it is sent or written anew, but it keeps its place.
+  const [firstListed, setFirstListed] = useState<ReadonlyMap<string, HomeItem>>(
+    () => new Map()
+  );
   const [wasStill, setWasStill] = useState(still);
   // Switching to reduced motion mid-flight skips any striking beat or leaving slide.
   if (wasStill !== still) {
@@ -116,6 +123,19 @@ export const useDeparted = (
   // What is shown, with no hook from here until it is made: the compiler
   // couldn't keep it then, and all of Home would be drawn anew on every key.
   const { openItems, snoozedItems, dismissedItems } = homeItemsOf(read);
+  const newReplies = openItems.filter(
+    ({ id, subject }) =>
+      subject.kind === "teammateDraft" && !firstListed.has(id)
+  );
+  if (newReplies.length > 0) {
+    setFirstListed(
+      new Map([
+        ...firstListed,
+        ...newReplies.map((item) => [item.id, item] as const),
+      ])
+    );
+  }
+  const placed = (item: HomeItem) => firstListed.get(item.id) ?? item;
   const openIds = new Set(openItems.map(({ id }) => id));
   const setAside = new Map(
     [...snoozedItems, ...dismissedItems].map((item) => [item.id, item.state])
@@ -137,7 +157,7 @@ export const useDeparted = (
     ...openItems.filter(({ id }) => !keptIds.has(id)),
     ...going.filter(({ id }) => !listed.has(id) && !keptIds.has(id)),
     ...kept.map(({ item }) => item),
-  ].toSorted(homeOrder);
+  ].toSorted((a, b) => homeOrder(placed(a), placed(b)));
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
   const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
   const rows: HomeRow[] = cards.map((item) => ({

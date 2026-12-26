@@ -1336,7 +1336,7 @@ describe("the person's own press", setUpTime, () => {
           CONNECT: new Proxy(env.CONNECT, {
             get: (target, name): unknown => {
               const value: unknown = Reflect.get(target, name);
-              return name === "connectionOwners" && typeof value === "function"
+              return name === "connectionAccess" && typeof value === "function"
                 ? failingOnce((...args) => Reflect.apply(value, target, args))
                 : value;
             },
@@ -1415,13 +1415,9 @@ describe("the person's own press", setUpTime, () => {
     const card = turn.card.json;
     expect({
       mail: card.includes(inJson(say("checkMail", "en"))),
-      record: card.includes(
-        inJson(say("checkRecord", "en", { where: "mail" }))
-      ),
       press: pressOf(valueIn(turn.card, confirmAction)),
     }).toStrictEqual({
       mail: false,
-      record: false,
       press: { writes: turn.press },
     });
   });

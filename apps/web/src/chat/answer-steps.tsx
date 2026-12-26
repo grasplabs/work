@@ -38,12 +38,14 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
 import { StephenMark } from "../souls/stephen-mark.tsx";
 import type { AnswerStep, AnswerWork, StepKind } from "./answer-parts.ts";
+import { chatLink } from "./chat-link.ts";
 import type { StepStatus } from "./chat-states.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
 import { useSourceList } from "./sources.tsx";
@@ -70,7 +72,7 @@ const kindIcons: Readonly<Record<StepKind, IconData>> = {
 };
 
 /** Whether a step is at work: its input still written, or running. */
-export const stepWorking = (status: StepStatus): boolean =>
+const stepWorking = (status: StepStatus): boolean =>
   status === "writing" || status === "running";
 
 /** Whether a step failed, at its end or before a later step recovered: its result is why. */
@@ -141,6 +143,12 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   failed: { color: colors.destructive },
+  chat: {
+    justifySelf: "start",
+    color: "inherit",
+    textDecorationLine: "underline",
+    textUnderlineOffset: "0.2em",
+  },
   // Why a step didn't work, in one plain sentence.
   reason: {
     fontSize: font.textXs,
@@ -552,7 +560,10 @@ const StepLine = ({
   const words = failureWords(step, run?.ended);
   const reason = typeof words === "object" ? t(words) : words;
   const more =
-    reason !== undefined || readFrom.length > 0 || step.calls.length > 0;
+    reason !== undefined ||
+    readFrom.length > 0 ||
+    step.calls.length > 0 ||
+    step.asked !== undefined;
   return (
     <Line
       icon={kindIcons[step.kind]}
@@ -566,6 +577,14 @@ const StepLine = ({
           reason={reason}
           sourceNames={sourceNames}
         >
+          {step.asked === undefined ? null : (
+            <Link
+              {...chatLink(step.asked.chat)}
+              {...stylex.props(styles.chat, focusRingText)}
+            >
+              {t`Open ${{ soul: step.asked.soul }}'s chat`}
+            </Link>
+          )}
           {step.calls.length === 0 ? null : (
             <ul {...stylex.props(styles.lines)}>
               {step.calls.map((call) => (

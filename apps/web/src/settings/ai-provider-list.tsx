@@ -376,6 +376,15 @@ type ReplaceKeyFn = (
   outputLimit: number | null
 ) => Promise<SavedKeyOutcome>;
 
+/** What a connected provider's row does. */
+export interface ProviderRowActions {
+  onReplace: ReplaceKeyFn;
+  onUpdate: (update: AiProviderUpdate) => Promise<void>;
+  onDelete: () => Promise<void>;
+  /** Runs one tiny test call through core and returns the test outcome. */
+  onTest: (model: string | undefined) => Promise<AiProviderTest>;
+}
+
 const EndpointSettingsFields = ({
   endpointLabel,
   labelValid,
@@ -384,7 +393,6 @@ const EndpointSettingsFields = ({
   metaDirty,
   metaSaved,
   metaError,
-  canSave,
   onLabelChange,
   onLimitChange,
   onSave,
@@ -396,7 +404,6 @@ const EndpointSettingsFields = ({
   metaDirty: boolean;
   metaSaved: boolean;
   metaError: string | undefined;
-  canSave: boolean;
   onLabelChange: (value: string) => void;
   onLimitChange: (value: number | null) => void;
   onSave: () => void;
@@ -422,7 +429,7 @@ const EndpointSettingsFields = ({
         onValueChange={onLimitChange}
         value={outputLimit}
       />
-      {canSave && metaDirty ? (
+      {metaDirty ? (
         <Button
           disabled={savingMeta || !labelValid || !isOutputLimit(outputLimit)}
           onClick={onSave}
@@ -461,16 +468,11 @@ const ManageKey = ({
   testModel,
   onTest,
   allowEdit = true,
-}: {
+}: ProviderRowActions & {
   provider: AiProviderListed;
   onDone: () => void;
-  onReplace: ReplaceKeyFn;
-  onUpdate?: (update: AiProviderUpdate) => Promise<void>;
-  onDelete: () => Promise<void>;
   /** The model a check asks; null when there is none to ask yet. */
   testModel: string | undefined | null;
-  /** Runs one tiny test call through core and returns the test outcome. */
-  onTest: (model: string | undefined) => Promise<AiProviderTest>;
   /** False when staff revoked access: only removal stays available. */
   allowEdit?: boolean;
 }) => {
@@ -518,7 +520,7 @@ const ManageKey = ({
   };
 
   const saveMeta = async (): Promise<void> => {
-    if (onUpdate === undefined || !labelValid || !isOutputLimit(outputLimit)) {
+    if (!labelValid || !isOutputLimit(outputLimit)) {
       return;
     }
     setMetaError(undefined);
@@ -619,7 +621,6 @@ const ManageKey = ({
       <DialogBody style={styles.keyBody}>
         {allowEdit && endpoint ? (
           <EndpointSettingsFields
-            canSave={onUpdate !== undefined}
             endpointLabel={endpointLabel}
             labelValid={labelValid}
             metaDirty={metaDirty}
@@ -687,16 +688,12 @@ export const ProviderRow = ({
   onUpdate,
   onDelete,
   onTest,
-}: {
+}: ProviderRowActions & {
   provider: AiProviderListed;
   testModel: string | undefined | null;
   editable: boolean;
   allowEdit?: boolean;
   showStatus?: boolean;
-  onReplace: ReplaceKeyFn;
-  onUpdate?: (update: AiProviderUpdate) => Promise<void>;
-  onDelete: () => Promise<void>;
-  onTest: (model: string | undefined) => Promise<AiProviderTest>;
 }) => {
   const { t } = useLingui();
   const statusOf = useStatus();

@@ -73,7 +73,7 @@ export interface StartView {
 }
 
 /** What starts a workflow now, and what one more could be. */
-export interface WorkflowStarts {
+export interface WorkflowStartSetup {
   starts: StartView[];
   /** The input a run needs, that a start fills in. */
   input: { name: string; required: boolean }[];
@@ -129,7 +129,7 @@ const inputOf = async (
   env: Env,
   by: Acting,
   id: unknown
-): Promise<{ workflowId: string; input: WorkflowStarts["input"] }> => {
+): Promise<{ workflowId: string; input: WorkflowStartSetup["input"] }> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const { args } = await workflowStartForm(
     env,
@@ -156,7 +156,7 @@ export const workflowStarts = async (
   by: Acting,
   id: unknown,
   connection?: unknown
-): Promise<WorkflowStarts> => {
+): Promise<WorkflowStartSetup> => {
   const { workflowId, input } = await inputOf(env, by, id);
   const [triggers, sources, events] = await Promise.all([
     listWorkflowTriggers(env, by, workflowId),

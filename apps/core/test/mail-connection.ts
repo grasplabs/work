@@ -280,6 +280,15 @@ export const serverControls = (
       body: JSON.stringify({ release: true }),
     });
   },
+  /** Holds each of the next `calls` calls until `release`. */
+  holds: async (calls: number) => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({
+        plan: Array.from({ length: calls }, () => "slow"),
+      }),
+    });
+  },
   /** What the mail server did: calls that reached `mail.send`, mail sent. */
   did: async () => {
     const response = await providers().fetch(mailControlUrl(name));

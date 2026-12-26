@@ -17,11 +17,26 @@ const styles = stylex.create({
   all: { paddingBlockStart: space["2"] },
 });
 
-/** The first lines of `text`; undefined where that is all of it, or nearly. */
+/**
+ * Where the mail that was answered begins, quoted under what is new: at its
+ * first ">", or at the line over it that says who wrote that and when.
+ */
+const quotedFrom = (lines: readonly string[]): number => {
+  const quote = lines.findIndex((line) => line.startsWith(">"));
+  const over = lines
+    .slice(0, Math.max(quote, 0))
+    .findLastIndex((line) => line.trim() !== "");
+  return over > 0 && lines[over]?.trimEnd().endsWith(":") === true
+    ? over
+    : quote;
+};
+
+/** The first lines of `text`, without the older mail under them; undefined where that is all of it, or nearly. */
 const startOf = (text: string): string | undefined => {
-  const start = text
-    .split("\n")
-    .slice(0, shownLines)
+  const lines = text.split("\n");
+  const older = quotedFrom(lines);
+  const start = lines
+    .slice(0, older > 0 ? Math.min(older, shownLines) : shownLines)
     .join("\n")
     .slice(0, shownCharacters)
     .trimEnd();

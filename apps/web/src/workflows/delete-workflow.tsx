@@ -25,9 +25,8 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 
 // Deleting an independent workflow (GRA-1329), for its builders, asked
-// first: core deletes it only while nothing holds it (another workflow's
-// current version calling it, a trigger or an App binding able to start
-// it, a run not yet ended) and says what does otherwise
+// first: core deletes it only while nothing holds it (a trigger or an App
+// binding able to start it, a run not yet ended) and says what does otherwise
 // (`workflowResources.delete`). Its versions stay, never served again,
 // and its name stays taken. One of the organization's admins may also
 // release the name as it goes, so a new workflow may take it
@@ -96,7 +95,7 @@ export const DeleteWorkflow = ({
           ? undefined
           : t`The workflow is deleted, but its name couldn't be freed up: ${reason}`
       }
-      info={t`It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going.`}
+      info={t`It can be deleted once nothing uses it: no trigger or app starts it, and none of its runs is still going.`}
       label={t`Delete this workflow`}
     >
       <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>

@@ -1,16 +1,13 @@
 import {
-  brainActionPurpose,
   brainErasureAnswerSchema,
   brainErasurePath,
   brainErasurePurpose,
-  brainReportPurpose,
 } from "@grasp-os/shared/brain-report";
 import type {
   BrainErasureAnswer,
   BrainErasureLookup,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -20,8 +17,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   addSource,
+  brainStaffReport,
   eraseSource,
   erasePerson,
+  erasePersonShared,
+  eraseWriter,
   workBrain,
 } from "../src/brain/index.ts";
 import {
@@ -33,6 +33,7 @@ import {
 import { personErasureAreas } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { retryErasures } from "../src/person-erasure.ts";
+import { signerFor } from "./admin-signing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
@@ -45,7 +46,6 @@ import {
   signedInApi,
   signedInWithRole,
 } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff asking whether a source or a person was erased from this
 // client's Brain (src/brain/report-routes.ts `brainErasureResponse`), as the
@@ -53,8 +53,8 @@ import { adminCallSecret } from "./test-env.ts";
 // naming the staff member. The ways it can fail, from its threat model
 // (GRA-1818), tried first:
 //
-// - Anyone but the admin asking: unsigned, with a member's session, or
-//   signed with the admin's key for the report or the actions.
+// - Anyone but the admin asking: unsigned, or with a member's session (a
+//   wrong signature: admin-signed.test.ts).
 // - A lookup the company can't see in its audit log, or one answered when
 //   the log can't take it; an event or an answer holding the key, the id
 //   or the hash the ledger names it by.
@@ -76,18 +76,8 @@ const storeObject = () =>
 /** Words nobody else uses, to look for where they must not be. */
 const marker = () => `Quokka${crypto.randomUUID().replaceAll("-", "")}`;
 
-/** `body`'s signature as the admin makes it, for `purpose`. */
-const signatureOf = async (
-  body: string,
-  purpose = brainErasurePurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(adminCallSecret(), purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(brainErasurePurpose);
 
 /** A lookup's body, as the admin sends it: now, for `staffEmail`. */
 const bodyOf = (lookup: BrainErasureLookup): string =>
@@ -231,20 +221,19 @@ const bucketPutsFailingDuring = async (
   }
 };
 
+/** How many erasures staff's report says aren't written to the ledger yet. */
+const unwritten = async (): Promise<number> => {
+  const { ledger } = await brainStaffReport(env);
+  return ledger.source.unwritten;
+};
+
 describe("who may ask whether something was erased", () => {
-  it("refuses anyone but the admin, and records nothing", async () => {
+  it("refuses a member, and a request unsigned or naming no one thing, and records nothing", async () => {
     const member = await signedInWithRole(idp, "user");
     const body = bodyOf({ kind: "person", id: crypto.randomUUID() });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
-      const [
-        brainReportSignature,
-        brainActionSignature,
-        bodySignature,
-        allLookupSignature,
-      ] = await Promise.all([
-        signatureOf(body, brainReportPurpose),
-        signatureOf(body, brainActionPurpose),
+      const [bodySignature, allLookupSignature] = await Promise.all([
         signatureOf(body),
         signatureOf(
           JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } })
@@ -252,11 +241,7 @@ describe("who may ask whether something was erased", () => {
       ]);
       const responses = await Promise.all([
         post(body),
-        post(body, { signature: "0".repeat(64) }),
         post(body, { cookie: member.session }),
-        // The admin's keys for the report and the actions sign no lookup.
-        post(body, { signature: brainReportSignature }),
-        post(body, { signature: brainActionSignature }),
         post(body, { signature: bodySignature, method: "GET" }),
         // Signed, but asking for a list rather than naming one thing.
         post(JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } }), {
@@ -268,7 +253,7 @@ describe("who may ask whether something was erased", () => {
     });
 
     expect({ statuses, events: lookups(events) }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 404, 403],
+      statuses: [401, 401, 404, 403],
       events: [],
     });
   });
@@ -363,17 +348,53 @@ describe("whether something was erased", () => {
       ).rejects.toThrow("The Brain could not record the erasure");
     });
     const lookup = { kind: "source", key: `upload:${source.id}` } as const;
-    const unwritten = await answerTo(lookup);
+    const erasing = await answerTo(lookup);
     await workBrain(env, new Date(), noProducers);
     const written = await answerTo(lookup);
 
     expect({
-      unwritten,
+      unwritten: erasing,
       written: written?.state,
     }).toStrictEqual({
       unwritten: { state: "erasing" },
       written: "erased",
     });
+  });
+
+  it("counts a source's, a person's and a writer's erasure as unwritten in staff's report until a tick wrote them", async () => {
+    const source = await sharedSource(`${marker()} is to go.`);
+    const before = await unwritten();
+
+    await bucketPutsFailingDuring(async () => {
+      const outcomes = await Promise.allSettled([
+        eraseSource(env, {
+          source,
+          readers: { kind: "none" },
+          reason: "deleted",
+        }),
+        erasePersonShared(env, {
+          personId: `person-${crypto.randomUUID()}`,
+          email: null,
+        }),
+        eraseWriter(env, {
+          writer: `app:${crypto.randomUUID()}`,
+          reason: "deleted",
+          change: crypto.randomUUID(),
+        }),
+      ]);
+      expect(outcomes.map(({ status }) => status)).toStrictEqual([
+        "rejected",
+        "rejected",
+        "rejected",
+      ]);
+    });
+    const owed = await unwritten();
+    await workBrain(env, new Date(), noProducers);
+
+    expect({
+      owed: owed - before,
+      afterTick: await unwritten(),
+    }).toStrictEqual({ owed: 3, afterTick: 0 });
   });
 });
 

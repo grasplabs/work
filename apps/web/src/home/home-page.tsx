@@ -27,7 +27,7 @@ import { HomeConnectSuite } from "./home-connect-suite.tsx";
 import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDone } from "./home-done.tsx";
-import { HomeGone, useGone } from "./home-gone.tsx";
+import { HomeGone, useGoneItem } from "./home-gone.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems, soulBehind } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
@@ -263,7 +263,7 @@ export const HomePage = ({
   const rows = mail.rowsOf(allRows);
   const { selected, lead } = useLookedAt(cardsBox, cards, chosen);
   const lit = rows.findIndex(({ item }) => slotOf(item) === selected);
-  const { gone, lights, moveOn, leaveOff } = useGone({
+  const { gone, lights, moveOn, leaveOff } = useGoneItem({
     chosen,
     cards,
     show: lead,
@@ -553,7 +553,7 @@ export const HomePage = ({
   }, [leaving]);
   return (
     <div {...stylex.props(homeStyles.screen)}>
-      <div {...stylex.props(homeStyles.pane)}>
+      <div data-scrolls-page {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
             <div

@@ -6,15 +6,22 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
-import { loadDrawing } from "./drawing.ts";
-import { keepStill, keptStill } from "./kept-stills.ts";
-import { SoulFigure } from "./soul-figure.tsx";
-import { SoulHead } from "./soul-head.tsx";
+import { withRoomFor } from "../test-storage.ts";
 
 // A Soul is always to be seen: as a plain head where the browser has no
-// WebGL2, as here, and by its still where the browser stores nothing.
+// WebGL2, as here, and by its still where the browser stores nothing. Each
+// test has modules of its own: once what draws a Soul has found no WebGL2,
+// plain heads stand in from then on.
 
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const fresh = async () => {
+  vi.resetModules();
+  return {
+    ...(await import("./drawing.ts")),
+    ...(await import("./kept-stills.ts")),
+    ...(await import("./soul-figure.tsx")),
+    ...(await import("./soul-head.tsx")),
+  };
+};
 
 const look = { shape: "cloud", hue: "mint" } as const;
 const still = "data:image/png;base64,iVBORw0KGgo=";
@@ -48,13 +55,13 @@ describe("a Soul", () => {
   });
 
   it("shows by its still where the browser stores nothing, and goes back to it as less motion is asked for", async () => {
+    const { SoulHead, keepStill, loadDrawing } = await fresh();
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     vi.spyOn(window, "matchMedia").mockReturnValue(motion);
     vi.spyOn(globalThis, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("Refused", "SecurityError");
     });
     keepStill("cloud-mint-open-40", still, true);
-    // All in one go: what it loads finds no WebGL2 here, and then a plain head stands in.
     show(<SoulHead look={look} mood="working" />);
     expect(document.querySelector("canvas")).not.toBeNull();
     vi.spyOn(motion, "matches", "get").mockReturnValue(true);
@@ -64,31 +71,20 @@ describe("a Soul", () => {
     expect(document.querySelector("canvas")).toBeNull();
     const head = document.querySelector('[data-slot="soul-head"] img');
     expect(head?.getAttribute("src")).toBe(still);
+    // What draws it comes in before the test ends.
     await act(loadDrawing);
   });
 
-  it("gives its stills up for a new one where the storage is full, and leaves what else is there", () => {
+  it("gives its stills up for a new one where the storage is full, and leaves what else is there", async () => {
+    const { keepStill, keptStill } = await fresh();
     localStorage.setItem("grasp.chat.draft.one.chat-1", "Who owes us?");
     keepStill("orb-coral-open-40", still, true);
+    // One of a head as it was drawn before.
+    localStorage.setItem("grasp-soul-head-1:orb-coral-open-40", still);
     const stored = localStorage;
-    const roomForTwo: Storage = {
-      length: stored.length,
-      key: (at) => stored.key(at),
-      getItem: (key) => stored.getItem(key),
-      removeItem: (key) => {
-        stored.removeItem(key);
-      },
-      clear: () => {
-        stored.clear();
-      },
-      setItem: (key, value) => {
-        if (stored.length > 1) {
-          throw new DOMException("Full", "QuotaExceededError");
-        }
-        stored.setItem(key, value);
-      },
-    };
-    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(roomForTwo);
+    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(
+      withRoomFor(2, stored)
+    );
     keepStill("orb-mint-open-40", still, true);
     expect([stored.key(0), stored.key(1), stored.key(2)]).toStrictEqual([
       "grasp.chat.draft.one.chat-1",
@@ -103,6 +99,7 @@ describe("a Soul", () => {
   });
 
   it("shows as a plain head, and a sleeping one with its eyes shut, where it can't be drawn", async () => {
+    const { SoulFigure, SoulHead } = await fresh();
     show(
       <>
         <SoulHead look={{ shape: "drop", hue: "rose" }} />

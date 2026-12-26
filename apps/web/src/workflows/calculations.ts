@@ -50,7 +50,7 @@ export interface Calculation<Item extends Countable = Countable> {
 }
 
 /** A read of one name after another: what needs no parentheses beside an operator. */
-const plainRead = /^[\w$.?[\]"-]+$/u;
+export const plainRead = /^[\w$.?[\]"-]+$/u;
 
 const amountText = (amount: Amount): string => {
   if ("number" in amount) {

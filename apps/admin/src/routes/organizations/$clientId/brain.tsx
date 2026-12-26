@@ -1,5 +1,3 @@
-import { brainOf } from "@grasp-os/shared/admin/admin-health";
-import { ChartBarList } from "@grasp-os/ui/components/chart";
 import {
   Tabs,
   TabsContent,
@@ -16,7 +14,6 @@ import { loadBrainRead } from "../../../admin/brain-loads.ts";
 import { OrgData } from "../../../admin/org-data.tsx";
 import { useOrganization } from "../../../admin/organization.tsx";
 import { PagePart, PartNote } from "../../../admin/page-part.tsx";
-import { knowledgeSourceWords } from "../../../admin/words.ts";
 import { fetchBrainReport } from "../../../clients/brain-functions.ts";
 
 const styles = stylex.create({
@@ -42,8 +39,7 @@ interface BrainSearch {
 
 /**
  * The company's brain, as the prototype shows it
- * (grasplabs/prototype `components/admin/org-brain.tsx`): how much of
- * each source is in, the model's figure (`brainOf`), then how its Brain
+ * (grasplabs/prototype `components/admin/org-brain.tsx`): how its Brain
  * is doing at work. How well each team was heard is under Interviews.
  *
  * Core sends the admin counts only, never the brain itself: what
@@ -54,9 +50,8 @@ interface BrainSearch {
  * from core, neither of which exists yet.
  */
 const TheBrain = () => {
-  const { admin, view } = useOrganization();
+  const { admin } = useOrganization();
   const { brainRead } = Route.useLoaderData();
-  const brain = brainOf(view);
   return (
     <>
       <Text color="muted">
@@ -64,31 +59,11 @@ const TheBrain = () => {
       </Text>
 
       <PagePart title="Knowledge sources">
-        {brain.sources.length > 0 ? (
-          <ChartBarList
-            aria-label="Coverage by knowledge source"
-            config={{ share: { label: "Coverage" } }}
-            data={brain.sources.map(({ source, known }) => ({
-              source: knowledgeSourceWords[source],
-              share: Math.round(known * 100),
-            }))}
-            nameKey="source"
-            sortOrder="none"
-            summary={brain.sources
-              .map(
-                ({ source, known }) =>
-                  `${knowledgeSourceWords[source]}: ${Math.round(known * 100)}%`
-              )
-              .join(", ")}
-            valueFormatter={(share) => `${share}%`}
-          />
-        ) : (
-          // The company's own Grasp counts what is known as one number, without its parts.
-          <PartNote>
-            This organization&apos;s workspace reports a single total for known
-            items, so a per-source breakdown is not available yet.
-          </PartNote>
-        )}
+        {/* The company's own Grasp counts what is known as one number, without its parts. */}
+        <PartNote>
+          This organization&apos;s workspace reports a single total for known
+          items, so a per-source breakdown is not available yet.
+        </PartNote>
       </PagePart>
 
       <BrainHealth clientId={admin.client.id} read={brainRead} />

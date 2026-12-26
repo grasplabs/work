@@ -137,7 +137,10 @@ export interface DecisionFormOptions<Decision, Result> {
 
 /** The names of a form's fields whose value is text. */
 export type TextFieldName<Values> = {
-  [Name in DeepKeys<Values>]: DeepValue<Values, Name> extends string | undefined
+  [Name in DeepKeys<Values>]: DeepValue<Values, Name> extends
+    | string
+    | null
+    | undefined
     ? Name
     : never;
 }[DeepKeys<Values>];
