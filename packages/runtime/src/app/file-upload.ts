@@ -2,6 +2,7 @@ import {
   chunksOf,
   fileChunkHashHeader,
   fileLimits,
+  fileTypeNamed,
   isFileType,
 } from "@grasp-os/shared/app-file-limits";
 import type { FileType } from "@grasp-os/shared/app-file-limits";
@@ -38,12 +39,14 @@ const sha256Of = async (bytes: ArrayBuffer): Promise<string> =>
   ).join("");
 
 /**
- * The type `blob` says it is, if a file may be one, checked with its size
+ * The type `blob` says it is, or its name's where it says none a file may
+ * be (Firefox on Windows calls a CSV file Excel's), checked with its size
  * before any byte is sent (core checks both again, and the bytes too).
  */
-const uploadable = (blob: Blob): FileType => {
-  const type = blob.type.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!isFileType(type)) {
+const uploadable = (blob: Blob, name: string): FileType => {
+  const said = blob.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  const type = isFileType(said) ? said : fileTypeNamed(name);
+  if (type === undefined) {
     throw refusal(
       "file.type_unsupported",
       "Only PNG, JPEG, GIF and WebP images, PDFs, and plain text or CSV files can be uploaded."
@@ -281,7 +284,7 @@ export const upload = async (
   name: string,
   hooks: UploadHooks
 ): Promise<string> => {
-  const type = uploadable(blob);
+  const type = uploadable(blob, name);
   if (hooks.cancel.aborted) {
     throw cancelledError();
   }

@@ -88,13 +88,11 @@ import { pathCollisions } from "./path-collisions.ts";
 const entryOf = (
   by: Acting,
   action: "client_connector.created" | "client_connector.deleted",
-  id: string,
-  detail: AuditEntry["detail"] = {}
+  id: string
 ): AuditEntry => ({
   actor: by.actor ?? actorOf(by),
   action,
   target: { type: targetTypes.connector, id },
-  detail,
 });
 
 /** That `by` still builds, as SQL: part of the statement that writes. */
@@ -301,10 +299,7 @@ const inserted = async (
       },
       stillBuilds(env, by)
     ).returning({ id: clientConnectors.id }),
-    outboxedIfChanged(
-      db,
-      entryOf(by, "client_connector.created", id, { title })
-    ),
+    outboxedIfChanged(db, entryOf(by, "client_connector.created", id)),
   ]);
   if (added.length === 0) {
     throw roleErrors.create("role.forbidden");

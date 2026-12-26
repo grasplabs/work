@@ -147,8 +147,8 @@ import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
-import { turnsOf, workedFor } from "./turns.ts";
-import type { Turn } from "./turns.ts";
+import { stepsOf, turnsOf, workedFor } from "./turns.ts";
+import type { Stepped, Turn } from "./turns.ts";
 import {
   citedAnswer,
   siteOf,
@@ -566,25 +566,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
   };
 };
 
-/** What a reply took steps with: its tool calls and its code, as stored or being written. */
-type Stepped = Pick<ChatPartial, "code" | "tools">;
-
-/** One step of an answer, in the order the response made it. */
-type StepOf =
-  | { kind: "tool"; call: ChatToolCall }
-  | { kind: "code"; code: ChatCode };
-
-/** A response's steps in the order it made them: the calls of its tools before each code step, then those after its last. */
-const stepsOf = (reply: Stepped): StepOf[] =>
-  [...reply.code, undefined].flatMap((code, before) => [
-    ...reply.tools
-      .filter(({ codeBefore }) =>
-        code === undefined ? codeBefore >= before : codeBefore === before
-      )
-      .map((call): StepOf => ({ kind: "tool", call })),
-    ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
-  ]);
-
 /** `call` as it went out: of a web search, not what Grasp kept back of it. */
 const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
   result?.webQueries === undefined
@@ -852,7 +833,7 @@ const useWorkingLabel = (): ((
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const time = formatDuration(modelWait.seconds * 1000, "narrow");
+      const time = formatDuration(modelWait.seconds * 1000);
       return t({
         message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
@@ -1974,7 +1955,7 @@ const workTime = (durationMs: number) => {
     seconds % 60,
   ]
     .filter((amount) => amount > 0)
-    .map((amount) => formatDuration(amount * 1000, "narrow"))
+    .map((amount) => formatDuration(amount * 1000))
     .join(" ");
 };
 
@@ -1996,10 +1977,7 @@ const useWorkSummary = () => {
     }
     const time = worked
       ? workTime(durationMs)
-      : formatDuration(
-          Math.max(1, Math.round(durationMs / 1000)) * 1000,
-          "narrow"
-        );
+      : formatDuration(Math.max(1, Math.round(durationMs / 1000)) * 1000);
     return worked ? t`Worked for ${time}` : t`Thought for ${time}`;
   };
 };
@@ -3054,7 +3032,7 @@ const ThreadRow = ({
 );
 
 /** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
-const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+const useThreadFacts = (messages: readonly ChatMessage[], running: boolean) => {
   const answerThinking = useAnswerThinking(messages, running);
   const turns = turnsOf(messages);
   return {
@@ -3230,7 +3208,7 @@ export const ChatThread = ({
   /** What the Soul does now. */
   const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
-  const said = useSaid(messages, running);
+  const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
   const { worked, recovered, built } = said;
   const { shown, doing, step } = progressOf(said.turns, partial, running);
@@ -3452,10 +3430,11 @@ export const ChatThread = ({
               </MessageScrollerViewport>
               <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
+            {/* In the provider, so it starts again with the log it reads. */}
+            <QuoteSelection logId={logId} onQuote={onQuote} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>
-      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };

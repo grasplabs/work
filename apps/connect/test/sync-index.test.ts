@@ -1106,6 +1106,7 @@ describe("a sync source's index", () => {
           (run.wokeAs !== "before" && run.wokeAs !== "after")
       )
     ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 
@@ -2042,6 +2043,7 @@ describe("a sync source's index", () => {
           (run.wokeAs !== "before" && run.wokeAs !== "after")
       )
     ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 

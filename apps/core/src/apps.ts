@@ -1395,7 +1395,7 @@ const runnableReleaseSql = (app: AppId, version: number) =>
  * revoked as malware): what it holds is never restored to be shared
  * again. A version never sealed has no release to be out of force.
  */
-export const requireUnrevoked = async (
+export const requireReleaseInForce = async (
   env: Env,
   app: AppId,
   version: number
@@ -1446,10 +1446,10 @@ const contentUnrevokedSql = (app: AppId, version: number) =>
  * version restored. Code changed in the least is another version's: a
  * guard against bringing the same back by accident, not a review of it.
  * Checked for a draft before it is committed (app-publish.ts), and for a
- * version before its build (`requireContentUnrevoked`); held again as it
- * goes live (`contentUnrevokedSql`).
+ * version before its build (`requireVersionContentUnrevoked`); held again
+ * as it goes live (`contentUnrevokedSql`).
  */
-export const requireUnrevokedContent = async (
+export const requireDraftContentUnrevoked = async (
   env: Env,
   app: AppId,
   { tree, definitionHash }: { tree: string; definitionHash: string | null }
@@ -1467,10 +1467,10 @@ export const requireUnrevokedContent = async (
 
 /**
  * Refuses `version` of `app` when it holds exactly what a version whose
- * release an admin revoked holds (`requireUnrevokedContent`): checked
+ * release an admin revoked holds (`requireDraftContentUnrevoked`): checked
  * before its build for a clear refusal, and as a version is restored.
  */
-export const requireContentUnrevoked = async (
+export const requireVersionContentUnrevoked = async (
   env: Env,
   app: AppId,
   version: number
@@ -1629,7 +1629,7 @@ export const activateVersion = async (
   // a clear refusal, and again as the version is made current, so neither
   // a revocation nor the retention sweep's deletion lands in between.
   await requireRunnableRelease(env, appId, number);
-  await requireContentUnrevoked(env, appId, number);
+  await requireVersionContentUnrevoked(env, appId, number);
   // Imported here, not at the top: releases reach back into this module.
   const { readBackRelease } = await import("./app-releases.ts");
   const { applyVersionSchema, unfinishedPublish } =
@@ -1841,7 +1841,7 @@ export const activateVersion = async (
     // Revoked or deleted since it was checked: refused as such, its own
     // release or another holding the same.
     await requireRunnableRelease(env, appId, number);
-    await requireContentUnrevoked(env, appId, number);
+    await requireVersionContentUnrevoked(env, appId, number);
     // Unpublished since it was checked: its release deleted by the sweep.
     if (!(await isPublished(env, appId, number))) {
       throw versionErrors.create("version.unpublished");

@@ -526,6 +526,13 @@ export const contentBytes = (
   utf8Bytes(JSON.stringify(content)) +
   (about === undefined ? 0 : utf8Bytes(JSON.stringify(about)));
 
+/**
+ * What a file of `size` bytes takes at most as content without `headers`
+ * (`contentBytes`): its base64, and a kilobyte for its keys and its type.
+ */
+export const fileContentBytes = (size: number): number =>
+  Math.ceil(size / 3) * 4 + 1024;
+
 const textContent = v.object({ type: v.literal("text"), text: v.string() });
 
 const fileContent = v.object({

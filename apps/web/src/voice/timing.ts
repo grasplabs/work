@@ -69,26 +69,6 @@ export const wordsOf = (text: string): WordAt[] =>
     end: match.index + match[0].trimEnd().length,
   }));
 
-const endsSentence = /[.?!:…]$/u;
-
-/**
- * A step's title and sentence as one line, the way Stephen says them: a
- * full stop after a title that has none. `from` is where the sentence
- * starts in it.
- */
-export const narrationOf = (
-  title: string,
-  sentence: string
-): { line: string; from: number } => {
-  const text = sentence.trim();
-  const head = title.trim();
-  if (text === "") {
-    return { line: head, from: head.length };
-  }
-  const joined = endsSentence.test(head) ? `${head} ` : `${head}. `;
-  return { line: `${joined}${text}`, from: joined.length };
-};
-
 /**
  * The voice's word timings laid over the line as written: each word's
  * characters spread over the time it is said, and the space after it

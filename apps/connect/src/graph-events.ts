@@ -73,19 +73,44 @@ const pageOf = <Item extends z.ZodType>(item: Item) =>
     "@odata.deltaLink": z.string().optional(),
   });
 
-/** Graph, sent the token: only on its own host, over HTTPS. */
-const graph = readFromProvider({
-  name: "Microsoft Graph",
-  hosts,
-  // Pages of up to 50 items: a read takes a few. Immutable message IDs.
-  headers: { prefer: 'odata.maxpagesize=50, IdType="ImmutableId"' },
-});
+/**
+ * Graph, sent the token: only on its own host, over HTTPS, in pages of up
+ * to `items`, with immutable message IDs.
+ */
+const graphOf = (items: number) =>
+  readFromProvider({
+    name: "Microsoft Graph",
+    hosts,
+    headers: {
+      prefer: `odata.maxpagesize=${items}, IdType="ImmutableId"`,
+    },
+  });
+
+/** Graph's pages by default: a read takes a few. */
+const graph = graphOf(50);
+
+/**
+ * Graph's pages where a default one is too large to read: whoever sends a
+ * mail chooses its headers, up to Exchange's 256 KB of them, which many
+ * short ones make some 1.5 MB of JSON. Two such mails always fit
+ * (event-kinds.ts `answerMaxBytes`).
+ */
+const smallPages = graphOf(2);
 
 /** Graph's page, as one read of a delta query goes through them. */
 const graphPage =
   <Item extends z.ZodType>(item: Item) =>
   async (access: ProviderAccess, url: string) => {
-    const page = pageOf(item).parse(await graph(access, url));
+    let answer: unknown;
+    try {
+      answer = await graph(access, url);
+    } catch (error) {
+      if (!(error instanceof SourceError && error.tooLarge)) {
+        throw error;
+      }
+      answer = await smallPages(access, url);
+    }
+    const page = pageOf(item).parse(answer);
     return {
       items: page.value,
       next: providerLink(page["@odata.nextLink"], hosts),

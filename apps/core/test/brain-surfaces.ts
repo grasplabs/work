@@ -4744,6 +4744,23 @@ export const coreProbes = {
         )
     ),
   ],
+  pickedSkillAtSchema: async () => [
+    await answer(
+      "a listed skill, and one of a scope there isn't",
+      async () =>
+        await Promise.resolve(
+          ["company", "gone"].map(
+            (scope) =>
+              coreBrain.pickedSkillAtSchema.safeParse({
+                scope,
+                name: "probe",
+                version: 1,
+                description: "Dropped.",
+              }).data
+          )
+        )
+    ),
+  ],
   pinnedVersionRefSchema: async () => [
     await answer(
       "skill scopes",

@@ -380,10 +380,8 @@ describe("connector events", () => {
     ]);
   });
 
-  it("start listening nowhere for someone whose erasure began after the sync read where to listen", async () => {
+  it("start listening nowhere for someone whose erasure began", async () => {
     const outlook = await connected();
-    // Their erasure began (person-erasure.ts marks it first) as the sync
-    // went from reading where connect listens to listening there.
     await env.DB.prepare(
       "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
     )
@@ -1192,6 +1190,28 @@ describe("connector events", () => {
       // The same ID as before: core starts nothing for it again.
       again: [mail.id],
     });
+  });
+
+  it("read mail whose headers make a page too large to read a few at a time", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    // 256 KB of short headers, as a mail carries them ("a:b\r\n").
+    const headers = Array.from({ length: (256 * 1024) / 5 }, () => ({
+      name: "a",
+      value: "b",
+    }));
+    const mails = Array.from({ length: 10 }, (_, at) => ({
+      ...invoiceMail(outlook.oid, at + 1, now()),
+      internetMessageHeaders: headers,
+    }));
+    for (const mail of mails) {
+      graph.receive(outlook.oid, mail);
+    }
+    later();
+    await sync([listener(outlook)]);
+    const events = await outboxed();
+
+    expect(events.map(({ id }) => id)).toStrictEqual(mails.map(({ id }) => id));
   });
 
   it("leave out a message shown again long after it arrived, only because it changed", async () => {

@@ -234,8 +234,6 @@ export const contractReader = (env: Env, limit: number): ContractAsks => {
   };
 };
 
-export type ContractReader = ReturnType<typeof contractReader>;
-
 /**
  * `value` as `read` normalizes it, if it fits the descriptor and every
  * constraint of the contract's JSON Schema, and, when `exact`, is already
