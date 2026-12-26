@@ -2129,19 +2129,19 @@ msgstr "{share} von {source}"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# Konnektor angezeigt} other {# Konnektoren angezeigt}}"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} · My AI"
 msgstr "{shown} · Meine KI"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} · Workspace"
 msgstr "{shown} · Workspace"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} (My AI)"
 msgstr "{shown} (Meine KI)"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} (Workspace AI)"
 msgstr "{shown} (Workspace-KI)"
 
@@ -5781,7 +5781,7 @@ msgstr "Vertretung"
 msgid "Bad"
 msgstr "Schlecht"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Balanced for most work"
 msgstr "Ausgewogen für die meisten Aufgaben"
@@ -11365,7 +11365,7 @@ msgstr "Den Audit-Trail exportiert"
 msgid "Exporting"
 msgstr "Wird exportiert"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Sehr hoch"
@@ -13694,7 +13694,7 @@ msgctxt "an advisory's severity"
 msgid "High"
 msgstr "Hoch"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "High"
 msgstr "Hoch"
@@ -13809,7 +13809,7 @@ msgstr "Wie sich Grasp verhält"
 msgid "How Grasp writes and works for you — tone, language, formatting. Private to you."
 msgstr "Wie Grasp für Sie schreibt und arbeitet – Ton, Sprache, Formatierung. Nur für Sie sichtbar."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "How hard it thinks"
 msgstr "Wie gründlich es nachdenkt"
 
@@ -16227,7 +16227,7 @@ msgctxt "an advisory's severity"
 msgid "Low"
 msgstr "Niedrig"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Low"
 msgstr "Niedrig"
@@ -16546,7 +16546,7 @@ msgstr "Marketing"
 msgid "Matched a directory group to a team"
 msgstr "Eine Verzeichnisgruppe einem Team zugeordnet"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximal"
@@ -16560,7 +16560,7 @@ msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Vielleicht"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Mittel"
@@ -16749,15 +16749,15 @@ msgstr "Modell"
 msgid "Model call"
 msgstr "Modellaufruf"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
 msgstr "Modell: {name}, Denkaufwand {effort, select, low {niedrig} medium {mittel} high {hoch} xhigh {sehr hoch} other {maximal}}. Modell oder Denkaufwand ändern"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Model: {name}. Change model"
 msgstr "Modell: {name}. Modell ändern"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Models"
 msgstr "Modelle"
 
@@ -16974,7 +16974,7 @@ msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den g
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den größten Unterschied machen. Bis dahin gehört Grasp ganz Ihnen."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Most thorough, slowest"
 msgstr "Am gründlichsten, am langsamsten"
@@ -17056,7 +17056,7 @@ msgstr "Stummschalten"
 msgid "Mute your microphone for a moment."
 msgstr "Schalte dein Mikrofon kurz stumm."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/ai-spend.tsx
 #: src/settings/personal-ai.tsx
@@ -21288,7 +21288,7 @@ msgstr "Fragen, die Stephen nicht beantworten konnte"
 msgid "Queued"
 msgstr "In der Warteschlange"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Quickest answer"
 msgstr "Schnellste Antwort"
@@ -28542,12 +28542,12 @@ msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Denken"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks it through first"
 msgstr "Denkt es erst durch"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks longer, slower"
 msgstr "Denkt länger nach, langsamer"
@@ -33701,7 +33701,7 @@ msgctxt "settings group"
 msgid "Workspace"
 msgstr "Arbeitsbereich"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 #: src/settings/ai-spend.tsx
 msgid "Workspace AI"
 msgstr "Workspace-KI"
