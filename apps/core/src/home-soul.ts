@@ -10,7 +10,7 @@ import { teammateObject, workspace } from "./durable-objects.ts";
 import type { KeptPrepared, Looked } from "./home-brief-cache.ts";
 import { homeSpendLimits, soulsShareOf } from "./home-spend.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
-import { live, refuse } from "./teammate-access.ts";
+import { requireTeammate, refuse } from "./teammate-access.ts";
 import { targetOf } from "./teammate-input.ts";
 import type { Found } from "./teammate-lookup.ts";
 
@@ -20,9 +20,9 @@ import type { Found } from "./teammate-lookup.ts";
 // itself. What can go wrong, and what holds it:
 //
 // - Its owner alone reads what it wrote and what it was asked: the card is
-//   theirs, and nothing of it goes to the Soul's desk, where a backup reads.
+//   theirs, and nothing of it goes to the Soul's object, where a backup reads.
 // - It isn't sure: a fact nobody gave, sources that disagree, an app that
-//   didn't answer. The card warns of it as its desk does (`HomeWriter`).
+//   didn't answer. The card warns of it as the Soul's page does (`HomeWriter`).
 //   Home doesn't write instead: it doesn't know what the playbook wants
 //   asked first, and would give it away.
 // - It gives no reply at all, fails or is too slow: Home writes, as it
@@ -81,15 +81,15 @@ export const soulReplyTo = async (
     if (audience !== "outside") {
       return refuse("changed");
     }
-    const row = await live(env, userId, key, "owner", true, {
+    const row = await requireTeammate(env, userId, key, "owner", "working", {
       parties: { author: null, participant: null, contact_hash: hash },
       acting: true,
     });
     const { teammateId } = key;
-    const desk = teammateObject(env, teammateId);
+    const teammate = teammateObject(env, teammateId);
     const [playbook, noted] = await Promise.all([
-      desk.instructions(userId, key),
-      desk.facts(userId, { teammateId, about: to }),
+      teammate.instructions(userId, key),
+      teammate.facts(userId, { teammateId, about: to }),
     ]);
     return row.outside_mail === "review"
       ? { row, playbook, noted }
@@ -140,7 +140,7 @@ export const soulReplyTo = async (
     provenance: [key.teammateId, ...provenance],
     setup: { ...row, outsideMail: row.outside_mail, playbook },
     to,
-    // Without the characters nobody sees, as at its desk: they could hold an order its owner can't read.
+    // Without the characters nobody sees, as in its drafts: they could hold an order its owner can't read.
     subject: cleanTeammateText(subject),
     task: cleanTeammateText(task),
     audience: "outside",

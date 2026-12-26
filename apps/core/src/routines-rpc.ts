@@ -10,7 +10,7 @@ import { workspace } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import type { AskedRoutine } from "./routines.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
-import { eligible, live } from "./teammate-access.ts";
+import { mayActSql, requireTeammate } from "./teammate-access.ts";
 import type { Run } from "./teammate-blueprints.ts";
 
 // A person's own routines (routines.ts), each read and changed in their own
@@ -36,7 +36,7 @@ export const saveRoutine = async (
   /** Where a Soul proposed it (routines.ts `save`). */
   asked?: AskedRoutine
 ): Promise<void> => {
-  await live(env, by.userId, said, "public", "others");
+  await requireTeammate(env, by.userId, said, "public", "workingOrOwned");
   const own = ownOf(env, by);
   if (!(await own.saveRoutine(by.userId, said, actorOf(by), asked))) {
     return;
@@ -45,7 +45,7 @@ export const saveRoutine = async (
   // Then, or if that can't be read, it goes again.
   let stays = false;
   try {
-    stays = await holds(env, eligible(by.userId));
+    stays = await holds(env, mayActSql(by.userId));
   } finally {
     if (!stays) {
       await ownOf(env, by).removeRoutine(by.userId, said.id, actorOf(by));
@@ -64,7 +64,13 @@ export const switchRoutine = async (
   const own = ownOf(env, by);
   if (on) {
     const teammateId = await own.routineTeammate(by.userId, id);
-    await live(env, by.userId, { teammateId }, "public", "others");
+    await requireTeammate(
+      env,
+      by.userId,
+      { teammateId },
+      "public",
+      "workingOrOwned"
+    );
   }
   await own.switchRoutine(by.userId, id, on, actorOf(by));
 };
@@ -77,7 +83,7 @@ const runRoutine = async (
   const own = ownOf(env, by);
   const teammateId = await own.routineTeammate(by.userId, id);
   // Paused, also by its owner, it is refused here: tried, it would count as a time it failed.
-  await live(env, by.userId, { teammateId }, "public", true);
+  await requireTeammate(env, by.userId, { teammateId }, "public", "working");
   return await own.runRoutine(by.userId, id, actorOf(by));
 };
 

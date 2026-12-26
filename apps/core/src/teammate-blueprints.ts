@@ -23,17 +23,18 @@ import { insertWhere } from "./db/insert-where.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import {
   createProfile,
-  eligible,
+  mayActSql,
   eventFor,
-  live,
+  requireTeammate,
   publicOf,
   refuse,
 } from "./teammate-access.ts";
 
 // Only an active owner can publish. Take the profile from that generation
-// and the reviewed text from the request. Never read a desk, even to fill
-// in an omitted playbook. What everyone sees of it is its ID and what it
-// says it does (teammate-access.ts `publicOf`); Get alone reads the rest.
+// and the reviewed text from the request. Never read a teammate's object,
+// even to fill in an omitted playbook. What everyone sees of it is its ID and
+// what it says it does (teammate-access.ts `publicOf`); Get alone reads the
+// rest.
 // The withdrawal trigger covers loss of ownership, including removal. A
 // suspended owner keeps the teammate, so their edition only hides meanwhile.
 // A stale take-down or Get names the old edition, never its replacement.
@@ -43,7 +44,7 @@ const markBlueprint = async (
   input: Input<"markBlueprint">
 ) => {
   const { teammateId, name, role, hue, shape, variant, starter } = publicOf(
-    await live(env, by.userId, input, "owner", true)
+    await requireTeammate(env, by.userId, input, "owner", "working")
   );
   if (!name || !role) {
     return refuse("invalid");
@@ -94,7 +95,7 @@ const markBlueprint = async (
         permissions: null,
         workflows: null,
       },
-      sql`${eligible(by.userId)} and exists(select 1 from teammates where id=${teammateId}
+      sql`${mayActSql(by.userId)} and exists(select 1 from teammates where id=${teammateId}
       and generation=${input.generation} and owner_id=${by.userId} and state='active')`
     )
       .onConflictDoUpdate({ target: blueprints.teammateId, set: snapshot })
@@ -128,7 +129,7 @@ const unmarkBlueprint = async (
     db
       .delete(blueprints)
       .where(sql`teammate_id=${source.teammateId} and id=${blueprint}
-      and ((marked_by=${by.userId} and ${eligible(by.userId)}) or ${eligible(by.userId, true)})`)
+      and ((marked_by=${by.userId} and ${mayActSql(by.userId)}) or ${mayActSql(by.userId, true)})`)
       .returning({ id: blueprints.id }),
     outboxedEventWhere(db, event, sql`changes()>0`),
   ]);

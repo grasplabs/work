@@ -12,7 +12,7 @@ import { z } from "zod";
 import { signInConfig } from "../auth/config.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teammateObject } from "../durable-objects.ts";
-import { live } from "../teammate-access.ts";
+import { requireTeammate } from "../teammate-access.ts";
 import { requireRunStands } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import type { Effect, TeammateCall } from "./resource-calls.ts";
@@ -42,9 +42,9 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 // - Words an editor or an outsider wrote, read as the person's own. The
 //   request keeps the workflow and the run, and its card says a workflow
 //   asked on the person's behalf, to everybody who sees it.
-// - Runs that fill a desk. Each draft counts as one of the run's model calls
-//   (`sending`: sealed-run.ts), unless the ask was refused (`tookNothing`);
-//   each trigger starts at most
+// - Runs that flood a teammate with drafts. Each draft counts as one of the
+//   run's model calls (`sending`: sealed-run.ts), unless the ask was refused
+//   (`tookNothing`); each trigger starts at most
 //   `triggeredRunsPerHour` runs an hour (runs.ts), and the Soul's owner can
 //   pause it, which stops the next draft at once.
 // - A draft asked for twice. The effect's key, the same in every attempt and
@@ -147,7 +147,7 @@ export const callTeammate = async (
   let id: string | null;
   try {
     // Before its object is asked: none is made for one that is gone.
-    await live(env, by.userId, { teammateId });
+    await requireTeammate(env, by.userId, { teammateId });
     effect.requireHolds();
     effect.sending?.();
     ({ draftId: id } = await teammateObject(env, teammateId).assign(

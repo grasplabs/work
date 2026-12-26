@@ -46,17 +46,17 @@ import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
 import { homeReachOf } from "./home-calls.ts";
 import { mustConfirmForOthers } from "./private-reads.ts";
-import { live, reviewsTeammate } from "./teammate-access.ts";
+import { requireTeammate, reviewsTeammate } from "./teammate-access.ts";
 import { messageOf } from "./teammate-delivery.ts";
 import type { Reference } from "./teammate-writing.ts";
 
-// What a chat with a teammate reads of its desk when asked: its threads and
+// What a chat with a teammate reads of it when asked: its threads and
 // one draft, for its owner or its backup alone. The ways it can fail:
 //
 // - A colleague's chat reads a draft. The tools are offered only where the
 //   person checked the teammate's drafts as the turn began, and that is no
-//   permission: each call asks core again (`live`), and the teammate's own
-//   object asks once more as it answers, by the rules of its page
+//   permission: each call asks core again (`requireTeammate`), and the
+//   teammate's own object asks once more as it answers, by the rules of its page
 //   (teammates-rpc.ts). So a backup removed or an owner suspended mid-turn
 //   is refused at the next call.
 // - The model names another teammate: neither tool takes one. The teammate
@@ -89,13 +89,13 @@ const draftPins = (
     : [encodeBrainPin({ kind: "person", userId: requester.userId })]),
 ];
 
-/** Runs `read` on the desk of `teammateId` as a reviewer of its drafts, now. */
+/** Runs `read` on the teammate `teammateId` as a reviewer of its drafts, now. */
 const asReviewer = async <T>(
   { env, scope }: CapabilityCall,
   teammateId: Key["teammateId"],
   method: string,
   read: (
-    desk: ReturnType<typeof teammateObject>,
+    teammate: ReturnType<typeof teammateObject>,
     userId: string,
     key: Key
   ) => Promise<{ answer: T; pins: string[] }>,
@@ -106,7 +106,12 @@ const asReviewer = async <T>(
     detail,
     target: { type: "teammate", id: teammateId },
     read: async ({ userId }) => {
-      const { generation } = await live(env, userId, { teammateId }, "review");
+      const { generation } = await requireTeammate(
+        env,
+        userId,
+        { teammateId },
+        "review"
+      );
       const { answer, pins } = await read(
         teammateObject(env, teammateId),
         userId,
@@ -138,7 +143,7 @@ const became = nullable(
 const sharedFields =
   "With `byWorkflow` a workflow running for the requester asked for it, not the requester themselves. `delivery` is how sending it stands, null when it isn't being sent.";
 
-/** The tools that read the desk of teammate `teammateId`, the one the chat is with. */
+/** The tools that read teammate `teammateId`, the one the chat is with. */
 export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
   name: "teammate",
   summary: "Your own threads and drafts, for who checks them.",
@@ -155,7 +160,7 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
         about: opt(
           str({
             minLength: 1,
-            // Each word is looked for in every draft while the desk waits.
+            // Each word is looked for in every draft while the teammate waits.
             maxLength: 200,
             description:
               "Only threads whose address, subject or request says each of these words: a customer's name, or an order's number. Finds nothing? Names are written in more than one way: try the one word that tells most, or their mail domain, before you say there is none.",
@@ -197,13 +202,14 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           call,
           teammateId,
           "teammate.desk",
-          async (desk, userId, key) => {
-            const { items, next, unread, tally } = await desk.threadsForChat(
-              userId,
-              { ...key, state: which, limit },
-              days,
-              about
-            );
+          async (teammate, userId, key) => {
+            const { items, next, unread, tally } =
+              await teammate.threadsForChat(
+                userId,
+                { ...key, state: which, limit },
+                days,
+                about
+              );
             return {
               pins: items.flatMap(({ item, about: whom }) =>
                 draftPins(teammateId, item.draftId, item.requester, whom)
@@ -263,11 +269,14 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
           call,
           teammateId,
           "teammate.draft",
-          async (desk, userId, key) => {
-            const { card, out, about, pins } = await desk.draftForChat(userId, {
-              ...key,
-              draftId,
-            });
+          async (teammate, userId, key) => {
+            const { card, out, about, pins } = await teammate.draftForChat(
+              userId,
+              {
+                ...key,
+                draftId,
+              }
+            );
             const { subject, text } = out ?? card.edit ?? messageOf(card);
             return {
               pins: [
@@ -321,9 +330,10 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
 //   the mail and asks for an answer to it is theirs (`pastedIn`). It steers
 //   the reply only where its person checks the teammate's drafts, and no
 //   figure in it is the company's word (`Writing.note`).
-// - A file they gave the chat for something else lands on its owner's desk,
-//   or in the reply, because a model, or the mail, named it: only what came
-//   with the mail, or with their word to answer it, goes along.
+// - A file they gave the chat for something else lands in a draft its
+//   owner reads, or in the reply, because a model, or the mail, named it:
+//   only what came with the mail, or with their word to answer it, goes
+//   along.
 // - "Shorter please" makes a second draft, and the longer one can still be
 //   sent: once the last mail has its reply, what the person says of it
 //   changes that one (`changeIn`), as Redraft on its card does. Only their own
@@ -341,7 +351,7 @@ const isLong = (text: string): boolean =>
  * say of it: the last message, or, `earlier`, the last before it that holds
  * one, of which the last then speaks. None where there is no such message.
  * Words that hold no mail are a request only from who `checks` the drafts:
- * anyone else's would leave their own chat for its owner's desk because a
+ * anyone else's would leave their own chat for its owner to read because a
  * model took them for one, or for words about a mail pasted before.
  * `questions` are the messages it was given in, whose files may go along.
  */
@@ -517,10 +527,15 @@ const changed = async (
   again = true
 ): Promise<Outcome> => {
   const { userId } = person;
-  const { generation } = await live(env, userId, { teammateId }, "review");
-  const desk = teammateObject(env, teammateId);
+  const { generation } = await requireTeammate(
+    env,
+    userId,
+    { teammateId },
+    "review"
+  );
+  const teammate = teammateObject(env, teammateId);
   const key = { teammateId, generation, draftId };
-  const { card } = await desk.draftForChat(userId, key);
+  const { card } = await teammate.draftForChat(userId, key);
   if (card.state !== "writing" && !card.actions.includes("redraft")) {
     return {
       ok: false,
@@ -538,7 +553,7 @@ const changed = async (
     throw teammateErrors.create("teammate.invalid");
   }
   try {
-    const { subject, to } = await desk.decide(person, asks.data, "redraft");
+    const { subject, to } = await teammate.decide(person, asks.data, "redraft");
     return { ok: true, written: { draftId, subject, to, existing: true } };
   } catch (error) {
     const code = teammateErrors.codeOf(error);
@@ -656,12 +671,12 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
               ? undefined
               : { outcome: "refused", reason: answer.reason },
           read: async (person) => {
-            const row = await live(
+            const row = await requireTeammate(
               env,
               person.userId,
               { teammateId },
               "public",
-              true
+              "working"
             );
             const checks = reviewsTeammate(row, person.userId);
             const othersRead =
