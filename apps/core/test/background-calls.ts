@@ -11,8 +11,7 @@
  * unhandled rejection that fails the run after every test passed. Such a
  * call needn't be the tests' own: a workflow run a test left going takes
  * its next steps after the last test, audits each one (an audit drain
- * calls the AuditLog object) and, as it ends, wakes the steps queued for
- * its share (`wakeQueueFronts`, an engine call) (GRA-880).
+ * calls the AuditLog object) (GRA-880).
  *
  * So the runner's `import` is counted here: how many started, and how
  * many are still out. The pool looks it up on its global

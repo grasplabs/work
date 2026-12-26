@@ -392,9 +392,6 @@ const ranAs = async (
       return kind;
     },
     {
-      stepFailed: () => {
-        // The run's end says what failed.
-      },
       leaseOf: engine.leaseOf,
       tampered: (error) => {
         tampered.push(error.code ?? error.message);

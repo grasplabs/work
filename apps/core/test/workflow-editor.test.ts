@@ -15,6 +15,7 @@ import { publish } from "../src/publish.ts";
 import { readWorkflowVersion } from "../src/versions.ts";
 import { compileWorkflow } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   editWorkflowDraft,
   editWorkflowStep,
@@ -22,14 +23,13 @@ import {
   workflowDrafted,
 } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   workflowKind,
-  createWorkflowResource,
   definitionProblems,
-  deleteWorkflowResource,
   starterDefinition,
   workflowVersions,
-} from "../src/workflow-resources.ts";
+} from "../src/workflow-versions.ts";
 import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

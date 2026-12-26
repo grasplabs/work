@@ -500,11 +500,20 @@ describe("changing a trigger", () => {
       }),
       beforePublish: await change(onEarly, withSender),
     };
+    // One made now is held to the same.
+    const madeUnfit = await outcome(
+      createTriggerResource(env, admin, {
+        kind: "email",
+        workflowId: live,
+        config: { input: withSender },
+      })
+    );
     const { config } = await workflowTrigger(env, admin, onLive);
     await publishDefinition(env, admin, live, taking("subject", "sender"));
 
     expect({
       kept,
+      madeUnfit,
       config,
       oncePublished: await change(onLive, withSender),
     }).toStrictEqual({
@@ -514,6 +523,7 @@ describe("changing a trigger", () => {
         wrongDefault: "workflow.resource_invalid",
         beforePublish: "ok",
       },
+      madeUnfit: "workflow.resource_invalid",
       config: { input: mail },
       oncePublished: "ok",
     });

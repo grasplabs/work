@@ -7,12 +7,12 @@
  * the audit log are real.
  *
  * The ways it can fail come first (threat model in src/ai-providers.ts,
- * src/model-transport-connect.ts and connect's src/ai-providers.ts): a key
- * that lands in core's database, its logs, the audit log or an answer; a
- * key sent to any host but its provider's, or in more than one header; a
- * custom endpoint on a private, metadata or plain-HTTP address; a call
- * with no provider connected. Then the conformance every provider's route
- * passes, and what the organization's admins do with their keys.
+ * src/model-transport-connect.ts and connect's src/ai-provider-keys.ts and
+ * src/model-transport.ts): a key that lands in core's database, its logs,
+ * the audit log or an answer; a key sent to any host but its provider's,
+ * or in more than one header; a custom endpoint on a private, metadata
+ * or plain-HTTP address; a call with no provider connected. Then the
+ * conformance every provider's route passes, and what the organization's admins do with their keys.
  */
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
@@ -3010,13 +3010,13 @@ describe("AI providers", { timeout: 60_000 }, () => {
 
       const listing = await by.api.aiProviders.list();
 
-      // OpenAI at its EU host; ElevenLabs at its usual one, Grasp has no EU residency workspace there.
+      // OpenAI and Mistral in the EU; ElevenLabs at its usual one, Grasp has no EU residency workspace there.
       expect(
         listing.platform.map(
           ({ feature, provider }) => `${feature}: ${provider.whereItRuns}`
         )
       ).toStrictEqual([
-        "transcription: OpenAI, European Union",
+        "transcription: Mistral AI, European Union (France)",
         "speech: ElevenLabs, United States",
         "conversation: ElevenLabs, United States",
         "opportunity_map: OpenAI, European Union",
@@ -3157,6 +3157,101 @@ describe("AI providers", { timeout: 60_000 }, () => {
         ]);
       }
     );
+
+    it.each<{ when: string; reply: PlannedReply }>([
+      { when: "before its answer began", reply: { hang: true } },
+      {
+        when: "mid-answer",
+        reply: {
+          hold: streamText("anthropic-messages", {
+            text: "Hello",
+            inputTokens: 1000,
+            outputTokens: 100,
+            cut: 3,
+          }),
+        },
+      },
+    ])(
+      "holds for a reply stopped $when what it is estimated at, not its reservation",
+      async ({ reply }) => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        const before = await onGraspKey();
+        await plan(platformAnthropicKey, [reply]);
+        const cancel = new AbortController();
+        const call = outcome(
+          models(env).call(
+            await callOf(graspAi.models[0].model, { signal: cancel.signal })
+          )
+        );
+        await vi.waitFor(
+          async () => {
+            const sent = await carrying(platformAnthropicKey);
+            expect(sent).toHaveLength(before + 1);
+            expect(sent.at(-1)?.begun === true).toBe("hold" in reply);
+          },
+          { timeout: 10_000, interval: 50 }
+        );
+        cancel.abort();
+        await expect(call).resolves.toBe("model.failed");
+        await vi.waitFor(async () => {
+          const [row] = await drizzle(env.DB).select().from(graspAiRequests);
+          expect(row?.state).toBe("review");
+          expect(row?.heldNanos).toBeGreaterThan(0);
+          // Its whole reservation is dollars; so small a request is under ten cents.
+          expect(row?.reservedNanos).toBeGreaterThan(nanosPerDollar);
+          expect(row?.heldNanos).toBeLessThan(nanosPerDollar / 10);
+        });
+      }
+    );
+
+    it("holds for a prompt by its script and its pictures' tokens, not by its characters or a picture's bytes", async () => {
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      const { input: _input, ...session } = await callOf(
+        graspAi.models[0].model
+      );
+      const agent = await models(env).agent(session);
+      const heldForPrompt = async (
+        sent: { picture: number } | { text: string }
+      ) => {
+        const block =
+          "text" in sent
+            ? { type: "text" as const, text: sent.text }
+            : {
+                type: "image" as const,
+                data: "A".repeat(sent.picture),
+                mimeType: "image/png",
+              };
+        await drizzle(env.DB).delete(graspAiRequests);
+        await plan(platformAnthropicKey, [{ status: 503 }]);
+        await agent
+          .stream(
+            agent.model,
+            normalizeContext({
+              messages: [
+                { role: "user", content: [block], timestamp: Date.now() },
+              ],
+            })
+          )
+          .result();
+        const [row] = await drizzle(env.DB).select().from(graspAiRequests);
+        return (row?.heldNanos ?? 0) / nanosPerDollar;
+      };
+      const small = await heldForPrompt({ picture: 1000 });
+      const photo = await heldForPrompt({ picture: 1_200_000 });
+      const latin = await heldForPrompt({ text: "a".repeat(400_000) });
+      const chinese = await heldForPrompt({
+        text: "字".repeat(400_000),
+      });
+      // A picture's at 36,000 tokens, whatever it weighs; the rest is time.
+      expect(small).toBeGreaterThan(0.05);
+      expect(small).toBeLessThan(0.2);
+      expect(photo).toBeGreaterThan(0.05);
+      expect(photo).toBeLessThan(0.2);
+      // Three bytes a character against one.
+      expect(chinese).toBeGreaterThan(latin * 2);
+    });
 
     it("waits out a rate limit whose body breaks off, and holds only for the request that answered", async () => {
       const { admin: by } = await admin();

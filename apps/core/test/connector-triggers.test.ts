@@ -9,6 +9,7 @@ import {
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { maxLiveRunsPerPrincipal } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -39,12 +40,10 @@ import {
   listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import {
   holdsKeptMs,
@@ -64,10 +63,12 @@ import { shareTestConnection } from "./brain-audiences.ts";
 import {
   delivered,
   deliveredAgain,
+  minute,
   outboxed,
   ownOutbox,
 } from "./connector-outbox.ts";
 import { interleaving } from "./d1-interleaving.ts";
+import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { person } from "./sealed-apps.ts";
@@ -1081,7 +1082,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const workflow = await filing(admin);
     const shared = await connection();
     // A trigger on new files in `part` of the connection.
-    const onFilesIn = async (part: string) =>
+    const onFilesIn = async (part: string, input: object = mapping) =>
       await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
@@ -1089,15 +1090,18 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           config: {
             connection: { connectionId: shared, resource: part },
             event: "m365.file.created",
-            input: mapping,
+            input,
           },
         })
       );
 
     expect({
+      // An input of nothing, which the live version doesn't take.
+      unfit: await onFilesIn("b!drive-ben", { fields: {}, defaults: {} }),
       aMailbox: await onFilesIn("mailbox-ben"),
       aDrive: await onFilesIn("b!drive-ben"),
     }).toStrictEqual({
+      unfit: "workflow.resource_invalid",
       aMailbox: "workflow.resource_invalid",
       aDrive: "ok",
     });
@@ -1185,9 +1189,15 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const [run] = await runsOf(trigger.id);
 
     expect({
-      expressionField: await create({ fields: { subject: expression } }),
-      jqField: await create({ fields: { subject: ".payload.subject" } }),
-      otherKey: await create({ fields: {}, defaults: {}, eval: "1" }),
+      expressionField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: expression },
+      }),
+      jqField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: ".payload.subject" },
+      }),
+      otherKey: await create({ ...mapping, eval: "1" }),
       eventKind: await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
@@ -1509,7 +1519,100 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       pending: ["failed"],
       dayOn: ["done"],
       runs: 1,
-      dropped: ["hourly_limit"],
+      dropped: ["workflow.binding_unapproved"],
+    });
+  });
+
+  it("hold an event whose start is refused for what may pass, audited once, until it starts or its drop names why", async () => {
+    const admin = await person("admin");
+    const workflow = await createWorkflowResource(
+      env,
+      admin,
+      `waits-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      JSON.stringify({
+        ...filingDefinition,
+        steps: [{ id: "pause", type: "wait", for: "1 hour" }],
+      })
+    );
+    const shared = await connection();
+    const trigger = await connectorTrigger(admin, workflow.id, shared);
+    // As many unfinished runs as its person may have.
+    await outboxed(
+      Array.from({ length: maxLiveRunsPerPrincipal }, () => mailEvent(shared))
+    );
+    // One minute doesn't take them all.
+    await minute();
+    await minute();
+    const [first] = await runsOf(trigger.id);
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+
+    // What the workflow keeps can't be checked while the Brain is away: a
+    // failure of core's own, which holds nothing.
+    await keptFromTheBrain(env, workflow.id);
+    const away = await delivered(mailEvent(shared), { on: brainAway(env) });
+    const heldAway = await env.DB.prepare(
+      "SELECT held_for FROM connector_trigger_holds WHERE trigger_id = ?"
+    )
+      .bind(trigger.id)
+      .all();
+    const starts = await deliveredAgain();
+    const refusedAgain = await deliveredAgain();
+    await terminateResourceRun(env, admin, workflow.id, first?.id);
+    const started = await deliveredAgain();
+    const drops = await delivered(mailEvent(shared));
+    // An hour on without room, still held for the refusal.
+    await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
+      .bind(trigger.id)
+      .run();
+    await fillHour(trigger.id);
+    const full = await deliveredAgain();
+    await env.DB.prepare(
+      "UPDATE connector_trigger_holds SET held_since = ? WHERE trigger_id = ?"
+    )
+      .bind(Date.now() - maxHeldMs - 1000, trigger.id)
+      .run();
+    await sweepConnectorTriggerHolds(env, new Date());
+    const dayOn = await deliveredAgain();
+    warned.mockRestore();
+    const runs = await runsOf(trigger.id);
+    const events = await allEvents();
+    const said = (action: string, id: string) =>
+      events.flatMap((event) =>
+        event.action === action && event.target?.id === id
+          ? [event.detail.reason]
+          : []
+      );
+
+    expect({
+      away,
+      heldAway: heldAway.results,
+      starts,
+      refusedAgain,
+      started,
+      drops,
+      full,
+      dayOn,
+      runs: runs.length,
+      // One for each of the two events, however often each was tried.
+      refused: said("workflow.start.refused", workflow.id),
+      dropped: said("workflow.event.dropped", trigger.id),
+    }).toStrictEqual({
+      away: "failed",
+      heldAway: [],
+      starts: ["failed"],
+      refusedAgain: ["failed"],
+      started: ["done"],
+      drops: "failed",
+      full: ["failed"],
+      dayOn: ["done"],
+      runs: maxLiveRunsPerPrincipal + 1,
+      refused: ["workflow.run_limit", "workflow.run_limit"],
+      dropped: ["workflow.run_limit"],
     });
   });
 

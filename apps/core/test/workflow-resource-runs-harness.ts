@@ -29,7 +29,11 @@ import { runObject, whileEngineRefuses } from "./runs.ts";
 import { person, putArtifact } from "./sealed-apps.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { idleStep, publishDefinition } from "./workflow-publishing.ts";
+import {
+  alteredVersion,
+  idleStep,
+  publishDefinition,
+} from "./workflow-publishing.ts";
 
 /**
  * The harness of runs of JSON workflows, shared by the
@@ -143,15 +147,9 @@ export const forgedModule = async (id: string, code: string): Promise<void> => {
     })
   );
   const text = canonicalJson(z.json().parse(manifest));
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
-    env.DB.prepare(
-      "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-    ).bind(text, await sha256Hex(text), id),
-    env.DB.prepare(
-      // As migration 0346 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-    ),
+  await alteredVersion(id, "manifest = ?, manifest_hash = ?", [
+    text,
+    await sha256Hex(text),
   ]);
 };
 

@@ -1,3 +1,4 @@
+import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 import { skillFrontmatterOf } from "./skills.ts";
@@ -65,6 +66,39 @@ export const skillNeedsOf = (text: string): SkillNeeds | null => {
   return skillNeedsFrom(frontmatter.requires);
 };
 
+// How a skill has today's answer looked up for a reply, in its frontmatter:
+//
+//   lookup:
+//     workflow: 13b89293-8d68-4d35-9b0a-20f9877264f3
+//     version: 3
+//
+// The workflow at the version its admin approved, never a newer one. Like a
+// need, it grants nothing (core's teammate-lookup.ts).
+
+const lookupSchema = z
+  .strictObject({
+    workflow: workflowResourceIdSchema,
+    version: z.int().positive(),
+  })
+  .optional();
+
+/** The workflow a skill looks things up with, at one version. */
+export type SkillLookup = NonNullable<z.infer<typeof lookupSchema>>;
+
+/**
+ * What the skill `text` looks things up with: undefined when it looks
+ * nothing up, null when it isn't a skill or its declaration isn't the
+ * format's (above).
+ */
+export const skillLookupOf = (text: string): SkillLookup | null | undefined => {
+  const frontmatter = skillFrontmatterOf(text);
+  if (frontmatter === null) {
+    return null;
+  }
+  const parsed = lookupSchema.safeParse(frontmatter.lookup);
+  return parsed.success ? parsed.data : null;
+};
+
 /** Whether `needs` declares anything at all. */
 export const needsAnything = (needs: SkillNeeds): boolean =>
   needs.connections.length > 0 || needs.tools.length > 0;
@@ -101,8 +135,11 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 // their tools:
 //
 //   home:
-//     readTools: [attio.search_records]  # it may look things up with these
-//     writeTools: [attio.create_note]    # it may offer these as follow-ups
+//     readTools: [search-records]        # it may look things up with these
+//     readInput:                         # what such a lookup always gives,
+//       search-records:                  # beside the words it looks for
+//         object: companies
+//     writeTools: [create-note]          # it may offer these as follow-ups
 //     alwaysInclude: true                # a policy every Home prompt holds
 //     only: true                         # for Home alone: no chat, App or
 //                                        # workflow lists, selects or reads it
@@ -116,6 +153,12 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 const homeMetaSchema = z
   .strictObject({
     readTools: z.array(capabilitySchema).min(1).optional(),
+    readInput: z
+      .record(
+        capabilitySchema,
+        z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+      )
+      .optional(),
     writeTools: z.array(capabilitySchema).min(1).optional(),
     alwaysInclude: z.boolean().optional(),
     only: z.boolean().optional(),
@@ -131,11 +174,18 @@ const homeMetaSchema = z
           value.readTools !== undefined ||
           value.writeTools !== undefined)
       )
+  )
+  .refine((value) =>
+    Object.keys(value?.readInput ?? {}).every(
+      (tool) => value?.readTools?.includes(tool) === true
+    )
   );
 
 /** What a skill says of itself for Home; nothing of either when it says nothing. */
 export interface HomeSkillMeta {
   readTools: readonly string[];
+  /** What a lookup with a tool always gives it, by the tool's name. */
+  readInput: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   writeTools: readonly string[];
   alwaysInclude: boolean;
   /** For Home alone (brain/skill-selection.ts leaves it out everywhere else). */
@@ -151,6 +201,7 @@ export const homeMetaFrom = (value: unknown): HomeSkillMeta | null => {
   }
   return {
     readTools: parsed.data?.readTools ?? [],
+    readInput: parsed.data?.readInput ?? {},
     writeTools: parsed.data?.writeTools ?? [],
     alwaysInclude: parsed.data?.alwaysInclude ?? false,
     only: parsed.data?.only ?? false,

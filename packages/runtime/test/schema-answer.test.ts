@@ -25,6 +25,20 @@ const refuse = (message: string): never => {
   throw new Error(message);
 };
 
+/** Whether an App's answers may hold `value`. */
+const accepts = (value: unknown): boolean => {
+  try {
+    readSchemaAnswers(
+      [{ table: "notes", field: "size", value }],
+      schema,
+      refuse
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 describe("an App's answers", () => {
   test("each give a field of the schema a JSON value, once", () => {
     expect(
@@ -50,6 +64,18 @@ describe("an App's answers", () => {
       ],
     ] as const) {
       expect(() => readSchemaAnswers(answers, schema, refuse)).toThrow(message);
+    }
+  });
+
+  test("nest no deeper than a record's field may", () => {
+    const nested = (depth: number): unknown =>
+      depth === 0 ? 1 : [nested(depth - 1)];
+    for (let depth = 1; depth <= 70; depth += 1) {
+      expect({ depth, accepted: accepts(nested(depth)) }).toStrictEqual({
+        depth,
+        accepted:
+          v.json()["~standard"].validate(nested(depth)).issues === undefined,
+      });
     }
   });
 });

@@ -213,6 +213,10 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(chats).toHaveCount(0);
+  // The open chat's head has the new name too.
+  await expect(
+    chat.locator("header").getByText(title, { exact: true })
+  ).toBeVisible();
 });
 
 test("a person grants their Microsoft 365 to a chat, reads the event and then the task its agent holds as themselves, one at a time, and declines each", async ({
@@ -410,12 +414,10 @@ test("a person comes back to a chat that answered while they were away, sees its
     core[Symbol.dispose]();
   }
 
-  // They come back: the chat's row has its dot, said as Unread, and its
-  // title in the bold weight.
+  // They come back: the chat's row has its dot, said as Unread.
   await page.goto("/");
   const sidebar = page.getByRole("navigation", { name: "Main" });
   const unread = sidebar.getByRole("link", { name: `${title} Unread` });
-  await expect(unread).toHaveCSS("font-weight", "600");
   await unread.click();
 
   const messages = page.getByRole("log", { name: "Messages" });
@@ -426,14 +428,18 @@ test("a person comes back to a chat that answered while they were away, sees its
     messages.getByText(modelScripts.answersAtLength.opener)
   ).toBeInViewport();
   await expect(messages.getByText(monthEndCloseFirst)).toBeInViewport();
+  // Its words can be asked about, as in a chat opened at its end.
+  await messages.getByText(monthEndCloseFirst).click({ clickCount: 3 });
+  await expect(
+    page.getByRole("button", { name: "Ask about this" })
+  ).toBeVisible();
 
-  // Read now, on core: back on Chat's start, the row has no dot, and its
-  // title is in the sections' weight again.
+  // Read now, on core: back on Chat's start, the row has no dot.
   await sidebar.getByRole("link", { name: "Chat", exact: true }).click();
   await expect(page).toHaveURL(/\/$/u);
   await expect(
     sidebar.getByRole("link", { name: title, exact: true })
-  ).toHaveCSS("font-weight", "400");
+  ).toBeVisible();
 });
 
 /**
@@ -735,14 +741,14 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect(rail).toBeVisible();
   await expect(log).toHaveCSS("overscroll-behavior-y", "none");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
-  // Rows dissolve under the bar, and only where some are past it. Over the
-  // box nothing fades: they run right up to it, and the last rests clear.
-  const underBar = /rgba\(0, 0, 0, 0\).* 64px, .*rgb\(0, 0, 0\)\)$/u;
+  // Rows fade out under the bar, and only where some are past it. They run
+  // right up to the box, and the last rests clear of it.
+  const faded = /rgba\(0, 0, 0, 0\).*rgb\(0, 0, 0\)\)$/u;
   const card = page.locator('[data-slot="chat-footer"] fieldset').first();
   const overBox = async (row: Locator) =>
     (await card.evaluate((el) => el.getBoundingClientRect().top)) -
     (await row.evaluate((el) => el.getBoundingClientRect().bottom));
-  await expect(log).toHaveCSS("mask-image", underBar);
+  await expect(log).toHaveCSS("mask-image", faded);
   await expect.poll(async () => await overBox(log)).toBe(0);
   await expect
     .poll(
@@ -785,7 +791,6 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await rail.hover();
   await page.mouse.wheel(0, -200);
   await expect.poll(bottom).toBeGreaterThan(0);
-  await expect(log).toHaveCSS("mask-image", underBar);
   expect(await controls()).toStrictEqual(start);
 
   // The chosen question lands below the 64px fade. Its own row adds 16px
@@ -842,6 +847,14 @@ test("a reader scrolls from either margin and the question rail while the chat c
   // starts clear of it, though a long title spans the column.
   await page.setViewportSize({ width: 390, height: 840 });
   await expect(rail).toBeHidden();
+  // The room over that question glides to its height there, and the log
+  // moves with it until it is there.
+  await expect
+    .poll(
+      async () =>
+        await log.evaluate((el) => el.getAnimations({ subtree: true }).length)
+    )
+    .toBe(0);
   const header = page.locator('[data-slot="chat-page"] header');
   await page.mouse.move(195, 400);
   await page.mouse.wheel(0, -10_000);

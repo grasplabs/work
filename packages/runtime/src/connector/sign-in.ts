@@ -3,6 +3,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import { isRoutingHeader } from "@grasp-os/shared/request-headers";
 import { z } from "zod";
 
+import { namePattern } from "../common/declaration.ts";
 import { hostPattern, hostTemplateOf } from "./hosts.ts";
 
 // How a person signs in to an app that isn't one of the suites whose
@@ -181,7 +182,7 @@ const plainEndpointTemplateSchema = endpointTemplateSchema.refine(
  * that bind it to the flow, the client, the scopes, and the request object
  * forms that could carry any of those past connect.
  */
-export const reservedAuthorizationParams: ReadonlySet<string> = new Set([
+const reservedAuthorizationParams: ReadonlySet<string> = new Set([
   "response_type",
   "client_id",
   "client_secret",
@@ -243,7 +244,7 @@ const pointerSchema = z.string().regex(/^(?:\/[\w.-]{1,64}){1,8}$/u);
  * personal connection the person's own: without one, the app's accounts
  * are connected only as shared ones, by an admin.
  */
-export const accountLookupSchema = z.strictObject({
+const accountLookupSchema = z.strictObject({
   /** On a host template too, filled as the connection's calls are. */
   url: z
     .string()
@@ -810,7 +811,7 @@ const apiKeySignInSchema = z
   );
 
 /** A login field's name, as its placeholder (`{name}`) names it too. */
-const fieldNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
+const fieldNameSchema = z.string().regex(namePattern);
 
 /** The field `value` stands for, when it is a placeholder (`{name}`). */
 export const loginPlaceholderOf = (value: unknown): string | undefined =>
@@ -1087,7 +1088,7 @@ export const signInSchema = z.discriminatedUnion("kind", [
   loginSignInSchema,
   fieldsSignInSchema,
 ]);
-export type FieldsSignIn = z.output<typeof fieldsSignInSchema>;
+type FieldsSignIn = z.output<typeof fieldsSignInSchema>;
 export type LoginSignIn = z.output<typeof loginSignInSchema>;
 export type SignIn = z.output<typeof signInSchema>;
 export type SignInInput = z.input<typeof signInSchema>;

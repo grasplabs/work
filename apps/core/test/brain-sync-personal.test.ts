@@ -63,7 +63,6 @@ import {
   unique,
   whoami,
 } from "./sign-in.ts";
-import { testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -75,11 +74,10 @@ mockIdpWith(idp);
 // one person's events reaching another person, the company's store, an
 // App or a workflow; a page applied for a person whose erasure began, who
 // may not act, or whose connection a disconnect closed; a person's own
-// sync read at a place, such as a calendar shared with them; and the
-// cut-over from the native calendar
-// syncs losing or doubling an event. Through core's clock, with connect's
-// pages and content reads answered at its RPC boundary, on a person's own
-// connection connect really holds.
+// sync read at a place, such as a calendar shared with them; and connect
+// starting over losing or doubling an event. Through core's clock, with
+// connect's pages and content reads answered at its RPC boundary, on a
+// person's own connection connect really holds.
 
 const type = "microsoft-365/calendar";
 const feed = "calendar";
@@ -104,7 +102,7 @@ const eventRecord = (
 const rowsOf = async (connectionId: string, of = feed) => {
   const [sources, items, sequences] = await env.DB.batch([
     env.DB.prepare(
-      "SELECT place, person_id AS personId, kind, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
+      "SELECT place, person_id AS personId, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
     ).bind(connectionId, of),
     env.DB.prepare(
       "SELECT item_id AS itemId, place, key, store FROM brain_sync_items WHERE connection_id = ? AND feed = ? ORDER BY item_id"
@@ -119,7 +117,6 @@ const rowsOf = async (connectionId: string, of = feed) => {
         z.object({
           place: z.string(),
           personId: z.string().nullable(),
-          kind: z.string().nullable(),
           dropped: z.number(),
         })
       )
@@ -301,18 +298,6 @@ const erasureBegins = async (personId: string): Promise<void> => {
   )
     .bind(personId, personId, Date.now())
     .run();
-};
-
-/** Runs core's migration `name` that moves a native sync onto connect's: the calendars', else. */
-const cutOver = async (migration = "calendars"): Promise<void> => {
-  const migrations = z
-    .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
-    .parse(testBinding("CORE_MIGRATIONS"));
-  const moving =
-    migrations.find(({ name }) => name.endsWith(`_${migration}_cut_over.sql`))
-      ?.queries ?? [];
-  expect(moving.length).toBeGreaterThan(0);
-  await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
 
 /** The Home due row core keeps for `userId`, if any (brain/sync.ts `marksHomeDue`). */
@@ -519,9 +504,7 @@ describe("a person's own calendar in the Brain", () => {
         applied: await appliedOf(at.connectionId),
       }).toStrictEqual({
         rows: {
-          sources: [
-            { place: "", personId: at.owner.userId, kind: null, dropped: 0 },
-          ],
+          sources: [{ place: "", personId: at.owner.userId, dropped: 0 }],
           items: [
             {
               itemId: at.eventId,
@@ -1184,7 +1167,7 @@ describe("a person's own calendar in the Brain", () => {
   );
 
   it(
-    "moves the native calendar's rows and events onto connect's place under their keys, and its first complete listing takes out what the native sync left",
+    "keeps a calendar's events under their keys when connect starts over, and its next complete listing takes out what is gone",
     setUpTime,
     async () => {
       const at = await ownEvent();
@@ -1201,59 +1184,14 @@ describe("a person's own calendar in the Brain", () => {
       );
       await run(at.box);
       const { items: keys } = await rowsOf(at.connectionId);
-      // As the native sync kept them before the cut-over: the account's
-      // own place, a kind, a cursor and a relist's catch-up; no page of
-      // connect's applied. Beside it, a Google one's.
-      const google = `g-${unique()}`;
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE brain_sync_sources SET place = 'own', kind = 'event', cursor = 'delta-1', provider = 'microsoft', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, feed),
-        env.DB.prepare(
-          "UPDATE brain_sync_items SET place = 'own' WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, feed),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, feed),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, ?, 'own', ?)"
-        ).bind(at.connectionId, feed, leftId),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled) SELECT ?1, feed, place, person_id, 'google', tenant, 'owner@acme.test', cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled FROM brain_sync_sources WHERE connection_id = ?2 AND feed = ?3"
-        ).bind(google, at.connectionId, feed),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) VALUES (?, ?, 'e', 'own', ?, 0, 'own', 1)"
-        ).bind(google, feed, `${google}/0/e`),
-      ]);
-      await cutOver();
-      const [moved, googleRows, catchUps] = await env.DB.batch([
-        env.DB.prepare(
-          "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, feed),
-        env.DB.prepare(
-          "SELECT s.place, s.kind, s.dropped, i.place AS itemPlace, i.key FROM brain_sync_sources AS s JOIN brain_sync_items AS i ON i.connection_id = s.connection_id AND i.feed = s.feed WHERE s.connection_id = ?"
-        ).bind(google),
-        env.DB.prepare(
-          "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
-        ).bind(at.connectionId),
-      ]);
-      // The made-up Google connection leaves with what the test read.
-      await env.DB.batch([
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sources WHERE connection_id = ?"
-        ).bind(google),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_items WHERE connection_id = ?"
-        ).bind(google),
-      ]);
-      // A first listing of connect's source of it that names nothing, as
+      // A first listing of connect's new source of it that names nothing, as
       // an outage answers one: nothing taken out.
       const after = crypto.randomUUID();
       at.box.offer(
         pageEvent(
           {
             connectionId: at.connectionId,
-            sequence: 1,
+            sequence: 2,
             source: after,
             stream: "listing",
           },
@@ -1264,13 +1202,13 @@ describe("a person's own calendar in the Brain", () => {
       await run(at.box);
       const afterEmpty = await finds(at.owner.userId, left);
       const readsBefore = at.box.contentReads();
-      // Its first complete listing: the event deleted since the native
-      // sync's last read is left out.
+      // Its first complete listing: the event deleted since it was
+      // last read is left out.
       at.box.offer(
         pageEvent(
           {
             connectionId: at.connectionId,
-            sequence: 2,
+            sequence: 3,
             source: after,
             stream: "listing",
             complete: true,
@@ -1280,51 +1218,21 @@ describe("a person's own calendar in the Brain", () => {
         )
       );
       await run(at.box);
-      const cutOverRows = await rowsOf(at.connectionId);
+      const rowsAfter = await rowsOf(at.connectionId);
 
       expect({
-        moved: moved?.results,
-        google: googleRows?.results,
-        catchUps: catchUps?.results,
         afterEmpty,
         found: [
           await finds(at.owner.userId, at.marker),
           await finds(at.owner.userId, left),
         ],
         // The kept event under its key, its content not read again.
-        items: cutOverRows.items.filter(({ itemId }) => itemId === at.eventId),
+        items: rowsAfter.items.filter(({ itemId }) => itemId === at.eventId),
         contentReads: at.box.contentReads() - readsBefore,
       }).toStrictEqual({
-        moved: [
-          {
-            place: "",
-            kind: null,
-            cursor: null,
-            dueAt: 8_640_000_000_000_000,
-            relistAt: 8_640_000_000_000_000,
-            added: 0,
-            changed: 0,
-            removed: 0,
-            throttled: 0,
-            listingOpen: 0,
-            dropped: 0,
-          },
-        ],
-        google: [
-          {
-            place: "",
-            kind: null,
-            dropped: 0,
-            itemPlace: "",
-            key: `${google}/0/e`,
-          },
-        ],
-        catchUps: [{ count: 0 }],
         afterEmpty: true,
         found: [true, false],
-        items: keys
-          .filter(({ itemId }) => itemId === at.eventId)
-          .map((row) => ({ ...row, place: "" })),
+        items: keys.filter(({ itemId }) => itemId === at.eventId),
         contentReads: 0,
       });
     }
@@ -1443,7 +1351,7 @@ describe("a person's own calendar in the Brain", () => {
 // place, as the calendars'): a message and each attachment kept (`partOf`
 // it) go to its owner's own store alone, a message deleted goes with its
 // attachments at once, a listing takes out only what it left out once it
-// is complete, and the native sync's rows carry over under their keys.
+// is complete, and what is held keeps its keys when connect starts over.
 const gmail = {
   type: "google-workspace/gmail",
   action: "gmail.users.me.messages.list",
@@ -2024,9 +1932,7 @@ describe("a person's own Gmail mailbox in the Brain", () => {
         applied: await appliedOf(at.connectionId),
       }).toStrictEqual({
         rows: {
-          sources: [
-            { place: "", personId: at.owner.userId, kind: null, dropped: 0 },
-          ],
+          sources: [{ place: "", personId: at.owner.userId, dropped: 0 }],
           items: [
             {
               itemId: at.message.id,
@@ -2184,7 +2090,7 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   );
 
   it(
-    "moves the native mailbox's rows, messages and attachments onto connect's place under their keys, and its first complete listing takes out what the native sync left",
+    "keeps a mailbox's messages and attachments under their keys when connect starts over, and its next complete listing takes out what is gone",
     setUpTime,
     async () => {
       const at = await ownMail();
@@ -2209,38 +2115,11 @@ describe("a person's own Gmail mailbox in the Brain", () => {
         return results;
       };
       const kept = await itemsOf();
-      // As the native sync kept them before the cut-over: the account's
-      // own place, a kind, a cursor and a relist's catch-up; no page of
-      // connect's applied.
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE brain_sync_sources SET place = 'own', kind = 'mail', cursor = 'history-1', provider = 'google', listing_open = 0, due_at = 0, relist_at = 0, added = 4, changed = 0, removed = 1, throttled = 1 WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, mailFeed),
-        env.DB.prepare(
-          "UPDATE brain_sync_items SET place = 'own' WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, mailFeed),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, mailFeed),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, ?, 'own', ?)"
-        ).bind(at.connectionId, mailFeed, left.id),
-      ]);
-      await cutOver("gmail");
-      const [moved, catchUps] = await env.DB.batch([
-        env.DB.prepare(
-          "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, mailFeed),
-        env.DB.prepare(
-          "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
-        ).bind(at.connectionId),
-      ]);
-      const movedItems = await itemsOf();
-      // A first listing of connect's source of it that names nothing, as
+      // A first listing of connect's new source of it that names nothing, as
       // an outage answers one: nothing taken out.
       const after = crypto.randomUUID();
       at.box.offer(
-        mailPage(at, { sequence: 1, source: after, stream: "listing" }, [])
+        mailPage(at, { sequence: 2, source: after, stream: "listing" }, [])
       );
       await run(at.box);
       const markers = [
@@ -2251,49 +2130,29 @@ describe("a person's own Gmail mailbox in the Brain", () => {
       ];
       const afterEmpty = await findsEach(at.owner.userId, markers);
       const readsBefore = at.box.contentReads();
-      // Its first complete listing: the message deleted since the native
-      // sync's last read is left out, and its attachment goes with it.
+      // Its first complete listing: the message deleted since it was
+      // last read is left out, and its attachment goes with it.
       at.box.offer(
         mailPage(
           at,
-          { sequence: 2, source: after, stream: "listing", complete: true },
+          { sequence: 3, source: after, stream: "listing", complete: true },
           at.records
         )
       );
       await run(at.box);
-      const cutOverItems = await itemsOf();
+      const itemsAfter = await itemsOf();
 
       expect({
-        moved: moved?.results,
-        catchUps: catchUps?.results,
-        movedItems,
         afterEmpty,
         found: await findsEach(at.owner.userId, markers),
         // The kept message and attachment under their keys, their content
         // not read again.
-        items: cutOverItems.filter(
+        items: itemsAfter.filter(
           (row) =>
             row.itemId === at.message.id || row.itemId === at.attachment.id
         ),
         contentReads: at.box.contentReads() - readsBefore,
       }).toStrictEqual({
-        moved: [
-          {
-            place: "",
-            kind: null,
-            cursor: null,
-            dueAt: 8_640_000_000_000_000,
-            relistAt: 8_640_000_000_000_000,
-            added: 0,
-            changed: 0,
-            removed: 0,
-            throttled: 0,
-            listingOpen: 0,
-            dropped: 0,
-          },
-        ],
-        catchUps: [{ count: 0 }],
-        movedItems: kept,
         afterEmpty: [true, true, true, true],
         found: [true, true, false, false],
         items: kept.filter(
@@ -2330,8 +2189,8 @@ describe("a person's own Gmail mailbox in the Brain", () => {
 // shared connection; an older listing followed after a newer one; a folder
 // that left the list kept, or one erased while connect has no whole
 // listing of them; a page racing the person's erasure or disconnect; a
-// deleted message kept past its page; and the cut-over from the native
-// sync losing or doubling a message.
+// deleted message kept past its page; and connect starting over
+// losing or doubling a message.
 const outlook = {
   type: "microsoft-365/mail",
   action: "me.mailFolders.messages.list",
@@ -2512,7 +2371,6 @@ describe("a person's own Outlook mailbox in the Brain", () => {
             {
               place: "inbox",
               personId: at.owner.userId,
-              kind: null,
               dropped: 0,
             },
           ],
@@ -2692,10 +2550,9 @@ describe("a person's own Outlook mailbox in the Brain", () => {
           {
             place: "archive",
             personId: at.owner.userId,
-            kind: null,
             dropped: 0,
           },
-          { place: "inbox", personId: at.owner.userId, kind: null, dropped: 0 },
+          { place: "inbox", personId: at.owner.userId, dropped: 0 },
         ],
       });
     }
@@ -2882,7 +2739,7 @@ describe("a person's own Outlook mailbox in the Brain", () => {
   );
 
   it(
-    "moves the native mailbox's folders, messages and attachments onto connect's folders under their keys, and erases what the native sync kept that connect's first listings no longer name",
+    "keeps a mailbox's folders, messages and attachments under their keys when connect starts over, and erases what its next listings no longer name",
     setUpTime,
     async () => {
       const at = await ownOutlook();
@@ -2906,62 +2763,17 @@ describe("a person's own Outlook mailbox in the Brain", () => {
         return results;
       };
       const kept = await itemsOf();
-      // As the native sync kept them before the cut-over: a row per folder
-      // with a kind, a cursor and a relist's catch-up, and its listing of
-      // the folders; no page of connect's applied, no listing of the
-      // folders followed.
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE brain_sync_sources SET kind = 'mail', cursor = 'delta-1', provider = 'microsoft', listing_open = 0, due_at = 0, relist_at = 0, seen_in = 1, added = 4, changed = 0, removed = 1, throttled = 1 WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, outlookFeed),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, kind, cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, dropped, relist_catch_up) VALUES (?, ?, ':places', ?, 'microsoft', 'mail', 'folders-1', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)"
-        ).bind(at.connectionId, outlookFeed, at.owner.userId),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = ?"
-        ).bind(at.connectionId, outlookFeed),
-        env.DB.prepare(
-          "DELETE FROM brain_sync_picks WHERE connection_id = ?"
-        ).bind(at.connectionId),
-        env.DB.prepare(
-          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, ?, 'inbox', ?)"
-        ).bind(at.connectionId, outlookFeed, left.id),
-      ]);
-      await cutOver("outlook_mail");
-      const [moved, catchUps] = await env.DB.batch([
-        env.DB.prepare(
-          "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen, seen_in AS seenIn, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
-        ).bind(at.connectionId, outlookFeed),
-        env.DB.prepare(
-          "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
-        ).bind(at.connectionId),
-      ]);
-      const movedItems = await itemsOf();
-      const declared = {
-        kind: null,
-        cursor: null,
-        dueAt: 8_640_000_000_000_000,
-        relistAt: 8_640_000_000_000_000,
-        added: 0,
-        changed: 0,
-        removed: 0,
-        throttled: 0,
-        listingOpen: 0,
-        seenIn: null,
-        dropped: 0,
-      };
-      // Connect's first whole listing of the folders no longer names the
+      // Connect's next whole listing of the folders no longer names the
       // archive; its first complete listing of the inbox, by a source of
-      // its own, leaves out the message deleted since the native sync's
-      // last read.
-      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      // its own, leaves out the message deleted since it was last read.
+      at.box.lists([foldersOf(at, 2, ["inbox"])]);
       const readsBefore = at.box.contentReads();
       at.box.offer(
         folderPage(
           at,
           {
             place: "inbox",
-            sequence: 1,
+            sequence: 2,
             source: crypto.randomUUID(),
             stream: "listing",
             complete: true,
@@ -2971,12 +2783,9 @@ describe("a person's own Outlook mailbox in the Brain", () => {
       );
       await run(at.box);
       await run(at.box);
-      const cutOverItems = await itemsOf();
+      const itemsAfter = await itemsOf();
 
       expect({
-        moved: moved?.results,
-        catchUps: catchUps?.results,
-        movedItems,
         found: await findsEach(at.owner.userId, [
           at.message.marker,
           at.attachment.marker,
@@ -2985,15 +2794,9 @@ describe("a person's own Outlook mailbox in the Brain", () => {
         ]),
         // The kept message and attachment under their keys, their content
         // not read again.
-        items: cutOverItems.filter((row) => row.store !== null),
+        items: itemsAfter.filter((row) => row.store !== null),
         contentReads: at.box.contentReads() - readsBefore,
       }).toStrictEqual({
-        moved: [
-          { place: "archive", ...declared },
-          { place: "inbox", ...declared },
-        ],
-        catchUps: [{ count: 0 }],
-        movedItems: kept,
         found: [true, true, false, false],
         items: kept.filter(
           (row) =>

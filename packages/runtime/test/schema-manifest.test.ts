@@ -8,7 +8,6 @@ import {
   manifestText,
   readSchemaManifest,
   schemaHash,
-  schemaLimits,
   schemaManifest,
 } from "../src/app/host.ts";
 import type {
@@ -18,6 +17,7 @@ import type {
 } from "../src/app/host.ts";
 import type { SchemaDefinition } from "../src/app/schema-types.ts";
 import { rows } from "../src/app/table-access.ts";
+import { schemaLimits } from "../src/common/schema-limits.ts";
 import type { AnySchema } from "../src/common/value-schema.ts";
 import type { StringSchema, ValueShape } from "../src/common/value-types.ts";
 import { v } from "../src/common/values.ts";

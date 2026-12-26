@@ -44,8 +44,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { copyText } from "../copy.ts";
+import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
 import { downloadCsv } from "../csv.ts";
-import { failureText } from "../error-words.ts";
 import { fullLink, linksCsv } from "../onboarding/links-to-send.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -115,8 +115,12 @@ const AddressDialog = ({
         await session.onboarding.correctAddress(row.person, address.trim());
       });
     } catch (error) {
-      setRefused(failureText(error));
+      setRefused(changeFailureText(error));
       setBusy(false);
+      if (error instanceof CoreDroppedError) {
+        // It may have been saved: read again, so the list says how it is.
+        await onChanged();
+      }
       return;
     }
     // Sent: the mail is no longer one that failed, so the row leaves what needs the admin.
@@ -388,9 +392,19 @@ export const InterviewLinks = ({
   const toSend = rows.filter((row) => row.status === "send");
   const selectedToSend = toSend.filter((row) => selection.includes(row.person));
   const markSent = async (people: string[]): Promise<void> => {
-    await run(async (session) => {
-      await session.onboarding.linksTaken(people);
-    });
+    const marked = await run(
+      async (session) => {
+        await session.onboarding.linksTaken(people);
+        return true;
+      },
+      undefined,
+      // Marking a link that is marked already changes nothing.
+      { repeatable: true }
+    );
+    // Not confirmed: the ticks stay, so the admin can try again beside why.
+    if (marked !== true) {
+      return;
+    }
     setSelection([]);
     await onChanged();
   };

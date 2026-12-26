@@ -4,6 +4,8 @@ import { RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useEffectEvent, useRef } from "react";
 
+import { scrollerOf } from "../scroller-of.ts";
+
 // The last row of a list of chats while older ones come a page at a time:
 // a spinner and its words. While no page is being read, it reads the next
 // once it nears the view (`readMore`): watched from when it is drawn,
@@ -25,21 +27,6 @@ export interface MoreChatsState {
 
 /** How far ahead of the view the row starts reading the next page. */
 const readAhead = "0px 0px 400px 0px";
-
-/** What scrolls `element`: its nearest ancestor that scrolls, or the window. */
-const scrollerOf = (element: HTMLElement): HTMLElement | null => {
-  for (
-    let parent = element.parentElement;
-    parent !== null;
-    parent = parent.parentElement
-  ) {
-    const { overflowY } = getComputedStyle(parent);
-    if (overflowY === "auto" || overflowY === "scroll") {
-      return parent;
-    }
-  }
-  return null;
-};
 
 /** The spinner that reads the next page once it nears the view, once while it is drawn. */
 const Mark = ({ onReach }: { onReach: () => void }) => {

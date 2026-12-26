@@ -33,7 +33,7 @@ import {
   serving,
 } from "./sealed-run-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // A run laid over its version's diagram (resource-run-trace.ts): the
 // tasks its own journal reached, each step of them in order, with its loop
@@ -159,6 +159,37 @@ const countingBuildLoads = (fault?: Error) => {
         key === "DB" ? db : Reflect.get(target, key),
     }),
     loads: () => loads,
+  };
+};
+
+/** The environment, counting how often the engine is asked a run's status, which holds what it returned. */
+const countingStatuses = () => {
+  let statuses = 0;
+  const runs = new Proxy(env.WORKFLOW_RUNS, {
+    get: (target, key): unknown => {
+      if (key === "get") {
+        return (id: DurableObjectId) => {
+          const run = target.get(id);
+          return new Proxy(run, {
+            get: (stub, method): unknown => {
+              if (method === "status") {
+                statuses += 1;
+              }
+              return Reflect.get(stub, method, stub);
+            },
+          });
+        };
+      }
+      const member: unknown = Reflect.get(target, key);
+      return typeof member === "function" ? member.bind(target) : member;
+    },
+  });
+  return {
+    env: new Proxy(env, {
+      get: (target, key): unknown =>
+        key === "WORKFLOW_RUNS" ? runs : Reflect.get(target, key),
+    }),
+    statuses: () => statuses,
   };
 };
 
@@ -392,6 +423,33 @@ describe("a run's trace", () => {
     });
   });
 
+  it("is drawn without reading what the run returned, which it doesn't show", async () => {
+    const by = await person("builder");
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `traced-${unique()}`
+    );
+    await publishDefinition(env, by, workflow.id, definitionOf(routing));
+    const ran = await ranFor(by, workflow.id, 1, "Ada");
+    const counting = countingStatuses();
+    const trace = await resourceRunTrace(counting.env, by, workflow.id, ran);
+    const traced = counting.statuses();
+    const run = await resourceRunFor(counting.env, by, workflow.id, ran);
+
+    expect({
+      status: trace.status,
+      traced,
+      returned: run.status,
+      read: counting.statuses(),
+    }).toStrictEqual({
+      status: "completed",
+      traced: 0,
+      returned: "completed",
+      read: 1,
+    });
+  });
+
   it("fails, to be read again, when storage faltered loading the build of a failed run, the load tried once", async () => {
     const by = await person("builder");
     const workflow = await createWorkflowResource(
@@ -449,17 +507,9 @@ describe("a run's trace", () => {
       '"build":{"protocol":9,'
     );
     expect(manifest).not.toBe(row?.manifest);
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-      ).bind(manifest, await sha256Hex(manifest), workflow.id),
-      env.DB.prepare(
-        // Back as migration 0346 left it: only a version's label changes.
-        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-      ),
+    await alteredVersion(workflow.id, "manifest = ?, manifest_hash = ?", [
+      manifest,
+      await sha256Hex(manifest),
     ]);
     const counting = countingBuildLoads();
 

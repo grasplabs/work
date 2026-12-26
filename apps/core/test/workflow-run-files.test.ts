@@ -71,10 +71,7 @@ const handedRun = async (by: Identity): Promise<string> => {
     { type: "person", person: by },
     workflow.id,
     { expected: 1, args: { doc: { id: handed.id } }, key: unique() },
-    undefined,
-    undefined,
-    undefined,
-    handed.files
+    { files: handed.files }
   );
   if (runId === null) {
     throw new Error("The start admitted no run");

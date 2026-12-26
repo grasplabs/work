@@ -141,10 +141,8 @@ describe("an organization's page", () => {
           entryOf(container, title)?.closest("li")?.textContent ?? ""
         )
       ),
-      source: text.includes("From the company’s own Grasp."),
       needs: [
         "85% known, meeting the 80% opening threshold. Ready for Grasp to open access.",
-        "Contract is still in draft.",
       ].map((need) => text.includes(need)),
     }).toStrictEqual({
       inOrder: true,
@@ -152,8 +150,7 @@ describe("an organization's page", () => {
       title: "Acme",
       standing: true,
       waits: [true, true, false],
-      source: false,
-      needs: [true, false],
+      needs: [true],
     });
   });
 
@@ -194,6 +191,15 @@ describe("an organization's page", () => {
     expect(statusOf(container)).toMatch(
       /At risk.*The interviews closed 5 days ago/u
     );
+  });
+
+  it("says the interviews closed today on the day they do", async () => {
+    const { container } = await openAcme(
+      "",
+      toldSnapshot("Closed", { days: 5, daysIn: 5, leadTalked: true })
+    );
+
+    expect(statusOf(container)).toMatch(/The interviews closed today(?! ago)/u);
   });
 
   it("counts the interviews' day and the risk as core does, so the page and Home agree", async () => {
@@ -332,9 +338,9 @@ describe("an organization's page", () => {
     });
   });
 
-  it("says nothing is known of a contract core doesn't hold, with no draft or fee, beside the agreements as core has them", async () => {
+  it("shows the agreements as core has them", async () => {
     const empty = emptyAdminSnapshot("Acme");
-    const { container, main } = await openAcme("/details?tab=contract", {
+    const { container } = await openAcme("/details?tab=contract", {
       ...empty,
       agreements: {
         processing: true,
@@ -359,7 +365,6 @@ describe("an organization's page", () => {
         },
       ],
     });
-    const page = main();
     const agreed = partOf(container, "Pre-interview agreements");
     await press("Provider examples by feature");
     expect(agreed?.textContent).toContain(
@@ -367,7 +372,7 @@ describe("an organization's page", () => {
     );
     expect(agreed?.textContent).toContain("MistralLive transcription.");
     expect(agreed?.textContent).toContain(
-      "OpenAIChat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
+      "OpenAIChat when selected, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
     );
     expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>
@@ -376,21 +381,6 @@ describe("an organization's page", () => {
       )?.textContent ?? "";
 
     expect({
-      toCome: page.includes("This section isn’t in the admin yet."),
-      summary: {
-        contract: [
-          "Not known yet",
-          "Being written",
-          "Draft",
-          "not sent yet",
-          "€0",
-        ].some((words) => page.includes(words)),
-        runs: page.includes("Still runs"),
-        fee: page.includes("Fee a month"),
-      },
-      parts: ["The terms", "What it gives the company", "Invoices"].map(
-        (title) => partOf(container, title) ?? null
-      ),
       agreements: {
         open: agreed?.textContent?.includes(
           "All three are required before inviting the team. 2 still open."
@@ -403,9 +393,6 @@ describe("an organization's page", () => {
         others: agreed?.textContent?.includes("Provider examples by feature"),
       },
     }).toStrictEqual({
-      toCome: false,
-      summary: { contract: false, runs: false, fee: false },
-      parts: [null, null, null],
       agreements: {
         open: true,
         processing: true,
@@ -436,7 +423,7 @@ describe("an organization's page", () => {
 
 describe("an organization's overview", () => {
   it("leads with what comes next and who it waits on, then lists what else needs Grasp, each opening where it is settled", async () => {
-    const { container, text } = await openAcme("", readySnapshot("Acme"));
+    const { container } = await openAcme("", readySnapshot("Acme"));
     const next =
       container.querySelector('section[aria-labelledby="next"]')?.textContent ??
       "";
@@ -459,8 +446,6 @@ describe("an organization's overview", () => {
         "Data processing agreement is not signed yet.",
         "Risk assessment is not signed off yet.",
       ].map((line) => (more?.textContent ?? "").includes(line)),
-      // A contract core doesn't hold is nothing to settle.
-      contract: text().includes("Contract is still in draft."),
     }).toStrictEqual({
       next: [true, true, true],
       more: [
@@ -469,7 +454,6 @@ describe("an organization's overview", () => {
       ],
       waits: 2,
       lines: [true, true],
-      contract: false,
     });
   });
 
@@ -646,14 +630,6 @@ describe("an organization's overview", () => {
             detail: null,
           },
           {
-            id: "2",
-            at,
-            actor: "system",
-            action: "provision.progress",
-            target: null,
-            detail: null,
-          },
-          {
             id: "3",
             at,
             actor: "staff@grasp.test",
@@ -670,13 +646,10 @@ describe("an organization's overview", () => {
       deploy: recent.includes("Deployment of 2026.11.20-1 is live."),
       byItself: recent.includes("Grasp, by itself"),
       added: recent.includes("Added it.staff@grasp.test"),
-      // How far a setting up is goes on its Setup's history alone.
-      progress: recent.includes("provision.progress"),
     }).toStrictEqual({
       deploy: true,
       byItself: true,
       added: true,
-      progress: false,
     });
   });
 
@@ -712,14 +685,9 @@ describe("an organization's overview", () => {
         container.querySelector('main [aria-current="step"]')?.textContent ?? ""
       ).includes("Waiting to open"),
       tiles: tiles.map((tile) => tile.to),
-      contract: tileOf("Contract")?.says.includes(
-        "No contract recorded in workspace."
-      ),
-      // Never "paid" while Stripe can't be read.
       billing: ["Stripe", "Unavailable: Stripe request timed out."].map(
         (words) => tileOf("Billing")?.says.includes(words)
       ),
-      paid: tileOf("Billing")?.says.includes("paid"),
       crm: ["Attio", "Not linked to an Attio company."].map((words) =>
         tileOf("CRM")?.says.includes(words)
       ),
@@ -729,13 +697,10 @@ describe("an organization's overview", () => {
       at: true,
       tiles: [
         "/organizations/acme/details?tab=contract",
-        "/organizations/acme/details?tab=contract",
         "/organizations/acme/details?tab=members",
         "/organizations/acme/details",
       ],
-      contract: true,
       billing: [true, true],
-      paid: false,
       crm: [true, true],
       where: true,
     });
@@ -790,7 +755,6 @@ describe("an organization's details", () => {
 
     expect({
       title: container.querySelector("main h1")?.textContent,
-      toCome: page.includes("This section isn’t in the admin yet."),
       // Core holds no website, so there is nothing to open.
       website: page.includes("in a new tab"),
       // Nobody is known for any part, so each says what it is for.
@@ -815,12 +779,11 @@ describe("an organization's details", () => {
       ),
     }).toStrictEqual({
       title: "Details",
-      toCome: false,
       website: false,
       contacts: [true, true, true, true],
       writes: null,
       calls: true,
-      // Core holds no contract, so the name it stands under there isn't known.
+      // Core holds none of them.
       papers: Array.from({ length: 5 }, () => "Not recorded"),
       named: false,
     });
@@ -929,12 +892,10 @@ describe("an organization's workflows", () => {
       none: main().includes(
         "A team’s workflows appear here once its team lead names them."
       ),
-      toCome: main().includes("This section isn’t in the admin yet."),
       table: container.querySelector("main table"),
     }).toStrictEqual({
       title: "Workflows",
       none: true,
-      toCome: false,
       table: null,
     });
   });

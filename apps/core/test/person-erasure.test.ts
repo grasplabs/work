@@ -47,7 +47,7 @@ import {
 } from "./interview-link.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
-import { runMinuteTasks } from "./maintenance.ts";
+import { runClockTask, runMinuteTasks } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
@@ -55,6 +55,7 @@ import {
   fact,
   mapped,
   team as onboardingTeam,
+  turnOf,
 } from "./onboarding-team.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -797,14 +798,15 @@ describe("erasing a person", () => {
 
   it("erases their email and every sign-in, keeping only their name and ID", async () => {
     const { admin, person } = await removedPerson();
-    await env.DB.prepare("UPDATE users SET backdrop = ? WHERE id = ?")
-      .bind("dusk:grid:lime", person.userId)
+    // Two spaces, as a directory may have it: a page shows one to type.
+    const name = "Anouk  Bakker";
+    await env.DB.prepare("UPDATE users SET backdrop = ?, name = ? WHERE id = ?")
+      .bind("dusk:grid:lime", name, person.userId)
       .run();
-    const name = String(person.person.name);
     const email = String(person.person.email);
     const preview = await admin.api.members.erasure(person.userId);
 
-    const erased = await admin.api.members.erase(person.userId, name);
+    const erased = await admin.api.members.erase(person.userId, "Anouk Bakker");
 
     const row = await userRow(person.userId);
     expect({
@@ -1367,7 +1369,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("counts and logs a person's own store still deleting past the Brain's bound for it, once, whatever failed before", async () => {
+  it("counts and logs a person's own store still deleting past the Brain's bound for it, once, whatever failed before, and fails the clock's run each time", async () => {
     const { admin, person } = await removedPerson();
     const name = String(person.person.name);
     await addSource(env, {
@@ -1395,8 +1397,13 @@ describe("erasing a person", () => {
       )
         .bind(askedAt + 60_000, person.userId)
         .run();
-      await runMinuteTasks();
-      await runMinuteTasks();
+      for (const _run of [1, 2]) {
+        // Its record counts failures in a row, so none may pass between.
+        // oxlint-disable-next-line no-await-in-loop -- one run after the other
+        await expect(runClockTask("members.erasures")).rejects.toThrow(
+          "of what it owed failed"
+        );
+      }
     } finally {
       spy.mockRestore();
     }
@@ -1405,6 +1412,8 @@ describe("erasing a person", () => {
     )
       .bind(person.userId)
       .first<{ attempts: number; state: string }>();
+    // Not left stuck: it would fail the clock's run for the tests after it.
+    await finishedByTheClock(person.userId);
     expect({
       area,
       failedLogged: logged.filter((line) =>
@@ -1413,6 +1422,70 @@ describe("erasing a person", () => {
     }).toStrictEqual({
       area: { attempts: 3, state: "pending" },
       failedLogged: 1,
+    });
+  });
+
+  it("counts and logs a teammate that still holds what it knows of them past that bound, once, and nothing before, and fails the clock's run until it is done", async () => {
+    const { admin, person } = await removedPerson();
+    const teammate = `stuck-${crypto.randomUUID()}`;
+    // A hand-over no pass takes up again: its next try is years away.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO teammates (id, create_key, create_hash, state, generation, created_at, updated_at) VALUES (?1, ?1, ?1, 'erased', 1, 1, 1)"
+      ).bind(teammate),
+      env.DB.prepare(
+        "INSERT INTO teammate_erasures (teammate_id, kind, lookup, phase, operation_id, next_at) VALUES (?, 'person', ?, 'pending', 'stuck', ?)"
+      ).bind(teammate, person.userId, Date.UTC(2100, 0)),
+    ]);
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => {
+      logged.push(JSON.stringify(args));
+    });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+    const now = async () => ({
+      area: await env.DB.prepare(
+        "SELECT attempts, state FROM person_erasure_areas WHERE user_id = ? AND area = 'teammates'"
+      )
+        .bind(person.userId)
+        .first(),
+      failedLogged: logged.filter((line) =>
+        line.includes("member.erasure_failed")
+      ).length,
+    });
+
+    await admin.api.members.erase(person.userId, String(person.person.name));
+    await runMinuteTasks();
+    const waiting = await now();
+    const askedAt = Date.now() - stillDeletingAtMostMs - 60_000;
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE person_erasures SET requested_at = ? WHERE user_id = ?"
+      ).bind(askedAt, person.userId),
+      env.DB.prepare(
+        "UPDATE person_erasure_areas SET updated_at = ? WHERE user_id = ? AND area = 'teammates'"
+      ).bind(askedAt, person.userId),
+    ]);
+    for (const _run of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await expect(runClockTask("members.erasures")).rejects.toThrow(
+        "of what it owed failed"
+      );
+    }
+    const stuck = await now();
+    await env.DB.prepare(
+      "UPDATE teammate_erasures SET phase = 'done', next_at = NULL, completed_at = 1 WHERE teammate_id = ?"
+    )
+      .bind(teammate)
+      .run();
+    // Done late is done: this run fails nothing.
+    await runClockTask("members.erasures");
+
+    expect({ waiting, stuck, done: await now() }).toStrictEqual({
+      waiting: { area: { attempts: 0, state: "pending" }, failedLogged: 0 },
+      stuck: { area: { attempts: 1, state: "pending" }, failedLogged: 1 },
+      done: { area: { attempts: 1, state: "complete" }, failedLogged: 1 },
     });
   });
 
@@ -1426,6 +1499,10 @@ describe("erasing a person", () => {
        BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
     ).run();
     const pending = await admin.api.members.erase(person.userId, name);
+    // The clock's run fails with it, so its record says the job fails.
+    await expect(runClockTask("members.erasures")).rejects.toThrow(
+      "of what it owed failed"
+    );
     await env.DB.prepare(
       `DROP TRIGGER keep_accounts_${person.userId.replaceAll("-", "_")}`
     ).run();
@@ -2143,22 +2220,21 @@ describe("erasing a person", () => {
   it("leaves them out of what a colleague's interview is told of the team, by name, while counting them", async () => {
     const { admin, person } = await removedPerson();
     const { theirs, others } = await onTheList(String(person.person.email));
-    const store = onboardingStore(env);
     await leadIs(theirs);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
     // They led the team: their colleague's interview knows no lead.
-    const led = await store.contextOf(others);
+    const led = await turnOf(others);
     // The colleague leads it: a team of two, nobody else in it by name.
     await leadIs(others);
-    const leading = await store.contextOf(others);
+    const leading = await turnOf(others);
     expect({
-      lead: led?.lead,
-      leadTerms: led?.terms.includes(""),
-      team: leading?.known.includes("a team of 2"),
-      named: leading?.known.includes("by name and job"),
-      terms: leading?.terms.includes(""),
+      lead: led.lead,
+      leadTerms: led.terms.includes(""),
+      team: leading.known.includes("a team of 2"),
+      named: leading.known.includes("by name and job"),
+      terms: leading.terms.includes(""),
     }).toStrictEqual({
       lead: null,
       leadTerms: false,
@@ -2209,7 +2285,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({ entry: [{ email: "" }], opened: 0, corrected: 0 });
   });
 
-  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start, delete or remind one, and no link, reminder or mail goes to it", async () => {
+  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start or remind one, and no link, reminder or mail goes to it", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
     const { theirs, others, roster } = await onTheList(
@@ -2237,7 +2313,6 @@ describe("erasing a person", () => {
     // What staff can do with a link, tried on the one closed for them.
     const tried = {
       newStart: await store.newStart(theirs, by),
-      deleted: await store.deleteOnRequest(theirs, by),
       remindedByHand: await store.remind([theirs], by),
       taken: await store.linksTaken([theirs], by),
     };
@@ -2271,7 +2346,7 @@ describe("erasing a person", () => {
       released: false,
       reminded: false,
       again: "none_failed",
-      tried: { newStart: false, deleted: false, remindedByHand: [], taken: 0 },
+      tried: { newStart: false, remindedByHand: [], taken: 0 },
       path: null,
       link: null,
       mail: [],

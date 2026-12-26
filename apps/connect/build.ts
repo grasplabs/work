@@ -57,8 +57,6 @@ import type { Spec } from "@grasp-os/compiler/openapi";
 import {
   connectorManifestSchema,
   declarationMethod,
-  fixtureVendor,
-  fixturesSchema,
   manifestMethod,
   shadowingConnectors,
   sharedMcpServers,
@@ -67,8 +65,12 @@ import type {
   ConnectorManifest,
   ActionManifest,
   DeclaredShapes,
-  Fixtures,
 } from "@grasp-os/runtime/connector";
+import {
+  fixtureVendor,
+  fixturesSchema,
+} from "@grasp-os/runtime/connector/fixtures";
+import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
 import {
   clientConnectorIdSchema,
   ownEventTypes,

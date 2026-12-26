@@ -58,12 +58,7 @@ import {
 import { draftText } from "../workflow-editor.ts";
 import { workflowManifestFormat } from "../workflow-manifests.ts";
 import { candidateParams } from "../workflow-params.ts";
-import {
-  candidateBuildOf,
-  liveWorkflow,
-  requireWorkflowRole,
-} from "../workflow-resources.ts";
-import type { CandidateBuild } from "../workflow-resources.ts";
+import { liveWorkflow, requireWorkflowRole } from "../workflow-resources.ts";
 import { sourceAudienceHolds } from "../workflow-source-access.ts";
 import {
   acceptedInput,
@@ -71,6 +66,8 @@ import {
   writersHeldSql,
 } from "../workflow-starts.ts";
 import { readableStateOf } from "../workflow-state.ts";
+import { candidateBuildOf } from "../workflow-versions.ts";
+import type { CandidateBuild } from "../workflow-versions.ts";
 import { candidateAnswers } from "./candidate-answers.ts";
 import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";

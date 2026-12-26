@@ -20,13 +20,11 @@ import { z } from "zod";
 
 import { sweepReleases } from "../src/release-retention.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { writeWorkflowState } from "../src/workflow-state.ts";
 import {
   candidateRunFor,
@@ -36,6 +34,7 @@ import {
   terminateCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
 import { runEngine, runObjectOf } from "../src/workflows/engine.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import { allEvents } from "./audit-events.ts";
 import { withCpuKills } from "./cpu-kills.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
@@ -190,30 +189,6 @@ const countOf = async (sql: string, ...values: string[]): Promise<number> => {
     .bind(...values)
     .first<{ n: number }>();
   return row?.n ?? 0;
-};
-
-/**
- * Runs `update` on a row the database's `trigger` keeps from changing, as
- * only a write around the platform could: the trigger dropped and put back
- * in the same transaction.
- */
-const aroundTrigger = async (
-  trigger: string,
-  update: D1PreparedStatement
-): Promise<void> => {
-  const kept = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?"
-  )
-    .bind(trigger)
-    .first<{ sql: string }>();
-  if (kept === null) {
-    throw new Error(`No trigger ${trigger}`);
-  }
-  await env.DB.batch([
-    env.DB.prepare(`DROP TRIGGER ${trigger}`),
-    update,
-    env.DB.prepare(kept.sql),
-  ]);
 };
 
 /** A catalog contract of `kind` published by `admin`: its key. */

@@ -28,14 +28,6 @@ const seed = async (
   return seededSchema.parse(await response.json());
 };
 
-/**
- * Opens `path` once its page is hydrated: the admin renders on the
- * server first, and a click before its scripts ran sends the form natively.
- */
-const visit = async (page: Page, path: string): Promise<void> => {
-  await page.goto(path, { waitUntil: "networkidle" });
-};
-
 /** The Hosting section, under the Setup's settings. */
 const hosting = (page: Page) => page.getByRole("region", { name: "Hosting" });
 
@@ -51,7 +43,7 @@ const doneOn = async (
   clientId: string,
   releaseId: string
 ): Promise<void> => {
-  await visit(page, `/organizations/${clientId}/setup?tab=settings`);
+  await page.goto(`/organizations/${clientId}/setup?tab=settings`);
   const facts = hosting(page).getByRole("definition");
   await expect(async () => {
     const ticked = await request.post("/__e2e/tick");
@@ -75,7 +67,7 @@ test("staff pin a placed client, unpin it and offboard it", async ({
   const { clientId, releaseIds } = await seed(request);
   const [stable, newer] = releaseIds;
   const pinning = async (releaseId: string | null): Promise<void> => {
-    await visit(page, `/organizations/${clientId}/setup?tab=releases`);
+    await page.goto(`/organizations/${clientId}/setup?tab=releases`);
     if (releaseId === null) {
       await page.getByRole("button", { name: "Unpin" }).click();
     } else {
@@ -115,7 +107,7 @@ test("staff pin a placed client, unpin it and offboard it", async ({
   await expect(
     page.getByRole("main").getByRole("heading", { name: / was offboarded$/u })
   ).toBeVisible({ timeout: operationMs });
-  await visit(page, "/platform/offboarded");
+  await page.goto("/platform/offboarded");
   const listed = page
     .getByRole("main")
     .getByRole("listitem")
