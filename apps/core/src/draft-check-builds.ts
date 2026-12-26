@@ -40,15 +40,15 @@ const couldNotFinish =
 const maxLoggedMessage = 300;
 
 /**
- * What a save says of pages checked against stand-ins for the references
+ * What a check says of pages checked against stand-ins for the references
  * their server code didn't generate (`standIn`): checked for everything
  * else, never for their calls, so not checked as a whole.
  */
 const checkedOnStandIns =
   "Checked without the references the server code generates, as it doesn't register yet: fix the server code and save again.";
 
-/** A saved version: its App and number, for the log, and its files. */
-interface SavedSource {
+/** A draft as it is checked: its App and version, for the log, and its files. */
+interface CheckedDraft {
   app: AppId;
   version: number;
   files: Record<string, string>;
@@ -102,9 +102,9 @@ const packagesRefusal = (error: unknown): string | undefined => {
  * build wait (app-preview.ts `checked`), and the gate keeps what it finds
  * for the next to ask.
  */
-export const savedBuild = async (
+export const checkedBuild = async (
   kind: "pages" | "server" | "lint",
-  { app, version, files }: Pick<SavedSource, "app" | "version" | "files">,
+  { app, version, files }: CheckedDraft,
   select: (files: Record<string, string>) => Record<string, string>,
   build: () => Promise<{
     ok: boolean;
@@ -160,7 +160,7 @@ export const savedBuild = async (
         packages: true,
       };
     }
-    log.warn("app.save_build_failed", {
+    log.warn("app.draft_check_build_failed", {
       appId: app,
       version,
       kind,
@@ -223,7 +223,7 @@ const inspectionProblem = (
  * `files`' server code type-checked as its seal type-checks it
  * (`buildAppCode`, with every gate), against the references the seal
  * generates: from what its registration answers, inspected in the sandbox
- * as a save inspects it for its pages (`filesManifest`). What the App
+ * as a check inspects it for its pages (`filesManifest`). What the App
  * binds changes no type: only the seal's `contracts.json` records a
  * binding's pin. So what a check passes,
  * the seal's type check passes too; once the draft sealed, that check is
@@ -239,7 +239,7 @@ const inspectionProblem = (
  */
 const checkedDraftCode = async (
   env: Env,
-  { app, files }: Pick<SavedSource, "app" | "files">,
+  { app, files }: Pick<CheckedDraft, "app" | "files">,
   inspection: () => Promise<DraftInspection>,
   packageTypes: PackageTypesNow | undefined
 ): Promise<{ ok: boolean; diagnostics?: Diagnostic[] }> => {
@@ -325,17 +325,17 @@ const checkedDraftCode = async (
  * sandbox to say what they are, none of its functions (server code with
  * no app.ts and schema.ts fails there, saying so); `none` when it has
  * no server code. Never throws, as
- * `savedBuild`. `inspection` is the one its caller shares with the
+ * `checkedBuild`. `inspection` is the one its caller shares with the
  * pages' build (app-gate.ts `gate`).
  */
 export const draftServerBuild = async (
   env: Env,
-  source: Pick<SavedSource, "app" | "version" | "files">,
+  source: CheckedDraft,
   inspection: () => Promise<DraftInspection>,
   /** The App's package types as its gate read them as it started. */
   packageTypes?: PackageTypesNow
 ): Promise<SavedBuild> =>
-  await savedBuild(
+  await checkedBuild(
     "server",
     source,
     appCodeFiles,
