@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { recallBudgetMax, vectorsPerPutMax } from "../src/contract.ts";
 import { asMigrated } from "./blocks-migrated.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { drawsOf } from "./seeded-draws.ts";
 
 // What a recall costs the store, against what the reader may not read.
 // #2134's rule: chunks of sources the reader may not read are never
@@ -93,9 +94,11 @@ const model: VectorModel = {
   centre: Array.from({ length: 8 }, () => 0),
 };
 
-/** A vector of random numbers from -1 to 1. */
-const randomVector = (): number[] =>
-  Array.from({ length: 8 }, () => Math.random() * 2 - 1);
+const draw = drawsOf(98);
+
+/** A vector of drawn numbers from -1 to 1. */
+const drawnVector = (): number[] =>
+  Array.from({ length: 8 }, () => draw(2001) / 1000 - 1);
 
 type Store = ReturnType<typeof env.BRAIN_STORE.getByName>;
 
@@ -110,7 +113,7 @@ const putVectorsOf = async (
       model,
       vectors: chunks
         .slice(start, start + vectorsPerPutMax)
-        .map((chunk) => ({ chunk, vector: randomVector() })),
+        .map((chunk) => ({ chunk, vector: drawnVector() })),
     });
   }
 };
@@ -135,7 +138,7 @@ const waysOf = (stub: Store) => {
     vectors: async () =>
       await stub.searchVectors({
         model: model.name,
-        vector: randomVector(),
+        vector: drawnVector(),
         reader,
         limit: 10,
       }),

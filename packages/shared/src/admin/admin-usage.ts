@@ -1,7 +1,7 @@
 import { monthOf } from "./admin-account.ts";
 import { WEEKS_PER_MONTH } from "./hours.ts";
 import { TALK_SHARE } from "./interviews.ts";
-import { dateOn, listenDays, RESEARCH_SOURCES } from "./onboarding-admin.ts";
+import { dateOn, listenDays } from "./onboarding-admin.ts";
 import type {
   Interview,
   Org,
@@ -113,9 +113,7 @@ const INTERVIEW_MINUTE: Partial<
   opus: { tokensIn: 8000, tokensOut: 200 },
 };
 /** Reading a transcript: its words, with what Stephen is told to look for, and what he writes down. */
-const READ = { perWord: 1.4, told: 2000, tokensOut: 1200 };
-/** Looking up a company in one public source. */
-const RESEARCH = { tokensIn: 18_000, tokensOut: 1500 };
+const READ = { tokensIn: 2000, tokensOut: 1200 };
 /** Drawing a piece of work again from everyone's agreed facts, once someone agreed to more; and a team's map from its lead's. */
 const DRAW = {
   work: { tokensIn: 6000, tokensOut: 1800 },
@@ -260,10 +258,8 @@ const spendOf = (models: Record<Model, number>): number => {
 
 /**
  * The AI an organization used up to `day`: what the Worker counted, and before it counted, Stephen
- * reading the first conversation and looking the company up, and every interview he held and the
- * work drawn from it, worked out.
+ * reading the first conversation, every interview he held and the work drawn from it, worked out.
  */
-// oxlint-disable-next-line complexity -- ported as the prototype has it, every source of use in one place; the admin's tests pin what it counts
 export const usageOf = (view: OrgView, day: string): Usage => {
   const { org, state } = view;
   const months = new Map<string, Record<Purpose, Record<Model, Use>>>();
@@ -312,26 +308,9 @@ export const usageOf = (view: OrgView, day: string): Usage => {
     }
   }
 
-  // The first conversation, and the research that follows it, worked out
-  // only for a day before the Worker counted: from then on it counted them.
-  const readOn =
-    (state.transcript === null ? org.vision?.on : undefined) ?? day;
-  if (
-    state.conversation === "read" &&
-    (countedFrom === null || readOn < countedFrom)
-  ) {
-    const on = readOn;
-    const words = view.transcript.split(/\s+/u).filter(Boolean).length;
-    usedOn(on, "reading", "opus", {
-      tokensIn: Math.round(words * READ.perWord) + READ.told,
-      tokensOut: READ.tokensOut,
-    });
-    if (state.research === "done") {
-      usedOn(on, "reading", "opus", {
-        tokensIn: RESEARCH.tokensIn * RESEARCH_SOURCES.length,
-        tokensOut: RESEARCH.tokensOut * RESEARCH_SOURCES.length,
-      });
-    }
+  // Reading the first conversation, worked out only while the Worker counted nothing yet: from then on it counted it.
+  if (state.conversation === "read" && countedFrom === null) {
+    usedOn(day, "reading", "opus", READ);
   }
 
   for (const interview of view.interviews) {

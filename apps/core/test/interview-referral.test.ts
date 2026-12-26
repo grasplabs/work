@@ -18,6 +18,7 @@ import {
   mapped,
   rosterOf,
   team,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
 
@@ -161,24 +162,24 @@ describe("work someone says isn't theirs", () => {
 
     const after = await store.teamWorks(ids.team);
     const [maxContext, pimContext] = await Promise.all([
-      store.contextOf(ids.max),
-      store.contextOf(ids.pim),
+      turnOf(ids.max),
+      turnOf(ids.pim),
     ]);
     const entries = await onboardingLog("interview.referred", store);
     expect({
       read: requests.length,
       ticketsBy: after.find(({ id }) => id === tickets.id)?.doers.toSorted(),
       rotaBy: after.find(({ id }) => id === rota.id)?.doers.includes(ids.max),
-      maxAsked: maxContext?.work,
-      maxKnows: maxContext?.known.includes(
+      maxAsked: maxContext.work,
+      maxKnows: maxContext.known.includes(
         "said the work they were asked about is not theirs"
       ),
-      pimAsked: pimContext?.work,
+      pimAsked: pimContext.work,
       pimHearsMax: [
         "Pim handles the new tickets",
         "Max plans the rota",
         "not theirs",
-      ].filter((words) => (pimContext?.known ?? "").includes(words)),
+      ].filter((words) => pimContext.known.includes(words)),
       // The store is shared: only this test's Max counts.
       logged: entries.flatMap(({ about, named }) =>
         about === ids.max ? [named] : []

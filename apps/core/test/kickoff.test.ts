@@ -154,7 +154,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       [answer(reading)],
       async () => await staff.saveKickoff(pasted(dutch))
     );
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await onboardingStore(env).interviewBrief();
     const [request] = requests;
     const sent = JSON.stringify(request?.body);
     expect({
@@ -316,7 +316,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     const events = await auditedDuring(async () => {
       await staff.answerKickoff("languages", answered);
     });
-    const brief = await onboardingStore(env).kickoffBrief();
+    const brief = await onboardingStore(env).interviewBrief();
     const back = await staff.answerKickoff("languages", " ");
     expect({
       inBrief: brief.includes(answered),

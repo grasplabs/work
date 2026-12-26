@@ -9,7 +9,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { Onboarding } from "../src/onboarding/store.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { keepLine, keptLine, sweepSpokenLines } from "../src/speech-cache.ts";
 import type { SpokenKey } from "../src/speech-cache.ts";
@@ -23,9 +22,9 @@ import {
   interviewOf,
   participate,
 } from "./interview-link.ts";
-import { objectIn } from "./loaded-object.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   alikeReply,
@@ -406,7 +405,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
         redrawnWith: JSON.stringify(redrawn.map(({ body }) => body)).includes(
           said.max
         ),
-        restsOn: await store.sentFor(ids.max),
+        restsOn: await sentFor(ids.max),
         // Staff signing in to do it is theirs, apart.
         audited: events
           .map(({ action }) => action)
@@ -500,7 +499,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
         drawn?.from.toSorted() ?? null,
       ]),
       after: await brainOf(ids),
-      restsOn: await store.sentFor(ids.lea),
+      restsOn: await sentFor(ids.lea),
     }).toStrictEqual({
       left: { words: [], person: [] },
       redrawnWith: false,
@@ -582,7 +581,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
         .find(({ name }) => name === "handling new tickets")
         ?.drawn?.from.toSorted(),
       left: await leftOf(ids.max, said.max),
-      restsOn: await store.sentFor(ids.max),
+      restsOn: await sentFor(ids.max),
     }).toStrictEqual({
       drew: true,
       deleted: "ok",
@@ -681,7 +680,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
       landed: landed.statements.some((text) => text.includes(said.max)),
       left: await leftOf(ids.max, said.max),
       after: await brainOf(ids),
-      restsOn: await store.sentFor(ids.max),
+      restsOn: await sentFor(ids.max),
     }).toStrictEqual({
       gave: `brain:${ids.team}`,
       deleted: "ok",
@@ -776,7 +775,6 @@ describe(
     eachAloneInTheStore();
 
     it("withdrawing takes the team's claim and drawing out as it answers, and leaves nothing of theirs for the alarm (T5)", async () => {
-      const store = onboardingStore(env);
       const ids = await sevenTeam();
       const said = sentinels();
       await inTheBrain(ids, said);
@@ -799,8 +797,8 @@ describe(
           after.statements.includes("Tickets arrive in Zendesk."),
           after.drawings,
         ],
-        restsOn: await store.sentFor(ids.max),
-        gone: await store.sentFor(`gone:${ids.max}`),
+        restsOn: await sentFor(ids.max),
+        gone: await sentFor(`gone:${ids.max}`),
       }).toStrictEqual({
         before: [true, 1],
         withdrawn: "ok",
@@ -843,7 +841,7 @@ describe(
         ),
         redrawn: redrawn.length > 0,
         drawInput: await store.drawInput(ids.lea),
-        restsOn: await store.sentFor(ids.lea),
+        restsOn: await sentFor(ids.lea),
         statements: brain.statements.length,
       }).toStrictEqual({
         redrawnWith: false,
@@ -1044,7 +1042,7 @@ describe(
         redrawnWith: JSON.stringify(redrawn.map(({ body }) => body)).includes(
           said.max
         ),
-        restsOn: await store.sentFor(ids.max),
+        restsOn: await sentFor(ids.max),
         drawInput: await store.drawInput(ids.max),
         // Withdrawing is never in the audit log: its moment would tell the
         // admin whose it was.
@@ -1169,72 +1167,3 @@ describe(
     });
   }
 );
-
-describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
-  // The test runs the alarm itself: withdrawing sets the store's own half
-  // a second on, and on a slow runner it took the records out before the
-  // test looked whether they were still there.
-  eachAloneInTheStore();
-
-  it("leaves nothing of a withdrawn interview for the alarm, and sets itself again when part of it fails (T5)", async () => {
-    const ids = await sevenTeam();
-    const said = sentinels();
-    await inTheBrain(ids, said);
-    await interviewOf(await openLink(ids.max)).withdraw();
-    // What still rests on him, noted as resting on someone gone, for the
-    // alarm: nothing, as his team's claims and drawings left as he
-    // withdrew (GRA-1946, GRA-1748).
-    const owed = async (): Promise<boolean> => {
-      const resting = await onboardingStore(env).sentFor(`gone:${ids.max}`);
-      return resting.length > 0;
-    };
-    const stuck = await owed();
-    // The alarm, with releasing the links failing on its way.
-    const { failed, mailed, alarm } = await runInDurableObject(
-      onboardingStore(env),
-      async (held, state) => {
-        // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        const instance = objectIn(held) as Onboarding;
-        const release = vi
-          .spyOn(instance, "releaseDue")
-          .mockRejectedValue(new Error("Releasing failed."));
-        // What comes after it still runs: the mail waits behind nothing.
-        const mail = vi.spyOn(instance, "deliverMail");
-        let threw = false;
-        try {
-          // The store's alarm as it runs, while its timer's stays held.
-          await Onboarding.prototype.alarm.call(instance);
-        } catch {
-          threw = true;
-        } finally {
-          release.mockRestore();
-        }
-        const delivered = mail.mock.calls.length > 0;
-        mail.mockRestore();
-        return {
-          failed: threw,
-          mailed: delivered,
-          alarm: await state.storage.getAlarm(),
-        };
-      }
-    );
-    // The claim he is one of those behind is gone from the page.
-    const { statements } = await brainOf(ids);
-    expect({
-      stuck,
-      failed,
-      mailed,
-      after: await owed(),
-      claim: statements.includes("Tickets arrive in Zendesk."),
-      armed: alarm !== null,
-    }).toStrictEqual({
-      stuck: false,
-      failed: true,
-      mailed: true,
-      after: false,
-      claim: false,
-      armed: true,
-    });
-  });
-});

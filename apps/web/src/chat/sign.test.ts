@@ -19,9 +19,9 @@ const toolRead = (callId: string) => ({
 });
 
 describe("what Grasp is doing", () => {
-  it("reads the workspace before any answer shows", () => {
+  it("thinks before any answer shows", () => {
     expect(signOf({ partial: null, replies: [], ran: nothingRan })).toBe(
-      "reading"
+      "thinking"
     );
   });
 

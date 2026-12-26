@@ -40,12 +40,12 @@ import type { z } from "zod";
 
 import { actors } from "./actors.ts";
 import { alertChannelStates } from "./alerts/channels.ts";
+import { addedAt } from "./clients/added.ts";
 import { clientGrid, deployedLive } from "./clients/grid.ts";
 import { organizationMonitoring } from "./clients/monitoring.ts";
 import { readMailLimits } from "./clients/settings.ts";
 import { getClientSetup } from "./clients/setup.ts";
 import { clientTeamsPackage } from "./clients/teams-package.ts";
-import { organizationTrail } from "./clients/trail.ts";
 import { adminDatabase } from "./db/act.ts";
 import { clients, clientWorkers } from "./db/schema.ts";
 import { deploySecrets } from "./deploy/context.ts";
@@ -183,8 +183,8 @@ const readers: {
   revocation: async (env) => await checkRevocation(env),
   alertChannels: async (env) => await alertChannelStates(env),
   readiness: async (env) => await readinessOf(env),
-  trail: async (env, { clientId }) =>
-    await organizationTrail(adminDatabase(env.DB), clientId),
+  added: async (env, { clientId }) =>
+    await addedAt(adminDatabase(env.DB), clientId),
   clientIdAvailable: async (env, { clientId }) =>
     await clientIdAvailability(env, clientId),
 };

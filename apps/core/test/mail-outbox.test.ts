@@ -15,6 +15,7 @@ import {
   setStoreEnv,
 } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
+import { mailOf, queued } from "./onboarding-state.ts";
 
 // The mail outbox (src/mail-outbox.ts), in the onboarding's store, with
 // Email Sending stood in for (test/mail-capture.ts). The ways it can fail,
@@ -61,11 +62,11 @@ describe("the mail outbox", () => {
   it("sends a mail once, however often it is queued and delivered", async () => {
     const store = newStore();
     const mail = await captureMail(store);
-    const first = await store.sendMail(note("note/once"));
-    const again = await store.sendMail(note("note/once"));
+    const first = await queued(store, note("note/once"));
+    const again = await queued(store, note("note/once"));
     await store.deliverMail();
     await store.deliverMail(Date.now() + 60 * minuteMs);
-    const once = await store.mailOf("note/once");
+    const once = await mailOf(store, "note/once");
     expect({
       first,
       again,
@@ -87,10 +88,10 @@ describe("the mail outbox", () => {
 
   it("reads everyone's mail in one pass, the newest first, as each person's own read has it, and finds a person's by index", async () => {
     const store = newStore();
-    await store.sendMail(note("note/first"));
-    await store.sendMail({ ...note("note/ada"), about: "ada" });
-    await store.sendMail(note("note/second"));
-    await store.sendMail({ ...note("note/nobody"), about: null });
+    await queued(store, note("note/first"));
+    await queued(store, { ...note("note/ada"), about: "ada" });
+    await queued(store, note("note/second"));
+    await queued(store, { ...note("note/nobody"), about: null });
     const read = await runInDurableObject(store, (_instance, state) => {
       const { sql } = state.storage;
       const all = mailsByAbout(sql);
@@ -121,14 +122,14 @@ describe("the mail outbox", () => {
   it("tries a mail again after a passing failure, and sends it then", async () => {
     const store = newStore();
     const mail = await captureMail(store, "E_INTERNAL_SERVER_ERROR");
-    await store.sendMail(note("note/quota"));
+    await queued(store, note("note/quota"));
     await store.deliverMail();
-    const waiting = await store.mailOf("note/quota");
+    const waiting = await mailOf(store, "note/quota");
     // Not before its backoff, then once.
     await store.deliverMail(Date.now() + minuteMs);
     const early = mail.tried.length;
     await store.deliverMail(Date.now() + 6 * minuteMs);
-    const sent = await store.mailOf("note/quota");
+    const sent = await mailOf(store, "note/quota");
     expect({
       waiting: { state: waiting?.state, reason: waiting?.reason },
       early,
@@ -165,7 +166,7 @@ describe("the mail outbox", () => {
       store,
       ...Array.from({ length: 13 }, () => "E_RATE_LIMIT_EXCEEDED")
     );
-    await store.sendMail(note("note/busy"));
+    await queued(store, note("note/busy"));
     await store.deliverMail();
     const from = Date.now();
     await store.deliverMail(from + 30 * 1000);
@@ -174,9 +175,9 @@ describe("the mail outbox", () => {
       // oxlint-disable-next-line no-await-in-loop
       await store.deliverMail(from + minute * (minuteMs + 1000));
     }
-    const waiting = await store.mailOf("note/busy");
+    const waiting = await mailOf(store, "note/busy");
     await store.deliverMail(from + 13 * (minuteMs + 1000));
-    const sent = await store.mailOf("note/busy");
+    const sent = await mailOf(store, "note/busy");
     expect({
       early,
       waiting: [waiting?.state, waiting?.attempts, waiting?.reason],
@@ -197,12 +198,12 @@ describe("the mail outbox", () => {
       ...Array.from({ length: 3 }, () => "E_RATE_LIMIT_EXCEEDED")
     );
     const from = Date.now();
-    await store.sendMail(note("note/late"));
+    await queued(store, note("note/late"));
     await store.deliverMail();
     await store.deliverMail(from + 23 * 60 * minuteMs);
-    const within = await store.mailOf("note/late");
+    const within = await mailOf(store, "note/late");
     await store.deliverMail(from + 24 * 60 * minuteMs + minuteMs);
-    const late = await store.mailOf("note/late");
+    const late = await mailOf(store, "note/late");
     expect({
       within: [within?.state, within?.reason],
       late: [late?.state, late?.reason],
@@ -285,8 +286,8 @@ describe("the mail outbox", () => {
     try {
       const store = newStore();
       const mail = await dayLimitMail(store, 1);
-      await store.sendMail(note("note/first"));
-      await store.sendMail(note("note/held"));
+      await queued(store, note("note/first"));
+      await queued(store, note("note/held"));
       await store.deliverMail();
       const { mailHeld: waiting } = await store.view();
       // At the next day's start the mail it held meets a passing failure.
@@ -294,7 +295,7 @@ describe("the mail outbox", () => {
       mail.moveTo(midnight);
       mail.plan.push("E_INTERNAL_SERVER_ERROR");
       await store.deliverMail(midnight);
-      const held = await store.mailOf("note/held");
+      const held = await mailOf(store, "note/held");
       const { mailHeld: failing } = await store.view(
         new Date(midnight + 1000).toISOString()
       );
@@ -320,13 +321,13 @@ describe("the mail outbox", () => {
     try {
       const store = newStore();
       const mail = await dayLimitMail(store, 1);
-      await store.sendMail(note("note/first"));
-      await store.sendMail(note("note/held"));
+      await queued(store, note("note/first"));
+      await queued(store, note("note/held"));
       await store.deliverMail();
       const { mailHeld: atLimit } = await store.view();
       // Staff stop its mail: the next mail fails so.
       mail.plan.push("E_ACCOUNT_SUSPENDED");
-      await store.sendMail(note("note/stopped"));
+      await queued(store, note("note/stopped"));
       await store.deliverMail();
       const { mailHeld: stopped } = await store.view();
       expect({ atLimit, stopped }).toStrictEqual({
@@ -377,14 +378,14 @@ describe("the mail outbox", () => {
     const store = newStore();
     // Stopped for the first mail, started again before the next.
     const mail = await captureMail(store, "E_ACCOUNT_SUSPENDED");
-    await store.sendMail(note("note/stopped"));
+    await queued(store, note("note/stopped"));
     await store.deliverMail();
-    const stopped = await store.mailOf("note/stopped");
+    const stopped = await mailOf(store, "note/stopped");
     const { mailHeld: told } = await store.view();
     // However long nothing goes, it says so.
     const later = new Date(Date.now() + 3 * 24 * 60 * minuteMs).toISOString();
     const { mailHeld: toldLater } = await store.view(later);
-    await store.sendMail(note("note/again"));
+    await queued(store, note("note/again"));
     await store.deliverMail();
     const { mailHeld: after } = await store.view();
     expect({
@@ -409,12 +410,12 @@ describe("the mail outbox", () => {
       "E_RECIPIENT_SUPPRESSED",
       "E_SENDER_NOT_VERIFIED"
     );
-    await store.sendMail(note("note/suppressed"));
-    await store.sendMail({ ...note("note/unverified"), about: null });
+    await queued(store, note("note/suppressed"));
+    await queued(store, { ...note("note/unverified"), about: null });
     await store.deliverMail();
     await store.deliverMail(Date.now() + 24 * 60 * minuteMs);
-    const suppressed = await store.mailOf("note/suppressed");
-    const unverified = await store.mailOf("note/unverified");
+    const suppressed = await mailOf(store, "note/suppressed");
+    const unverified = await mailOf(store, "note/unverified");
     expect({
       tried: mail.tried.length,
       sent: mail.sent.length,
@@ -434,12 +435,12 @@ describe("the mail outbox", () => {
     });
   });
 
-  it("queues and tries nothing with no sender, drops what waited, says why with nobody to send from, and names the sending domain only while a sender is set", async () => {
+  it("tries nothing with no sender, drops what waited, says why with nobody to send from, and names the sending domain only while a sender is set", async () => {
     const store = newStore();
     // Queued while a sender is bound, and held back by a quota.
     const mail = await captureMail(store, "E_RATE_LIMIT_EXCEEDED");
     const bound = await store.view();
-    await store.sendMail(note("note/waits"));
+    await queued(store, note("note/waits"));
     await store.deliverMail();
     const tried = mail.tried.length;
     const was = await setStoreEnv(store, {
@@ -448,26 +449,24 @@ describe("the mail outbox", () => {
     });
     let unbound: Awaited<ReturnType<typeof store.view>> | undefined;
     let unsent: Awaited<ReturnType<typeof store.view>> | undefined;
-    let queuedWithout = true;
-    let waiting: Awaited<ReturnType<typeof store.mailOf>> = null;
+    let waiting: Awaited<ReturnType<typeof mailOf>> = null;
     try {
       // As where mail isn't available: its admin is told so, nothing is
-      // queued or tried, and what waited goes: no mail ends failed for want
+      // tried, and what waited goes: no mail ends failed for want
       // of a sender, nor goes out late once there is one.
       unbound = await store.view();
-      queuedWithout = await store.sendMail(note("note/no-sender"));
       await store.deliverMail(Date.now() + 60 * minuteMs);
-      waiting = await store.mailOf("note/waits");
+      waiting = await mailOf(store, "note/waits");
       await setStoreEnv(store, { MAIL_FROM: undefined });
       await captureMail(store);
       // Bound, with no sender set: it sends where it runs, once set.
       unsent = await store.view();
-      await store.sendMail(note("note/no-from"));
+      await queued(store, note("note/no-from"));
       await store.deliverMail();
     } finally {
       await setStoreEnv(store, was);
     }
-    const noFrom = await store.mailOf("note/no-from");
+    const noFrom = await mailOf(store, "note/no-from");
     const log = await mailLog(store);
     expect({
       sends: bound.mailSends,
@@ -476,8 +475,6 @@ describe("the mail outbox", () => {
       // The domain its admin lets through, from MAIL_FROM, never guessed.
       domain: bound.mailDomain,
       noDomain: unsent?.mailDomain,
-      queuedWithout,
-      noSender: await store.mailOf("note/no-sender"),
       waiting: [waiting?.state, waiting?.reason, tried],
       noFrom: noFrom?.reason,
       log: log.map(({ what }) => what),
@@ -487,8 +484,6 @@ describe("the mail outbox", () => {
       noSenderSet: true,
       domain: "mail.grasp.test",
       noDomain: null,
-      queuedWithout: false,
-      noSender: null,
       // Tried once, then dropped.
       waiting: [undefined, undefined, 1],
       noFrom: "mail.no_from",

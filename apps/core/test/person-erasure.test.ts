@@ -14,8 +14,6 @@ import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
-import onboardingErasureKeyMigration from "../src/db/onboarding/migrations/0055_erasure_key.sql";
 import {
   chatSession,
   inJurisdiction,
@@ -55,6 +53,7 @@ import {
   fact,
   mapped,
   team as onboardingTeam,
+  turnOf,
 } from "./onboarding-team.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -340,14 +339,6 @@ const invitedOf = async (address: string): Promise<number> => {
     .first<{ count: number }>();
   return row?.count ?? 0;
 };
-
-/** Core's database moved to the erasure key (migration 0323), in one batch. */
-const toTheErasureKey = async () =>
-  await env.DB.batch(
-    erasureKeyMigration
-      .split("--> statement-breakpoint")
-      .map((statement) => env.DB.prepare(statement))
-  );
 
 /** Connects `person`'s own Microsoft account as a personal connection. */
 const connectOwnAccount = async (person: Person): Promise<string> => {
@@ -1160,70 +1151,6 @@ describe("erasing a person", () => {
       fromDirectory: "TypeError: ERASURE_KEY must be at least 32 characters",
     };
     expect(outcomes).toStrictEqual([refused, refused]);
-  });
-
-  it("shows an erasure whose hashes were keyed from the auth secret as no longer keeping their address out once migrated, its record kept, leaves one keyed from the erasure key, and drops the onboarding store's old hashes", async () => {
-    const before = await removedPerson();
-    const now = await removedPerson();
-    for (const { admin, person } of [before, now]) {
-      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
-      await admin.api.members.erase(person.userId, String(person.person.name));
-    }
-    // Made before the erasure key: under the key of version 1.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE person_erasures SET email_key_version = 1 WHERE user_id = ?"
-      ).bind(before.person.userId),
-      env.DB.prepare(
-        "UPDATE erased_subjects SET key_version = 1 WHERE user_id = ?"
-      ).bind(before.person.userId),
-    ]);
-
-    // And the onboarding store's hashes of an address an erasure keeps off
-    // the list, and of one an entry that left had: all made under it too.
-    await onList(
-      "INSERT INTO erased_addresses (hash, user_id, released) VALUES (?, ?, 0)",
-      `old-${unique()}`,
-      before.person.userId
-    );
-    await onList(
-      "INSERT INTO left_addresses (user_id, hash) VALUES (?, ?)",
-      before.person.userId,
-      `old-${unique()}`
-    );
-
-    await toTheErasureKey();
-    await runInDurableObject(onboardingStore(env), (_instance, state) => {
-      for (const statement of onboardingErasureKeyMigration.split(
-        "--> statement-breakpoint"
-      )) {
-        state.storage.sql.exec(statement);
-      }
-    });
-
-    const seen = async ({ admin, person }: typeof before) => {
-      const { erasure, addressKeptOut } = await admin.api.members.erasure(
-        person.userId
-      );
-      return {
-        done: typeof erasure?.completedAt,
-        addressKeptOut,
-        subjects:
-          (await rowsOf("erased_subjects", "user_id", person.userId)) > 0,
-      };
-    };
-    expect({
-      before: await seen(before),
-      now: await seen(now),
-      onTheList: [
-        ...(await onList("SELECT hash FROM erased_addresses")),
-        ...(await onList("SELECT hash FROM left_addresses")),
-      ],
-    }).toStrictEqual({
-      before: { done: "string", addressKeptOut: false, subjects: false },
-      now: { done: "string", addressKeptOut: true, subjects: true },
-      onTheList: [],
-    });
   });
 
   it("keeps their address out of an invitation even when the erasure finishes as it is made", async () => {
@@ -2219,22 +2146,21 @@ describe("erasing a person", () => {
   it("leaves them out of what a colleague's interview is told of the team, by name, while counting them", async () => {
     const { admin, person } = await removedPerson();
     const { theirs, others } = await onTheList(String(person.person.email));
-    const store = onboardingStore(env);
     await leadIs(theirs);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
     // They led the team: their colleague's interview knows no lead.
-    const led = await store.contextOf(others);
+    const led = await turnOf(others);
     // The colleague leads it: a team of two, nobody else in it by name.
     await leadIs(others);
-    const leading = await store.contextOf(others);
+    const leading = await turnOf(others);
     expect({
-      lead: led?.lead,
-      leadTerms: led?.terms.includes(""),
-      team: leading?.known.includes("a team of 2"),
-      named: leading?.known.includes("by name and job"),
-      terms: leading?.terms.includes(""),
+      lead: led.lead,
+      leadTerms: led.terms.includes(""),
+      team: leading.known.includes("a team of 2"),
+      named: leading.known.includes("by name and job"),
+      terms: leading.terms.includes(""),
     }).toStrictEqual({
       lead: null,
       leadTerms: false,
@@ -2285,7 +2211,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({ entry: [{ email: "" }], opened: 0, corrected: 0 });
   });
 
-  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start, delete or remind one, and no link, reminder or mail goes to it", async () => {
+  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start or remind one, and no link, reminder or mail goes to it", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
     const { theirs, others, roster } = await onTheList(
@@ -2313,7 +2239,6 @@ describe("erasing a person", () => {
     // What staff can do with a link, tried on the one closed for them.
     const tried = {
       newStart: await store.newStart(theirs, by),
-      deleted: await store.deleteOnRequest(theirs, by),
       remindedByHand: await store.remind([theirs], by),
       taken: await store.linksTaken([theirs], by),
     };
@@ -2347,7 +2272,7 @@ describe("erasing a person", () => {
       released: false,
       reminded: false,
       again: "none_failed",
-      tried: { newStart: false, deleted: false, remindedByHand: [], taken: 0 },
+      tried: { newStart: false, remindedByHand: [], taken: 0 },
       path: null,
       link: null,
       mail: [],

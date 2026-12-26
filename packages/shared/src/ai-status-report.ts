@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { providerTroubles } from "./ai-providers.ts";
+import { graspChatsBlockedWhys, providerTroubles } from "./ai-providers.ts";
 import { platformAiFeatures } from "./platform-ai.ts";
 
 // What the admin reads of a client's AI (core's ai-status-report.ts), for
@@ -108,6 +108,8 @@ export const aiStatusReportSchema = z.strictObject({
       spentMicros: z.int().min(0),
       limitMicros: z.int().min(0),
       reached: z.boolean(),
+      /** Why a new chat can't start, as the gateway checks it; absent while one can. */
+      chatsBlocked: z.enum(graspChatsBlockedWhys).optional(),
     })
     .optional(),
 });

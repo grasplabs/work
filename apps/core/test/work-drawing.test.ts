@@ -841,6 +841,20 @@ describe("the work as drawn", () => {
     });
   });
 
+  it("picks its unit by the lower of two normal times, the one the Brain shows", () => {
+    const { unit } = drawnOf(
+      {
+        numbers: [
+          { person: "lisa", quiet: 1, busy: 2, minutes: [30, 60, 90] },
+          { person: "tim", quiet: 1, busy: 2, minutes: [120, 180, 240] },
+        ],
+      },
+      tellers,
+      "2026-10-22T00:00:00.000Z"
+    );
+    expect(unit).toBe("minutes");
+  });
+
   it("keeps each person's own minutes of a step and share of a case, apart from any text", () => {
     const drawn = drawnOf(
       {

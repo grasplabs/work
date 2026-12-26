@@ -171,6 +171,18 @@ const specText = (
     ...extra,
   });
 
+/** A schema that builds on `Base` with a field `name` of its own. */
+const onBase = (name: string) => ({
+  allOf: [
+    { $ref: "#/components/schemas/Base" },
+    {
+      type: "object",
+      required: [name],
+      properties: { [name]: { type: "string" } },
+    },
+  ],
+});
+
 const operation = (
   summary: unknown,
   path: string,
@@ -1219,6 +1231,114 @@ describe("a spec as tools", () => {
         ["status", "string"],
         ["label", "string"],
         ["choice", "union"],
+      ],
+    });
+  });
+
+  it("types an object two of whose allOf members build on the same schema, one they share, and never one that holds itself", async () => {
+    const base = {
+      allOf: [
+        {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+      ],
+    };
+    const spec = await readSpec(
+      specText(
+        {
+          "/deals": {
+            get: {
+              operationId: "listDeals",
+              responses: ok({
+                type: "object",
+                properties: {
+                  shared: { allOf: [onBase("name"), onBase("date")] },
+                  circular: { $ref: "#/components/schemas/Circular" },
+                },
+              }),
+            },
+          },
+        },
+        {
+          security: [],
+          components: {
+            schemas: {
+              Base: base,
+              Circular: {
+                allOf: [
+                  { $ref: "#/components/schemas/Circular" },
+                  { type: "string" },
+                ],
+              },
+            },
+          },
+        }
+      ),
+      url
+    );
+    const [get] = spec.operations;
+    const fields = get?.returns.kind === "object" ? get.returns.fields : {};
+    expect({
+      shared:
+        fields.shared?.kind === "object" && Object.keys(fields.shared.fields),
+      circular: fields.circular?.kind,
+    }).toStrictEqual({ shared: ["id", "name", "date"], circular: "record" });
+  });
+
+  it("keeps an operation whose request is built from schemas that share a base, their required fields required", async () => {
+    const spec = await readSpec(
+      specText(
+        {
+          "/deals": {
+            post: {
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: { allOf: [onBase("name"), onBase("date")] },
+                  },
+                },
+              },
+              responses: ok({ type: "object", properties: {} }),
+            },
+          },
+        },
+        {
+          security: [],
+          components: {
+            schemas: {
+              Base: {
+                allOf: [
+                  {
+                    type: "object",
+                    required: ["id"],
+                    properties: { id: { type: "string" } },
+                  },
+                ],
+              },
+            },
+          },
+        }
+      ),
+      url
+    );
+    const [create] = spec.operations;
+    expect({
+      skipped: spec.skipped,
+      fields:
+        create?.args.kind === "object" &&
+        Object.entries(create.args.fields).map(([name, field]) => [
+          name,
+          field.presence,
+        ]),
+    }).toStrictEqual({
+      skipped: [],
+      fields: [
+        ["id", "required"],
+        ["name", "required"],
+        ["date", "required"],
       ],
     });
   });

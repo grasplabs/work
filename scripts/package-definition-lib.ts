@@ -667,13 +667,14 @@ const planVendored = (
 
 /**
  * Where the compiler's check of a standalone project is: the check itself
- * and what it reads of the platform's own steering refusals, each written
- * as the compiler has it (standalone-check.ts).
+ * and what it reads of the platform's own (its steering refusals, how it
+ * counts lines), each written as the compiler has it (standalone-check.ts).
  */
 const compilerSource = "packages/compiler/src";
 const checkFiles = {
   "grasp/check.ts": "standalone-check.ts",
   "grasp/directives.ts": "directives.ts",
+  "grasp/positions.ts": "positions.ts",
 } as const;
 
 /** Server code as spec 8 lays it out, as the platform's check reads it. */

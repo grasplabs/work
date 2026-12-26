@@ -1,7 +1,7 @@
 // The edge line of a shell card (the page's card, the panels' card): 1px just inside its edge, round
 // all four corners. Its own layer over what the card holds, so no bar, banner, head or scroller in the
-// card paints over it (FRESH.md F89 drew it as the card's outline, and a bar's ground covered it across
-// the card's top and round its two top corners). It takes the card's corner and lets every press
+// card paints over it, as a bar's ground covers a card's own outline at its top and its two top
+// corners. It takes the card's corner and lets every press
 // through. The card says how wide it is (`cardLine.width`); in forced colours it is the system's ink.
 import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
