@@ -240,7 +240,7 @@ export const buildHomeDraftPrompt = ({
   /** The person it writes as. */
   you: { name: string };
   /** The tools a follow-up may go through, with what each takes. */
-  followUpTools: readonly { tool: string; input: unknown }[];
+  followUpTools: readonly { skill: string; tool: string; input: unknown }[];
   isExternalRecipient: boolean;
   card: unknown;
   calendarFreeSlots: unknown;
@@ -277,14 +277,13 @@ export const buildHomeDraftPrompt = ({
   ].join("\n\n"),
 });
 
-/** Whether `accepts` takes `input` for `tool`: a check that throws drops that action alone. */
+/** Whether `accepts` takes `action`: a check that throws drops that action alone. */
 const acceptedBy = (
-  accepts: (tool: string, input: Readonly<Record<string, unknown>>) => boolean,
-  tool: string,
-  input: Readonly<Record<string, unknown>>
+  accepts: (action: HomeFollowUpAction) => boolean,
+  action: HomeFollowUpAction
 ): boolean => {
   try {
-    return accepts(tool, input);
+    return accepts(action);
   } catch {
     return false;
   }
@@ -305,19 +304,17 @@ export const filterFollowUpActions = (
     accepts,
   }: {
     routedSkills: readonly HomeSkillCard[];
-    accepts: (
-      tool: string,
-      input: Readonly<Record<string, unknown>>
-    ) => boolean;
+    accepts: (action: HomeFollowUpAction) => boolean;
   }
 ): HomeFollowUpAction[] =>
   actions
-    .filter(({ skill, tool, input }) => {
+    .filter((action) => {
+      const { skill, tool } = action;
       const spoke = routedSkills.find(({ card }) => card.name === skill);
       return (
         spoke !== undefined &&
         spoke.home.writeTools.includes(tool) &&
-        acceptedBy(accepts, tool, input)
+        acceptedBy(accepts, action)
       );
     })
     .slice(0, homeSkillLimits.followUpActions);

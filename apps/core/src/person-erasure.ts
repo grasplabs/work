@@ -581,19 +581,18 @@ class VoiceLinesWaitingError extends Error {
 }
 
 /**
- * Their interview (GRA-1187), deleted as the onboarding deletes one on
- * its person's own request (`deleteOnRequest`): what they said and agreed
- * to, every drawing it was in, the Brain's records resting on it, and
- * everything the voice said in it; and everything the voice said for them
- * as an admin, on their onboarding. And their address, everywhere the
- * onboarding keeps one (GRA-2111): erasure is final. Their entries on the
- * list are found by the account their interview belongs to (GRA-1790),
- * whatever the list says now, and by the address that was theirs, through
- * its keyed hash; each stays, the company's (Nick's D5), without the
- * address, its link closed for good (`eraseEntries`). Those addresses of
- * theirs stay out of the list until an admin releases them, which waits
- * for this area (`releaseAddress`, GRA-2189). Once an admin released the
- * address, or under an older key, it is found by address no more.
+ * Their interview (GRA-1187), deleted: what they said and agreed to, every
+ * drawing it was in, the Brain's records resting on it, and everything the
+ * voice said in it; and everything the voice said for them as an admin, on
+ * their onboarding. And their address, everywhere the onboarding keeps one
+ * (GRA-2111): erasure is final. Their entries on the list are found by the
+ * account their interview belongs to (GRA-1790), whatever the list says
+ * now, and by the address that was theirs, through its keyed hash; each
+ * stays, the company's (Nick's D5), without the address, its link closed
+ * for good (`eraseEntries`). Those addresses of theirs stay out of the list
+ * until an admin releases them, which waits for this area
+ * (`releaseAddress`, GRA-2189). Once an admin released the address, or
+ * under an older key, it is found by address no more.
  */
 const interview: ErasureStep = {
   area: "interview",

@@ -1561,8 +1561,8 @@ export const appVersions = sqliteTable(
      * built, sealed and its tests passed (src/app-publish.ts): the version
      * counts as published only while a release with this hash is stored
      * (src/apps.ts, `publishedSql`), so one deleted, by whatever release of
-     * core, or sealed again, is published again. Null until it is, and
-     * cleared when its publish is refused. With `picture`, the only column
+     * core, or sealed again, is published again. Null until it is; a
+     * refused publish leaves it as it was. With `picture`, the only column
      * of a version that changes.
      */
     publishedManifestHash: text("published_manifest_hash"),
@@ -1694,7 +1694,7 @@ export const sdkReleasePins = sqliteTable(
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
  * sealed, app-releases.ts) and a workflow version's (`resource_id` the
- * workflow resource's, recorded as it is published, workflow-resources.ts),
+ * workflow resource's, recorded as it is published, workflow-versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
  * catalog contract fingerprint). What an approval of the subject serves
@@ -4354,7 +4354,7 @@ export const workflowStartReceipts = sqliteTable(
  * pinned to the same) and is the only authority on where it is, which
  * `status` follows by the engine's notifications, each applied only if
  * newer than the last (`engine_sequence`). A run that hasn't ended keeps
- * its workflow from being deleted (workflow-resources.ts). It holds no
+ * its workflow from being deleted (workflow-deletion.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
  */
@@ -5607,7 +5607,7 @@ export const brainOwnStores = sqliteTable("brain_own_stores", {
   oldestWaitingAt: timestamp("oldest_waiting_at"),
   /** Items parked in its queue. */
   parked: integer().notNull(),
-  /** Whether a step of its tick last failed, its queue is paused, or its ledger isn't read through. */
+  /** Whether its last tick failed, or failed a step, its queue is paused, or its ledger isn't read through. */
   failing: integer({ mode: "boolean" }).notNull(),
   /** Whether its rebuild for the model core runs isn't done yet. */
   notRebuilt: integer("not_rebuilt", { mode: "boolean" }).notNull(),

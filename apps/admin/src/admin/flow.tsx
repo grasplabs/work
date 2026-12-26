@@ -7,7 +7,6 @@ import {
   flowProblemOf,
 } from "@grasp-os/shared/onboarding-flow";
 import type {
-  FlowAgreement,
   FlowOpens,
   FlowPreset,
   FlowProblem,
@@ -37,6 +36,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { CommandFailure, useCommand } from "./commands.tsx";
+import { agreementWords } from "./words.ts";
 
 const styles = stylex.create({
   // The page's parts, a step further apart than the lines within each.
@@ -80,13 +80,6 @@ const stepWords: Record<FlowStep, string> = {
   documents: "Documents",
   leads: "Team leads",
   interviews: "Interviews",
-};
-
-/** Each agreement Grasp can ask for, as the Steps page names them. */
-const agreementWords: Record<FlowAgreement, string> = {
-  processing: "Data processing agreement",
-  assessment: "Risk assessment",
-  council: "Works council",
 };
 
 /** The flows staff start from, in the order they are offered. */

@@ -201,7 +201,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
   JSON.stringify({ type: "object", properties, required });
 
 describe("a lookup's input", () => {
-  it("holds the words, and beside them only what the tool's schema says itself", () => {
+  it("holds the words, and beside them only what the skill or the tool's schema says", () => {
     const text = { type: "string" };
     expect([
       lookupInputOf(schema({ query: text }, ["query"]), "Acme"),
@@ -215,12 +215,24 @@ describe("a lookup's input", () => {
       lookupInputOf(schema({ query: text, id: text }, ["id"]), "Acme"),
       lookupInputOf(schema({ record_id: text }), "Acme"),
       lookupInputOf("not a schema", "Acme"),
+      // As Attio's search takes it.
+      lookupInputOf(
+        schema({ query: text, object: text }, ["query", "object"]),
+        "Acme",
+        { object: "companies" }
+      ),
+      // What the skill gives never stands in for the words.
+      lookupInputOf(schema({ query: text }, ["query"]), "Acme", {
+        query: "Other",
+      }),
     ]).toStrictEqual([
       { query: "Acme" },
       { search_term: "Acme", object: "deals" },
       null,
       null,
       null,
+      { query: "Acme", object: "companies" },
+      { query: "Acme" },
     ]);
   });
 });

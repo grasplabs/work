@@ -14,11 +14,9 @@ import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import type { CreateResult } from "@grasp-os/shared/deployer/hosting";
 import { log } from "@grasp-os/shared/log";
 import { createServerFn } from "@tanstack/react-start";
-import { env } from "cloudflare:workers";
-import { z } from "zod";
+import { env, waitUntil } from "cloudflare:workers";
 
 import { giveCommand } from "../clients/commands.ts";
-import { setAttioCompany } from "../crm/link.ts";
 import { adminDatabase } from "../db/act.ts";
 import { deployer } from "../deployer.ts";
 import { clearOrgLinks } from "./org-links.ts";
@@ -48,31 +46,21 @@ export type StartResult =
  * Adds an organization, which starts its provisioning at once when nothing
  * keeps it: its Setup then shows it going, or exactly why it hasn't
  * started. It starts with no links of the admin's, whatever an
- * organization before it with its id left, then is linked to its Attio
- * company when it starts from a deal won there.
+ * organization before it with its id left.
  */
 export const startClient = createServerFn({ method: "POST" })
-  .validator(
-    actCommandSchemas.createOrganization.extend({
-      /**
-       * Its company in Grasp's Attio: the record's id, linked as Details
-       * links one (src/crm/link.ts).
-       */
-      attioCompanyId: z.string().trim().toLowerCase().pipe(z.uuid()).optional(),
-    })
-  )
+  .validator(actCommandSchemas.createOrganization)
   .handler(async ({ data, context }): Promise<StartResult> => {
-    const { attioCompanyId, ...create } = data;
     const created = await pipelineAct(context.accessToken, {
       kind: "createOrganization",
-      ...create,
+      ...data,
     });
     if (created.clientId === null) {
       return created;
     }
     const { clientId } = created;
     try {
-      await clearOrgLinks(adminDatabase(env.ADMIN_DB), clientId);
+      await clearOrgLinks(adminDatabase(env.ADMIN_DB), context.staff, clientId);
     } catch (error) {
       // Added and provisioning all the same: said so, with what to check.
       log.error("client.links_not_cleared", {
@@ -80,20 +68,6 @@ export const startClient = createServerFn({ method: "POST" })
         error: failureCode(error),
       });
       return { clientId, refused: "links_not_cleared" };
-    }
-    if (attioCompanyId !== undefined) {
-      try {
-        await setAttioCompany(env, context.staff, {
-          clientId,
-          recordId: attioCompanyId,
-        });
-      } catch (error) {
-        // Added all the same: its Details link it again.
-        log.error("client.attio_not_linked", {
-          clientId,
-          error: failureCode(error),
-        });
-      }
     }
     return created;
   });
@@ -208,20 +182,25 @@ export const rotateSecretsFn = createServerFn({ method: "POST" })
  * holds (`onboarding.deliver_mail`), once staff changed the limit or
  * started its mail again: otherwise that mail waits for the next day. A
  * core that doesn't take it (not answering, its staff access off) sends
- * it then, as before; nothing else depends on it.
+ * it then, as before; nothing depends on it, so staff don't wait for it.
  */
-const deliverHeldMail = async (
+const deliverHeldMail = (
   staff: Pick<Staff, "email">,
   clientId: string
-): Promise<void> => {
-  const answer = await giveCommand(env, staff, {
-    clientId,
-    id: crypto.randomUUID(),
-    command: { type: "onboarding.deliver_mail", payload: {} },
-  });
-  if (answer.refused !== null) {
-    log.warn("client.mail_not_woken", { clientId, refused: answer.refused });
-  }
+): void => {
+  waitUntil(
+    (async () => {
+      const { refused } = await giveCommand(env, staff, {
+        clientId,
+        id: crypto.randomUUID(),
+        givenAgoMs: 0,
+        command: { type: "onboarding.deliver_mail", payload: {} },
+      });
+      if (refused !== null) {
+        log.warn("client.mail_not_woken", { clientId, refused });
+      }
+    })()
+  );
 };
 
 export const setMailCapFn = createServerFn({ method: "POST" })
@@ -232,7 +211,7 @@ export const setMailCapFn = createServerFn({ method: "POST" })
       ...data,
     });
     if (changed.changed === true) {
-      await deliverHeldMail(context.staff, data.clientId);
+      deliverHeldMail(context.staff, data.clientId);
     }
     return changed;
   });
@@ -245,7 +224,7 @@ export const setMailStoppedFn = createServerFn({ method: "POST" })
       ...data,
     });
     if (changed.changed === true && !data.stopped) {
-      await deliverHeldMail(context.staff, data.clientId);
+      deliverHeldMail(context.staff, data.clientId);
     }
     return changed;
   });

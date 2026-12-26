@@ -182,9 +182,8 @@ binding.connector("lookalike", {
 });
 
 // Apps don't call each other: there's no declaration of another App's
-// functions, and the platform's own `grasp` is gone.
+// functions.
 expectTypeOf(binding).not.toHaveProperty("app");
-expectTypeOf(binding).not.toHaveProperty("grasp");
 
 // AI: text, or the value of the `output` a request asks for.
 const ai = binding.model({ maxOutputTokens: 500 });
@@ -279,4 +278,3 @@ expectTypeOf(bare.brain.entities).toHaveProperty("find");
 expectTypeOf(bare.brain).not.toHaveProperty("remember");
 expectTypeOf(bare.brain).not.toHaveProperty("forget");
 expectTypeOf(bare.connections).not.toHaveProperty("mail");
-expectTypeOf(bare).not.toHaveProperty("grasp");

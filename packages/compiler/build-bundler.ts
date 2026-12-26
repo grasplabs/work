@@ -13,8 +13,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { build } from "vite-plus";
-import type { InlineConfig, Rolldown } from "vite-plus";
+import type { InlineConfig } from "vite-plus";
 
+import { chunksOf } from "./build-chunks.ts";
 import { buildConnectorSdk } from "./build-connectors.ts";
 import { compilerAssets } from "./src/kit.ts";
 
@@ -31,15 +32,6 @@ const require = createRequire(path.join(root, "package.json"));
 export const production = {
   "process.env.NODE_ENV": JSON.stringify("production"),
 };
-
-/** The chunks of a Vite build's output. */
-export const chunksOf = (
-  result: Awaited<ReturnType<typeof build>>
-): Rolldown.OutputChunk[] =>
-  [result]
-    .flat()
-    .flatMap((output) => ("output" in output ? output.output : []))
-    .filter((file) => file.type === "chunk");
 
 /** Where the bundler's code imports the SDK's connector modules. */
 const connectorSdkImport = "#connector-sdk";

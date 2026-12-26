@@ -590,6 +590,16 @@ const press = async (name: string): Promise<void> => {
     await Promise.resolve();
   });
 };
+/** Presses Delete in the dialog that asks first. */
+const confirmDelete = async (): Promise<void> => {
+  await act(async () => {
+    [...document.querySelectorAll("[role='alertdialog'] button")]
+      .filter((each) => each instanceof HTMLButtonElement)
+      .find((each) => each.textContent === "Delete")
+      ?.click();
+    await Promise.resolve();
+  });
+};
 /** Presses the page's one switch. */
 const flip = async (): Promise<void> => {
   await act(async () => {
@@ -2521,11 +2531,17 @@ describe("teammates", () => {
     const changed = structuredClone(core.routines);
 
     await press("Morning inbox Weekdays at 17:30 · Line Islands Time");
+    // It asks first, and Cancel leaves it as it was.
     await press("Delete");
+    await press("Cancel");
+    const afterCancel = core.routines.length;
+    await press("Delete");
+    await confirmDelete();
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
     });
-    expect({ made, changed, left: core.routines }).toMatchObject({
+    expect({ made, changed, afterCancel, left: core.routines }).toMatchObject({
+      afterCancel: 1,
       made: [
         {
           teammateId: finn.teammateId,
@@ -4273,6 +4289,7 @@ describe("teammates", () => {
       expect(buttonsNamed("Delete")).toHaveLength(1);
     });
     await press("Delete");
+    await confirmDelete();
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
     });

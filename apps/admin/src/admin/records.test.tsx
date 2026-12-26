@@ -223,7 +223,6 @@ describe("an organization's records", () => {
     const sees = panelOf(html, "What the company itself sees");
 
     expect({
-      toCome: html.includes("This section isn’t in the admin yet."),
       kept: [
         "The first conversation Read by Stephen",
         "Interviews people agreed to 2",
@@ -242,7 +241,6 @@ describe("an organization's records", () => {
         "Everyone 7 people 7 2 1 29%",
       ].map((line) => sees.includes(line)),
     }).toStrictEqual({
-      toCome: false,
       kept: [true, true, true, true],
       deleted: true,
       nobodyElse: false,
@@ -290,7 +288,6 @@ describe("an organization's records", () => {
     const at = lines.map((line) => text.indexOf(line));
 
     expect({
-      toCome: html.includes("This section isn’t in the admin yet."),
       // A short log is read as it is: only a long one is charted.
       chart: html.includes(">Activity by actor</h2>"),
       found: at.map((index) => index !== -1),
@@ -305,7 +302,6 @@ describe("an organization's records", () => {
         "finished their interview.",
       ].map((line) => text.includes(line)),
     }).toStrictEqual({
-      toCome: false,
       chart: false,
       found: [true, true, true, true, true],
       newestFirst: true,
