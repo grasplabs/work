@@ -1,5 +1,4 @@
 import { leadsOfTeam } from "../onboarding.ts";
-import { addMonths } from "./admin-account.ts";
 import { KEPT_SHARE, PRICES } from "./admin-usage.ts";
 import type { Model } from "./admin-usage.ts";
 import { PHASES } from "./interviews.ts";
@@ -123,7 +122,7 @@ export const workOf = (record: WorkRecord): Work => {
 
 /**
  * The model a call was made to, by the name its maker gives it: one the admin has no price for is
- * another. Core counts what Stephen hears, live or from a recording, as `transcription`: his ears;
+ * another. Core counts what Stephen hears live as `transcription`: his ears;
  * an interview held as one live conversation with the ElevenLabs agent as `conversation`; and an
  * interview's turns by the gateway's names of their models (`mistral/mistral-medium-latest`).
  */
@@ -449,7 +448,6 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     metered: meteredOf(snapshot.usage),
     ...(snapshot.known === undefined ? {} : { known: snapshot.known }),
     ...(snapshot.paused === undefined ? {} : { paused: snapshot.paused }),
-    ...(snapshot.unknown === undefined ? {} : { unknown: snapshot.unknown }),
   };
 
   const skipped: ("sources" | "documents")[] = [
@@ -506,7 +504,7 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
       ],
     },
     company: {
-      legalName: profile.name,
+      legalName: "",
       url: profile.website,
       register: "",
       vat: "",
@@ -520,21 +518,9 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
         ? [{ role: "admin" as const, ...profile.admin }]
         : []),
     ],
-    contract: {
-      status: "draft",
-      plan: "",
-      fee: 0,
-      seats: 0,
-      aiIncluded: 0,
-      from: profile.created.slice(0, 10),
-      until: addMonths(profile.created.slice(0, 10), 12),
-      renews: true,
-      notice: 3,
-    },
     papers: {},
     members: snapshot.members ?? [],
-    integrations: [],
-    hourly: 0,
+    connections: null,
     seed,
     real,
   };

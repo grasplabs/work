@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { syncForStaff } from "../src/brain/sync.ts";
 import {
-  cutOver,
+  connectStartsOver,
   fileIn,
   heldOf,
   relisted,
@@ -27,36 +27,6 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
-
-/** Replay the cutover with a populated legacy drive and a fresh Connect index. */
-const migrateDrive = async (connectionId: string) => {
-  await env.CONNECT.syncBrainSources({
-    connections: [],
-    syncs: [],
-    dropped: [],
-  });
-  await env.DB.batch([
-    env.DB.prepare(
-      "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = 'drive'"
-    ).bind(connectionId),
-    env.DB.prepare(
-      "UPDATE brain_sync_sources SET kind = 'file', place = 'own', cursor = 'delta', relist_at = 8640000000000000, relist_cursor = 'previous', lease_id = 'stale', lease_until = 8640000000000000, leaves_owed = 1, added = 1 WHERE connection_id = ? AND feed = 'drive'"
-    ).bind(connectionId),
-    env.DB.prepare(
-      "UPDATE brain_sync_items SET place = 'own', marker = 'old-etag-and-readers' WHERE connection_id = ? AND feed = 'drive'"
-    ).bind(connectionId),
-    env.DB.prepare(
-      "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, 'drive', 'own', 'memo')"
-    ).bind(connectionId),
-  ]);
-  await cutOver("drive_sync");
-  const source = await env.DB.prepare(
-    "SELECT relist_at - last_success_at AS grace FROM brain_sync_sources WHERE connection_id = ? AND feed = 'drive'"
-  )
-    .bind(connectionId)
-    .first<{ grace: number }>();
-  expect(source?.grace).toBe(86_400_000);
-};
 
 describe("personal OneDrive through Microsoft Graph", () => {
   beforeEach(ownSourcesOnly);
@@ -211,21 +181,21 @@ describe("personal OneDrive through Microsoft Graph", () => {
       });
       await settle(connectionId);
       await expect(finds(owner.userId, memo)).resolves.toBeTruthy();
-      await migrateDrive(connectionId);
+      await connectStartsOver();
       const deadline = async () =>
         await env.DB.prepare(
           "SELECT relist_at FROM brain_sync_sources WHERE connection_id = ? AND feed = 'drive'"
         )
           .bind(connectionId)
           .first("relist_at");
-      const atCutover = await deadline();
+      const atStart = await deadline();
       await sharePointHolds(subject, {
         ...worldOf({ [driveId]: [] }, {}),
         personal,
       });
       await settle(connectionId);
       const visible = await finds(owner.userId, memo);
-      await expect(deadline()).resolves.toBe(atCutover);
+      await expect(deadline()).resolves.toBe(atStart);
       vi.useFakeTimers({
         toFake: ["Date"],
         now: Date.now() + 3 * 24 * 60 * 60_000,
@@ -260,7 +230,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
   );
 
   it(
-    "removes a migrated file named by a deletion after an empty initial listing",
+    "removes a held file named by a deletion after connect starts over with an empty listing",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
@@ -276,7 +246,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
         personal,
       });
       await settle(connectionId);
-      await migrateDrive(connectionId);
+      await connectStartsOver();
       const empty = worldOf({ [driveId]: [] }, {});
       await sharePointHolds(subject, { ...empty, personal });
       await settle(connectionId);
@@ -290,7 +260,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
   );
 
   it(
-    "keeps files without eTags at cutover, shares only after revalidation and removes omitted files",
+    "keeps files without eTags when connect starts over, shares only after revalidation and removes omitted files",
     setUpTime,
     async () => {
       const [owner, colleague] = await Promise.all([
@@ -331,7 +301,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
       });
       await settle(connectionId);
       await expect(finds(colleague.userId, report)).resolves.toBeTruthy();
-      await migrateDrive(connectionId);
+      await connectStartsOver();
       await sharePointHolds(subject, {
         ...worldOf(
           {
@@ -398,11 +368,9 @@ describe("personal OneDrive through Microsoft Graph", () => {
     }
   );
 
-  // The old marker includes the file's ACL. Its first SDK read must fetch
-  // the bytes under the existing key and verify the eTag before sharing.
-  // A later change of permissions can leave that eTag untouched.
+  // A change of permissions can leave a file's eTag untouched.
   it(
-    "moves OneDrive to the whole account, keeps file identity and removes a reader at the same eTag",
+    "keeps file identity when connect starts over and removes a reader at the same eTag",
     setUpTime,
     async () => {
       const [owner, colleague] = await Promise.all([
@@ -436,21 +404,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
         { itemId: "memo", store: "own", feed: "drive", place: "" },
         { itemId: "report", store: "shared", feed: "drive", place: "" },
       ]);
-      await migrateDrive(connectionId);
-      const source = await env.DB.prepare(
-        "SELECT place, kind, cursor, relist_cursor, lease_id, leaves_owed, added, account, (SELECT count(*) FROM brain_sync_catch_ups WHERE connection_id = ?1) AS pending FROM brain_sync_sources WHERE connection_id = ?1 AND feed = 'drive'"
-      )
-        .bind(connectionId)
-        .first();
-      const { results: markers } = await env.DB.prepare(
-        "SELECT marker FROM brain_sync_items WHERE connection_id = ? AND feed = 'drive'"
-      )
-        .bind(connectionId)
-        .all();
-      expect(markers).toStrictEqual([
-        { marker: "old-etag-and-readers" },
-        { marker: "old-etag-and-readers" },
-      ]);
+      await connectStartsOver();
       await settle(connectionId);
       const after = await heldOf(connectionId);
       const visible = async () =>
@@ -478,23 +432,11 @@ describe("personal OneDrive through Microsoft Graph", () => {
       });
       await settle(connectionId);
       expect({
-        source,
         after,
         shared,
         unshared,
         afterReset: await visible(),
       }).toStrictEqual({
-        source: {
-          place: "",
-          kind: null,
-          cursor: null,
-          relist_cursor: null,
-          lease_id: null,
-          leaves_owed: 1,
-          added: 0,
-          account: subject,
-          pending: 0,
-        },
         after: before,
         shared: [true, true, false, true],
         unshared: [true, true, false, false],

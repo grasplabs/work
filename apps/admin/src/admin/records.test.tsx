@@ -264,7 +264,7 @@ describe("an organization's records", () => {
         "Nobody asked."
       ),
       sees: panelOf(html, "What the company itself sees").includes(
-        "Nothing yet. The teams come with the company’s own sign-in."
+        "Nothing yet. The teams come with the company’s staff list."
       ),
     }).toStrictEqual({ conversation: true, deleted: true, sees: true });
   });

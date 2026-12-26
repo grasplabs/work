@@ -30,6 +30,7 @@ import type { BuiltPage, PreviewRecords } from "./builds.ts";
 import migrations from "./db/draft-store/migrations/migrations.js";
 import { buildRecords, gateResults } from "./db/draft-store/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
+import { draftServerBuild, checkedBuild } from "./draft-check-builds.ts";
 import {
   inspectDraft,
   pageModulesOf,
@@ -47,7 +48,6 @@ import { packageTypesNow } from "./packages/build.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
 import { platformRunner } from "./platform-sandbox.ts";
 import { stagedPreview } from "./preview-build.ts";
-import { draftServerBuild, savedBuild } from "./save-builds.ts";
 
 // The one gate every change of an App's draft passes before its preview
 // shows it (draft-storage design §4.1), built in the App's own object
@@ -442,7 +442,7 @@ const lintedSchema = z.record(z.string(), z.array(diagnosticSchema));
 /**
  * What a file whose lint stopped at the isolate's bounds by itself, in a
  * fresh isolate too (`run`'s `once`), says: an error, so a draft never
- * passes unlinted. The lint is unfinished (`savedBuild`'s `stopped`): its
+ * passes unlinted. The lint is unfinished (`checkedBuild`'s `stopped`): its
  * findings are answered, no verdict is kept, and the next ask lints the
  * file again.
  */
@@ -463,14 +463,14 @@ const unlinted = (file: string): Diagnostic => ({
  * kept as it answers, so a lint stopped part way resumes where it
  * stopped; a batch stopped at a bound is split (`callSplitting`). Failed
  * while any of its errors is left; its warnings stay warnings. Never
- * throws (`savedBuild`).
+ * throws (`checkedBuild`).
  */
 const draftLint = async (
   env: Env,
   store: Pick<GateStore, "records" | "keep">,
   source: { app: AppId; version: number; files: Record<string, string> }
 ): Promise<SavedBuild> => {
-  const built = await savedBuild("lint", source, lintedFiles, async () => {
+  const built = await checkedBuild("lint", source, lintedFiles, async () => {
     const files = lintedFiles(source.files);
     const keyed = await Promise.all(
       Object.entries(files).map(
@@ -615,7 +615,7 @@ const gatePages = async (
 ): Promise<{ pages: SavedBuild; frame?: Omit<GateFrame, "run"> }> => {
   const { app } = source;
   let frame: Omit<GateFrame, "run"> | undefined;
-  const pages = await savedBuild("pages", source, buildFiles, async () => {
+  const pages = await checkedBuild("pages", source, buildFiles, async () => {
     let standIn = false;
     let unread: Error | undefined;
     const withReferences = await withReferencesText(source.files, async () => {
@@ -646,7 +646,7 @@ const gatePages = async (
       packageTypes
     );
     const { built } = compiled;
-    // Stopped at a bound: unfinished (`savedBuild`), built again next time.
+    // Stopped at a bound: unfinished (`checkedBuild`), built again next time.
     if (!built.ok && "stopped" in built) {
       return { ...built, stopped: true as const };
     }
@@ -667,7 +667,7 @@ const gatePages = async (
         : undefined;
     const [checked] = await allInOrder([compiled.check(), framing]);
     // A type check that couldn't finish (`rule: "check"`) is unfinished
-    // too (`savedBuild`), its compile's findings answered beside it.
+    // too (`checkedBuild`), its compile's findings answered beside it.
     return standIn ? { ...checked, standIn: true as const } : checked;
   });
   return frame === undefined ? { pages } : { pages, frame };
@@ -686,7 +686,7 @@ export interface GateRun {
 /**
  * The one rule for keeping a verdict: every build in it ran to a
  * conclusion, the same at every try. A build that threw, stopped at a
- * bound, or whose type check couldn't finish is `error` (`savedBuild`),
+ * bound, or whose type check couldn't finish is `error` (`checkedBuild`),
  * unfinished; one checked on stand-ins (`standIn`) follows its server
  * code's own refusal, which is a conclusion. A seal refused as the server
  * code registered (`version.inspection_failed`) may be the sandbox's
@@ -707,7 +707,7 @@ export interface GateRun {
  * | lint | ok, none, failed (Ultracite's findings) | yes |
  * | lint | a file stopped at its bounds alone (`unlinted`), a batch thrown (deadline, crash) | no |
  * | packages | checked against their types, or loosely without them | yes |
- * | packages | refused, for good or for now, or the builder unavailable (save-builds.ts `packages`) | no: held by the App's object (app-preview.ts) |
+ * | packages | refused, for good or for now, or the builder unavailable (draft-check-builds.ts `packages`) | no: held by the App's object (app-preview.ts) |
  */
 const concluded = (builds: GateBuilds, registered: boolean): boolean =>
   registered &&

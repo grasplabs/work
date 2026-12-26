@@ -573,11 +573,13 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
   }
   const at3 = [0, 0, 0];
   function step(seconds, { aspect, width, height }) {
+    // Nothing begins before it is known whom it will be: its name may be there before his build is ready.
+    const due = who !== null && line.length > 0;
     // Somebody was quick: then this goes a little faster, until the next may begin.
-    pace += ((line.length ? 1.9 : 1) - pace) * (1 - Math.exp(-seconds * 9));
+    pace += ((due ? 1.9 : 1) - pace) * (1 - Math.exp(-seconds * 9));
     dt = seconds * pace;
     t += dt;
-    if (line.length && (stage < 0 || s(STAGES[stage]) >= LEAST[STAGES[stage]])) begin(line.shift());
+    if (due && (stage < 0 || s(STAGES[stage]) >= LEAST[STAGES[stage]])) begin(line.shift());
     for (const k in want) is[k] += (want[k] - is[k]) * (1 - Math.exp(-dt * 8));
     is.loud += (loud - is.loud) * (1 - Math.exp(-dt * 14));
     films(aspect);
@@ -594,7 +596,11 @@ export function createMaking({ names, seed = 1, aspect: first_ = 1.6, from = nul
         run();
       }
     }
-    moves();
+    // In small steps, however seldom there is a picture: in large ones its springs would throw it far over its size.
+    const whole = dt, times = Math.max(1, Math.ceil(whole / 0.02));
+    dt = whole / times;
+    for (let i = 0; i < times; i++) moves();
+    dt = whole;
     const calm = 1 - hush();
     for (const soul of [stephen, it]) if (soul) {
       soul.stance.night = night();

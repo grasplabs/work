@@ -87,6 +87,7 @@ import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { EmptySoul } from "../souls/empty-soul.tsx";
+import { useDrawn } from "../use-drawn.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
 // title, with the apps people asked for (an icon button that opens them,
@@ -137,7 +138,6 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  mark: { display: "block", height: "1px" },
   // The room #2503's Empty kept round its words for the faint cards it
   // drew behind them (its `shape`), which Damsko's Empty doesn't draw
   // (registry gap of 24 Nov 2026): a band's 32px and the words' 20px.
@@ -267,39 +267,11 @@ const Drawn = ({
   integrations: readonly Integration[];
   label: string;
 }) => {
-  const [drawn, setDrawn] = useState(step);
-  // The end of what is drawn: once it is near the page, well before it
-  // shows, more is drawn. It is a new mark after every step, so it is
-  // looked at again. Measured against the part of the page that scrolls,
-  // which is not the window.
-  const watch = (mark: HTMLSpanElement | null): (() => void) | undefined => {
-    if (mark === null) {
-      return undefined;
-    }
-    const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting === true) {
-          setDrawn((count) => count + step);
-        }
-      },
-      { root: mark.closest("[data-scroller]"), rootMargin: "800px" }
-    );
-    watcher.observe(mark);
-    return () => {
-      watcher.disconnect();
-    };
-  };
+  const { drawn, mark } = useDrawn(integrations.length, step);
   return (
     <>
       <Rows integrations={integrations.slice(0, drawn)} label={label} />
-      {integrations.length > drawn ? (
-        <span
-          aria-hidden="true"
-          key={drawn}
-          ref={watch}
-          {...stylex.props(styles.mark)}
-        />
-      ) : null}
+      {mark}
     </>
   );
 };

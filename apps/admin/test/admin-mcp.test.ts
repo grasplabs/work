@@ -292,7 +292,6 @@ describe("the admin's MCP", () => {
         "compare_organizations",
         "daily_digest",
         "apps_asked",
-        "sources",
       ],
       readOnly: true,
       readers: [],
@@ -396,8 +395,6 @@ describe("the admin's MCP", () => {
         { name: "get_organization", arguments: {} },
         { name: "list_organizations", arguments: { phase: "open", drop: 1 } },
         { name: "delete_organization", arguments: {} },
-        // Not fed by the admin yet (GRA-971): not served.
-        { name: "platforms", arguments: {} },
       ].map(async (params) => {
         const { answer } = await asStaff(rpc("tools/call", params));
         return answer.result?.isError;
@@ -409,7 +406,7 @@ describe("the admin's MCP", () => {
       readers: acme.core.adminReaders,
       audited: await mcpCalls(),
     }).toStrictEqual({
-      answers: [true, true, true, true, true],
+      answers: [true, true, true, true],
       readers: [],
       audited: [],
     });

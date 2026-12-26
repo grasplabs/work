@@ -14,15 +14,8 @@ import {
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { ModelPicker } from "./ai-provider-fields.tsx";
 import {
   addableProvidersOf,
@@ -31,21 +24,17 @@ import {
   namedCustomModelsOf,
   NameModel,
   ProviderRow,
-  submitProviderAdd,
   testModelForListed,
-} from "./ai-provider-list.tsx";
-import type {
-  ConnectProviderFn,
-  SavedKeyOutcome,
 } from "./ai-provider-list.tsx";
 import {
   RowAlert,
   SettingRow,
   SettingsCard,
   SettingsGroup,
+  useSaveWords,
 } from "./section.tsx";
 import type { SettingRowState } from "./section.tsx";
-import { useSaveWords } from "./workspace-name.tsx";
+import { useProviderKeys } from "./use-provider-keys.ts";
 
 // Settings › Personal AI: uses the exact same provider connection, testing,
 // replacement, custom endpoint and removal components as Settings › AI
@@ -59,8 +48,6 @@ const styles = stylex.create({
     borderTopColor: colors.border,
   },
 });
-
-type Change = (session: Session) => Promise<unknown>;
 
 const PersonalAiStatusCard = ({
   access,
@@ -141,10 +128,13 @@ export const PersonalAiSettings = ({
 }) => {
   const { t } = useLingui();
   const words = useSaveWords();
-  const router = useRouter();
-  const core = useCore();
-  const { busy, failure, run } = useCoreAction();
-  const [notice, setNotice] = useState<string>();
+  const { busy, failure, notice, change, connect, actionsOf } = useProviderKeys(
+    {
+      keysOf: (session) => session.personalAi,
+      keptWords: (label) =>
+        t`Your ${label} key changed since you opened it, so nothing was deleted.`,
+    }
+  );
   const [namedHere, setNamedHere] = useState<string[]>([]);
   const [modelStatus, setModelStatus] = useState<SettingRowState>("idle");
   const [lastModel, setLastModel] = useState<string>();
@@ -166,60 +156,6 @@ export const PersonalAiSettings = ({
     offered,
     providers
   );
-
-  const change = async (action: Change): Promise<boolean> => {
-    setNotice(undefined);
-    const done = await run(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await action(session);
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-      return true;
-    });
-    return done === true;
-  };
-
-  const changeOrThrow = async (action: Change): Promise<void> => {
-    setNotice(undefined);
-    await core.withSession(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await action(session);
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-    });
-  };
-
-  const connect: ConnectProviderFn = async (input) => {
-    const set: SavedKeyOutcome = { model: null, caveat: false };
-    await changeOrThrow(async (session) => {
-      try {
-        const added = await submitProviderAdd(
-          async (req) => await session.personalAi.add(req),
-          input
-        );
-        set.model = added.addedModel?.name ?? null;
-        if (!added.checked) {
-          set.caveat = true;
-          setNotice(t`The key was saved without a check.`);
-        }
-      } catch (error) {
-        if (codeOf(error) !== "ai_provider.model_setup_failed") {
-          throw error;
-        }
-        set.caveat = true;
-        setNotice(changeFailureText(error));
-      }
-    });
-    return set;
-  };
 
   const saveDefaultModel = (model: string): void => {
     setLastModel(model);
@@ -307,42 +243,7 @@ export const PersonalAiSettings = ({
                 key={provider.id}
                 allowEdit={access}
                 editable
-                onDelete={async () => {
-                  await changeOrThrow(async (session) => {
-                    await session.personalAi.remove(
-                      provider.id,
-                      provider.revision
-                    );
-                    const now = await session.personalAi.list();
-                    if (now.providers.some((each) => each.id === provider.id)) {
-                      const { label } = provider;
-                      const why = t`Your ${label} key changed since you opened it, so nothing was deleted.`;
-                      throw new Error(why);
-                    }
-                  });
-                }}
-                onReplace={async (key, label, outputLimit) =>
-                  await connect({
-                    provider: provider.provider,
-                    id: provider.id,
-                    revision: provider.revision,
-                    label,
-                    key,
-                    baseUrl: provider.baseUrl ?? "",
-                    outputLimit,
-                  })
-                }
-                onTest={async (model) =>
-                  await core.withSession(
-                    async (session) =>
-                      await session.personalAi.test(provider.id, model)
-                  )
-                }
-                onUpdate={async (update) => {
-                  await changeOrThrow(async (session) => {
-                    await session.personalAi.update(update);
-                  });
-                }}
+                {...actionsOf(provider)}
                 provider={provider}
                 showStatus={false}
                 testModel={testModelForListed(provider, knownModels)}

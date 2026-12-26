@@ -31,7 +31,7 @@ import {
   runClientProvision,
   startClientRelease,
 } from "../hosting/operation.ts";
-import { runningRelease, targetClient } from "../rollout/targets.ts";
+import { oneRelease, targetClient } from "../rollout/targets.ts";
 import {
   claimRun,
   currentRun,
@@ -72,7 +72,7 @@ const releaseQuietly = async (
   runId: string
 ): Promise<void> => {
   try {
-    await releaseRun(db, clientId, runId);
+    await releaseRun(db, { clientId, runId });
   } catch (error) {
     log.error("apply.release_failed", { clientId, error: errorCode(error) });
   }
@@ -104,7 +104,7 @@ export const applySettings = async (
   if (client.status !== "active") {
     throw new SettingsError("not_active", `${clientId} isn't active`);
   }
-  const running = runningRelease(client);
+  const running = oneRelease(client.workers);
   if (running === null) {
     throw new SettingsError(
       "nothing_deployed",
@@ -181,7 +181,7 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
         guarded(async () => {
           const client = await targetClient(db, clientId);
           const releaseId =
-            client === undefined ? null : runningRelease(client);
+            client === undefined ? null : oneRelease(client.workers);
           if (client === undefined || releaseId === null) {
             throw stop(
               "nothing_deployed",
@@ -268,7 +268,7 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
       throw error;
     }
     await step.do("release", quickStep, async () => {
-      await releaseRun(db, clientId, event.instanceId);
+      await releaseRun(db, { clientId, runId: event.instanceId });
     });
   },
 });

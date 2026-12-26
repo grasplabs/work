@@ -334,7 +334,7 @@ describe("Research settings", () => {
       scope: page
         .main()
         .includes(
-          "Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC."
+          "Shared across public sign-ups, staff email invitations, and resends. Public sign-ups use at most half, rounded up. Resets at midnight UTC."
         ),
       status: goal("Public sign-ups").includes(
         "Shared limit of 75 emails a day (resets at midnight UTC)."

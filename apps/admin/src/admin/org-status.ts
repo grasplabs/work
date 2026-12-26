@@ -63,9 +63,11 @@ export const standingTime = (
   if (standing === "interviews" || standing === "at_risk") {
     if (view.closed) {
       const end = interviewsEnd(snapshot);
-      return end === null
-        ? "The interviews closed"
-        : `The interviews closed ${dayCount(daysBetween(end, snapshot.now))} ago`;
+      if (end === null) {
+        return "The interviews closed";
+      }
+      const days = daysBetween(end, snapshot.now);
+      return `The interviews closed ${days === 0 ? "today" : `${dayCount(days)} ago`}`;
     }
     return `Day ${interviewDay(view) ?? listenDays(view.org)} of ${listenDays(view.org)}`;
   }
@@ -85,12 +87,10 @@ export type Party = "grasp" | "company";
 /**
  * Who each kind of need waits on. Grasp: its go or its call on opening
  * short, the first conversation, what that left open and what sources
- * disagree on, interviews to read, work heard from too few, resuming
- * paused interviews, and what AI use above the contract means; a contract
- * still being written is Grasp's to send. The company: its agreements, a
- * sent contract to sign, its leads and quiet teams, a sign-in to redo,
- * work its people describe in two ways or that is two workflows, an
- * invoice to pay, and what follows a contract that ends.
+ * disagree on, interviews to read, work heard from too few, and resuming
+ * paused interviews. The company: its agreements, its leads and quiet
+ * teams, work its people describe in two ways or that is two workflows,
+ * and an invoice to pay.
  */
 export const partyOf = (need: Need): Party => {
   switch (need.kind) {
@@ -101,21 +101,15 @@ export const partyOf = (need: Need): Party => {
     case "conflict":
     case "read":
     case "few":
-    case "paused":
-    case "budget": {
+    case "paused": {
       return "grasp";
-    }
-    case "contract": {
-      return need.sent === null ? "grasp" : "company";
     }
     case "agreement":
     case "lead":
     case "quiet":
-    case "signin":
     case "blocked":
     case "split":
-    case "overdue":
-    case "ending": {
+    case "overdue": {
       return "company";
     }
     default: {
@@ -131,8 +125,8 @@ export const partyWords: Readonly<Record<Party, string>> = {
 
 /**
  * Since when a need has waited, where that is known: the go since the
- * organization was ready, a short close since the interviews closed, a
- * sent contract since it went out. Null where nothing tells it.
+ * organization was ready, a short close since the interviews closed.
+ * Null where nothing tells it.
  */
 export const needSince = (
   need: Need,
@@ -144,9 +138,6 @@ export const needSince = (
   }
   if (need.kind === "short") {
     return interviewsEnd(snapshot);
-  }
-  if (need.kind === "contract" && need.sent !== null) {
-    return need.sent;
   }
   return null;
 };
@@ -180,16 +171,8 @@ export const needAction = (need: Need): string => {
     case "read": {
       return "Read the interviews";
     }
-    case "contract":
-    case "ending":
     case "overdue": {
       return "Open the contract";
-    }
-    case "signin": {
-      return "Review connectors";
-    }
-    case "budget": {
-      return "Review AI use";
     }
     case "blocked":
     case "split":

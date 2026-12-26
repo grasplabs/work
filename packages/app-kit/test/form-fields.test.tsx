@@ -6,6 +6,7 @@ import {
   DateTimeField,
   FileField,
   Form,
+  FormError,
   MultiSelectField,
   NumberField,
   RelationField,
@@ -255,7 +256,95 @@ const ContactForm = ({ saved }: { saved: unknown[] }) => {
   );
 };
 
+const updateTask = reference(
+  "mutation",
+  "tasks.update",
+  v.object({
+    title: v.string().min(1).optional(),
+    notes: v.string().optional(),
+    contact: v.string().email().nullable(),
+    link: v.string().url().nullable().optional(),
+    due: v.timestamp().nullable().optional(),
+    estimate: v.number().optional(),
+  }),
+  v.null()
+);
+
+/** A task being edited, every field of it filled in. */
+const EditTaskForm = () => {
+  const form = useForm(updateTask, {
+    defaultValues: {
+      title: "Launch",
+      notes: "Call Ada",
+      contact: "ada@example.com",
+      link: "https://example.com",
+      due: reviewedOn,
+      estimate: 3,
+    },
+    onSuccess: () => {
+      throw new Error("The list is gone.");
+    },
+  });
+  return (
+    <Form form={form}>
+      <TextField form={form} label="Title" name="title" />
+      <TextareaField form={form} label="Notes" name="notes" />
+      <TextField form={form} label="Contact" name="contact" />
+      <form.Field name="link">
+        {(field) => (
+          <button
+            onClick={() => {
+              // oxlint-disable-next-line unicorn/no-useless-undefined -- how a page's own control empties an optional field
+              field.handleChange(undefined);
+            }}
+            type="button"
+          >
+            Remove link
+          </button>
+        )}
+      </form.Field>
+      <DateField form={form} label="Due" name="due" />
+      <NumberField form={form} label="Estimate" name="estimate" />
+      <FormError form={form} />
+      <SubmitButton form={form}>Save task</SubmitButton>
+    </Form>
+  );
+};
+
 describe("the form fields", () => {
+  it("save what the person emptied of a record as empty, and never leave it out", async () => {
+    const { client, calls } = testHost(() => ({ value: null }));
+    await rendered(client, <EditTaskForm />);
+    for (const label of ["Notes", "Contact", "Due"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one field after another
+      await typeInto(control(label), "");
+    }
+    await click(find("button", "Remove link"));
+    await click(find("button", "Save task"));
+    await settle();
+    expect(calls.map(({ input }) => input)).toStrictEqual([
+      { notes: "", contact: null, link: null, due: null },
+    ]);
+  });
+
+  it("ask for a value where an emptied field can't be saved as empty", async () => {
+    const { client, calls } = testHost(() => ({ value: null }));
+    await rendered(client, <EditTaskForm />);
+    await typeInto(control("Title"), "");
+    await typeInto(control("Estimate"), "");
+    await click(find("button", "Save task"));
+    await settle();
+    expect({
+      title: errorOf("Title"),
+      estimate: errorOf("Estimate"),
+      calls,
+    }).toStrictEqual({
+      title: "A value is required.",
+      estimate: "A value is required.",
+      calls: [],
+    });
+  });
+
   it("say what the schema refuses once the person tries to submit, and not before", async () => {
     const saved: unknown[] = [];
     const { client } = hostOf();
@@ -479,5 +568,17 @@ describe("the form fields", () => {
     // Cancelled by the person: no failure to show for it.
     // (The field's own "required" stays: it holds no file.)
     expect(document.querySelector('p[role="alert"]')).toBeNull();
+  });
+
+  it("say what follows a save failed in the page's language", async () => {
+    document.documentElement.lang = "nl";
+    const { client } = testHost(() => ({ value: null }));
+    await rendered(client, <EditTaskForm />);
+    await click(find("button", "Save task"));
+    await settle();
+    expect(find('[role="alert"]').textContent).toBe(
+      "Opgeslagen, maar de volgende stap is mislukt: The list is gone."
+    );
+    document.documentElement.lang = "";
   });
 });

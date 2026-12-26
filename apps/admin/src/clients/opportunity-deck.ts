@@ -15,9 +15,7 @@
  */
 import "@tanstack/react-start/server-only";
 import type { Staff } from "@grasp-os/shared/access-token";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {
   adminDeckAskSchema,
@@ -30,10 +28,9 @@ import type {
   AdminDeckView,
 } from "@grasp-os/shared/opportunity-deck";
 import { staffAccessOffCode } from "@grasp-os/shared/org-settings";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
-import { adminCallOf } from "./admin-call.ts";
+import { adminCallOf, errorCodeOf, signedCoreFetch } from "./admin-call.ts";
 
 /** How long the company's core may take: an ask is only owed, a read only read. */
 export const deckTimeoutMs = 30_000;
@@ -64,19 +61,6 @@ export type DeckAnswer =
 
 const refusal = (refused: DeckRefusal): DeckAnswer => ({ view: null, refused });
 
-const encoder = new TextEncoder();
-
-/** Core's error code in an answer that isn't OK, if it gave one. */
-const codeOf = async (response: Response): Promise<string | null> => {
-  try {
-    const body: unknown = await response.json();
-    const parsed = z.object({ code: z.string() }).safeParse(body);
-    return parsed.success ? parsed.data.code : null;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * What `staff` asked of client `clientId`'s deck, as its core answered:
  * where it stands after it, or why not. Never throws for an answer that
@@ -97,32 +81,18 @@ export const askDeck = async (
     staff: { email: staff.email },
     ask,
   };
-  const body = JSON.stringify(request);
-  const key = await hkdfHmacKey(core.callSecret, adminDeckPurpose, ["sign"]);
-  const signature = toHex(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
-  );
   const limit = deadline(deckTimeoutMs);
   try {
     return await Promise.race([
       (async (): Promise<DeckAnswer> => {
-        const response = await core.address.fetch(
-          `${core.address.origin}${adminDeckPath}`,
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              [platformUpdateSignatureHeader]: signature,
-            },
-            body,
-            // Never followed: a redirect would send the signed body wherever
-            // it points.
-            redirect: "manual",
-            signal: limit.signal,
-          }
-        );
+        const response = await signedCoreFetch(core, {
+          path: adminDeckPath,
+          purpose: adminDeckPurpose,
+          request,
+          signal: limit.signal,
+        });
         if (!response.ok) {
-          const code = await codeOf(response);
+          const code = await errorCodeOf(response);
           if (code === staffAccessOffCode) {
             return refusal("shut_out");
           }

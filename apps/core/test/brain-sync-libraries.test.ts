@@ -16,9 +16,8 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {
   appliedOf,
-  asNativeKeptIt,
   connectWith,
-  cutOver,
+  connectStartsOver,
   feed,
   fileIn,
   foundBy,
@@ -39,6 +38,7 @@ import {
   claimStatement,
   clockAt,
   connectSharedLibraries,
+  deleteItemsStatement,
   finds,
   idp,
   markerOf,
@@ -52,6 +52,7 @@ import {
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
+import { rowsReadBy } from "./query-plans.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 mockIdpWith(idp);
@@ -66,10 +67,9 @@ mockIdpWith(idp);
 // connection's audience or anyone once the library deletes it; and under
 // the keys a library's files have always had (a connection, a generation
 // and a hash of the sync and the file's ID), so moving how libraries are
-// read adds nothing again and leaves nothing behind. Libraries a
-// deployment synced before connect's declared sync took them over
-// (`*_libraries_cut_over.sql`) are as they were after it: nothing added again,
-// nothing erased, and only what the library lost meanwhile taken out.
+// read adds nothing again and leaves nothing behind. A library connect
+// reads again from nothing is as it was: nothing added again, nothing
+// erased, and only what it lost meanwhile taken out.
 
 describe("a shared connection's picked SharePoint libraries in the Brain", () => {
   beforeEach(ownSourcesOnly);
@@ -350,7 +350,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
-    "keeps a library the native sync kept as it was through the cut-over to connect's sync: nothing added again or erased, and what the library lost meanwhile taken out",
+    "keeps a library as it was when connect reads it again from nothing: nothing added again or erased, and what the library lost meanwhile taken out",
     setUpTime,
     async () => {
       const [admin, seller, outsider] = await Promise.all([
@@ -406,16 +406,15 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       };
       const told = await syncEvents(connectionId);
 
-      // The deployment before the cut-over, the old file deleted from the
-      // library after the native sync last read it. Connect's first
-      // listing ends on a page of nothing, which it still tells.
-      await asNativeKeptIt();
-      const cutWorld = worldOf({ [docs]: files }, contents);
-      const docsFeed = cutWorld.feeds[docs] ?? {};
+      // The old file is deleted from the library after it was last read.
+      // Connect's new first listing ends on a page of nothing, which it
+      // still tells.
+      const worldNow = worldOf({ [docs]: files }, contents);
+      const docsFeed = worldNow.feeds[docs] ?? {};
       docsFeed[""] = { entries: [rootOf(docs), ...files], next: "rest" };
       docsFeed.rest = { entries: [], end: "t1" };
-      await sharePointHolds(subject, cutWorld);
-      await cutOver();
+      await sharePointHolds(subject, worldNow);
+      await connectStartsOver();
       await settle(connectionId);
       const toldAfter = await syncEvents(connectionId);
       const after = {
@@ -428,7 +427,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           .bind(connectionId)
           .first("listing_open"),
       };
-      // The daily relist after the cut-over's listing: nothing changed.
+      // The daily relist after that listing: nothing changed.
       await sharePointHolds(subject, relisted(docs, files, contents));
       await settle(connectionId);
       const toldAtRelist = await syncEvents(connectionId);
@@ -715,6 +714,44 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
+    "counts each file an admin's erase takes out once, though a run stopped part-way",
+    setUpTime,
+    async () => {
+      const { admin, connectionId } = await pickedLibrary();
+      await settle(connectionId);
+      await admin.api.connections.eraseBrainReads(connectionId);
+      let stopped = false;
+      await runOnce(
+        connectionId,
+        interleaving(
+          { pattern: deleteItemsStatement, bound: connectionId },
+          async () => {
+            stopped = true;
+            await Promise.reject(new Error("Stopped by the test"));
+          }
+        )
+      );
+      const left = await heldOf(connectionId);
+      await settle(connectionId);
+      await completeOwedErasures(env);
+
+      expect({
+        stopped,
+        left: left.length,
+        erasure: await env.DB.prepare(
+          "SELECT erasing, erased FROM connection_brain_erasures WHERE connection_id = ?"
+        )
+          .bind(connectionId)
+          .first(),
+      }).toStrictEqual({
+        stopped: true,
+        left: 2,
+        erasure: { erasing: 0, erased: 2 },
+      });
+    }
+  );
+
+  it(
     "erases what a library synced when its connection is disconnected, and a late page brings none of it back",
     setUpTime,
     async () => {
@@ -782,6 +819,43 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
         ],
       });
+    }
+  );
+
+  it(
+    "looks for what a library's first whole listing left out, and for what to erase once it's un-picked, in that library alone, however much the others hold",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { admin, connectionId, plan, notes } = library;
+      const others = 2000;
+      await env.DB.prepare(
+        "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) SELECT ?1, ?2, 'a' || value, 'another library', 'a' || value, 1, 'shared', 1 FROM json_each(?3)"
+      )
+        .bind(
+          connectionId,
+          feed,
+          JSON.stringify(Array.from({ length: others }, (_, at) => at))
+        )
+        .run();
+      const left = await rowsReadBy(async () => {
+        await settle(connectionId);
+      }, /^select .*"brain_sync_items"."listing" < \?/u);
+      const before = await foundBy(library, { plan, notes });
+      const erased = await rowsReadBy(async () => {
+        await pick(admin, connectionId, []);
+        await settle(connectionId);
+      }, /^select .*"brain_sync_items"."place" = \?(?: order by .*)? limit \?$/u);
+
+      expect({
+        before,
+        after: await foundBy(library, { plan, notes }),
+      }).toStrictEqual({
+        before: { plan: true, notes: true },
+        after: { plan: false, notes: false },
+      });
+      expect(left).toBeLessThan(others / 4);
+      expect(erased).toBeLessThan(others / 4);
     }
   );
 });
