@@ -35,6 +35,7 @@ import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
   askedNames,
   coreFailing,
+  hashingAtOnce,
   reachFakeInterview,
 } from "./test-interview.ts";
 import type { Asked } from "./test-interview.ts";
@@ -127,8 +128,12 @@ const button = (name: string): HTMLElement | undefined =>
 
 /** Presses `name`, then moves the page's clock on past the moment the conversation waits to start. */
 const press = async (name: string): Promise<void> => {
+  const found = button(name);
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    button(name)?.click();
+    found.click();
     await vi.advanceTimersByTimeAsync(1000);
   });
 };
@@ -197,6 +202,7 @@ const opened = async (
 describe("opening a spoken interview again before anything was pressed", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now });
+    hashingAtOnce();
   });
 
   afterEach(async () => {
@@ -212,6 +218,7 @@ describe("opening a spoken interview again before anything was pressed", () => {
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 

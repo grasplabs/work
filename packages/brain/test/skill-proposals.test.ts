@@ -82,6 +82,18 @@ const naming = async (source: string): Promise<number> =>
         .one().count
   );
 
+/** How many drafts the store keeps open, listed or not. */
+const openDrafts = async (): Promise<number> =>
+  await runInDurableObject(
+    own(),
+    (_store, state) =>
+      state.storage.sql
+        .exec<{ count: number }>(
+          "SELECT count(*) AS count FROM skill_proposals WHERE state = 'open'"
+        )
+        .one().count
+  );
+
 /** A source of `who`'s own holding `text`: its key. */
 const sourceOf = async (text: string, who = person): Promise<string> => {
   const source = `run:${crypto.randomUUID()}`;
@@ -754,15 +766,24 @@ describe("skill proposals", () => {
     });
   });
 
-  it("deletes a proposal and what names its run on that run's erasure, and saves none whose run is erased while it is drawn, nor sends its text once erased while the draft waits its turn", async () => {
+  it("deletes a proposal, and what names its run, once that run is erased", async () => {
     const runs = [await exampleRun(), await exampleRun()];
-    const [first = "", second = ""] = runs;
-    const third = await exampleRun("Third.");
-    // One saved, then its first run erased.
+    const [first = ""] = runs;
     await propose(await keyOf(), runs, draftingModel().ask);
     const [saved] = await own().skillProposals({ reader: readerOf() });
+
     await own().eraseSource({ source: first, reason: "deleted" });
-    // One drawn from the second, which is erased while the model drafts.
+
+    expect({
+      saved: saved?.restsOn.map(({ source }) => source),
+      listed: await own().skillProposals({ reader: readerOf() }),
+      kept: await openDrafts(),
+      naming: await naming(first),
+    }).toStrictEqual({ saved: runs, listed: [], kept: 0, naming: 0 });
+  });
+
+  it("saves no draft whose run is erased while the model writes it", async () => {
+    const source = await exampleRun();
     const held = Promise.withResolvers<boolean>();
     const asking = Promise.withResolvers<boolean>();
     const ask: AskModel = async () => {
@@ -776,22 +797,43 @@ describe("skill proposals", () => {
       about: 'Workflow "send-report"',
       subject,
     });
-    const ticking = tick(ask, [second]);
+    const ticking = tick(ask, [source]);
     await asking.promise;
-    await own().eraseSource({ source: second, reason: "deleted" });
+
+    await own().eraseSource({ source, reason: "deleted" });
     held.resolve(true);
     await ticking;
-    // One drawn from the third, which is erased while the draft waits for a
-    // turn at the model: the queue's bucket empty, and refilling only from
-    // an hour ahead, so no token comes during the test and the turn waits
-    // until the erasure stops it.
+
+    expect({
+      listed: await own().skillProposals({ reader: readerOf() }),
+      kept: await openDrafts(),
+      naming: await naming(source),
+    }).toStrictEqual({ listed: [], kept: 0, naming: 0 });
+  });
+
+  it("never sends a run's text once the run is erased while its draft waits for a turn at the model", async () => {
+    const source = await exampleRun();
+    // The queue's bucket empty, and refilling only from an hour ahead: no
+    // token comes during the test, so the turn waits until the erasure
+    // stops it. The wait starts as the empty bucket is written back.
+    const waiting = Promise.withResolvers<boolean>();
     await runInDurableObject(own(), (_store, state) => {
-      state.storage.sql.exec(
+      const { sql } = state.storage;
+      sql.exec(
         `INSERT INTO work_model_bucket (id, tokens, at, paused_until)
         VALUES (1, 0, ?1, 0)
         ON CONFLICT (id) DO UPDATE SET tokens = 0, at = ?1, paused_until = 0`,
         Date.now() + 60 * 60_000
       );
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        value: (...args: Parameters<typeof sql.exec>) => {
+          if (/^insert into "work_model_bucket"/iu.test(args[0])) {
+            waiting.resolve(true);
+          }
+          return exec(...args);
+        },
+      });
     });
     await own().proposeSkill({
       person,
@@ -799,45 +841,19 @@ describe("skill proposals", () => {
       about: 'Workflow "send-report"',
       subject,
     });
-    const picked = Promise.withResolvers<boolean>();
-    const waiting = draftingModel();
-    const drawing = own().work(
-      workRequest({
-        ask: waiting.ask,
-        proposalSources: async () => {
-          picked.resolve(true);
-          return await Promise.resolve([third]);
-        },
-      })
-    );
-    await picked.promise;
-    // Whenever the erasure lands, the model is never asked: before the
-    // read, the run can't be read; after it, the draft is stopped. The
-    // pause only makes the second, which the stop covers, the likely one.
-    await scheduler.wait(500);
-    await own().eraseSource({ source: third, reason: "deleted" });
+    const model = draftingModel();
+    const drawing = tick(model.ask, [source]);
+    await waiting.promise;
+
+    await own().eraseSource({ source, reason: "deleted" });
     await drawing;
+
     expect({
-      saved: saved?.restsOn.map(({ source }) => source),
-      askedAfterErasure: waiting.asked.length,
+      asked: model.asked.length,
       listed: await own().skillProposals({ reader: readerOf() }),
-      kept: await runInDurableObject(
-        own(),
-        (_store, state) =>
-          state.storage.sql
-            .exec<{ count: number }>(
-              "SELECT count(*) AS count FROM skill_proposals WHERE state = 'open'"
-            )
-            .one().count
-      ),
-      naming: [await naming(first), await naming(second), await naming(third)],
-    }).toStrictEqual({
-      saved: runs,
-      askedAfterErasure: 0,
-      listed: [],
-      kept: 0,
-      naming: [0, 0, 0],
-    });
+      kept: await openDrafts(),
+      naming: await naming(source),
+    }).toStrictEqual({ asked: 0, listed: [], kept: 0, naming: 0 });
   });
 
   it("drafts from runs as long as a source may be, within what one request to the model may hold", async () => {

@@ -20,7 +20,7 @@ import type { ChannelLocale } from "./words.ts";
 //   with nobody waiting to post it (unseen-memories.ts, workspace.ts).
 //   What is left, in use with no notice (it is still on their Memories
 //   page in Grasp): a memory whose card the Worker died before posting,
-//   once `askThrough` had returned it; one the Workspace held for its
+//   once the turn had returned it; one the Workspace held for its
 //   asker when the Workspace restarted mid-turn; one whose retiring
 //   failed twice; and one of a person no longer a member, which can't
 //   be retired as them (`forgetAs` refuses), whose store their erasure

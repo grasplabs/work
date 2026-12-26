@@ -56,10 +56,11 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { ownTimeZone } from "../workflows/schedule.ts";
+import { Asks } from "./asks.tsx";
 import { Folded } from "./folded.tsx";
 import { Failed } from "./parts.tsx";
 import { dayText, nextDayText, whenText } from "./routine-when.ts";
-import { useReadAgain } from "./sync.ts";
+import { tellDesks, useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
 // What the person asks this teammate at set times (core's routines.ts):
@@ -359,21 +360,13 @@ const RoutineView = ({
 }) => {
   const { t, i18n } = useLingui();
   const now = useMinute();
-  const { id, name, task, on, lastChatId } = routine;
+  const { name } = teammate;
+  const { id, name: title, task, on, lastChatId } = routine;
   const next = on ? nextRoutineTime(routine, now) : undefined;
-  const remove = async () => {
-    const removed = await action.change(async ({ teammates }) => {
-      await teammates.routines.remove({ id });
-      return true;
-    });
-    if (removed === true) {
-      onDone();
-    }
-  };
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{name}</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <div {...stylex.props(styles.view)}>
@@ -425,15 +418,18 @@ const RoutineView = ({
         </div>
       </DialogBody>
       <DialogFooter>
-        <Button
+        <Asks
+          about={t`${name} won’t do this for you any more. You can’t undo this.`}
+          ask={<Trans>Delete</Trans>}
           disabled={action.busy}
-          onClick={() => {
-            void remove();
+          onYes={async (session) => {
+            await session.teammates.routines.remove({ id });
+            await tellDesks();
+            onDone();
           }}
-          variant="outline"
-        >
-          <Trans>Delete</Trans>
-        </Button>
+          title={t`Delete ${title}?`}
+          yes={t`Delete`}
+        />
         <Button disabled={action.busy} onClick={onEdit}>
           <Trans>Edit</Trans>
         </Button>

@@ -118,13 +118,9 @@ import {
 import type { HeldClient } from "../runners.ts";
 import { clientInventory, destinationOf, placementOf } from "./inventory.ts";
 import type { ClientPlacement, ClientResource } from "./inventory.ts";
-import {
-  assertReleaseCanGo,
-  hasBeenLive,
-  provisionOf,
-  sendsSettled,
-  startClientProvision,
-} from "./operation.ts";
+import { sendsSettled } from "./operation/sends.ts";
+import { assertReleaseCanGo, startClientProvision } from "./operation/start.ts";
+import { hasBeenLive, provisionOf } from "./operation/state.ts";
 import { stoppedUpload } from "./stopped.ts";
 import { startAttempt } from "./workflow.ts";
 

@@ -28,6 +28,7 @@ import { captureMail } from "./mail-capture.ts";
 import type { CapturedMail } from "./mail-capture.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
+import { interviewed } from "./onboarding-state.ts";
 import { unique } from "./sign-in.ts";
 
 // A team's map (src/onboarding/team-map.ts and the store's drawing): once
@@ -522,12 +523,7 @@ describe("a team's map", { timeout: 60_000 }, () => {
     const heldOn = async (at: string) =>
       heldOf(await store.campaign(at), ids.team);
     const forLead = await heldOn("2030-01-08T09:00:00.000Z");
-    await store.noteInterview({
-      person: ids.lea,
-      kind: "lead",
-      startedAt: "2030-01-08T09:00:00.000Z",
-      completedAt: "2030-01-08T10:00:00.000Z",
-    });
+    await interviewed(store, ids.lea, "2030-01-08T10:00:00.000Z");
     const forMap = await heldOn("2030-01-08T11:00:00.000Z");
     await store.setPaused(true, by);
     const paused = await heldOn("2030-01-08T11:00:00.000Z");

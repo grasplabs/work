@@ -103,6 +103,43 @@ describe("a frame's own file channel", () => {
     expect(previews).toStrictEqual([true, false]);
   });
 
+  it("uploads a file as the type its name says where the browser says none a file may be", async () => {
+    const started: unknown[] = [];
+    const channel = fileChannel(async (path, { body }) => {
+      if (path.endsWith("/uploads")) {
+        started.push(typeof body === "string" ? JSON.parse(body) : body);
+      }
+      return await Promise.resolve(
+        Response.json({ file: fileId, state: "published", received: [0] })
+      );
+    });
+    const hooks = {
+      cancel: new AbortController().signal,
+      onProgress: () => {
+        // Nobody follows it.
+      },
+    };
+    const uploaded = async (name: string, type: string) =>
+      await settled(
+        channel.upload("attachments", new Blob(["a,b"], { type }), name, hooks)
+      );
+
+    // Firefox on Windows says a CSV file is Excel's.
+    await uploaded("People.CSV", "application/vnd.ms-excel");
+    await uploaded("notes.csv", "text/plain");
+    const refused = await uploaded("People.xls", "application/vnd.ms-excel");
+    const nameless = await uploaded("csv", "");
+
+    expect({ started, refused, nameless }).toMatchObject({
+      started: [
+        { name: "People.CSV", type: "text/csv" },
+        { name: "notes.csv", type: "text/plain" },
+      ],
+      refused: { error: { code: "file.type_unsupported" } },
+      nameless: { error: { code: "file.type_unsupported" } },
+    });
+  });
+
   it("gives up a file's bytes once they stop coming, however long they kept coming", async () => {
     vi.useFakeTimers();
     const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];

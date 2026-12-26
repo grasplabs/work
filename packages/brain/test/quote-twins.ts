@@ -97,7 +97,7 @@ export interface Side {
   stamped: boolean;
 }
 
-export const sideOf = (): Side => ({
+const sideOf = (): Side => ({
   source: unique("doc"),
   name: unique("Twin"),
   entities: new Map(),
@@ -210,7 +210,7 @@ const holdVersion = async (side: Side, on: number): Promise<void> => {
 };
 
 /** Applies event `at` to `side`, which holds the versions of `groups` in `places`. */
-export const apply = async (
+const apply = async (
   side: Side,
   at: number,
   event: Event,
@@ -290,7 +290,7 @@ const readAll = async (
   );
 
 /** What `reader` reads of `side` through every surface, each memory by the event that made it. */
-export const surfaces = async (
+const surfaces = async (
   side: Side,
   events: number,
   reader: PersonReader,
@@ -397,7 +397,7 @@ const holdsRun = (text: string, quote: string): boolean => {
  * by main's rule of who may see a memory and the rule of out, `endedAt`
  * named as `nameOf` names it.
  */
-export const oracle = (
+const oracle = (
   side: Side,
   events: number,
   places: readonly number[],
@@ -430,7 +430,7 @@ export const oracle = (
 };
 
 /** Whether each memory of `side` was learned after its current version's add, by event order. */
-export const learnedOrder = (side: Side): Map<number, "before" | "after"> =>
+const learnedOrder = (side: Side): Map<number, "before" | "after"> =>
   new Map(
     [...side.memories.keys()].map((at) => [
       at,

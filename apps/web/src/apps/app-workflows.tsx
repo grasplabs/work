@@ -42,16 +42,12 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 
+import type { Session } from "../core.ts";
 import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { formatDateTime } from "../format.ts";
-import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { buildsApp } from "./app-role.ts";
 
 // The workflows an App starts, on the App's Resources tab, for its
 // builders (`workflowResources.appBindings`, which core lets them read
@@ -81,8 +77,8 @@ const styles = stylex.create({
 
 /**
  * Changing which workflow an alias binds, in the App's draft, over
- * `revision`, the draft's as the page read it last (core refuses one the
- * draft moved past); undefined until it is read.
+ * `revision`, the draft's as this opened: core refuses it once the draft
+ * moved past that, rather than undo a change nobody here has seen.
  */
 const BindDialog = ({
   app,
@@ -93,7 +89,7 @@ const BindDialog = ({
   onDrafted,
 }: {
   app: string;
-  revision: number | undefined;
+  revision: number;
   /** The binding it changes. */
   binding: AppWorkflowBinding;
   workflows: readonly WorkflowResource[];
@@ -111,7 +107,7 @@ const BindDialog = ({
   );
   const { alias } = binding;
   const bind = async (): Promise<void> => {
-    if (workflow === null || revision === undefined) {
+    if (workflow === null) {
       return;
     }
     setProblem(undefined);
@@ -189,7 +185,7 @@ const BindDialog = ({
         <DialogFooter>
           <DialogClose>{t`Cancel`}</DialogClose>
           <Button
-            disabled={busy || workflow === null || revision === undefined}
+            disabled={busy || workflow === null}
             errorText={t`Could not change`}
             loadingText={t`Changing`}
             onClick={bind}
@@ -220,7 +216,11 @@ const BindingsView = ({
   changes: boolean;
 }) => {
   const { t } = useLingui();
-  const [binding, setBinding] = useState<AppWorkflowBinding | null>(null);
+  // The binding being changed, over the draft as it was shown.
+  const [opened, setOpened] = useState<{
+    binding: AppWorkflowBinding;
+    revision: number;
+  }>();
   const [drafted, setDrafted] = useState(false);
   const names = new Map(
     workflows.map((each) => [each.id, workflowLabel(each)])
@@ -264,8 +264,11 @@ const BindingsView = ({
                         <TableCell align="end">
                           <div {...stylex.props(styles.actions)}>
                             <Button
+                              disabled={revision === undefined}
                               onClick={() => {
-                                setBinding(each);
+                                if (revision !== undefined) {
+                                  setOpened({ binding: each, revision });
+                                }
                               }}
                               size="sm"
                               variant="ghost"
@@ -281,17 +284,17 @@ const BindingsView = ({
               </Table>
             )}
           </div>
-          {binding === null ? null : (
+          {opened === undefined ? null : (
             <BindDialog
               app={app}
-              binding={binding}
+              binding={opened.binding}
               onClose={() => {
-                setBinding(null);
+                setOpened(undefined);
               }}
               onDrafted={() => {
                 setDrafted(true);
               }}
-              revision={revision}
+              revision={opened.revision}
               workflows={bindable(workflows)}
             />
           )}
@@ -301,78 +304,38 @@ const BindingsView = ({
   );
 };
 
-/** What the section reads: the App's bindings, and the workflows to name them by. */
-interface Read {
+/** An App's bindings, and the workflows to name them by. */
+export interface AppBindingsRead {
   bindings: AppWorkflowBinding[];
   workflows: WorkflowResource[];
 }
 
-/**
- * The workflows an App binds, for its builders, read when the Resources
- * tab opens.
- */
-export const AppWorkflows = ({ app }: { app: ViewedApp }) => {
-  const core = useCore();
-  const builds = buildsApp(app);
+export const readAppWorkflows = async (
+  session: Session,
+  app: string
+): Promise<AppBindingsRead> => {
+  const [bindings, workflows] = await Promise.all([
+    session.workflowResources.appBindings(app),
+    session.workflowResources.list(),
+  ]);
+  return { bindings, workflows };
+};
+
+/** The workflows an App binds, for its builders. */
+export const AppWorkflows = ({
+  app,
+  bindings,
+  workflows,
+}: AppBindingsRead & { app: ViewedApp }) => {
   // The draft a change goes into, followed as builders write it.
-  const { draft } = useDraft(
-    builds ? { kind: "app", id: app.id } : undefined,
-    noChatWork
-  );
-  const [read, setRead] = useState<Loaded<Read>>();
-  // Counts the tries, so Try again reads them again.
-  const [tried, setTried] = useState(0);
-  useEffect(() => {
-    const left = new AbortController();
-    const load = async (): Promise<void> => {
-      if (!builds) {
-        return;
-      }
-      const loaded = await loadFromCore(
-        core,
-        async (session) => {
-          const [bindings, workflows] = await Promise.all([
-            session.workflowResources.appBindings(app.id),
-            session.workflowResources.list(),
-          ]);
-          return { bindings, workflows };
-        },
-        left.signal
-      );
-      if (!left.signal.aborted) {
-        setRead(loaded);
-      }
-    };
-    void load();
-    return () => {
-      left.abort();
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `tried` says when to read again
-  }, [app.id, builds, core, tried]);
-  if (!builds) {
-    return null;
-  }
-  if (read === undefined) {
-    return <LoadingLines lines={2} />;
-  }
-  if (read.state !== "ready") {
-    return (
-      <NotLoadedState
-        again={() => {
-          setTried(tried + 1);
-        }}
-        heading="h3"
-        page={read}
-      />
-    );
-  }
+  const { draft } = useDraft({ kind: "app", id: app.id }, noChatWork);
   return (
     <BindingsView
       app={app.id}
-      bindings={read.data.bindings}
+      bindings={bindings}
       changes={!app.archived}
       revision={draft?.revision}
-      workflows={read.data.workflows}
+      workflows={workflows}
     />
   );
 };

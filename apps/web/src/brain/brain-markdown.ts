@@ -125,12 +125,8 @@ export const noteMarkdown = (
     `exported: ${exportedOn}`,
     "---",
     "",
-    `# ${inline(note.kind === "statement" ? statementWords(note.id, note.title) : note.title)}`,
+    `# ${inline(note.title)}`,
     "",
-    // A team's claim says what it rests on, as the page does.
-    ...(note.kind === "statement" && isTeamClaim(note.id)
-      ? [`*${inline(teamClaimBasis(note.id))}*`, ""]
-      : []),
     escapeMarkdown(note.summary),
     "",
     ...note.points.map(

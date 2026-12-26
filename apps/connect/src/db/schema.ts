@@ -1150,8 +1150,8 @@ export const erasedPeople = sqliteTable("erased_people", {
 });
 
 /**
- * Organization and personal AI provider keys (ai-providers.ts), sealed with
- * the vault, bound to their ID, scope, owner, revision, provider, base URL
+ * Organization and personal AI provider keys (ai-provider-keys.ts), sealed
+ * with the vault, bound to their ID, scope, owner, revision, provider, base URL
  * and output token limit: a key moved to another row, owner, revision or
  * destination doesn't open. At most one key per first-party provider per
  * scope and owner; multiple OpenAI-compatible endpoints are allowed, each

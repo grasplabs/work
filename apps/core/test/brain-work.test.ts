@@ -43,6 +43,7 @@ import { aiProvidersControlUrl } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
+import { killStore } from "./brain-store-copy.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
 import { platformAnthropicKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -348,15 +349,6 @@ const queue = async (keys: readonly string[] = []) => {
     paused: overview.paused,
     overdue: overview.overdue.filter(({ kind }) => kinds.has(kind)),
   };
-};
-
-/** Kills the store, as a crash or a restart would. */
-const killStore = async (): Promise<void> => {
-  await failed(
-    runInDurableObject(store(), (_store, state) => {
-      state.abort("Killed by the test");
-    })
-  );
 };
 
 const pause = async (ms: number): Promise<void> => {

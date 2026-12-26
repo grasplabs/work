@@ -16,7 +16,7 @@ import { deadline } from "@grasp-os/shared/deadline";
 import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 
-import { orgLinksOf } from "../admin/org-links.ts";
+import { stripeLinks } from "../admin/org-links.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { readOpenInvoices, readStripeCustomer } from "./stripe.ts";
 import type {
@@ -269,13 +269,12 @@ const overdueOf = (
 
 /** What Stripe's records on a customer say, at `now`, for the page. */
 export const accountOf = (
-  { customer, subscriptions, invoices }: StripeRecords,
+  { customer, subscriptions, invoices, open }: StripeRecords,
   url: string,
   now: Date
 ): BillingAccount => {
   const [subscription] = subscriptions;
   const shown = invoices.map((invoice) => invoiceOf(invoice, now));
-  const unpaid = invoices.filter((invoice) => invoice.status === "open");
   const paid = invoices.find((invoice) => invoice.status === "paid");
   const paidAt = paid?.status_transitions?.paid_at ?? paid?.created;
   return {
@@ -284,8 +283,8 @@ export const accountOf = (
     pays: paysOf(subscription, invoices[0]),
     subscription:
       subscription === undefined ? null : subscriptionOf(subscription),
-    open: { count: unpaid.length, amount: sums(unpaid.map(left)) },
-    overdue: overdueOf(unpaid, now),
+    open: { count: open.length, amount: sums(open.map(left)) },
+    overdue: overdueOf(open, now),
     lastPaid:
       paid === undefined || paidAt === undefined
         ? null
@@ -304,11 +303,6 @@ export const accountOf = (
 /** The restricted key, or null while Secrets Store doesn't have it. */
 export const stripeKey = async (env: Env): Promise<string | null> =>
   await ifStored(async () => await storeSecret(env, "STRIPE_RESTRICTED_KEY"));
-
-/** The Stripe customer each linked client is linked to, by the client's id. */
-export const stripeLinks = async (
-  db: AdminDatabase
-): Promise<Map<string, string>> => await orgLinksOf(db, "stripeCustomerId");
 
 /** What reading one client's billing takes. */
 export interface BillingRead {
