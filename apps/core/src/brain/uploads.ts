@@ -82,12 +82,15 @@ import { uploadSource } from "./origins.ts";
 // is a person's deliberate act, so no queue stands between.
 //
 // Core remembers each upload in its own database (`brain_uploads`): who
-// uploaded it and for whom, IDs only. Its row is written, with the audit
-// event, before the Brain is given anything under its key, so every key
-// the Brain holds is named by a row its uploader can delete; an add that
-// failed, or whose answer was lost, leaves the row, to upload to again or
-// delete. Readers are fixed for its life: a new version keeps them, and
-// other readers are a new upload.
+// uploaded it and for whom, IDs only. Its row is written before the Brain
+// is given anything under its key, so every key the Brain holds is named
+// by a row its uploader can delete; an add that failed, or whose answer
+// was lost, leaves the row, to upload to again or delete. The audit event
+// is stored after the Brain's answer: should core stop in between, or that
+// write fail, the row still names the uploader, and a retry under the same
+// id stores the event; without one, the log has none. Readers are fixed
+// for its life: a new version keeps them, and other readers are a new
+// upload.
 //
 // A Brain removal keeps history, and only an admin's hard delete erases
 // completely (Nick's rule). So a delete is one of two (GRA-1877; its
