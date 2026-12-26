@@ -617,6 +617,9 @@ export const PersonaEditor = ({
   const formId = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A new persona's id, one each time the dialog opens: saving again after a
+  // lost answer names the same persona, never a second one.
+  const [newId, setNewId] = useState("");
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rows, setRows] = useState<FactRow[]>([]);
   const [part, setPart] = useState<Part>("profile");
@@ -643,6 +646,7 @@ export const PersonaEditor = ({
     if (!busy) {
       if (next) {
         const start = rowsOf(persona);
+        setNewId(crypto.randomUUID());
         setRows(start);
         setPart("profile");
         setRemovals([]);
@@ -786,16 +790,12 @@ export const PersonaEditor = ({
     }
     setProblem(null);
     setBusy(true);
-    const result = await requestLab(
-      persona === undefined
-        ? { action: "savePersona", persona: input.data }
-        : {
-            action: "savePersona",
-            id: persona.id,
-            version: persona.version,
-            persona: input.data,
-          }
-    );
+    const result = await requestLab({
+      action: "savePersona",
+      id: persona?.id ?? newId,
+      version: persona?.version,
+      persona: input.data,
+    });
     setBusy(false);
     if (result.type === "error") {
       setProblem({ words: result.message });
