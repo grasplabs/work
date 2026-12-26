@@ -30,6 +30,7 @@ import {
   removeSource,
 } from "../src/brain/index.ts";
 import { runSync } from "../src/brain/sync.ts";
+import { daysAround } from "../src/company-day.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
@@ -41,7 +42,7 @@ import {
   homeBriefMailWindowMs,
 } from "../src/home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
-import { daysAround, makeHomeBrief } from "../src/home-brief.ts";
+import { makeHomeBrief } from "../src/home-brief.ts";
 import type { MadeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
