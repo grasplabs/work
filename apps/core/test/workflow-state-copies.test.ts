@@ -32,22 +32,22 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import {
-  readWorkflowState,
-  resetWorkflowState,
-} from "../src/workflow-state.ts";
 import {
   candidateRunFor,
   startCandidateRun,
   sweepCandidateRuns,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import {
+  readWorkflowState,
+  resetWorkflowState,
+} from "../src/workflows/state.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { chatIn } from "./contexts.ts";
 import { runDailyTasks } from "./maintenance.ts";
@@ -337,7 +337,7 @@ const nextRunReads = async (by: Member, id: string) => {
  * Key `kept` of workflow `workflowId`'s state set to `value` by a run a
  * real chat of `personId`'s started, having read version 1 of `source`:
  * the run's pin of it, as such a start pins what its chat read
- * (workflow-starts.ts), kept past its details as a key keeps it. The run's
+ * (workflows/starts.ts), kept past its details as a key keeps it. The run's
  * ID.
  */
 const keptFromChat = async (

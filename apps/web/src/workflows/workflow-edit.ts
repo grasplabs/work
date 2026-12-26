@@ -18,7 +18,7 @@ import type { Soul } from "./souls.ts";
 // draft saves as its next revision (`workflowResources.edit`), checked like
 // any edit, so a step still to be filled in is saved with its problems.
 //
-// The document is walked as core walks it (workflow-steps.ts): by own keys
+// The document is walked as core walks it (workflows/steps.ts): by own keys
 // and array indexes only, so no pointer token reaches a prototype; a list
 // a step may hold but doesn't yet (an `if`'s first `else` step) is created.
 // Every top-level key the text holds is kept, in its order. A step's ID

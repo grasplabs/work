@@ -31,7 +31,7 @@ const sealCodeModule = path.join(import.meta.dirname, "dist/seal-code.js");
  * seal, packages/builder.ts and packages/files.ts, and the package texts
  * its inspection runs, server-packages.ts and call-modules.ts; what the
  * sandbox's answers are read as, sandboxed.ts; the definitions it seals,
- * apps.ts `versionTree` and `draftDefinition` and versions.ts
+ * apps.ts `versionTree` and `draftDefinition` and versions/versions.ts
  * `storedDefinition`; the
  * stores' rules it writes, store-rules.ts), the entry it keeps
  * (draft-seals.ts), the release manifest it writes and the canonical JSON
@@ -58,7 +58,7 @@ export const sealCode = [
   "src/build-cache.ts",
   "src/sandboxed.ts",
   "src/apps.ts",
-  "src/versions.ts",
+  "src/versions/versions.ts",
   "src/store-rules.ts",
   "../../packages/shared/src/app-releases.ts",
   "../../packages/shared/src/json.ts",

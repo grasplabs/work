@@ -142,7 +142,7 @@ interface __BaseEnv_Env {
   DURABLE_OBJECT_JURISDICTION?: string;
   /**
    * Tests only: a shorter bound on one load of a workflow build, before it
-   * is taken for abandoned (src/workflow-builds.ts).
+   * is taken for abandoned (src/workflows/builds.ts).
    */
   WORKFLOW_BUILD_READ_MS?: string;
   /**

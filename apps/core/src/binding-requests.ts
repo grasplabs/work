@@ -53,9 +53,9 @@ import { asksOf } from "./decision-asks.ts";
 import { unchecked } from "./resource-adapter.ts";
 import { contractReader } from "./resource-connector.ts";
 import { modelAnswers } from "./resource-model.ts";
-import type { PinnedBinding } from "./workflow-definition-checks.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import type { PinnedBinding } from "./workflows/definition-checks.ts";
 import { outsideTypesOf } from "./workflows/event-waits.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
 import { ingressOf } from "./workflows/run-inboxes.ts";
 
 // The bindings that wait on an admin (`bindingApprovals.pending`, the
@@ -162,7 +162,7 @@ const pageOf = async (
   const { table, live } = liveSubjects[type];
   const declared = sdkResourceBindings;
   // The contract key the version declared, which `target_id` names too
-  // (workflow-versions.ts, `versionBindingsOf`).
+  // (workflows/versions.ts, `versionBindingsOf`).
   const contractOf = sql`coalesce(${declared.contractId}, ${declared.targetId})`;
   // Joined in this order (`CROSS JOIN`) whatever SQLite knows of the
   // tables: a database never analysed would otherwise start from every

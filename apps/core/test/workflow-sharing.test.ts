@@ -2,7 +2,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { newTeam } from "./admin-teams.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

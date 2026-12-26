@@ -16,7 +16,7 @@ import {
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { connectorDraft } from "../src/durable-objects.ts";
 import { writeToObject } from "../src/object-drafts.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";

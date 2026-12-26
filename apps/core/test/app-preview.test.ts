@@ -1077,7 +1077,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       "server/notes.ts": titlesSaying("from version 2"),
     });
     // Version 2 goes live with no write of the draft, and the draft's
-    // object follows it, as after a publish (publish.ts `followLive`): the
+    // object follows it, as after a publish (versions/publish.ts `followLive`): the
     // draft over it, one revision on.
     await forcedLive(app, version);
     const drafted = await appDraftedAt(env, app);
@@ -2641,7 +2641,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const { apps } = builder.api;
     const good = await apps.preview.open(app);
     // A version gone live with no write of the draft, which follows it
-    // changing nothing (publish.ts `followLive`).
+    // changing nothing (versions/publish.ts `followLive`).
     const { version } = await commitApp(builder.api, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });

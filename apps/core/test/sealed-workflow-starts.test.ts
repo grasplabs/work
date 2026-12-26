@@ -9,8 +9,8 @@ import { z } from "zod";
 
 import { callAppFunction, evaluateAppQuery } from "../src/app-functions.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { boundIn } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { makeLive } from "./live-version.ts";

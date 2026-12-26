@@ -31,7 +31,6 @@ import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { personOf } from "../src/connections.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { createEventSource } from "../src/event-sources.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -40,13 +39,8 @@ import {
 } from "../src/permissions.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
 import {
   listenersOf,
@@ -54,7 +48,9 @@ import {
   startQueries,
 } from "../src/workflows/connector-events.ts";
 import { maxHeldMs } from "../src/workflows/connector-triggers.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { matchHashOf } from "../src/workflows/event-matches.ts";
+import { createEventSource } from "../src/workflows/event-sources.ts";
 import {
   connectorEventIdOf,
   deliveryQueries,
@@ -71,8 +67,12 @@ import {
 } from "../src/workflows/event-waits.ts";
 import { keptPerStatement } from "../src/workflows/kept-events.ts";
 import { stampedEventRun, stampedMail } from "../src/workflows/mail-stamps.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";

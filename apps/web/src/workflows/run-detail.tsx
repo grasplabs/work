@@ -177,7 +177,7 @@ export const RunStatusBadge = ({ status }: { status: AnyRunStatus }) => {
 /**
  * How many kept values a run started without, if any: core withheld them
  * as the runs that kept them read something no longer there to read, and
- * the run read them as unset (core's workflow-state.ts).
+ * the run read them as unset (core's workflows/state.ts).
  */
 export const StartedWithout = ({
   run,

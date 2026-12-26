@@ -16,8 +16,8 @@ import {
   stoppedConnectionOf,
 } from "./capture-erasures.ts";
 import { recheckConnectionSources } from "./connection-audiences.ts";
-import { noticeSources } from "./connector-source-notices.ts";
 import { forgetRemovedConnectors } from "./removed-connectors.ts";
+import { noticeSources } from "./workflows/connector-source-notices.ts";
 import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 // The drains that reach connect's outbox (audit-outbox.ts), each with
@@ -28,7 +28,7 @@ import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 // may take deleted (workflows/event-waits.ts), what core keeps of a
 // connector an admin removed deleted (removed-connectors.ts), and whoever
 // a source it stopped reading concerns told
-// (connector-source-notices.ts). It is done by every drain of connect's
+// (workflows/connector-source-notices.ts). It is done by every drain of connect's
 // outbox, as connect says each once: a drain without it would lose what it
 // passed over. Apart from audit-outbox.ts, which core's Brain module
 // depends on through its own imports, so that module

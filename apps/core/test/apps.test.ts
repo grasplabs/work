@@ -18,7 +18,7 @@ import { operationDetail } from "../src/app-definition.ts";
 import { reviewDraft, reviewFiles } from "../src/app-review.ts";
 import { appKind, findApp } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { readStored } from "../src/versions.ts";
+import { readStored } from "../src/versions/versions.ts";
 import {
   appOf,
   definitionInput,

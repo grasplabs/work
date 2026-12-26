@@ -24,9 +24,9 @@ import { loadRelease } from "./app-releases.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { readAppVersion } from "./versions.ts";
-import { liveWorkflow } from "./workflow-resources.ts";
-import { exportedWorkflowVersion } from "./workflow-versions.ts";
+import { readAppVersion } from "./versions/versions.ts";
+import { liveWorkflow } from "./workflows/resources.ts";
+import { exportedWorkflowVersion } from "./workflows/versions.ts";
 
 // Exporting an App's definition (GRA-363): its current sealed release and
 // the exact workflow versions it binds, as a package of portable source

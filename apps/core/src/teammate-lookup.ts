@@ -15,14 +15,14 @@ import type { Acting } from "./auth/identity.ts";
 import { normalizedEmail } from "./erased-people.ts";
 import { allInOrder } from "./in-order.ts";
 import { mayAllRead } from "./teammate-access.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
-import { startWorkflow } from "./workflow-starts.ts";
-import { onlyLooksUp } from "./workflow-versions.ts";
 import {
   resourceRunFor,
   runOf,
   stopResourceRun,
 } from "./workflows/resource-runs.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
+import { startWorkflow } from "./workflows/starts.ts";
+import { onlyLooksUp } from "./workflows/versions.ts";
 
 // What is true right now, for a teammate's reply: the workflow a company
 // skill names is run once and answers what an app says of the person the

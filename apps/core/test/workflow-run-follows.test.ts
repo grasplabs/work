@@ -15,20 +15,20 @@ import {
   reviewDecision,
 } from "../src/decisions/decisions.ts";
 import { reopenJitter } from "../src/upstream.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { workflowDraft, editWorkflowDraft } from "../src/workflow-editor.ts";
-import {
-  shareWorkflowResource,
-  unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   startCandidateRun,
   sweepCandidateRuns,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { workflowDraft, editWorkflowDraft } from "../src/workflows/editor.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { startItemTest } from "../src/workflows/item-tests.ts";
+import {
+  shareWorkflowResource,
+  unshareWorkflowResource,
+} from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import {
@@ -43,7 +43,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // A run followed as it goes, over the session API, as a page follows it
-// (workflow-resources-rpc.ts, `watchRun`, `watchCandidateRun`): the run's
+// (workflows/resources-rpc.ts, `watchRun`, `watchCandidateRun`): the run's
 // own object tells the page each time the run changed, with nothing of it
 // (run-followers.ts), and the page reads it again. Only whoever may read
 // the run follows it: the person it acts for and the workflow's builders,

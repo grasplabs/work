@@ -463,7 +463,7 @@ const brainShared: ErasureStep = {
  * Moving ownership of what they owned is an admin's. Then the one-use
  * confirmations they were given to answer decisions go. The decisions
  * they answered keep who did, as company history. And what their chats
- * had read, pinned on the runs those chats started (workflow-starts.ts):
+ * had read, pinned on the runs those chats started (workflows/starts.ts):
  * the keys of what a workflow keeps those runs set go, and so do those of
  * the runs that started from them (one hop, `runStateWriters`). Their pins
  * go too, their ID with them, whatever the run's age. Each run is left an

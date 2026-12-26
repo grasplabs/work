@@ -1058,7 +1058,7 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * its polls began leaving out records that don't fit its event, until a
  * poll keeps what it reads with none left out: the owners of its triggers
  * are told once each time it is set, as they listen (core's
- * connector-source-notices.ts, which names each notice by it).
+ * workflows/connector-source-notices.ts, which names each notice by it).
  * Events are only of what the source got after `created_at`.
  * `consumer` is who the source reads for, fixed when it starts: the
  * workflows that listen there (`workflows`, by core's listeners), or the

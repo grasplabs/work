@@ -13,7 +13,7 @@ import { installShippedSkills } from "./brain/skill-selection.ts";
 import { fingerprintOf, thisRelease } from "./builtins-start.ts";
 import type { ReleaseFingerprint } from "./builtins-start.ts";
 import { CoreObject } from "./durable-objects.ts";
-import { ensureReleaseContract } from "./workflow-catalog.ts";
+import { ensureReleaseContract } from "./workflows/catalog.ts";
 
 // What ships with the release, installed once per release on the first
 // request: the built-in blueprints

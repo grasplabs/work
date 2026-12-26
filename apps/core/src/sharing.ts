@@ -21,7 +21,7 @@ import { inList } from "./db/d1.ts";
 
 // Sharing a resource with people and teams of the organization, the same
 // for every kind that is shared (Apps, app-members.ts; workflows,
-// workflow-resources.ts): who a member row is, who is still a member, whom a
+// workflows/resources.ts): who a member row is, who is still a member, whom a
 // resource can be shared with, and what the audit log records. Each kind
 // keeps its own table of members, with a `member_type` and a `member_id`
 // column.
@@ -220,7 +220,7 @@ export const memberEntry = (
  * ID alone, by name: whom `by` may share an App or a workflow with (its
  * Share dialog, for whoever may share it, which each kind checks first),
  * and whom a workflow's start names where its input takes a person
- * (workflow-start-form.ts). A builder needn't be an admin, so this, not
+ * (workflows/start-form.ts). A builder needn't be an admin, so this, not
  * the organization's member list, is what they pick from; it says no more
  * of a person than a share names: no address, no organization role, nor a
  * team's members. A share core then refuses (a builder's role for someone

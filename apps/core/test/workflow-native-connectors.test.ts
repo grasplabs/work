@@ -13,17 +13,17 @@ import { z } from "zod";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { personOf } from "../src/connections.ts";
 import { classesOn } from "../src/tool-classes.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { waitStepPrefix } from "../src/workflows/host.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   consentCode,

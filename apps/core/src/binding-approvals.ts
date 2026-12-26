@@ -56,9 +56,7 @@ import { dropHeldFor } from "./permissions.ts";
 import { reachWidened } from "./reach-widened.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
-import type { PinnedBinding } from "./workflow-definition-checks.ts";
-import { nextGeneration, requireWorkflowRole } from "./workflow-resources.ts";
-import { versionBindingsOf } from "./workflow-versions.ts";
+import type { PinnedBinding } from "./workflows/definition-checks.ts";
 import { eventListenSchema } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import {
@@ -66,6 +64,8 @@ import {
   deletedPayloadsGone,
   unusedKeptDeleted,
 } from "./workflows/kept-events.ts";
+import { nextGeneration, requireWorkflowRole } from "./workflows/resources.ts";
+import { versionBindingsOf } from "./workflows/versions.ts";
 
 // Approved bindings (spec 12, 13.2, 16.1, 32.3): which concrete resource
 // serves each binding an App or an independent workflow declares, one

@@ -36,14 +36,14 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
 import {
   confirmPageDecision,
   decidePageRun,
   reviewPageDecision,
 } from "../src/workflows/page-decisions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
 import { workflowsToday } from "../src/workflows/today.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
@@ -623,7 +623,7 @@ const companySource = async (): Promise<SourceRef> => {
 /**
  * Pins version 1 of `source` to run `runId`, as a chat of `personId`'s
  * whose agent started the run had read it: a real chat with its agent,
- * pinned as a start from a chat pins what it read (workflow-starts.ts).
+ * pinned as a start from a chat pins what it read (workflows/starts.ts).
  */
 const startedFromChat = async (
   runId: string,

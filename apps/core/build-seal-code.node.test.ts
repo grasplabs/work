@@ -65,7 +65,10 @@ describe("the version of core's seal code", () => {
     );
 
     const definition = checkout();
-    appendFileSync(path.join(definition, "src/versions.ts"), "\n// changed\n");
+    appendFileSync(
+      path.join(definition, "src/versions/versions.ts"),
+      "\n// changed\n"
+    );
 
     expect({
       pages: sealCodeVersion(pages) === sealCodeVersion(),

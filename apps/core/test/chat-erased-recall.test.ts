@@ -33,7 +33,7 @@ import {
 } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { personOfWorkspace } from "../src/personal-workspace.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,

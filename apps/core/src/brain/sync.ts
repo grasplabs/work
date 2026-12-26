@@ -2550,7 +2550,7 @@ export interface SyncDisconnect {
  * once, in one call (the connection's group, closed, so a late add in it
  * is refused); then, for a shared one too, in one batch, the connection closed here (nothing
  * named under it again), its sources gone, the notices that one of them
- * stopped gone (connector-source-notices.ts, which writes none once it is
+ * stopped gone (workflows/connector-source-notices.ts, which writes none once it is
  * closed), and the erasure of what it
  * synced into the shared store owed to the clock (`stepSyncErasure`). A
  * repeat of the same disconnect changes nothing. Throws when the Brain or

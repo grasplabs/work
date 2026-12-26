@@ -18,10 +18,10 @@ import {
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
 import { brainVersionRead, encodeBrainPin } from "../src/history-access.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { runsEvidence } from "../src/workflows/resource-reads.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -875,7 +875,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await grantStart(builder, chats.agent.agentId, workflow.id);
     const { chatId, workflows } = await chatOf(chats, person);
     // What the chat had read before its agent asked, which its start pins
-    // onto the run (workflow-starts.ts): who knows about a topic, which
+    // onto the run (workflows/starts.ts): who knows about a topic, which
     // names the person.
     await runInDurableObject(
       chatObjectOf(chats.stub, chatId),

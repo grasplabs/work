@@ -51,7 +51,7 @@ export interface PageOf {
 /**
  * Whether App `app` may answer, through its release at `version`, a
  * decision of a run of workflow `workflowId`, whichever version: as the
- * reference's inbox lists it (workflow-reference-queries.ts), the workflow
+ * reference's inbox lists it (reference-queries.ts), the workflow
  * the release's seal binds for one of its aliases, while the App's binding
  * of that alias still names it.
  */

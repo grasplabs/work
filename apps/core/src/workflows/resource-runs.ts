@@ -61,12 +61,11 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { holds, inList } from "../db/d1.ts";
-import { loadRunVersion } from "../workflow-builds.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
 import { writeJson } from "./bounded-json.ts";
+import { loadRunVersion } from "./builds.ts";
 import { rowsPerAlarm, runDue } from "./clock-batch.ts";
 import {
   markResourceRunStopped,
@@ -92,6 +91,7 @@ import {
   isEvidenceRefusal,
   requireResourceRunEvidenceReadable,
 } from "./resource-reads.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
@@ -120,8 +120,8 @@ import { snapshotOf } from "./state-snapshots.ts";
 
 // Runs of independent workflows (platform specification 13.1, 14, 24):
 // a start's receipt admits its run, under the receipt's own ID, in the
-// same statement (workflow-starts.ts), for a version with an executable
-// build (workflow-builds.ts). The run is pinned to that version, its
+// same statement (starts.ts), for a version with an executable
+// build (builds.ts). The run is pinned to that version, its
 // manifest and its build, and acts for the person the start acted for,
 // with the parameter values and bindings the start froze; nothing about
 // it is read again from the workflow as it is now.
@@ -156,7 +156,7 @@ import { snapshotOf } from "./state-snapshots.ts";
 //   runs; the engine's pin names the same manifest, and every activation
 //   checks the row, the receipt and the pin agree before anything runs.
 // - Code that isn't the version's. The build is loaded from the sealed
-//   manifest the pin names, every hash checked (workflow-builds.ts), and
+//   manifest the pin names, every hash checked (builds.ts), and
 //   must be the identity the run was admitted for.
 // - A start lost between its receipt and the engine. The run's row says
 //   `starting` until the engine's first notification; a start sent again

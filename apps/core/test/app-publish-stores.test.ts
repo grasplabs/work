@@ -28,8 +28,8 @@ import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
 import { discardInObject } from "../src/object-drafts.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import {
   changesOf,
   definedWith,

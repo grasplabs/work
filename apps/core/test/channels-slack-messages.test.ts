@@ -10,11 +10,11 @@ import { inertOn } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import {
   createWorkflowResource,
   setWorkflowAskable,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
 import { codeStep, keptAnswersOf, says, toolStep } from "./agent-chat.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
 import { mockIdp } from "./idp.ts";

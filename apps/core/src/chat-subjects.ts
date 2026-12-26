@@ -6,7 +6,7 @@ import type { Person } from "./app-access.ts";
 import { draftOf } from "./app-drafted.ts";
 import { appFor, editableApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
 
 // An App or a workflow a chat's question has to do with, by the name core
 // finds for it, read as the chat's person at each turn: never the page's

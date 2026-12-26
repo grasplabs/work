@@ -14,17 +14,16 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/release-contracts.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import type { HostHooks } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { inboxAt } from "../src/workflows/run-inboxes.ts";
 import {
@@ -38,6 +37,7 @@ import {
   sealedRunFrom,
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";

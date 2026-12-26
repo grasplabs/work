@@ -10,9 +10,9 @@ import {
   workflowStartReceipts,
   workflowRunFiles,
 } from "../src/db/core/schema.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { workflowActivity, workflowFiles } from "../src/workflow-own.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { workflowActivity, workflowFiles } from "../src/workflows/own.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
@@ -21,7 +21,7 @@ import { unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A workflow's own files and activity (src/workflow-own.ts), as its page
+// A workflow's own files and activity (src/workflows/own.ts), as its page
 // reads them. These tests start from the ways they can fail: someone with
 // no role in the workflow learning of it; a run's files reaching someone
 // its results aren't shown to; a user seeing others' runs in the

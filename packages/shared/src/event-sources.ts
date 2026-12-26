@@ -10,7 +10,7 @@ import { workflowEventTypeSchema } from "./workflow-resources.ts";
 // deployment. An admin creates one per sender ("Stripe", "Shop system")
 // and gets one URL and one secret; core checks every delivery's signature
 // and turns it into a typed event (`payment.paid`), which triggers start
-// workflows on. Who may do what, and why, is in core's event-sources.ts;
+// workflows on. Who may do what, and why, is in core's workflows/event-sources.ts;
 // how a delivery is taken, in core's workflows/source-events.ts; what is
 // kept of one for its admins to see, and for how long, in core's
 // workflows/source-deliveries.ts.

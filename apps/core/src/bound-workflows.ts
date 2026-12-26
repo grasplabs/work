@@ -13,9 +13,9 @@ import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { sdkResourceBindings } from "./db/core/schema.ts";
-import type { StoredContract } from "./versions.ts";
-import { resolveCatalogKeys } from "./workflow-catalog.ts";
-import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
+import type { StoredContract } from "./versions/versions.ts";
+import { resolveCatalogKeys } from "./workflows/catalog.ts";
+import type { ResolvedCatalogContract } from "./workflows/catalog.ts";
 
 // What the host resolves of the workflows an App declares. A release
 // seals the workflow each declared alias is bound to once its version is
@@ -27,7 +27,7 @@ import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 //
 // What a version has of them (`versionEventContract`) is read for binding
 // it: each decision binding read from the catalog contract the version
-// pinned by fingerprint (workflow-catalog.ts), and its event bindings and
+// pinned by fingerprint (workflows/catalog.ts), and its event bindings and
 // listen tasks the same way, as browser references (`boundEventsOf`).
 // Binding a version that doesn't give what the App declares is refused
 // (app-workflow-bindings.ts), so what a page names a run takes.
@@ -144,7 +144,7 @@ const decisionOf = (
 /**
  * The listen tasks version `version` of workflow `workflow` records, read
  * from its stored contract checked against its hash, as a start reads it
- * (workflow-versions.ts, `versionContract`); none for no such version.
+ * (workflows/versions.ts, `versionContract`); none for no such version.
  * Throws for a contract that no longer hashes.
  */
 const recordedListens = async (
@@ -154,7 +154,7 @@ const recordedListens = async (
 ): Promise<StoredContract["listens"]> => {
   // Imported here, not at the top: workflow versions reach back into
   // this module through App releases.
-  const { versionContract } = await import("./workflow-versions.ts");
+  const { versionContract } = await import("./workflows/versions.ts");
   const contract = await versionContract(env, workflow, version);
   return contract?.listens ?? {};
 };

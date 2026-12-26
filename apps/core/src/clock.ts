@@ -81,7 +81,7 @@ const eachOwed =
 export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
   // stopped hearing, and of the sources whose records it began leaving
-  // out (src/connector-source-notices.ts).
+  // out (src/workflows/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxes },
   // The new Brain's work queue: what is due, a few at a time
   // (src/brain/index.ts, @grasp-os/brain's work.ts), its hand-overs

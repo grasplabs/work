@@ -31,14 +31,14 @@ import {
   proposalRunsFor,
   skillProposalsFor,
 } from "../src/skill-proposals.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { actingFor } from "./contexts.ts";

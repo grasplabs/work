@@ -31,7 +31,6 @@ import { requireStepKey, runStubCall } from "../bindings.ts";
 import { captureConsentOf, captureRunRead } from "../connection-capture.ts";
 import { permissions } from "../db/core/schema.ts";
 import { models } from "../models.ts";
-import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { writeJson } from "./bounded-json.ts";
 import {
   callBrain,
@@ -45,6 +44,7 @@ import {
   callReceipt,
   receiptKept,
 } from "./call-receipts.ts";
+import { resolveCatalogKeys } from "./catalog.ts";
 import { schemaOfDescriptor, takesExactly } from "./exact-values.ts";
 import { runFileTypeShown } from "./office-files.ts";
 import {

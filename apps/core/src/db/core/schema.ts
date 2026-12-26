@@ -1690,7 +1690,7 @@ export const sdkReleasePins = sqliteTable(
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
  * sealed, app-releases.ts) and a workflow version's (`resource_id` the
- * workflow resource's, recorded as it is published, workflow-versions.ts),
+ * workflow resource's, recorded as it is published, workflows/versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
  * catalog contract fingerprint). What an approval of the subject serves
@@ -2289,7 +2289,7 @@ export const runBrainMemories = sqliteTable(
  * The runs whose evidence (`runBrainVersions`, `runBrainMemories`,
  * `runChatSources`) retention kept past their details, as a key of their
  * workflow's state named them then (workflows/retention.ts, GRA-1996):
- * that key is read only while what they read holds (workflow-state.ts).
+ * that key is read only while what they read holds (workflows/state.ts).
  * Once no key names one any more, its evidence and its row here go.
  * Identifiers only.
  */
@@ -2300,8 +2300,8 @@ export const keptRunEvidence = sqliteTable("kept_run_evidence", {
 
 /**
  * The runs that wrote the keys of the state a run started from
- * (workflow-state.ts `readableStateOf`, GRA-1996), written as it is
- * admitted (workflow-starts.ts): every check of the run covers their own
+ * (workflows/state.ts `readableStateOf`, GRA-1996), written as it is
+ * admitted (workflows/starts.ts): every check of the run covers their own
  * evidence too (workflows/resource-reads.ts), one hop, so a copy it
  * carries from that state follows what they read. Identifiers only. Goes
  * with the run's details, unless a key of its workflow's state names the
@@ -2323,7 +2323,7 @@ export const runStateWriters = sqliteTable(
 
 /**
  * What the chat whose agent had a run started had read (GRA-1093;
- * workflow-starts.ts): each of its sources still unwithheld then, with the
+ * workflows/starts.ts): each of its sources still unwithheld then, with the
  * chat's scope, copied once as the start is admitted. Before anything
  * leaves the run, the host checks the chat's agent may still read them all
  * for its person (history-access.ts, `readableSources`): a run is held to
@@ -3557,7 +3557,7 @@ export const businessStores = sqliteTable("business_stores", {
 
 /**
  * The deployment's independent workflows (spec 3, 13.2, 24;
- * src/workflow-resources.ts): each a resource of its own, owned by the
+ * src/workflows/resources.ts): each a resource of its own, owned by the
  * person who created it, never by an App, so nothing done to an App
  * (sharing, grouping, deleting) reaches it. Its ID is minted at random by
  * the host; its name is fixed at creation and unique among every workflow
@@ -3578,7 +3578,7 @@ export const workflowResources = sqliteTable(
     /**
      * Moves on with every change of who may start or follow it: its members,
      * and grants and revocations of permissions on it or of it
-     * (workflow-starts.ts). A start admitted under one generation is refused
+     * (workflows/starts.ts). A start admitted under one generation is refused
      * once it moved, so no start lands on authority that changed under it.
      */
     policyGeneration: integer("policy_generation").notNull().default(1),
@@ -3586,7 +3586,7 @@ export const workflowResources = sqliteTable(
      * The parameter revision in force (`workflow_resource_params`): 0 while
      * no value was ever set. Every edit names the revision it read and
      * moves it on; a start freezes the values of the revision it read, and
-     * is refused if an edit landed in between (workflow-starts.ts).
+     * is refused if an edit landed in between (workflows/starts.ts).
      */
     configRevision: integer("config_revision").notNull().default(0),
     /**
@@ -3734,7 +3734,7 @@ export const workflowResourceVersions = sqliteTable(
     /**
      * What people call it, `YY.MM.N`, as an App's version
      * (`app_versions.label`): given in the batch that first makes it live
-     * (src/workflow-publish.ts). Null for a version never live.
+     * (src/workflows/publish.ts). Null for a version never live.
      */
     label: text(),
   },
@@ -3752,7 +3752,7 @@ export const workflowResourceVersions = sqliteTable(
 );
 
 /**
- * Whom each workflow is shared with (src/workflow-resources.ts): a person
+ * Whom each workflow is shared with (src/workflows/resources.ts): a person
  * (`member_type` `person`, `member_id` their user ID) or a team, in role
  * `user` or `builder`.
  * Sharing again changes the role; unsharing deletes the row; who did
@@ -3782,7 +3782,7 @@ export const workflowResourceMembers = sqliteTable(
 );
 
 /**
- * Independent triggers (spec 15, 24; src/trigger-resources.ts): what
+ * Independent triggers (spec 15, 24; src/workflows/trigger-resources.ts): what
  * starts one workflow on its own, at the version live as each run starts
  * (a system event, a connector event, a webhook, a schedule, mail to its
  * address), owned by whoever created it, never by the workflow's owner or
@@ -3821,7 +3821,7 @@ export const triggerResources = sqliteTable(
      * The workflow it starts, the SHA-256 of its configuration, and the
      * person its starts act for (`principal_binding`, a user ID the host
      * bound at creation: who created it, never the workflow's owner). Every
-     * trigger is created with all three (trigger-resources.ts); the empty
+     * trigger is created with all three (workflows/trigger-resources.ts); the empty
      * default is only there because SQLite adds a NOT NULL column only with
      * one, and migration 0251 copied each existing trigger's from the
      * version it ran (`trigger_resource_versions`).
@@ -3836,7 +3836,7 @@ export const triggerResources = sqliteTable(
      * zone it is read in, and the input each of its runs starts with
      * (canonical JSON, accepted by the workflow's live version as the
      * trigger was created, and checked again by every start), all checked as
-     * it was created (trigger-resources.ts). Null for any other kind.
+     * it was created (workflows/trigger-resources.ts). Null for any other kind.
      */
     scheduleCron: text("schedule_cron"),
     scheduleTimeZone: text("schedule_time_zone"),
@@ -3846,7 +3846,7 @@ export const triggerResources = sqliteTable(
      * part of it (a mailbox, a drive) or null for the account's own, and
      * how each event becomes its run's input (canonical JSON: input fields
      * to JSON Pointers into the event, and literal defaults), checked as it
-     * was created (trigger-resources.ts). An email trigger keeps its
+     * was created (workflows/trigger-resources.ts). An email trigger keeps its
      * mapping of each message here too, with no connection. Null for any
      * other kind.
      */
@@ -3882,7 +3882,7 @@ export const triggerResources = sqliteTable(
     // workflow, never every trigger.
     index("trigger_resources_workflow_idx").on(table.workflowResourceId),
     // A person's live triggers: the cap on how many they create counts
-    // them (trigger-resources.ts), never every trigger.
+    // them (workflows/trigger-resources.ts), never every trigger.
     index("trigger_resources_owner")
       .on(table.ownerId)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -3890,7 +3890,7 @@ export const triggerResources = sqliteTable(
 );
 
 /**
- * The deployment's event sources (GRA-1560, event-sources.ts): where an
+ * The deployment's event sources (GRA-1560, workflows/event-sources.ts): where an
  * outside system sends events, each created by an admin. `token` is what
  * its URL ends in, 128 random bits, shown only to admins and never
  * logged, set to null as it is deleted, so its URL takes nothing more.
@@ -4287,7 +4287,7 @@ export const triggerHourSlots = sqliteTable(
 
 /**
  * Each start of an independent workflow the host admitted
- * (src/workflow-starts.ts): its durable receipt, written in one statement
+ * (src/workflows/starts.ts): its durable receipt, written in one statement
  * with the authorization it was admitted on, read again as the statement
  * ran. One per invoker, person it acts for and idempotency key, so the
  * same start sent again is the same start, and one person's key never
@@ -4351,7 +4351,7 @@ export const workflowStartReceipts = sqliteTable(
     /**
      * How many keys of what the workflow kept its run started without:
      * withheld, as the run that set each read what the company may no
-     * longer read (workflow-state.ts `readableStateOf`, GRA-1996); null
+     * longer read (workflows/state.ts `readableStateOf`, GRA-1996); null
      * for none. The run's page says so.
      */
     stateWithheld: integer("state_withheld"),
@@ -4388,7 +4388,7 @@ export const workflowStartReceipts = sqliteTable(
  * pinned to the same) and is the only authority on where it is, which
  * `status` follows by the engine's notifications, each applied only if
  * newer than the last (`engine_sequence`). A run that hasn't ended keeps
- * its workflow from being deleted (workflow-deletion.ts). It holds no
+ * its workflow from being deleted (workflows/deletion.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
  */
@@ -4528,7 +4528,7 @@ export const workflowResourceRuns = sqliteTable(
       table.id
     ),
     // One person's runs of a workflow, newest first, for an App's
-    // `workflows.<wf>.queries.runs` (workflow-reference-queries.ts).
+    // `workflows.<wf>.queries.runs` (workflows/reference-queries.ts).
     index("workflow_resource_runs_principal_idx").on(
       table.workflowResourceId,
       table.principalId,
@@ -4754,7 +4754,7 @@ export const workflowResourceRunControlKeys = sqliteTable(
 
 /**
  * The host catalog of contracts independent workflows bind (spec 13.2;
- * src/workflow-catalog.ts): connector, model, decision and event contracts,
+ * src/workflows/catalog.ts): connector, model, decision and event contracts,
  * among others, each published once by an admin and never changed, so a key
  * always names the same descriptors. `contract` is the canonical JSON a
  * workflow's validation reads; `fingerprint` its SHA-256.
@@ -4775,7 +4775,7 @@ export const workflowCatalogContracts = sqliteTable(
 
 /**
  * Each revision of an independent workflow's parameter values
- * (src/workflow-params.ts): written once per edit, never changed, numbered
+ * (src/workflows/params.ts): written once per edit, never changed, numbered
  * from 1 per workflow; the workflow's `config_revision` names the one in
  * force. `values` is the canonical JSON of the values set (a parameter
  * left out has its default), sensitive ones included: they are never
@@ -4807,7 +4807,7 @@ export const workflowResourceParams = sqliteTable(
 );
 
 /**
- * What each independent workflow keeps between its runs (src/workflow-state.ts):
+ * What each independent workflow keeps between its runs (src/workflows/state.ts):
  * a value by key, canonical JSON, written by the run whose step set it
  * last. A run reads it once as it starts; at most `workflowStateMaxBytes`
  * per workflow in all. Deleted with its workflow.
@@ -4832,7 +4832,7 @@ export const workflowState = sqliteTable(
 );
 
 /**
- * Each step that wrote a workflow's state (src/workflow-state.ts), by its
+ * Each step that wrote a workflow's state (src/workflows/state.ts), by its
  * idempotency key: written in the batch of the write, so a step replayed
  * or tried again never writes twice. `bytes` is the workflow's state in
  * all once it landed, which may not pass the cap: the batch fails else.
@@ -4871,11 +4871,11 @@ export const workflowStateSnapshots = sqliteTable("workflow_state_snapshots", {
 });
 
 /**
- * Whether each independent workflow is paused (src/workflow-pause.ts):
+ * Whether each independent workflow is paused (src/workflows/pause.ts):
  * one row, once it was paused, moved on by every write (`revision`), each
  * write only over the revision it read. While `paused_at` is set it
- * starts no runs (workflow-starts.ts). A workflow's live version is its
- * current one, made live by a publish (src/workflow-publish.ts).
+ * starts no runs (workflows/starts.ts). A workflow's live version is its
+ * current one, made live by a publish (src/workflows/publish.ts).
  */
 export const workflowResourceLifecycles = sqliteTable(
   "workflow_resource_lifecycles",
@@ -5053,7 +5053,7 @@ export const workflowItemTests = sqliteTable(
 
 /**
  * The business process each workflow serves (GRA-511,
- * workflow-resources.ts `setWorkflowProcess`), when a builder said: one
+ * workflows/resources.ts `setWorkflowProcess`), when a builder said: one
  * row per workflow, replaced when it changes and deleted when cleared.
  * Who set which is in the audit log. Grants nothing.
  */

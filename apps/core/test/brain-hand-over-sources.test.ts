@@ -47,8 +47,8 @@ import {
 } from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { brainDefaultId } from "../src/workflows/resource-authority.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import {

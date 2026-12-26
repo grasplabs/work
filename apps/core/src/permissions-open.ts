@@ -12,8 +12,11 @@ import { connectionOwnersOf } from "./connection-owners.ts";
 import { workflowResources } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { listPermissions } from "./permissions.ts";
-import { managedTriggers, triggerSummaries } from "./trigger-resources.ts";
-import { workflowRoles } from "./workflow-resources.ts";
+import { workflowRoles } from "./workflows/resources.ts";
+import {
+  managedTriggers,
+  triggerSummaries,
+} from "./workflows/trigger-resources.ts";
 
 // The permissions a person may see: the one filter every reader of them
 // goes by (the permissions API, a version's review), so none shows more

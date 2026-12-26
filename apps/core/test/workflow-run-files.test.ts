@@ -15,9 +15,8 @@ import {
   extractionTurnWaitMs,
 } from "../src/files/extract.ts";
 import { lookAgainMs } from "../src/load-slots.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import {
   callFiles,
@@ -28,6 +27,7 @@ import {
   sweepRunFiles,
 } from "../src/workflows/run-files.ts";
 import type { FilesAnswer, FilesCaller } from "../src/workflows/run-files.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { pdfWithText } from "./pdf-file.ts";
 import { startFilesOf } from "./run-file-starts.ts";
 import { person } from "./sealed-apps.ts";

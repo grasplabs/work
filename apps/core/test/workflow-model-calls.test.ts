@@ -23,13 +23,13 @@ import { z } from "zod";
 import { revokeBinding } from "../src/binding-approvals.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import { workflowDefinition } from "../src/workflow-versions.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { modelSendsIn } from "../src/workflows/run-object.ts";
+import { appWorkflowStarts } from "../src/workflows/start-intents.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
+import { workflowDefinition } from "../src/workflows/versions.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {

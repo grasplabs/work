@@ -580,7 +580,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   /**
    * A page of the person the request names follows the run
    * (run-followers.ts): core's Worker's socket, once core checked they may
-   * read it (workflow-resources-rpc.ts).
+   * read it (resources-rpc.ts).
    */
   override fetch(request: Request): Response {
     return acceptRunFollower(this.ctx, request);

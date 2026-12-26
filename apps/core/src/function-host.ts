@@ -115,7 +115,7 @@ import {
 } from "./server-packages.ts";
 import { readConsistently, StoreReader } from "./store-reader.ts";
 import { valueFiles } from "./store-references.ts";
-import type { WorkflowEventSends } from "./workflow-event-sends.ts";
+import type { WorkflowEventSends } from "./workflows/event-sends.ts";
 
 // Core's function host (spec 7.4, 7.5, 9.2, 9.5, 32.1): runs one of an
 // App's server functions for one caller, through the trusted host, and
@@ -227,7 +227,7 @@ import type { WorkflowEventSends } from "./workflow-event-sends.ts";
 //   only stages its starts, which commit as outbox entries in the same
 //   transaction as its records, or not at all (a rerun for stale reads
 //   stages them again from nothing), and are dispatched from there once
-//   each (workflow-start-intents.ts).
+//   each (workflows/start-intents.ts).
 // - A start is made twice: an action's start takes a key derived from
 //   the action's call key and its place among the action's starts, and a
 //   mutation's is its outbox entry's ID, so the same start made again
@@ -239,7 +239,7 @@ import type { WorkflowEventSends } from "./workflow-event-sends.ts";
 //   another App's: a sent event names a workflow the App declares, and
 //   the event its generated reference names (its alias, type and
 //   fingerprint, the contract it was generated for), which core stages
-//   only as workflow-event-sends.ts admits it against the release it
+//   only as workflows/event-sends.ts admits it against the release it
 //   runs, as an intent of the commit, in the commit's bound with its
 //   starts.
 // - App code tells people it shouldn't, or floods them: a send to people
@@ -347,7 +347,7 @@ export interface Invocation {
   readonly workflows?: WorkflowStarts;
   /**
    * How core stages the events a mutation sends the App's workflow runs
-   * (`ctx.sendEvent`, workflow-event-sends.ts), for this call; none staged
+   * (`ctx.sendEvent`, workflows/event-sends.ts), for this call; none staged
    * without it, as for starts (`workflows`).
    */
   readonly eventSends?: WorkflowEventSends;

@@ -62,7 +62,7 @@ import type {
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
+import { listWorkflowResources } from "../workflows/resources.ts";
 import {
   countedConversations,
   namedSources,

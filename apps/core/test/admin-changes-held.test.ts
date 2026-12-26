@@ -33,12 +33,6 @@ import {
   toolClassSettings,
   workflowResources,
 } from "../src/db/core/schema.ts";
-import {
-  createEventSource,
-  deleteEventSource,
-  revokeSourceSecret,
-  rotateSourceSecret,
-} from "../src/event-sources.ts";
 import { pointSharedMailbox } from "../src/shared-mailboxes.ts";
 import { eraseBrainReads } from "../src/shared-reads.ts";
 import { setStephenPlace, setStephenReach } from "../src/stephen-reach.ts";
@@ -46,8 +40,14 @@ import { setToolClass } from "../src/tool-classes.ts";
 import {
   deleteWorkflowResource,
   releaseWorkflowName,
-} from "../src/workflow-deletion.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/deletion.ts";
+import {
+  createEventSource,
+  deleteEventSource,
+  revokeSourceSecret,
+  rotateSourceSecret,
+} from "../src/workflows/event-sources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sendTestEvent } from "../src/workflows/source-events.ts";
 import { testApp } from "./app-definitions.ts";
 import { appConnection } from "./mail-connection.ts";

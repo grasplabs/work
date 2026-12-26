@@ -4,8 +4,14 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createEventSource } from "../src/event-sources.ts";
 import { grantPermission, listPermissions } from "../src/permissions.ts";
+import { listenersOf } from "../src/workflows/connector-events.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { createEventSource } from "../src/workflows/event-sources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { sendTestEvent } from "../src/workflows/source-events.ts";
 import {
   createTriggerResource,
   listConnectionEvents,
@@ -13,13 +19,7 @@ import {
   setTriggerEnabled,
   updateTriggerResource,
   workflowTrigger,
-} from "../src/trigger-resources.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { listenersOf } from "../src/workflows/connector-events.ts";
-import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
-import { sendTestEvent } from "../src/workflows/source-events.ts";
+} from "../src/workflows/trigger-resources.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
 import { addressFor, deliver, invoiceMail, runsOf } from "./email-triggers.ts";
 import { person } from "./sealed-apps.ts";
@@ -28,7 +28,7 @@ import { connectDb } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Setting up a workflow's triggers before it is published, and changing
-// one (trigger-resources.ts), from its threat model: a trigger of a
+// one (workflows/trigger-resources.ts), from its threat model: a trigger of a
 // workflow never published starting something, granted or not, or an
 // occurrence from before the first publish starting after it; a change
 // carrying a grant over to another connection, event or source, or giving

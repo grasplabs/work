@@ -12,8 +12,8 @@ import { memberOf } from "../src/auth/identity.ts";
 import { addOwnSkill } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowAskable } from "../src/workflow-resources.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowAskable } from "../src/workflows/resources.ts";
 import {
   askIn,
   chatOf,

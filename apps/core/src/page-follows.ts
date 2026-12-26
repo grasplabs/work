@@ -10,7 +10,7 @@ import type { UpstreamWatch } from "./upstream.ts";
 
 // What one connection follows for its page of what objects push: its
 // chats (chats-rpc.ts), drafts (drafts-rpc.ts) and runs
-// (workflow-resources-rpc.ts), each a socket to the object that pushes it
+// (workflows/resources-rpc.ts), each a socket to the object that pushes it
 // (upstream.ts), which hibernates with it. One way for all of them: the
 // page's callback checked before each push (page-callbacks.ts), at most
 // so many follows at once per connection, and every follow let go of as

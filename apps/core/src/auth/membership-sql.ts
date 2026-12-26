@@ -188,7 +188,7 @@ export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
  * admin of the organization, or someone whose role there builds and who
  * owns it (`owns`) or is shared with as a builder (`shared`, whose rows
  * are theirs by `rowsOfNow`). The one rule for Apps (app-access.ts,
- * `stillBuiltBy`) and workflows (workflow-roles.ts,
+ * `stillBuiltBy`) and workflows (workflows/roles.ts,
  * `stillBuildsWorkflow`): role, teams and shares all read by the write it
  * guards, so any of them lost since the caller was let in stops it.
  */

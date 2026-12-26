@@ -50,8 +50,8 @@ import { notificationWhere } from "./notifications.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import { requireInForce } from "./release-in-force.ts";
-import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
-import type { CallingAgent } from "./workflow-start-intents.ts";
+import { requireAgentAllowed, requireLive } from "./workflows/start-intents.ts";
+import type { CallingAgent } from "./workflows/start-intents.ts";
 
 // Apps telling people (`ctx.notifyPeople`, of an action or a mutation): a
 // notification in the person's Grasp notifications

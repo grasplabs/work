@@ -112,7 +112,6 @@ import {
 } from "./db/data-store/schema.ts";
 import { FileHost } from "./file-host.ts";
 import type { FileHolder, FileReader } from "./file-host.ts";
-import { liveRuns } from "./live-runs.ts";
 import {
   assertTimeout,
   attemptsExhausted,
@@ -180,6 +179,7 @@ import {
   planSearches,
   searchObjectsLeft,
 } from "./store-search.ts";
+import { liveRuns } from "./workflows/live-runs.ts";
 
 // The host of a business store (data-store.ts is its Durable Object): one
 // object per store, named by the store's ID (data-stores.ts), with a

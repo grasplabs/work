@@ -25,7 +25,7 @@ import { callObject } from "./durable-objects.ts";
 
 // Core's side of a draft kept in its subject's own object (draft-store.ts;
 // a workflow's: draft-watch.ts): each call made once its caller's kind
-// let them in (a workflow's: workflow-editor.ts `workflowDrafted`), with
+// let them in (a workflow's: workflows/editor.ts `workflowDrafted`), with
 // what is live of the subject as that check read it. Each call is made
 // again should a restart break it on its way (`callObject`), which a
 // change's key makes safe: there is no other place a draft is kept.
@@ -72,7 +72,7 @@ export interface Drafted {
   object: () => DraftObject;
 }
 
-/** The kinds that publish (publish.ts `kinds`), by the row each keeps what is live in. */
+/** The kinds that publish (versions/publish.ts `kinds`), by the row each keeps what is live in. */
 const liveRows = { app: apps, workflow: workflowResources } as const;
 
 /**

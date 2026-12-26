@@ -56,13 +56,13 @@ import type { SessionCheck } from "./session-check.ts";
 // (`trigger_stopped`, written by workflows/schedule-triggers.ts in the
 // batch that stops it), or that someone else made another version of a
 // workflow their triggers start live (`trigger_workflow_changed`, written
-// by workflow-publish.ts in the batch that makes it live, through
-// trigger-resources.ts), or that connect stopped hearing a mailbox or
+// by workflows/publish.ts in the batch that makes it live, through
+// workflows/trigger-resources.ts), or that connect stopped hearing a mailbox or
 // drive their triggers listen to (`events_stopped`), or began leaving out
 // records of a source their triggers listen to that don't fit its event
 // (`events_dropped`), or stopped reading a source the Brain syncs on a
 // connection they own (`brain_sync_stopped`) or a company one they
-// administer (`company_brain_sync_stopped`), all written by connector-source-notices.ts as
+// administer (`company_brain_sync_stopped`), all written by workflows/connector-source-notices.ts as
 // connect's audit events reach core, or
 // that the clock found the approved packages of an App they build
 // reported as malware, and revoked them (`package_revoked`), or a new
@@ -263,7 +263,7 @@ export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
  * only while they have no unread notice of it: one whose records fit and
  * don't by turns tells them once until they read it. A read notice is
  * dropped {@link keptReadMs} on, and the same episode then tells them
- * once more, on purpose (connector-source-notices.ts).
+ * once more, on purpose (workflows/connector-source-notices.ts).
  */
 export const eventsDropNoticeStatements = (
   env: Pick<Env, "SIGN_IN">,

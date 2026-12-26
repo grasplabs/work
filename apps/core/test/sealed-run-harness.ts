@@ -21,15 +21,14 @@ import {
 } from "../src/decisions/decisions.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -47,6 +46,7 @@ import type {
   SealedRunKind,
   SealedRunMemory,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { appConnection } from "./mail-connection.ts";
 import { engineOfTest } from "./run-host.ts";

@@ -461,14 +461,14 @@ export const requireOwnEvidenceReadable = async (
  * held to what its writers read before what it returned is shown
  * (candidate-runs.ts `candidateRunFor`). Asked before a model, connection,
  * App or files-write call, a decision, its output, and before a step's
- * state is written (workflow-state.ts checks sources in its write); its files are listed
+ * state is written (state.ts checks sources in its write); its files are listed
  * and downloaded only while it holds (run-file-downloads.ts), and what its
  * decisions ask is shown only while it holds (decisions.ts, GRA-1988).
  *
  * What a running run shows needs no check: its details (`resourceRunFor`)
  * hold its output or failure only once it ended, which this checks first,
  * and an App's workflow queries answer run metadata alone
- * (workflow-reference-queries.ts), a failure as a platform code.
+ * (reference-queries.ts), a failure as a platform code.
  *
  * It checks, then the caller acts: a revoke, erase or purge landing in
  * between lets that one call through. Every later one is refused, and the
@@ -502,8 +502,8 @@ export const isEvidenceRefusal = (error: unknown): boolean => {
  * (`runStateWriters`), for a reader of what it returned or why it failed:
  * two statements however many.
  * An invariant, not a path for older rows: every key names the run that
- * set it (workflow-state.ts), the batch that admits a start or a test run
- * records each of them (workflow-starts.ts `writersAdmitted`), and they
+ * set it (state.ts), the batch that admits a start or a test run
+ * records each of them (starts.ts `writersAdmitted`), and they
  * stay while its details do. A run that froze a key with none recorded
  * can't be held to what its writers read, ever, so what it returned is
  * withheld as refused, and logged (GRA-1996). So is one whose snapshot
@@ -786,7 +786,7 @@ export const runsEvidence = async (
 /**
  * How what each of runs `writers` read stands for a copy of it they wrote
  * (`EvidenceState`), by run ID: what a workflow keeps between its runs
- * (workflow-state.ts, GRA-1996). A copy follows what happens to what was
+ * (state.ts, GRA-1996). A copy follows what happens to what was
  * read: each version still one the company may read, each memory still
  * one a person's erasure didn't take nor its writer retire, and what the
  * chat behind a run had read still the chat's, as `runsEvidence` checks

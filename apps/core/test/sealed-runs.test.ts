@@ -19,13 +19,7 @@ import {
 import { z } from "zod";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import {
-  exportedWorkflowVersion,
-  versionContract,
-  workflowVersions,
-} from "../src/workflow-versions.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { cpuLimitKill } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
@@ -35,6 +29,12 @@ import {
   sealedRunModules,
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import {
+  exportedWorkflowVersion,
+  versionContract,
+  workflowVersions,
+} from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { countingRequests } from "./database-requests.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";

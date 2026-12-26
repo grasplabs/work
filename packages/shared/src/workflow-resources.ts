@@ -283,7 +283,7 @@ const catalogContractMaxBytes = 512 * 1024;
  * Where outsiders send an event contract's type from: a reply to mail the
  * run sent (`email`), to the run's own reply address (core's
  * run-inboxes.ts), the workflow's `inbox.<alias>`; or an event source an
- * admin made (`webhook`, core's event-sources.ts), the one the binding's
+ * admin made (`webhook`, core's workflows/event-sources.ts), the one the binding's
  * approval names, matched to a waiting run by a field of its data (core's
  * workflows/event-waits.ts); or a connection's own event (`connector`,
  * the type as connect reports it, its data the event's payload), from

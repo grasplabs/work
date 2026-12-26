@@ -33,22 +33,18 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions.ts";
-import {
-  connectorApprovalsReady,
-  startsPublished,
-} from "../trigger-resources.ts";
-import {
-  isStaleRefusal,
-  refusedForNow,
-  startWorkflow,
-} from "../workflow-starts.ts";
-import type { TriggerCause } from "../workflow-starts.ts";
 import { rowsPerAlarm } from "./clock-batch.ts";
 import type { StampedRun } from "./mail-stamps.ts";
 import { admitInLineage } from "./quotas.ts";
 import { runOf } from "./resource-runs.ts";
 import { triggeredRunsPerHour } from "./runs.ts";
 import type { StartFiles } from "./start-files.ts";
+import { isStaleRefusal, refusedForNow, startWorkflow } from "./starts.ts";
+import type { TriggerCause } from "./starts.ts";
+import {
+  connectorApprovalsReady,
+  startsPublished,
+} from "./trigger-resources.ts";
 
 // Starting independent workflows from the events connections report
 // (platform specification 15.1, "Connect verified event"; trigger-
@@ -59,7 +55,7 @@ import type { StartFiles } from "./start-files.ts";
 //   another start failed, a lost acknowledgement. Each start is keyed by
 //   the trigger and a hash of the connection and the source's ID of the
 //   event (`startKeyOf`), and a start's receipt is one per trigger, person
-//   and key (workflow-starts.ts): the same event delivered again is the
+//   and key (starts.ts): the same event delivered again is the
 //   same start, its run the same run, a cancelled one too.
 // - An event reaching a trigger that didn't ask for it. Only live,
 //   enabled connector triggers that name the event's

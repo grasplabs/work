@@ -22,7 +22,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 
 // A subject's draft object, named `<kind>:<id>`: it holds the subject's
 // draft (draft-store.ts), which core calls having checked the caller
-// (a workflow's: workflow-editor.ts; a client connector's:
+// (a workflow's: workflows/editor.ts; a client connector's:
 // client-connectors.ts), and the pages that follow it
 // (draft-followers.ts), each told of every change the draft lands. A
 // workflow's is `DraftWatch` (draft-watch.ts), a client connector's

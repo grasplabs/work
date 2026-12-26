@@ -69,26 +69,26 @@ import {
   workflowActionInput,
   workflowActions,
   workflowAppFunctions,
-} from "./workflow-actions.ts";
-import { actionKeyPrefix, catalogContractTerms } from "./workflow-catalog.ts";
-import type { CatalogContractTerms } from "./workflow-catalog.ts";
-import {
-  editWorkflowDraft,
-  editWorkflowStep,
-  workflowDraft,
-} from "./workflow-editor.ts";
-import {
-  prepareWorkflowStart,
-  workflowStarts,
-} from "./workflow-start-setup.ts";
-import type {
-  PreparedStart,
-  WorkflowStartSetup,
-} from "./workflow-start-setup.ts";
+} from "./workflows/actions.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "./workflows/candidate-runs.ts";
+import { actionKeyPrefix, catalogContractTerms } from "./workflows/catalog.ts";
+import type { CatalogContractTerms } from "./workflows/catalog.ts";
+import {
+  editWorkflowDraft,
+  editWorkflowStep,
+  workflowDraft,
+} from "./workflows/editor.ts";
+import {
+  prepareWorkflowStart,
+  workflowStarts,
+} from "./workflows/start-setup.ts";
+import type {
+  PreparedStart,
+  WorkflowStartSetup,
+} from "./workflows/start-setup.ts";
 
 // Building independent workflows from a chat: `await tools.editWorkflow({
 // workflow, revision, source })`. The chat's agent edits the
@@ -97,11 +97,11 @@ import {
 // checkpoint of its turn's in the draft every builder shares (drafts.ts),
 // test-runs the draft and asks for the permissions it needs, each step
 // exactly the function a person's session calls
-// (workflow-resources-rpc.ts), as the chat's person, read again on every
+// (workflows/resources-rpc.ts), as the chat's person, read again on every
 // call. Binding the workflow to an App is a change to the App's draft
 // (`bindWorkflow`, agent-builds.ts), which takes effect only when a
 // person publishes the App. Nothing here grants, approves, publishes or
-// starts anything: only a person publishes a draft (publish.ts).
+// starts anything: only a person publishes a draft (versions/publish.ts).
 //
 // Threat model (failure modes and attacks first), and how each is closed:
 //
@@ -273,7 +273,7 @@ export class WorkflowBuildApi extends RunApi {
    * What a definition can bind: the host catalog's contracts with their
    * terms, for a model, a person's decision, a connector, an event, the
    * Brain or the run's files; and the best for `find` of the apps' actions
-   * the canvas offers too (workflow-actions.ts), each to be prepared for
+   * the canvas offers too (workflows/actions.ts), each to be prepared for
    * its contract. Only those found are handed over: a connector's are its
    * server's words, which mark the chat (`noteOutsideText`). And the Souls
    * at work, which any colleague sees, and Grasp's staff don't. A workflow
@@ -501,7 +501,7 @@ export class WorkflowBuildApi extends RunApi {
     return draft;
   }
 
-  /** What starts the workflow, without an address, a secret or a value (workflow-start-setup.ts). */
+  /** What starts the workflow, without an address, a secret or a value (workflows/start-setup.ts). */
   async starts(
     workflow: unknown,
     connection?: unknown

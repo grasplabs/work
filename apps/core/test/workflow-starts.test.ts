@@ -22,28 +22,28 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import {
-  createTriggerResource,
-  setTriggerEnabled,
-} from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/members.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
   isStaleRefusal,
   startWorkflow,
-} from "../src/workflow-starts.ts";
+} from "../src/workflows/starts.ts";
 import type {
   StartAuthorization,
   StartInvoker,
-} from "../src/workflow-starts.ts";
-import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+} from "../src/workflows/starts.ts";
+import {
+  createTriggerResource,
+  setTriggerEnabled,
+} from "../src/workflows/trigger-resources.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -58,7 +58,7 @@ import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
-// Starting an independent workflow (workflow-starts.ts), and the
+// Starting an independent workflow (workflows/starts.ts), and the
 // permissions of independent resources it relies on (permissions.ts),
 // from their threat model: who may start a workflow and as whom, a stale
 // or revoked grant, "latest", team membership and revocation changing

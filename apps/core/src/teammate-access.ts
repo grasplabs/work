@@ -44,8 +44,8 @@ import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
-import { outdated } from "./versions.ts";
-import { workflowRoleSql } from "./workflow-roles.ts";
+import { outdated } from "./versions/versions.ts";
+import { workflowRoleSql } from "./workflows/roles.ts";
 
 export const refuse = (
   code:

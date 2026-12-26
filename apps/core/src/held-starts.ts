@@ -41,16 +41,16 @@ import {
 } from "./db/core/schema.ts";
 import { chatSession } from "./durable-objects.ts";
 import { requireWorkContext } from "./work-contexts.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { startResourceRun } from "./workflows/resource-runs.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
 import {
   decideWorkflowStart,
   isStaleRefusal,
   refusedForNow,
   receiptOf,
   startWorkflow,
-} from "./workflow-starts.ts";
-import type { StartInvoker } from "./workflow-starts.ts";
-import { startResourceRun } from "./workflows/resource-runs.ts";
+} from "./workflows/starts.ts";
+import type { StartInvoker } from "./workflows/starts.ts";
 
 // Starts of independent workflows a chat's agent asks for (agent-
 // workflows.ts, `start`), held until the person it acts for confirms them

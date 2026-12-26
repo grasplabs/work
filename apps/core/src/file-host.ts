@@ -1068,7 +1068,7 @@ export class FileHost {
    * File `fileId`, if `reader` may read it now through one of `resources`
    * (the files resources the App's release declares with `read`): what
    * `content` answers, for a start that hands it to a workflow run
-   * (core's workflow-starts.ts). `file.not_found` otherwise, the same
+   * (core's workflows/starts.ts). `file.not_found` otherwise, the same
    * however it isn't readable: a file still uploading, deleted, uploaded
    * through another binding, or not the reader's to read.
    */

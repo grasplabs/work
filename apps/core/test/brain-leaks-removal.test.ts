@@ -10,7 +10,7 @@ import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
+} from "../src/workflows/members.ts";
 import {
   answersOf,
   embeddedThrough,

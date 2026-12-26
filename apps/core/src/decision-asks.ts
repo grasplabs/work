@@ -15,9 +15,9 @@ import type { Acting } from "./auth/identity.ts";
 import { approvalServing, declarationOfPinned } from "./binding-approvals.ts";
 import { teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
-import { baseDefinitionOf, versionBindingsOf } from "./workflow-versions.ts";
 import { coversRecipient, partsOf } from "./workflows/resource-decisions.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
+import { baseDefinitionOf, versionBindingsOf } from "./workflows/versions.ts";
 
 // Whom a workflow's live version asks to decide, for whoever approves or
 // builds it: an approval that leaves out someone it asks serves a start all

@@ -19,10 +19,10 @@ import {
   sharedReadHashOf,
 } from "../src/connection-capture-key.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { gmailConnection, gmailHeld, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";

@@ -33,7 +33,7 @@ import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { PreviewResults } from "../src/preview-results.ts";
-import { publish as publishDraft } from "../src/publish.ts";
+import { publish as publishDraft } from "../src/versions/publish.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,

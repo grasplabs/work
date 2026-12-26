@@ -35,17 +35,17 @@ import {
   waitingDecisions,
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { workflowFiles } from "../src/workflow-own.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { workflowFiles } from "../src/workflows/own.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { runFilesFor } from "../src/workflows/run-file-downloads.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { workflowsToday } from "../src/workflows/today.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";

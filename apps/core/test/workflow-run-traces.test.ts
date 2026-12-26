@@ -16,13 +16,13 @@ import {
 } from "../src/decisions/decisions.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { person } from "./sealed-apps.ts";
@@ -131,7 +131,7 @@ const ranFor = async (
 
 /**
  * `env`, its database counting each load of a version's build (its
- * manifest and seal, workflow-builds.ts), and failing each with `fault`
+ * manifest and seal, workflows/builds.ts), and failing each with `fault`
  * if given, as storage that faltered.
  */
 const countingBuildLoads = (fault?: Error) => {

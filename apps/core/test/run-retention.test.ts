@@ -13,16 +13,16 @@ import {
   decisionFor,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { writeWorkflowState } from "../src/workflow-state.ts";
 import { aiWaitStarted } from "../src/workflows/ai-waits.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   startDetailsPerSweep,
   sweepRunDetails,
   sweepWorkflowStartDetails,
 } from "../src/workflows/retention.ts";
+import { writeWorkflowState } from "../src/workflows/state.ts";
 import { mockIdp } from "./idp.ts";
 import {
   definitionOf,

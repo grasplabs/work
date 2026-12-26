@@ -122,7 +122,7 @@ const methodResult = v
  * domain it expects, never by how `from.address` looks (see
  * `methodResult`). An
  * event contract's `email` type takes exactly this
- * (workflow-catalog.ts), so every reply fits whichever contract a binding
+ * (workflows/catalog.ts), so every reply fits whichever contract a binding
  * pins.
  */
 export const emailReplyData = JSON.stringify(

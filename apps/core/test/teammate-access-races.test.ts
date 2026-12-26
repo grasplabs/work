@@ -16,7 +16,7 @@ import type { SourceReaders } from "../src/brain/index.ts";
 import { teammateObject } from "../src/durable-objects.ts";
 import { emailHashOf } from "../src/erased-people.ts";
 import { TeammatesRpc } from "../src/teammates-rpc.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { newSource, newTeam } from "./brain-leaks-harness.ts";
 import { answeringProvider } from "./model-provider.ts";

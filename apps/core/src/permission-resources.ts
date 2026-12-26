@@ -1,6 +1,6 @@
 import type { Acting } from "./auth/identity.ts";
-import { requireTriggerManager } from "./trigger-resources.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
+import { requireTriggerManager } from "./workflows/trigger-resources.ts";
 
 // Who may name an independent resource in a permission (permissions.ts,
 // `requestPermission`): handed to it by its callers, as an App's roles

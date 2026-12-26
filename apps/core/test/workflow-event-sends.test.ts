@@ -60,18 +60,18 @@ import { erasePerson } from "../src/person-erasure.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
+import { dispatchSendEventIntent } from "../src/workflows/event-sends.ts";
 import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { appWorkflowStarts } from "../src/workflows/start-intents.ts";
+import type { CallingAgent } from "../src/workflows/start-intents.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -90,7 +90,7 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4; function-host.ts stages
-// them, workflow-event-sends.ts admits and delivers them), from their
+// them, workflows/event-sends.ts admits and delivers them), from their
 // threat model: a sent event commits with its mutation's records and
 // receipt or not at all; it is delivered from the store's outbox into the
 // run's inbox once, its event's ID from the receipt and its place, a

@@ -13,16 +13,14 @@ import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
   createEventSource,
   deleteEventSource,
   rotateSourceSecret,
-} from "../src/event-sources.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import { matchHashOf } from "../src/workflows/event-matches.ts";
+} from "../src/workflows/event-sources.ts";
 import {
   enterMatchWait,
   keptPerSource,
@@ -34,6 +32,7 @@ import { RunHost } from "../src/workflows/host.ts";
 import type { HostHooks, RunStep } from "../src/workflows/host.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { eventIdOf } from "../src/workflows/run-events.ts";
 import {
   attemptHostMethods,
@@ -47,6 +46,7 @@ import {
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";

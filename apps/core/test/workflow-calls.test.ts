@@ -11,16 +11,16 @@ import {
   grantPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import { workflowDefinition } from "../src/workflow-versions.ts";
+} from "../src/workflows/members.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
+import { workflowDefinition } from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { aroundEngine, sleeping, woken } from "./runs.ts";

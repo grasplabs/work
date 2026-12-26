@@ -33,28 +33,31 @@ import { orgReads, requireTargetServes } from "../src/binding-targets.ts";
 import { boundEventsOf } from "../src/bound-workflows.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,
-} from "../src/workflow-catalog.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { setWorkflowParams, workflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { setWorkflowParams, workflowParams } from "../src/workflows/params.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { sweepRunDetails } from "../src/workflows/retention.ts";
+import { admitRunEvent } from "../src/workflows/run-events.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
   startWorkflow,
-} from "../src/workflow-starts.ts";
+} from "../src/workflows/starts.ts";
 import type {
   StartAuthorization,
   StartInvoker,
-} from "../src/workflow-starts.ts";
-import { versionContract, workflowVersions } from "../src/workflow-versions.ts";
-import { resourceRunFor } from "../src/workflows/resource-runs.ts";
-import { sweepRunDetails } from "../src/workflows/retention.ts";
-import { admitRunEvent } from "../src/workflows/run-events.ts";
+} from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
+import {
+  versionContract,
+  workflowVersions,
+} from "../src/workflows/versions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -77,9 +80,9 @@ import {
 } from "./workflow-publishing.ts";
 
 // Catalog bindings, App bindings and parameters of independent workflows
-// (workflow-catalog.ts, binding-approvals.ts, app-workflow-bindings.ts,
-// workflow-params.ts), and what a start freezes of them
-// (workflow-starts.ts), from their threat model: a binding to a resource
+// (workflows/catalog.ts, binding-approvals.ts, app-workflow-bindings.ts,
+// workflows/params.ts), and what a start freezes of them
+// (workflows/starts.ts), from their threat model: a binding to a resource
 // the workflow can't use, an approval racing a version or a start, a
 // parameter edit racing a start, a sensitive value leaking into listings
 // or the audit log, and a frozen snapshot changed afterwards.

@@ -9,7 +9,7 @@ import { draftOf } from "../src/app-drafted.ts";
 import type { Release } from "../src/app-releases.ts";
 import { createApp, readTree, versionFiles } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { findVersion } from "../src/versions.ts";
+import { findVersion } from "../src/versions/versions.ts";
 import { definitionOf, redefined, withFiles } from "./app-definitions.ts";
 import { notesFiles } from "./app-releases-harness.ts";
 import { commitDefined, storedVersionRow } from "./apps.ts";

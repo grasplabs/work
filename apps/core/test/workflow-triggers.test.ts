@@ -22,7 +22,7 @@ import { connectDb } from "./test-env.ts";
 import { publishAs } from "./workflow-publishing.ts";
 
 // An independent workflow's triggers over the session's `/rpc`
-// (`workflowResources.triggers`), from trigger-resources.ts's threat model:
+// (`workflowResources.triggers`), from workflows/trigger-resources.ts's threat model:
 // a trigger starts runs on its own, acting for its creator, so only a
 // builder of the workflow creates one; nobody but who manages it sees,
 // disables or deletes it; only its owner, still a builder, enables it

@@ -23,8 +23,8 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { allowingPermissionSql } from "../permissions.ts";
-import { workflowRoleSql } from "../workflow-roles.ts";
 import { accountOf } from "./quotas.ts";
+import { workflowRoleSql } from "./roles.ts";
 
 // The authority behind each named call of a run of an independent workflow
 // (platform specification 13.2, 13.6): what its start froze names the
@@ -100,7 +100,7 @@ const frozenBindingsSchema = z.array(catalogBindingSchema);
  * `version.outdated` for a receipt an earlier platform release
  * froze, such as one with a binding of a kind there is no more
  * (`knowledge`): a receipt never changes, so such a run is refused as its
- * version is (workflow-builds.ts), never read as this release's.
+ * version is (builds.ts), never read as this release's.
  */
 export const frozenBindingsOf = (
   text: string

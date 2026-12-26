@@ -63,13 +63,13 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { readAppVersion, readStored } from "./versions.ts";
-import type { AppVersionRow } from "./versions.ts";
-import { ensureReleaseContract } from "./workflow-catalog.ts";
-import { deleteWorkflowResource } from "./workflow-deletion.ts";
-import { workflowSteps } from "./workflow-publish.ts";
-import { createWorkflowResource } from "./workflow-resources.ts";
-import { definitionProblems } from "./workflow-versions.ts";
+import { readAppVersion, readStored } from "./versions/versions.ts";
+import type { AppVersionRow } from "./versions/versions.ts";
+import { ensureReleaseContract } from "./workflows/catalog.ts";
+import { deleteWorkflowResource } from "./workflows/deletion.ts";
+import { workflowSteps } from "./workflows/publish.ts";
+import { createWorkflowResource } from "./workflows/resources.ts";
+import { definitionProblems } from "./workflows/versions.ts";
 
 // Blueprints: code to create Apps from, each its own record. A builder of
 // an App marks one of its versions as a blueprint, which whoever has a
@@ -261,7 +261,7 @@ const createShippedWorkflows = async (
       const workflow = await createWorkflowResource(env, by, name);
       made.push({ workflowId: workflow.id });
       // Its first version, built and made live as a publish of its draft
-      // would (workflow-publish.ts), with no draft to empty.
+      // would (workflows/publish.ts), with no draft to empty.
       // oxlint-disable-next-line no-await-in-loop -- after its creation
       const version = await workflowSteps.build(env, by, workflow.id, {
         draft: { base: null, changes: {}, definition, revision: 0 },
