@@ -206,6 +206,13 @@ describe("the name a file an App's page made itself is saved under", () => {
     ]);
   });
 
+  it("cuts a name of any length before cleaning it", () => {
+    expect([
+      madeFileNameOf(`a${".".repeat(1_000_000)}b.csv`),
+      madeFileNameOf(`${"a".repeat(1_000_000)}.csv`),
+    ]).toStrictEqual(["a", "a".repeat(fileLimits.nameLength)]);
+  });
+
   it("reads the extension Windows saves, past trailing dots and spaces", () => {
     expect([
       madeFileNameOf("setup.exe."),

@@ -19,7 +19,6 @@ import {
   FieldError,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
-import { Input } from "@grasp-os/ui/components/input";
 import { NumberField } from "@grasp-os/ui/components/number-field";
 import { useLingui } from "@lingui/react/macro";
 
@@ -66,23 +65,16 @@ export const OutputLimitField = ({
   value,
   onValueChange,
   disabled = false,
-  row = false,
 }: {
   value: number | null;
   onValueChange: (value: number | null) => void;
   disabled?: boolean;
-  /** In a card of settings: its words at the start and its control at the end, as the rows beside it. */
-  row?: boolean;
 }) => {
   const { t } = useLingui();
   const valid = isOutputLimit(value);
   const max = formatNumber(compatibleOutputTokensMax);
   return (
-    <Field
-      disabled={disabled}
-      {...(valid ? {} : { "data-invalid": true })}
-      {...(row ? { orientation: "responsive" } : {})}
-    >
+    <Field disabled={disabled} {...(valid ? {} : { "data-invalid": true })}>
       <FieldContent>
         <FieldLabel>{t`Output token limit`}</FieldLabel>
         <FieldDescription>
@@ -99,7 +91,6 @@ export const OutputLimitField = ({
         min={1}
         onValueChange={onValueChange}
         placeholder={t`Provider default`}
-        size={row ? "sm" : "default"}
         value={value}
       />
     </Field>
@@ -129,33 +120,6 @@ export const keyStarts: Readonly<
   openrouter: "sk-or-v1-…",
   "openai-compatible": undefined,
 };
-
-/** A key field: a password field, never shown, nor offered by the browser later; its placeholder how the provider's keys start. */
-export const KeyInput = ({
-  provider,
-  value,
-  onValueChange,
-  mask,
-  disabled,
-}: {
-  provider: OrganizationProviderId;
-  value: string;
-  mask?: string | undefined;
-  disabled?: boolean;
-  onValueChange: (value: string) => void;
-}) => (
-  <Input
-    autoComplete="off"
-    onValueChange={onValueChange}
-    placeholder={mask ?? keyStarts[provider]}
-    disabled={disabled}
-    required={mask === undefined}
-    secret
-    spellCheck={false}
-    type="password"
-    value={value}
-  />
-);
 
 /** A model's display name: catalog name, or for a custom endpoint its model name (with endpoint label when ambiguous). */
 export const modelDisplayName = (

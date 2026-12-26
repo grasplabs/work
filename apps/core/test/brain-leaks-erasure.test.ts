@@ -348,9 +348,9 @@ describe(
 
       // Their own store was erased whole, and takes nothing from then on:
       // the surfaces that write a skill of theirs, or ask a draft of one
-      // (and decide a share of one), and those that forget a capture of
-      // theirs or keep it again, can only be refused for them, and are
-      // probed as the team-mate.
+      // (and decide a share of one), and the one that forgets a capture of
+      // theirs, can only be refused for them, and are probed as the
+      // team-mate.
       const holderWritesOwn = new Set([
         "instructions saveInstructionFile",
         "core addOwnSkill",
@@ -363,7 +363,6 @@ describe(
         "shares declineShare",
         "shares retireSkill",
         "sources forgetCapture",
-        "sources allowCapture",
       ]);
       const findings = [
         // Their own file is theirs to write again, and what they write

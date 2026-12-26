@@ -105,7 +105,6 @@ import {
 } from "../src/brain/source-producers.ts";
 import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
 import { BrainStore } from "../src/brain/store.ts";
-import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
@@ -4744,6 +4743,23 @@ export const coreProbes = {
         )
     ),
   ],
+  pickedSkillAtSchema: async () => [
+    await answer(
+      "a listed skill, and one of a scope there isn't",
+      async () =>
+        await Promise.resolve(
+          ["company", "gone"].map(
+            (scope) =>
+              coreBrain.pickedSkillAtSchema.safeParse({
+                scope,
+                name: "probe",
+                version: 1,
+                description: "Dropped.",
+              }).data
+          )
+        )
+    ),
+  ],
   pinnedVersionRefSchema: async () => [
     await answer(
       "skill scopes",
@@ -5272,7 +5288,8 @@ export const coreProbes = {
         await personalBrainOf(
           inJurisdiction(env, env.BRAIN_STORE),
           personId
-        ).workOverview()
+        ).workOverview(),
+        false
       );
       const { ownStores } = await coreBrain.brainStaffReport(env);
       return { model: host.embedders.model, totals: ownStores };
@@ -13109,7 +13126,7 @@ const capturedAt = new Date("2026-01-05T09:00:00.000Z");
 /**
  * A read of `personId`'s own, kept as capture keeps it, holding nothing of
  * anyone else's, through a native connection of theirs connect now holds:
- * its source, which they may forget and let be kept again.
+ * its source, which they may forget.
  */
 const ownCapture = async (personId: string): Promise<SourceRef> => {
   const connectionId = `connection-${crypto.randomUUID()}`;
@@ -13139,7 +13156,6 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
         provenance: [item],
         keep: true,
       },
-      seen: noChoice,
       readAt: new Date(now),
     }
   );
@@ -13155,17 +13171,17 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
 };
 
 /**
- * Forgetting a capture (capture-forgetting.ts), or letting it be kept
- * again, by `act`: every hidden source, someone else's capture among
- * them, answers as a capture no one kept and changes nothing; so does one
- * named by the markers, and one of another kind. The reader's own capture,
- * forgotten then let go, as an answer too: it holds nothing of anyone
- * else's.
+ * Forgetting a capture (capture-forgetting.ts): every hidden source,
+ * someone else's capture among them, answers as a capture no one kept and
+ * changes nothing; so does one named by the markers, and one of another
+ * kind. The reader's own capture, forgotten twice, as an answer too: it
+ * holds nothing of anyone else's.
  */
-const askedOfCaptures = async (
-  { personId, hiddenVersions, markers }: Probing,
-  act: (asking: BrainSourcesRpc, source: SourceRef) => Promise<void>
-): Promise<Answer[]> => {
+const askedOfCaptures = async ({
+  personId,
+  hiddenVersions,
+  markers,
+}: Probing): Promise<Answer[]> => {
   const asking = sourcesAs(personId);
   // One call for each, so what it answers differs by what was named alone.
   const ask = async (
@@ -13177,7 +13193,7 @@ const askedOfCaptures = async (
     await answer(
       name,
       async () => {
-        await act(as, source);
+        await as.forgetCapture(source);
       },
       about
     );
@@ -13427,14 +13443,7 @@ export const sourcesProbes = {
     await askedOfUploads(probing, async (asking, uploadId) => {
       await asking.deleteUpload(uploadId);
     }),
-  forgetCapture: async (probing) =>
-    await askedOfCaptures(probing, async (asking, source) => {
-      await asking.forgetCapture(source);
-    }),
-  allowCapture: async (probing) =>
-    await askedOfCaptures(probing, async (asking, source) => {
-      await asking.allowCapture(source);
-    }),
+  forgetCapture: askedOfCaptures,
   upload: async ({ personId, markers }) => [
     await answer(
       "a file of their own, for everyone",
@@ -13543,7 +13552,6 @@ export const sourcesProbes = {
   | "uploadVersion"
   | "deleteUpload"
   | "forgetCapture"
-  | "allowCapture"
   | "upload"
   | "sharedUploads",
   Probe

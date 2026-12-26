@@ -12,7 +12,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { approveBinding } from "../src/binding-approvals.ts";
 import { recallAs } from "../src/brain/index.ts";
-import { allowCapture, forgetCapture } from "../src/capture-forgetting.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
   captureIdOf,
@@ -24,7 +23,7 @@ import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { allEvents } from "./audit-events.ts";
-import { gmailConnection, gmailHeld, gmailMessage } from "./gmail-mailbox.ts";
+import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
 import { racingDb } from "./racing-db.ts";
 import { handedOver, keptOf } from "./run-hand-overs.ts";
@@ -381,76 +380,6 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       asCode: [],
       handedOver: "Workflow run completed.",
     });
-  });
-
-  it("keeps nowhere what a run read across its person's choice to keep the item again, and keeps what a later run read, whatever its host's clock says", async () => {
-    const [admin, ada] = await Promise.all([
-      person("admin"),
-      person("builder"),
-    ]);
-    const marker = markerOf();
-    const mail = await mailOf(ada.userId, [marker], `Ada's quote ${marker}`);
-    const { workflow, serving } = await reading(ada, admin, mail);
-    const run = async () => {
-      const runId = await startedAs(
-        serving,
-        { type: "person", person: ada },
-        workflow.id,
-        marker
-      );
-      return runId;
-    };
-    await ended(ada, workflow.id, await run());
-    await captures(mail.id, 1);
-    const kept = {
-      producer: "capture",
-      id: await captureIdOf(mail.id, ada.userId, readTool, marker),
-    };
-    await forgetCapture(env, ada.userId, kept);
-
-    // The run's host's clock runs seconds behind the database's: a call
-    // sent just after the choice reads an earlier time than the choice's.
-    vi.useFakeTimers({
-      toFake: ["Date"],
-      now: Date.now() - 3000,
-      shouldAdvanceTime: true,
-    });
-    try {
-      const held = await gmailHeld();
-      let underWay: string | undefined;
-      try {
-        underWay = await run();
-        await vi.waitFor(
-          async () => {
-            await expect(held.reached()).resolves.toBeTruthy();
-          },
-          { timeout: 30_000, interval: 25 }
-        );
-        await allowCapture(env, ada.userId, kept);
-      } finally {
-        await held.release();
-      }
-      await ended(ada, workflow.id, underWay);
-      await ended(ada, workflow.id, await run());
-    } finally {
-      vi.useRealTimers();
-    }
-    const events = await captures(mail.id, 5);
-
-    expect(
-      events
-        .filter(({ action }) =>
-          ["brain.capture.kept", "brain.capture.skipped"].includes(action)
-        )
-        .map(({ action, detail }) => [action, detail.reason ?? null])
-    ).toStrictEqual([
-      ["brain.capture.kept", null],
-      ["brain.capture.skipped", "erased"],
-      ["brain.capture.kept", null],
-    ]);
-    await expect(recalled(ada.userId, marker)).resolves.toStrictEqual([
-      `capture:${kept.id}/1`,
-    ]);
   });
 
   it("gives up a capture the Brain holds past half of what the step has left: the step returns its answer in time, and nothing is kept", async () => {

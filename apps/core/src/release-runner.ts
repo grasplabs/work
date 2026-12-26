@@ -310,7 +310,7 @@ const answered = async (path, args, remote) => {
 // all that ever throws to core (\`IsolateLostError\`). The isolate's
 // first call, whichever call that is, tells core it started
 // (\`started\`), before the App's function runs, so core gives back the
-// ticket its start's packages were loaded in, and answers whether that
+// slot its start's packages were loaded in, and answers whether that
 // call's caller still waits; no later call does.
 let first = true;
 export class Run extends WorkerEntrypoint {
@@ -322,7 +322,7 @@ export class Run extends WorkerEntrypoint {
         // None where nothing was loaded for it, as in a sandbox session.
         waited = (await started?.()) !== false;
       } catch {
-        // Its ticket ends by itself then.
+        // Its slot ends by itself then.
       }
       if (!waited) {
         // Given up on as it started: none of the App's code runs for it.
@@ -580,10 +580,6 @@ const inSession = async (
     try {
       return await runInSession(host, ownCall, {
         ...(signal === undefined ? {} : { signal }),
-        // Its call ID, for a call made on its functions' behalf.
-        opened: (callId: string) => {
-          tree.sessionOpened(callId);
-        },
         nesting: {
           open: (run: NestedRun) => {
             entry.run = run;
@@ -797,17 +793,17 @@ const setColdReadHint = (
 
 /**
  * The load of each isolate start under way in this core isolate, by its
- * name, content hash and generation (`startKeyOf`): the ticket belongs to
+ * name, content hash and generation (`startKeyOf`): the slot belongs to
  * the start, not to the call whose wait made the Loader read it, so the
  * first call to enter the started isolate gives it back (`giveBackStart`),
  * whichever call that is. Each is removed as it is given back, or as the
- * call that read it ends, and those whose ticket is over (given back, or
+ * call that read it ends, and those whose slot is over (given back, or
  * past its time) as another is kept (`keepStartingLoad`), so there are never
- * more than tickets held (`packageLoadsAtOnce`).
+ * more than slots held (`packageLoadsAtOnce`).
  */
 const startingLoads = new Map<string, PackageLoad>();
 
-/** Keeps `load` as start `key`'s, letting go of those whose ticket is over. */
+/** Keeps `load` as start `key`'s, letting go of those whose slot is over. */
 const keepStartingLoad = (key: string, load: PackageLoad): void => {
   for (const [each, kept] of startingLoads) {
     if (!kept.held()) {
@@ -821,7 +817,7 @@ const keepStartingLoad = (key: string, load: PackageLoad): void => {
 const startKeyOf = (loaded: string, generation: number): string =>
   `${loaded}\u0000${generation}`;
 
-/** Gives back the ticket of start `key`, if one is held still. */
+/** Gives back the slot of start `key`, if one is held still. */
 const giveBackStart = (key: string): void => {
   const load = startingLoads.get(key);
   startingLoads.delete(key);
@@ -1013,7 +1009,7 @@ const inLoader = async (
     try {
       // One call: a start's isolate tells core it started, before the
       // App's function runs, and its texts are then the Loader's, so the
-      // ticket they were loaded in is given back (`giveBackStart`), whichever
+      // slot they were loaded in is given back (`giveBackStart`), whichever
       // call entered first. Given up on while it started, the App's
       // function doesn't run for this call.
       answer = await entrypoint.run(

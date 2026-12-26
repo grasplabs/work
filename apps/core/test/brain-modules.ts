@@ -53,6 +53,9 @@ export const brainModules = {
   // event (capture-erasures.ts), and nothing else; names a chat's and its
   // turns' sources, and a connection's captures' group.
   "apps/core/src/brain/origins.ts": "core",
+  // Asks core's isBrainRestoring whether an erasure of a shared connection's
+  // reads only waits, and nothing of the Brain itself.
+  "apps/core/src/shared-reads.ts": "core",
   // Adds and erases passages from D1 with core's addSource and eraseSource.
   // Reports only whether the clock has another batch to process.
   "apps/core/src/brain/record-projection.ts": "core",
@@ -70,12 +73,9 @@ export const brainModules = {
   "apps/core/src/brain/uploads.ts": "sources",
   // Forgets one of a person's own captures with core's eraseSource, once
   // core's ownCaptureKeyState says their own store holds it and core's
-  // record of the forget is written, and lets its item be kept again,
-  // recording a forget core's database lost again only by what
-  // brainErasureForStaff says of that very key: reached only through the
-  // Sources page's methods (brain/sources-rpc.ts), whose probes call each
-  // of them, the clock and a person's erasure; it answers nothing of the
-  // Brain.
+  // record of the forget is written: reached only through the Sources
+  // page's methods (brain/sources-rpc.ts), whose probes call each of them,
+  // the clock and a person's erasure; it answers nothing of the Brain.
   "apps/core/src/capture-forgetting.ts": "sources",
   // Native sync's run (GRA-1758): adds what a connected system holds with
   // core's addSource, changes its readers with changeSourceReaders and

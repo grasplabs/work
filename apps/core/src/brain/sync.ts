@@ -19,7 +19,7 @@ import type {
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { withinTime } from "@grasp-os/shared/deadline";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
   readerProofMaxAgeMs,
@@ -59,7 +59,7 @@ import {
   uuidFromHash,
 } from "../audit-outbox.ts";
 import { providerIds, signInConfig } from "../auth/config.ts";
-import { mayAct, memberMayAct } from "../auth/membership-sql.ts";
+import { erasureBegan, mayAct, memberMayAct } from "../auth/membership-sql.ts";
 import { connectionAccessOf } from "../connection-owners.ts";
 import {
   accounts,
@@ -72,7 +72,6 @@ import {
   connectionBrainErasures,
   homeBriefDue,
   notifications,
-  personErasures,
   personalAccounts,
   users,
 } from "../db/core/schema.ts";
@@ -84,18 +83,16 @@ import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hiddenAmong } from "../hidden-connectors.ts";
 import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { brainCallsPerTick } from "../shared-reads.ts";
-import {
-  erasureBegan,
-  inDomains,
-  plainPrincipalOf,
-} from "../source-readers.ts";
+import { inDomains, plainPrincipalOf } from "../source-readers.ts";
 import {
   addSource,
   changeSourceReaders,
   eraseOwnGroup,
   eraseSource,
+  isBrainRestoring,
   principalMaxLength,
   sourceKeyOf,
   sourceTextProblem,
@@ -148,8 +145,7 @@ import type { SourceReaders, SourceRef } from "./index.ts";
 //   a closed connection, so nothing added after the close escapes.
 // - Cost: one run spends at most a stated share of the platform's
 //   subrequest limit (`syncCallsPerTick`), each call charged before it is
-//   made; sources take turns by when they are due, and one that fails or
-//   is throttled waits while the others go on.
+//   made.
 // - The audit log gets counts per page and connection, never an item's
 //   ID, title or readers.
 
@@ -168,14 +164,8 @@ export const syncCallsPerTick = brainCallsPerTick;
  */
 const leaseMs = clockLeaseMs;
 
-/**
- * When a source with nothing more, or one that failed, is read again: at
- * the clock's next run, its period.
- */
+/** The period of the clock's runs. */
 const pollMs = clockPeriods.minute;
-
-/** Connect schedules all reads. Core never schedules a source itself. */
-const never = new Date(8_640_000_000_000_000);
 
 /** A page of keys erased at once after a disconnect, or at a listing's end. */
 const erasedPerPage = 100;
@@ -322,7 +312,7 @@ const pageWritesOf = (
 type Source = typeof brainSyncSources.$inferSelect;
 type Item = typeof brainSyncItems.$inferSelect;
 type Store = NonNullable<Item["store"]>;
-type Kind = NonNullable<Source["kind"]>;
+type Kind = "mail" | "file" | "event";
 
 /**
  * Who reads a synced item, by the Brain's groups: its owner, in their own
@@ -530,9 +520,6 @@ const extractable: ReadonlySet<string> = new Set(Object.values(uploadTypes));
 const isExtractable = (type: string): type is UploadMediaType =>
   extractable.has(type);
 
-const bytesOf = (base64: string): Uint8Array =>
-  Uint8Array.from(atob(base64), (character) => character.codePointAt(0) ?? 0);
-
 interface SourceText {
   text: string;
   /** UTF-16 units before adding any headers or the item's title. */
@@ -581,7 +568,7 @@ const textOf = async (
       ({ markdown: body } = await extract({
         name: item.title,
         mediaType: contentType,
-        bytes: bytesOf(content.base64),
+        bytes: fromBase64(content.base64),
       }));
     } catch (error) {
       // A transient loader or sandbox failure says nothing about the
@@ -1068,7 +1055,7 @@ const verifiedOwnerOf = async (
           new Date(Date.now() - readerProofMaxAgeMs)
         ),
         memberMayAct(users.id),
-        sql`NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${users.id})`
+        sql`NOT ${erasureBegan(users.id)}`
       )
     )
     .groupBy(accounts.userId)
@@ -1387,7 +1374,7 @@ const marksHomeDue = (applying: Applying, now: number) => {
       outbox,
       homeBriefDue,
       { userId: source.personId, dueAt: at, markedAt: at },
-      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${source.personId}) AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${source.personId})`
+      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${source.personId}) AND NOT ${erasureBegan(source.personId)}`
     ).onConflictDoUpdate({
       target: homeBriefDue.userId,
       set: {
@@ -1827,7 +1814,6 @@ const settle = async (
         leaseId: null,
         leaseUntil: null,
         lastSuccessAt: new Date(now),
-        throttled: 0,
         added: 0,
         changed: 0,
         removed: 0,
@@ -1981,13 +1967,12 @@ const placeOf = (row: {
 
 /**
  * Where each connection's declared syncs stand at connect, by
- * `${connection}\n${feed}`: each place core keeps (`declared`, its rows
- * without a kind), and each place connect reads that core keeps no row of
- * yet, as before a first page applied (a library deleted before it was
- * ever read), with its connection's provider. A place core dropped counts
- * no more, whatever connect still reads there. A place core keeps that
- * connect doesn't read is `not_read`; every place core keeps is
- * `unreachable` when connect didn't answer (`states` undefined).
+ * `${connection}\n${feed}`: each place core keeps (`declared`), and each place
+ * connect reads that core keeps no row of yet, as before a first page applied
+ * (a library deleted before it was ever read), with its connection's provider.
+ * A place core dropped counts no more, whatever connect still reads there. A
+ * place core keeps that connect doesn't read is `not_read`; every place core
+ * keeps is `unreachable` when connect didn't answer (`states` undefined).
  */
 const declaredAtConnect = (
   declared: readonly {
@@ -2200,12 +2185,8 @@ const newSourceRow = (
 ): InsertedRow<typeof brainSyncSources> => ({
   ...fields,
   listingOpen: false,
-  dueAt: never,
   // A cut first listing must not leave the source unmonitored forever.
   relistAt: new Date(Date.now() + readerProofMaxAgeMs),
-  kind: null,
-  seenIn: null,
-  cursor: null,
   listing: 1,
   leaseId: null,
   leaseUntil: null,
@@ -2214,15 +2195,10 @@ const newSourceRow = (
   added: 0,
   changed: 0,
   removed: 0,
-  relistCursor: null,
   relisting: false,
-  relistSince: null,
   leavesOwed: false,
   dropped: false,
-  relistCatchUp: false,
   lastErrorAt: null,
-  picksVersion: null,
-  throttled: 0,
 });
 
 /**
@@ -2499,22 +2475,27 @@ const placeKeyOf = ({
   place: string;
 }): string => JSON.stringify([connectionId, feed, place]);
 
+/** How many erasures a run owed and couldn't finish, for what it answers. */
+interface FailedErasures {
+  failed: number;
+}
+
 /**
- * Erases what each dropped source added (its place no longer listed: a
- * folder deleted), as a disconnect does for a connection, each taken by
- * this run first (`takeDroppedPlace`): each key it holds or was leaving
- * erased in its store, a page of rows at a time, the rows forgotten,
- * then, once none is left, its sequence and the source itself.
- * A declared sync's place only once connect reads it no more
- * (`erasable`, `syncAtConnect`). One that fails is given up, logged and
- * tried again at the next run.
+ * Erases what each dropped source added (its place no longer listed: a folder
+ * deleted), as a disconnect does for a connection, each taken by this run
+ * first (`takeDroppedPlace`): each key it holds or was leaving erased in its
+ * store, a page of rows at a time, the rows forgotten, then, once none is
+ * left, its sequence and the source itself. A declared sync's place only once
+ * connect reads it no more (`erasable`, `syncAtConnect`). One that fails is
+ * given up, logged, counted in `owed` and tried again at the next run.
  */
 const completeDroppedPlaces = async (
   env: Env,
   db: Database,
   budget: Budget,
   leaseId: string,
-  erasable: ReadonlySet<string>
+  erasable: ReadonlySet<string>,
+  owed: FailedErasures
 ): Promise<void> => {
   spend(budget, 1);
   const dropped = await db
@@ -2544,6 +2525,7 @@ const completeDroppedPlaces = async (
       if (stoppedFor(error, "budget")) {
         throw error;
       }
+      owed.failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.sync.place_erasure_owed", {
         connectionId: source.connectionId,
         errorName: errorName(error),
@@ -2835,24 +2817,28 @@ const stepSyncErasure = async (
 };
 
 /**
- * Takes every erasure a disconnect owes a step on (`stepSyncErasure`),
- * oldest first, each taken by this run first (`takeErasure`), out of
- * `budget`. One that fails is given up, logged with its connection and
- * its error's name, and tried again at the next run.
+ * Takes every erasure a disconnect owes a step on (`stepSyncErasure`), oldest
+ * first, each taken by this run first (`takeErasure`), out of `budget`. One
+ * that fails is given up, logged with its connection and its error's name,
+ * counted in `owed` and tried again at the next run.
  */
 const completeSyncErasures = async (
   env: Env,
   budget: Budget,
-  leaseId: string
+  leaseId: string,
+  owed: FailedErasures
 ): Promise<void> => {
   const db = drizzle(env.DB);
   spend(budget, 1);
-  const owed = await db
-    .select({ connectionId: brainSyncDisconnects.connectionId })
+  const disconnects = await db
+    .select({
+      connectionId: brainSyncDisconnects.connectionId,
+      requestedAt: brainSyncDisconnects.requestedAt,
+    })
     .from(brainSyncDisconnects)
     .where(eq(brainSyncDisconnects.erasing, true))
     .orderBy(asc(brainSyncDisconnects.requestedAt));
-  for (const { connectionId } of owed) {
+  for (const { connectionId, requestedAt } of disconnects) {
     // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
     const write = await takeErasure(db, budget, connectionId, leaseId);
     if (write === undefined) {
@@ -2872,7 +2858,8 @@ const completeSyncErasures = async (
       if (stoppedFor(error, "budget")) {
         throw error;
       }
-      log.warn("brain.sync.erasure_owed", {
+      owed.failed += isBrainRestoring(error) ? 0 : 1;
+      logErasureOwed("brain.sync.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });
@@ -3231,22 +3218,20 @@ const placeNamed = (page: BrainPage): SQL =>
     WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND ${brainSyncPicks.personId} IS ${page.owner} AND picked.value = ${page.place})`;
 
 /**
- * Adds the row of `page`'s source, never due (connect reads it), as whose
- * connect says its connection is (`connectionAccess`), never as the page
- * says: refused where the page names another owner than the connection's,
- * or one on a shared connection. On a shared connection, only at a place
- * (a page of the whole connection is refused), where that place is among
- * the picks core hid by last (`placeNamed`), never for a sync of `listed`
- * places, no
- * disconnect closed it and it has an audience: a page read before an
- * un-pick never brings the place back. On a person's own, as theirs,
- * where no disconnect closed it and their erasure hasn't begun: for the
- * whole connection (place `''`), or, for a sync of `listed` places, only
- * at a place connect's last whole listing named (`placeNamed`), which a
- * page can never add; a page of either at the other is refused, and with
- * the tenant and own account connect listed it with this run, if it did
- * as theirs (`refreshPersonal`, which keeps them since). One there
- * already, a dropped one too, stays as it is.
+ * Adds the row of `page`'s source, as whose connect says its connection is
+ * (`connectionAccess`), never as the page says: refused where the page names
+ * another owner than the connection's, or one on a shared connection. On a
+ * shared connection, only at a place (a page of the whole connection is
+ * refused), where that place is among the picks core hid by last
+ * (`placeNamed`), never for a sync of `listed` places, no disconnect closed
+ * it and it has an audience: a page read before an un-pick never brings the
+ * place back. On a person's own, as theirs, where no disconnect closed it and
+ * their erasure hasn't begun: for the whole connection (place `''`), or, for
+ * a sync of `listed` places, only at a place connect's last whole listing
+ * named (`placeNamed`), which a page can never add; a page of either at the
+ * other is refused, and with the tenant and own account connect listed it
+ * with this run, if it did as theirs (`refreshPersonal`, which keeps them
+ * since). One there already, a dropped one too, stays as it is.
  */
 const addBrainSource = async (
   env: Env,
@@ -3769,7 +3754,6 @@ const applyBrainPage = async (
       listing: taken.listing + 1,
       listingOpen: true,
       relisting: false,
-      relistSince: null,
     };
   }
   const applying: Applying = {
@@ -4376,9 +4360,12 @@ export const syncPersonalHomeDelta = async (
  * changes a person's own mail or calendar marking their Home due as it
  * commits (`marksHomeDue`). Erasures take at most half of what the run may
  * spend, so one of a large drive, many runs long, never holds up the pages,
- * which also take away what people may no longer read.
+ * which also take away what people may no longer read. Answers how many
+ * owed erasures failed, also when a budget ran out; waiting for a Brain
+ * restore isn't one.
  */
-export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
+export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
+  const owed: FailedErasures = { failed: 0 };
   const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
@@ -4396,7 +4383,7 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
     budget.left -= given - own.left;
   };
   await erasing(async (own) => {
-    await completeSyncErasures(env, own, leaseId);
+    await completeSyncErasures(env, own, leaseId, owed);
   });
   await asFarAsItGoes(async () => {
     const personal = await refreshPersonal(env, db, budget);
@@ -4410,11 +4397,13 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
             db,
             own,
             leaseId,
-            atConnect.erasable
+            atConnect.erasable,
+            owed
           );
         });
       }
       await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
   });
+  return owed.failed;
 };

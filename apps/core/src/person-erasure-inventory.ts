@@ -247,7 +247,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.dependency_requests": { company: "package requests and decisions" },
   "core.hidden_connectors": { company: "connectors an admin hid" },
   "core.tool_class_settings": { company: "settings an admin changed" },
-  "core.app_pointers": { company: "settings an admin changed" },
   "core.shared_mailbox_pointers": { company: "settings an admin changed" },
   "core.connection_brain_audiences": { company: "settings an admin changed" },
   // What agents read through a shared connection, kept for its audience,
@@ -278,13 +277,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // its event written.
   "core.brain_sync_sources": { erased: "connect" },
   "core.brain_sync_items": { erased: "connect" },
-  "core.brain_sync_catch_ups": noPerson,
   // The places an admin picked on a shared connection (no person), and the
   // places a person's own account lists (a mailbox's folders), kept as
   // theirs (`person_id`) and deleted by it, with their sources.
   "core.brain_sync_picks": { erased: "connect" },
-  "core.capture_generations": { erased: "connect" },
-  "core.capture_consents": { erased: "connect" },
+  "core.forgotten_captures": { erased: "connect" },
   "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
@@ -479,7 +476,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // rather than wait out the minute.
   "core.app_frame_codes": { erased: "apps" },
   "core.app_test_fixtures": noPerson,
-  "core.business_store_versions": noPerson,
   "core.channel_signals": noPerson,
   "core.onboarding_gate": noPerson,
   "core.organizations": noPerson,
@@ -905,7 +901,6 @@ export const reviewedPersonColumns: Readonly<
   "core.app_integrations": ["added_by"],
   "core.app_frame_codes": ["user_id"],
   "core.app_members": ["added_by", "member_id", "member_type"],
-  "core.app_pointers": ["changed_by"],
   "core.app_request_askers": ["user_id"],
   "core.app_requests": ["requested_by"],
   "core.run_state_writers": ["writer_run_id"],
@@ -940,8 +935,7 @@ export const reviewedPersonColumns: Readonly<
   "core.connection_brain_audiences": ["changed_by"],
   "core.connection_brain_erasures": ["actor"],
   "core.brain_sync_picks": ["person_id"],
-  "core.capture_generations": ["person_id"],
-  "core.capture_consents": ["person_id"],
+  "core.forgotten_captures": ["person_id"],
   "core.brain_sync_sources": ["person_id"],
   "core.brain_sync_disconnects": ["actor"],
   "core.dependency_requests": [

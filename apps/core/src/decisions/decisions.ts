@@ -1156,12 +1156,13 @@ export const maxWaitingDecisions = 50;
  * their teams), then held to who may answer each now (`answerableByNow`), as
  * answering is: their own run's (R8) never hide older ones they may answer.
  * Given `workflow`, the ID of a live workflow `by` was checked to have a role
- * in, only its runs' decisions, for its page.
+ * in, only its runs' decisions, for its page, or those of its `run`.
  */
 export const waitingDecisions = async (
   env: Env,
   by: Identity,
-  workflow?: string
+  workflow?: string,
+  run?: string
 ): Promise<DecisionView[]> => {
   const db = drizzle(env.DB);
   const naming = [
@@ -1188,6 +1189,7 @@ export const waitingDecisions = async (
       workflow === undefined
         ? undefined
         : eq(workflowResourceRuns.workflowResourceId, workflow),
+      run === undefined ? undefined : eq(workflowDecisions.resourceRunId, run),
       answerableByNow(db, by.userId)
     )
   )

@@ -288,7 +288,7 @@ export const clients = sqliteTable(
     closedFrom: timestamp("closed_from"),
     /**
      * How many members may use it, as its core last answered the probe
-     * after a deploy (src/hosting/operation.ts): a rollout takes the
+     * after a deploy (src/hosting/operation/go-live.ts): a rollout takes the
      * smallest first (src/rollout/plan.ts). Null until a core answers with
      * one, which a rollout counts as 0.
      */
@@ -615,7 +615,7 @@ export const clientProvisions = sqliteTable("client_provisions", {
     .references(() => releases.id),
   /**
    * The release the client ran before the latest release or rollback
-   * started (src/hosting/operation.ts): what a rollback takes it back to;
+   * started (src/hosting/operation/start.ts): what a rollback takes it back to;
    * null before its first release after provisioning.
    */
   previousReleaseId: text("previous_release_id").references(() => releases.id),
@@ -632,7 +632,7 @@ export const clientProvisions = sqliteTable("client_provisions", {
   errorDetail: text("error_detail"),
   /**
    * What its steps observed, to resume without repeating them: JSON
-   * (`progressSchema`, src/hosting/operation.ts): each Worker's upload
+   * (`progressSchema`, src/hosting/operation/state.ts): each Worker's upload
    * fingerprint, its delivered secrets' fingerprint, the core origin its
    * probe passed at. Fingerprints are keyed hashes: they tell nothing of a
    * secret.
@@ -643,14 +643,14 @@ export const clientProvisions = sqliteTable("client_provisions", {
   /**
    * The calls to the client's Workers still on their way, by sender (a
    * runner's attempt at a step): JSON, each sender's change and when it
-   * sent (src/hosting/operation.ts, `sendHolding`). Apart from `progress`,
+   * sent (src/hosting/operation/sends.ts, `sendHolding`). Apart from `progress`,
    * which every step rewrites: a mark stays until its own sender clears it,
    * or it ages out.
    */
   sending: text(),
   /**
    * Counts every change started on the client: each release, run again
-   * and rollback raises it (src/hosting/operation.ts). What a rollout or
+   * and rollback raises it (src/hosting/operation/start.ts). What a rollout or
    * rollback reads to know its change is still the client's latest,
    * rather than comparing releases, which a later change can return to.
    */
@@ -694,7 +694,7 @@ export const alerts = sqliteTable("alerts", {
   /** `AlertEvent` (src/alerts/alert.ts), as JSON: identifiers and a code only. */
   event: text().notNull(),
   changedAt: timestamp("changed_at").notNull(),
-  /** The channels still to tell, as a JSON array, until each took it or the attempts ran out. */
+  /** The channels still to tell, as a JSON array, until each took it or its day ran out. */
   pending: text().notNull(),
   /** Delivery passes that tried since the change. */
   attempts: integer().notNull(),

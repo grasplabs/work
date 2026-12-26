@@ -17,20 +17,19 @@ import type {
   Speaker,
 } from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
 import { connectionAccessOf } from "../connection-owners.ts";
-import { skillDeletions } from "../db/core/schema.ts";
+import { forgottenCaptures, skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
-import { erasuresBegun } from "./handover-notes.ts";
+import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import {
@@ -91,6 +90,33 @@ const readableCapturesOf = async (
   );
 };
 
+/**
+ * Of `person`'s captures through `connections`, the keys whose forgetting
+ * is recorded and whose erasure is still owed (capture-forgetting.ts):
+ * withheld from every read of their own store until it is done. Only those
+ * rows, by an index that holds them alone.
+ */
+const owedForgetsOf = async (
+  env: Pick<Env, "DB">,
+  person: string,
+  connections: readonly string[]
+): Promise<string[]> => {
+  if (connections.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({ id: forgottenCaptures.sourceId })
+    .from(forgottenCaptures)
+    .where(
+      and(
+        sql`${forgottenCaptures.erasing} = 1`,
+        eq(forgottenCaptures.personId, person),
+        sql`${forgottenCaptures.connectionId} IN (SELECT value FROM json_each(${JSON.stringify(connections)}))`
+      )
+    );
+  return rows.map(({ id }) => id);
+};
+
 // A forget recorded before its erasure (capture-forgetting.ts): its key
 // alone is withheld until both of the Brain's stores erased it, as the
 // erasure may fail or be cut off and be finished later by the clock. Only
@@ -118,8 +144,10 @@ const owedCapturesOf = async (
 // Only three distinct live web chats of this owner, or one private skill.
 // Repeat at gateway send and at settlement, including pending deletions.
 const canPropose = async (env: Env, person: string, sources: string[]) => {
-  const erased = await erasuresBegun(env, [person]);
-  if (erased.has(person) || (await memberRole(env, person)) === undefined) {
+  if (
+    (await erasureBegun(env, person)) ||
+    (await memberRole(env, person)) === undefined
+  ) {
     return false;
   }
   if (sources.length === 1) {
@@ -260,7 +288,7 @@ export const checkedInParts = async <T, R>(
 };
 
 /** Of `versions` (keys), those `reader` may read in `store` now. */
-export const readableIn = async (
+const readableIn = async (
   store: Pick<Brain, "readableVersions">,
   reader: Reader,
   versions: readonly { source: string; version: number }[]
@@ -275,7 +303,7 @@ export const readableIn = async (
  * retired, each with the entities it is on now; with `about`, those
  * about that entity now, as the store answers it (`readableMemories`).
  */
-export const readableMemoriesIn = async (
+const readableMemoriesIn = async (
   store: Pick<Brain, "readableMemories">,
   reader: Reader,
   memories: Readonly<ReadableMemoriesRequest["memories"]>,

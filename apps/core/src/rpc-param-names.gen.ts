@@ -136,7 +136,6 @@ export const rpcParamNames: ParamNames = {
     "work": ["id"],
   },
   "BrainSourcesRpc": {
-    "allowCapture": ["source"],
     "connections": [],
     "deleteUpload": ["uploadId"],
     "forgetCapture": ["source"],
@@ -258,7 +257,7 @@ export const rpcParamNames: ParamNames = {
     "confirm": ["decision","revision","answer"],
     "get": ["decision"],
     "review": ["decision","answer"],
-    "waiting": ["workflow"],
+    "waiting": ["workflow","run"],
   },
   "DependenciesRpc": {
     "decide": ["request","decision"],
@@ -308,6 +307,7 @@ export const rpcParamNames: ParamNames = {
     "preferences": [],
     "prepareCards": ["input"],
     "removeAttachment": ["input"],
+    "removeMuteRule": ["input"],
     "rewriteDraft": ["input"],
     "sendReply": ["input"],
     "setPreferences": ["preferences","version"],

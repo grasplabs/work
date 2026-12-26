@@ -73,11 +73,7 @@ import type { AskedConnection } from "./chat-connections.ts";
 import { withFileText } from "./chat-files.ts";
 import { endOfCompanyDay } from "./company-day.ts";
 import { connectionAudienceOf, sharedFor } from "./connection-audiences.ts";
-import {
-  captureConsentOf,
-  captureRead,
-  keepsOutputOf,
-} from "./connection-capture.ts";
+import { captureRead, keepsOutputOf } from "./connection-capture.ts";
 import { connectionAccessOf, connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
@@ -1320,16 +1316,6 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
-    // The consent of the connection, for the call's capture
-    // (connection-capture.ts `Read`): read before its admission, so the
-    // admission stays the last check before it is sent, and a read under
-    // way across its item's choice to keep it again is never kept. Never
-    // fails the call.
-    const consent = await captureConsentOf(
-      this.env,
-      grant.connection.connectionId,
-      request.action
-    );
     // What only reads goes on where Stephen only answers.
     const reads = shape !== undefined && onlyReads(shape);
     let sources: string[];
@@ -1441,7 +1427,6 @@ export class ConnectionsApi extends RunApi {
     waitUntil(
       captureRead(this.env, scope, connectionId, request.action, input, {
         result,
-        seen: consent,
         readAt,
       })
     );

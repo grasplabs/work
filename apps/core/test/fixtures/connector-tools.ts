@@ -13,7 +13,9 @@ import { nativeToolClasses } from "../../src/native-tool-classes.gen.ts";
 /**
  * A connector's tool names, each starting with one of `prefixes` (letters,
  * digits, hyphens and dots), and where they come from: `recorded` is the
- * day a vendor's were, none for a native connector's.
+ * day a vendor's were, none for a native connector's. One whose names share
+ * no start of their own has no prefixes: only the tools a skill declares
+ * are then told from words, not those its text names.
  */
 interface ServedTools {
   prefixes: readonly string[];
@@ -34,6 +36,67 @@ interface ServedTools {
  * (`notion-list-recent-pages` and its siblings).
  */
 export const servedTools: Readonly<Record<string, ServedTools>> = {
+  attio: {
+    prefixes: [],
+    source: "https://docs.attio.com/mcp/overview",
+    recorded: "2026-12-24",
+    tools: [
+      "add-record-to-list",
+      "create-activity-record",
+      "create-comment",
+      "create-note",
+      "create-record",
+      "create-task",
+      "create-view",
+      "delete-comment",
+      "delete-task",
+      "delete-view",
+      "get-call-recording",
+      "get-email-content",
+      "get-note-body",
+      "get-records-by-ids",
+      "get-view",
+      "list-activities",
+      "list-activity-attribute-definitions",
+      "list-activity-records",
+      "list-attribute-definitions",
+      "list-comment-replies",
+      "list-comments",
+      "list-list-attribute-definitions",
+      "list-lists",
+      "list-objects",
+      "list-records",
+      "list-records-in-list",
+      "list-tasks",
+      "list-views",
+      "list-workspace-members",
+      "list-workspace-teams",
+      "merge-records",
+      "query-particle-sql",
+      "run-basic-report",
+      "search-call-recordings-by-metadata",
+      "search-emails-by-metadata",
+      "search-meetings",
+      "search-notes-by-metadata",
+      "search-records",
+      "semantic-search-call-recordings",
+      "semantic-search-emails",
+      "semantic-search-notes",
+      "update-activity-record",
+      "update-data-model",
+      "update-list",
+      "update-list-entry-by-id",
+      "update-list-entry-by-record-id",
+      "update-meeting",
+      "update-note",
+      "update-record",
+      "update-task",
+      "update-view",
+      "upsert-activity-record",
+      "upsert-record",
+      "whoami",
+    ],
+  },
   google: {
     prefixes: [
       "calendar.",

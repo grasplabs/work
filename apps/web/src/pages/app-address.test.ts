@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { appHref, isAppPath, pageHref } from "./app-address.ts";
+import { appHref, fullPageOf, isAppPath, pageHref } from "./app-address.ts";
 
 const address = { root: "/apps/X", sub: "/apps/X/pages" };
 const full = { root: "/apps/X/full", sub: "/apps/X/full" };
@@ -51,6 +51,33 @@ describe("an App's routes in the page's address", () => {
     expect(pageHref(full, "/?tab=2")).toBe("/apps/X/full?tab=2");
     expect(appHref(full, "/apps/X/full?tab=2")).toBe("/?tab=2");
     expect(pageHref(full, "/")).toBe("/apps/X/full");
+  });
+
+  it("names the full page at the same route for an App's page alone", () => {
+    const app = "/apps/00000000-0000-4000-8000-000000000001";
+    expect(
+      [
+        app,
+        `${app}?view=code`,
+        `${app}/`,
+        `${app}/pages?tab=2`,
+        `${app}/pages/notes/1?tab=2#body`,
+        `${app}/settings`,
+        "/apps/new",
+        "/apps",
+        "/workflows",
+      ].map((href) => fullPageOf(href))
+    ).toStrictEqual([
+      `${app}/full`,
+      `${app}/full`,
+      `${app}/full`,
+      `${app}/full?tab=2`,
+      `${app}/full/notes/1?tab=2#body`,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("counts the App's own address and its pages as the App's, and nothing beside them", () => {

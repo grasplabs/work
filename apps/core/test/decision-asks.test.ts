@@ -19,6 +19,7 @@ import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { racingDb } from "./apps.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { namedTeam, newTeam } from "./teams.ts";
 import { person } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -47,22 +48,6 @@ const definitionOf = (contract: string, steps: unknown[]): string =>
     bindings: { decisions: { review: { contract } } },
     steps,
   });
-
-/** A team of the organization with `members`, named Finance. */
-const teamOf = async (...members: Identity[]): Promise<string> => {
-  const id = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Finance', 'organization', ?)"
-    ).bind(id, Date.now()),
-    ...members.map(({ userId }) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), id, userId, Date.now())
-    ),
-  ]);
-  return id;
-};
 
 /** A workflow of a builder's, live with `steps`, its decision approved by nobody. */
 const asksWorkflow = async (steps: unknown[]) => {
@@ -123,7 +108,7 @@ const statesOf = ([asks]: DecisionAsks[]) =>
 describe("whom a workflow's live version asks to decide", () => {
   it("is told as its decision waits, on Home and on its page: those its published steps name, each once, wherever they stand, and that a run chooses others", async () => {
     const eva = await person("user");
-    const finance = await teamOf(eva);
+    const finance = await namedTeam("Finance", eva.userId);
     const { id, contract, builder, admin, pending } = await asksWorkflow([
       asking("first", ["role:admin", `person:${eva.userId}`]),
       {
@@ -182,8 +167,8 @@ describe("whom a workflow's live version asks to decide", () => {
       person("user"),
       person("admin"),
     ]);
-    const finance = await teamOf(eva);
-    const legal = await teamOf();
+    const finance = await namedTeam("Finance", eva.userId);
+    const legal = await newTeam();
     const { asks, approve, pending } = await asksWorkflow([
       asking("ask", [
         `person:${eva.userId}`,
@@ -266,7 +251,7 @@ describe("whom a workflow's live version asks to decide", () => {
 
   it("says who can't answer any more, named by nothing but what names them", async () => {
     const left = await person("user");
-    const team = await teamOf();
+    const team = await newTeam();
     const { asks, approve } = await asksWorkflow([
       asking("ask", [`person:${left.userId}`, `team:${team}`, "role:admin"]),
     ]);

@@ -222,8 +222,7 @@ export const accounts = sqliteTable(
   },
   (table) => [
     index("accounts_user_id_idx").on(table.userId),
-    // Who writes in Teams, by the object id its messages carry
-    // (channels/who.ts).
+    // By the object id as a sign-in kept it, in whatever case.
     index("accounts_oid_idx").on(table.oid),
     // The directory's people by the object id a sign-in of a provider
     // kept, compared lower case as the daily read keeps it
@@ -840,7 +839,7 @@ export const directoryGroupMembers = sqliteTable(
     /**
      * When the read that last listed them in the group started: a proof
      * of the group for a reader list counts a day from it
-     * (source-readers.ts `provedGroupsOf`). 0 proves nothing.
+     * (source-readers.ts `groupsHeldBy`). 0 proves nothing.
      */
     readAt: timestamp("read_at")
       .notNull()
@@ -1562,8 +1561,8 @@ export const appVersions = sqliteTable(
      * built, sealed and its tests passed (src/app-publish.ts): the version
      * counts as published only while a release with this hash is stored
      * (src/apps.ts, `publishedSql`), so one deleted, by whatever release of
-     * core, or sealed again, is published again. Null until it is, and
-     * cleared when its publish is refused. With `picture`, the only column
+     * core, or sealed again, is published again. Null until it is; a
+     * refused publish leaves it as it was. With `picture`, the only column
      * of a version that changes.
      */
     publishedManifestHash: text("published_manifest_hash"),
@@ -1621,7 +1620,11 @@ export const sdkReleaseManifests = sqliteTable(
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
-  (table) => [primaryKey({ columns: [table.appId, table.version] })]
+  (table) => [
+    primaryKey({ columns: [table.appId, table.version] }),
+    // Whether a release names a seal (src/sealed-artifacts.ts).
+    index("sdk_release_manifests_seal").on(table.sealId),
+  ]
 );
 
 /**
@@ -1691,7 +1694,7 @@ export const sdkReleasePins = sqliteTable(
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
  * sealed, app-releases.ts) and a workflow version's (`resource_id` the
- * workflow resource's, recorded as it is published, workflow-resources.ts),
+ * workflow resource's, recorded as it is published, workflow-versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
  * catalog contract fingerprint). What an approval of the subject serves
@@ -1726,9 +1729,8 @@ export const sdkResourceBindings = sqliteTable(
 
 /**
  * The store each sealed App release reads and writes, which only the host
- * chose as it sealed the release (app-releases.ts), by the definition it
- * binds (`store_version`, `business_store_versions.version`; null for a
- * release sealed before definitions were numbered). Routing, not a grant:
+ * chose as it sealed the release (app-releases.ts), with the hash of the
+ * schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
  * (data-stores.ts), and retention deletes a release's row here with it.
@@ -1739,7 +1741,6 @@ export const appReleaseStores = sqliteTable(
     appId: text("app_id").notNull(),
     version: integer().notNull(),
     storeId: text("store_id").notNull(),
-    storeVersion: integer("store_version"),
     schemaHash: text("schema_hash").notNull(),
     manifestHash: text("manifest_hash").notNull(),
   },
@@ -1747,34 +1748,6 @@ export const appReleaseStores = sqliteTable(
     primaryKey({ columns: [table.appId, table.version] }),
     // The releases that rely on a store (data-stores.ts `boundSql`).
     index("app_release_stores_store_idx").on(table.storeId),
-  ]
-);
-
-/**
- * The definitions an App's store serves, in core's inventory (spec 24):
- * each distinct schema and function manifest a sealed release bound the
- * store with, numbered per store as it first appears, with the source
- * tree of the release that first bound it. Written in the seal's batch
- * (app-releases.ts), never changed. The store's object holds the schemas
- * themselves, its receipts and its outbox, and stays their authority.
- */
-export const businessStoreVersions = sqliteTable(
-  "business_store_versions",
-  {
-    storeId: text("store_id").notNull(),
-    version: integer().notNull(),
-    schemaHash: text("schema_hash").notNull(),
-    functionManifestHash: text("function_manifest_hash").notNull(),
-    sourceTreeHash: text("source_tree_hash").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.storeId, table.version] }),
-    uniqueIndex("business_store_versions_definition").on(
-      table.storeId,
-      table.schemaHash,
-      table.functionManifestHash
-    ),
   ]
 );
 
@@ -1979,8 +1952,8 @@ export const bindingApprovals = sqliteTable(
      * connection's owner, once they consented to this approval's use of
      * their connection's events, and when. Their consent is to this
      * approval alone: a new one has none. Only it lets connect listen
-     * there and core keep what it hears (workflows/event-waits.ts
-     * `consentedSql`); set today only when the owner approves it themself
+     * there and core keep what it hears (workflows/kept-events.ts
+     * `consented`); set today only when the owner approves it themself
      * (binding-approvals.ts `approveBinding`). Null for every other
      * approval.
      */
@@ -2596,14 +2569,6 @@ export const dependencyRequests = sqliteTable(
     }).notNull(),
     requestedBy: text("requested_by").notNull(),
     /**
-     * Written as null and read by nothing: the chats that asked are
-     * `requested_in`'s. A migration of its own drops it once #3973's
-     * migration of this database has merged.
-     */
-    requestedVia: text("requested_via", {
-      mode: "json",
-    }).$type<AgentProposer>(),
-    /**
      * Every chat whose agent asked for it, the first included: each shows
      * its card and is told the decision. Null while no agent has asked.
      */
@@ -2658,14 +2623,6 @@ export const dependencyRequests = sqliteTable(
       table.subjectType,
       table.subjectId
     ),
-    // The approvals the malware re-check is due to read: by when each was
-    // last found clean, never checked first. Led by that time, not the
-    // status, so the approvers' list of what is in force keeps reading the
-    // subject index in its order.
-    index("dependency_requests_malware_idx").on(
-      table.malwareCheckedAt,
-      table.status
-    ),
   ]
 );
 
@@ -2682,17 +2639,6 @@ export const onboardingGate = sqliteTable("onboarding_gate", {
   threshold: integer().notNull(),
   /** When Grasp's go last opened it. */
   openedAt: timestamp("opened_at"),
-  // `staff_ended_at`, when an admin ended the staff window that is gone
-  // (staff-access.ts), is still in the table but no longer declared here,
-  // so no statement of this release names it (Drizzle's select and insert
-  // name every declared column): the release before reads it during the
-  // rollout. Follow-up: drop onboarding_gate.staff_ended_at and
-  // clients.staff_window once every organisation runs the
-  // staff-access-switch release, in a hand-written migration: the
-  // snapshots already lack both, so `db:generate` won't produce the drop.
-  // Until then, no migration may rebuild this table (or `clients`): a
-  // generated rebuild copies only the declared columns and would drop the
-  // column silently, under the release that still reads it.
 });
 
 /**
@@ -2736,21 +2682,6 @@ export const hiddenConnectors = sqliteTable(
  */
 export const toolClassSettings = sqliteTable("tool_class_settings", {
   toolClass: text("tool_class").primaryKey(),
-  who: text({ enum: ["nobody", "everyone", "teams"] }).notNull(),
-  teams: text().notNull().default("[]"),
-  changedBy: text("changed_by").notNull(),
-  changedAt: timestamp("changed_at").notNull(),
-});
-
-/**
- * The company apps an admin pointed Stephen at (app-pointers.ts), by their
- * connection in connect: the resources his reads there may name, as a
- * JSON array (none is the whole app), and for whom it is on now (`who`,
- * then the team IDs in `teams` as a JSON array).
- */
-export const appPointers = sqliteTable("app_pointers", {
-  connectionId: text("connection_id").primaryKey(),
-  resources: text().notNull().default("[]"),
   who: text({ enum: ["nobody", "everyone", "teams"] }).notNull(),
   teams: text().notNull().default("[]"),
   changedBy: text("changed_by").notNull(),
@@ -2811,79 +2742,39 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
- * A capture its person forgot (capture-forgetting.ts), by its first key
+ * A capture its person forgot (capture-forgetting.ts), by its key
  * (`source_id`, connection-capture-key.ts `captureIdOf`,
- * `<connection>/<hash>`): the generation its item's reads are keyed under
- * now (each one up names a key never used, as every older one was
- * forgotten and erased for good), whether that generation was forgotten
- * too (`forgotten`: nothing of the item is kept until its person chooses
- * otherwise), and, for one no person forgot but a choice to keep the item
- * again retired as it found a choice core's database lost
- * (`retired_from`), the generation that choice was made from, the last its
- * person forgot: so that choice, cut off, is finished when it is made
- * again, and nothing else ever moves on from it. Whether its erasure is
- * still owed (`erasing`: from the record until both of the Brain's stores
- * returned; nothing of the key is served meanwhile, and the clock finishes
- * it), and the connection's consent revision its generation opened at
- * (`revision`, `capture_consents`, 0 until a choice to keep it again). When
+ * `<connection>/<hash>`), and whether its erasure is still owed
+ * (`erasing`: from the record until both of the Brain's stores returned;
+ * nothing of the key is served meanwhile, and the clock finishes it). When
  * the clock last tried an erasure owed (`tried_at`), so it tries the one
  * tried longest ago first. Written before the Brain erases anything, with
  * its audit event, so a forget is recorded once and a retry knows it.
  * Hashes and IDs alone, never what was read. Kept through the
- * connection's disconnect, which closes every key of the connection
- * anyway, so a retried forget still answers as the first did; gone with
- * the person's erasure, once every erasure owed is finished.
+ * connection's disconnect, so a retried forget still answers as the first
+ * did; gone with the person's erasure, once every erasure owed is finished.
  */
-export const captureGenerations = sqliteTable(
-  "capture_generations",
+export const forgottenCaptures = sqliteTable(
+  "forgotten_captures",
   {
     sourceId: text("source_id").primaryKey(),
     personId: text("person_id").notNull(),
     connectionId: text("connection_id").notNull(),
-    generation: integer().notNull(),
-    forgotten: integer({ mode: "boolean" }).notNull(),
-    retiredFrom: integer("retired_from"),
     erasing: integer({ mode: "boolean" }).notNull(),
-    revision: integer().notNull(),
     triedAt: timestamp("tried_at"),
   },
   (table) => [
-    index("capture_generations_person_idx").on(table.personId),
+    index("forgotten_captures_person_idx").on(table.personId),
     // Only the erasures owed: what a read of a person's captures withholds,
     // and what the clock finishes, never every forget there was.
-    index("capture_generations_erasing_idx")
+    index("forgotten_captures_erasing_idx")
       .on(table.personId, table.connectionId)
       .where(sql`erasing = 1`),
     // The erasures owed, in the clock's order (the one tried longest ago
     // first, then by key), so a run reads its share with no sort.
-    index("capture_generations_owed_idx")
+    index("forgotten_captures_owed_idx")
       .on(table.triedAt, table.sourceId)
       .where(sql`erasing = 1`),
-  ]
-);
-
-/**
- * Every choice on a person's own connection to keep a forgotten capture's
- * item again (capture-forgetting.ts `allowCapture`), one row per consent
- * revision of the connection, written with the choice and never changed:
- * the random token it drew (`consent`). A read is kept only if the
- * revision its call saw still holds the token it saw
- * (capture-generations.ts `captureIdAt`): so a later choice, on any item,
- * never costs a read under way of another item, while a revision a restore
- * of core's database lost, and a choice then took again, never matches.
- * IDs and tokens alone; gone with the person's erasure.
- */
-export const captureConsents = sqliteTable(
-  "capture_consents",
-  {
-    connectionId: text("connection_id").notNull(),
-    revision: integer().notNull(),
-    consent: text().notNull(),
-    personId: text("person_id").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.connectionId, table.revision] }),
-    index("capture_consents_person_idx").on(table.personId),
   ]
 );
 
@@ -2921,10 +2812,7 @@ export const connectionBrainErasures = sqliteTable(
  * A new Connect source opens a listing. Only a confirmed complete
  * listing closes it and sweeps older items. The sequence and source ID
  * live in brainSyncSequences. Core tracks the last delivered listing
- * for staff health (relistAt, relisting and relistSince).
- *
- * The older cursor, scheduling and catch-up fields are still part of
- * the stored schema. SDK sources have no kind and are never polled by Core.
+ * for staff health (relistAt and relisting).
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2936,10 +2824,8 @@ export const brainSyncSources = sqliteTable(
     provider: text().notNull(),
     tenant: text(),
     account: text(),
-    cursor: text(),
     listing: integer().notNull(),
     listingOpen: integer("listing_open", { mode: "boolean" }).notNull(),
-    dueAt: timestamp("due_at").notNull(),
     leaseId: text("lease_id"),
     leaseUntil: timestamp("lease_until"),
     lastSuccessAt: timestamp("last_success_at"),
@@ -2947,22 +2833,14 @@ export const brainSyncSources = sqliteTable(
     added: integer().notNull(),
     changed: integer().notNull(),
     removed: integer().notNull(),
-    relistCursor: text("relist_cursor"),
     relisting: integer({ mode: "boolean" }).notNull(),
     relistAt: timestamp("relist_at").notNull(),
-    relistSince: timestamp("relist_since"),
     leavesOwed: integer("leaves_owed", { mode: "boolean" }).notNull(),
-    kind: text({ enum: ["mail", "file", "event"] }),
     dropped: integer({ mode: "boolean" }).notNull(),
-    relistCatchUp: integer("relist_catch_up", { mode: "boolean" }).notNull(),
-    seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
-    picksVersion: integer("picks_version"),
-    throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
-    index("brain_sync_sources_due_idx").on(table.dueAt),
     // The live places of shared connections, read with every read of the
     // Brain (connection-audiences.ts `sharedPlacesRead`).
     index("brain_sync_sources_person_idx").on(table.personId, table.dropped),
@@ -3030,27 +2908,6 @@ export const brainSyncItems = sqliteTable(
       table.feed,
       table.partOf
     ),
-  ]
-);
-
-/**
- * What a source's names-only relist (brain-sync.ts) found unknown, held
- * without content, or at another version than held, by the provider's ID:
- * fetched once in full after that listing, then forgotten. Emptied when a
- * relist starts, so a relist catches up at most once.
- */
-export const brainSyncCatchUps = sqliteTable(
-  "brain_sync_catch_ups",
-  {
-    connectionId: text("connection_id").notNull(),
-    feed: text().notNull(),
-    place: text().notNull(),
-    itemId: text("item_id").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.connectionId, table.feed, table.place, table.itemId],
-    }),
   ]
 );
 
@@ -3130,8 +2987,9 @@ export const brainSyncDisconnects = sqliteTable(
 );
 
 /**
- * The company's agents an admin made or changed (agents.ts): one row per
- * agent, by the ID its permissions, audit events and instruction file name.
+ * The company's agents an admin once made or changed, records only now
+ * (agents.ts): one row per agent, by the ID its permissions, audit events
+ * and instruction file name.
  * `face` is its look, `orb-<palette>`; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
  * instruction-files.ts); `modelRole` the role it asks the gateway for, or
@@ -3144,13 +3002,11 @@ export const agents = sqliteTable(
     id: text().primaryKey(),
     name: text().notNull(),
     /**
-     * The name as two agents may not share it (`agentNameKey`): folded
-     * by core, since SQLite's `lower` folds ASCII letters alone. Written
-     * with every name.
+     * The name as two agents could not share it: core folded it, since
+     * SQLite's `lower` folds ASCII letters alone.
      */
     nameKey: text("name_key"),
-    // Only ever `orb-<palette>`: every write is checked against
-    // `agentInputSchema`, and migration 0353 gave each older look one.
+    // Only ever `orb-<palette>`: migration 0353 gave each older look one.
     face: text().$type<AgentFace>().notNull(),
     job: text().notNull(),
     modelRole: text("model_role", { enum: modelRoles }),
@@ -3170,8 +3026,8 @@ export const agents = sqliteTable(
      */
     ownerId: text("owner_id"),
     /**
-     * When its owner offered a person's own agent to the company, for its
-     * admins to take on (agent-builder.ts, `adoptAgent`); null for none.
+     * When its owner offered a person's own agent to the company; null
+     * for none.
      */
     offeredAt: timestamp("offered_at"),
     madeBy: text("made_by").notNull(),
@@ -3643,8 +3499,7 @@ export const homeBriefDue = sqliteTable(
  * src/data-stores.ts): an inventory, never a copy of their records. Each
  * store's records, receipts and outbox live in its own Durable Object
  * (src/data-store.ts), named by this ID, which the host mints and which no
- * App, workflow or run ID becomes. `physical_namespace_role` says which
- * namespace of objects holds it. A deleted store
+ * App, workflow or run ID becomes. A deleted store
  * keeps its row, with `deleted_at` set, and is never served again.
  */
 export const businessStores = sqliteTable("business_stores", {
@@ -3655,9 +3510,6 @@ export const businessStores = sqliteTable("business_stores", {
    * record's own `_ownerId`, never this.
    */
   ownerId: text("owner_id").notNull(),
-  physicalNamespaceRole: text("physical_namespace_role", {
-    enum: ["data_store"],
-  }).notNull(),
   createdAt: timestamp("created_at").notNull(),
   deletedAt: timestamp("deleted_at"),
   /**
@@ -3764,7 +3616,7 @@ export const workflowResources = sqliteTable(
       .on(table.name)
       .where(sql`name_released_at IS NULL`),
     // Every read by name, released holders' included
-    // (`requireUnreleasedVersion`, `releaseWorkflowName`): the partial
+    // (`firstFreeVersion`, `releaseWorkflowName`): the partial
     // index above serves only those that say `name_released_at IS NULL`.
     index("workflow_resources_name_released").on(
       table.name,
@@ -3866,6 +3718,8 @@ export const workflowResourceVersions = sqliteTable(
       table.workflowResourceId,
       table.label
     ),
+    // Whether a version names a seal (src/sealed-artifacts.ts).
+    index("workflow_resource_versions_seal").on(table.sealId),
   ]
 );
 
@@ -4120,6 +3974,7 @@ export const eventWaits = sqliteTable(
       table.eventType,
       table.matchHash
     ),
+    index("event_waits_expires").on(table.expiresAt),
   ]
 );
 
@@ -4183,6 +4038,7 @@ export const keptEventTakes = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.eventId, table.runId] }),
     uniqueIndex("kept_event_takes_wait").on(table.runId, table.step),
+    index("kept_event_takes_taken").on(table.takenAt),
   ]
 );
 
@@ -4334,10 +4190,10 @@ export const agentHeldStarts = sqliteTable(
 /**
  * Where an event stands for a connector trigger, or a message for an email
  * trigger, that didn't start its run (src/workflows/connector-triggers.ts,
- * `startOnce`), by the trigger and the event's key: held back at its
- * hourly limit since `held_since` (`settled` null), or settled for it for
- * good: `dropped`, held past a day, or `refused`,
- * refused for good. A settled row is a tombstone, so the same event
+ * `startOnce`), by the trigger and the event's key: held back since
+ * `held_since` (`settled` null), at its hourly limit or for a refusal that
+ * may pass, or settled for it for good: `dropped`, held past a day, or
+ * `refused`, refused for good. A settled row is a tombstone, so the same event
  * delivered again for another trigger's sake is known and starts nothing
  * here. The clock sweeps both past their retention.
  */
@@ -4349,6 +4205,11 @@ export const connectorTriggerHolds = sqliteTable(
       .references(() => triggerResources.id),
     eventKey: text("event_key").notNull(),
     heldSince: timestamp("held_since").notNull(),
+    /**
+     * The code of the refusal it was last held back for, never an error's
+     * text; null for one held at the hourly limit only.
+     */
+    heldFor: text("held_for"),
     settled: text({ enum: ["dropped", "refused"] }),
     /**
      * Why it was refused, as one of `arrivalRefusals`, never an error's
@@ -4499,7 +4360,7 @@ export const workflowStartReceipts = sqliteTable(
  * pinned to the same) and is the only authority on where it is, which
  * `status` follows by the engine's notifications, each applied only if
  * newer than the last (`engine_sequence`). A run that hasn't ended keeps
- * its workflow from being deleted (workflow-resources.ts). It holds no
+ * its workflow from being deleted (workflow-deletion.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
  */
@@ -5752,7 +5613,7 @@ export const brainOwnStores = sqliteTable("brain_own_stores", {
   oldestWaitingAt: timestamp("oldest_waiting_at"),
   /** Items parked in its queue. */
   parked: integer().notNull(),
-  /** Whether a step of its tick last failed, its queue is paused, or its ledger isn't read through. */
+  /** Whether its last tick failed, or failed a step, its queue is paused, or its ledger isn't read through. */
   failing: integer({ mode: "boolean" }).notNull(),
   /** Whether its rebuild for the model core runs isn't done yet. */
   notRebuilt: integer("not_rebuilt", { mode: "boolean" }).notNull(),
@@ -5968,7 +5829,6 @@ export const opportunityRunAssessments = sqliteTable(
     manualMinutes: integer("manual_minutes"),
     actualMinutes: integer("actual_minutes"),
     revision: text().notNull(),
-    assessedAt: timestamp("assessed_at").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.linkId, table.runId] }),
