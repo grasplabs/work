@@ -16,7 +16,7 @@ import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { teams } from "../src/db/core/schema.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { join, leave, newTeam } from "./brain-leaks-harness.ts";
-import { afterFirstRead } from "./d1-after-first-read.ts";
+import { afterFirstRead } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   auditedDuring,

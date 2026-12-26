@@ -31,7 +31,7 @@ import {
 } from "./brain-erasures-failing.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
-import { afterFirstRead, refusingWrites } from "./d1-after-first-read.ts";
+import { afterFirstRead, refusingWrites } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { noProducers } from "./no-producers.ts";
@@ -793,7 +793,7 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
     // Core's database refuses the erasure's start.
     await drainAuditOutboxes({
       ...env,
-      DB: refusingWrites(env.DB, 'insert into "connection_brain_erasures"'),
+      DB: refusingWrites('insert into "connection_brain_erasures"'),
     });
     const held = await leftInConnect();
     await drainAuditOutboxes(env);
@@ -957,7 +957,7 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
     const failing = new ConnectionsRpc(
       {
         ...env,
-        DB: refusingWrites(env.DB, 'insert into "connection_brain_erasures"'),
+        DB: refusingWrites('insert into "connection_brain_erasures"'),
       },
       async () => await admin.api.whoami()
     );

@@ -68,7 +68,7 @@ import {
   outboxed,
   ownOutbox,
 } from "./connector-outbox.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";

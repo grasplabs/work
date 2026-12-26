@@ -23,6 +23,7 @@ import {
   sweepRunDetails,
   sweepWorkflowStartDetails,
 } from "../src/workflows/retention.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   definitionOf,
@@ -40,7 +41,6 @@ import {
 import type { Person } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { runDailyTasks } from "./maintenance.ts";
-import { racingDb } from "./racing-db.ts";
 import { runObject, sleeping, stopped, woken } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";

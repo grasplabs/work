@@ -19,6 +19,7 @@ import {
   guestSignInPath,
 } from "../src/auth/guest-codes.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { membershipWritten, steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   captureMail,
@@ -28,7 +29,6 @@ import {
 } from "./mail-capture.ts";
 import type { CapturedMail } from "./mail-capture.ts";
 import { queued } from "./onboarding-state.ts";
-import { membershipWritten, steppedDb } from "./racing-db.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,

@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { erasedForGoodAs } from "../src/brain/index.ts";
 import { racingDb } from "./apps.ts";
+import { losingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
-import { losingDb } from "./racing-db.ts";
 import {
   auditedDuring,
   openRpc,

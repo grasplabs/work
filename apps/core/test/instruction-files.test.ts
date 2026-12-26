@@ -29,7 +29,7 @@ import type { InstructionContext } from "../src/instruction-files.ts";
 import { outlook, requestGranted } from "./apps.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent, addedSharedFile } from "./instruction-saves.ts";
 import {

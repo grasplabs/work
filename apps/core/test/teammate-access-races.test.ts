@@ -19,8 +19,8 @@ import { TeammatesRpc } from "../src/teammates-rpc.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { newSource, newTeam } from "./brain-leaks-harness.ts";
+import { interruptedDb } from "./d1-faults.ts";
 import { answeringProvider } from "./model-provider.ts";
-import { interruptedDb } from "./racing-db.ts";
 import { person } from "./sealed-apps.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { recordEvents, shareAudiencesAs } from "../src/brain/index.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
-import { landingAt, withD1ValueLimit } from "./d1-landing.ts";
+import { landingAt, withD1ValueLimit } from "./d1-faults.ts";
 import {
   connectedDirectory,
   directoryGroup,

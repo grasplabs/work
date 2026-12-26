@@ -89,7 +89,7 @@ import {
 } from "./connector-outbox.ts";
 import type { Settlement } from "./connector-outbox.ts";
 import { countingQueries } from "./counting-queries.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   jsonWorkflowAppsOf,

@@ -64,9 +64,9 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { racingDb, steppedDb } from "./d1-faults.ts";
 import { insertAll } from "./notes-stores.ts";
 import { triggerFed } from "./outside-fed.ts";
-import { racingDb, steppedDb } from "./racing-db.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";

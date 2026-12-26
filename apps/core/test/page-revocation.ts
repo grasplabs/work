@@ -7,6 +7,7 @@ import { z } from "zod";
 import { retryAccessRevocations } from "../src/access-revocations.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
+import { writes } from "./d1-faults.ts";
 import { apiOf } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";
 import {
@@ -19,7 +20,6 @@ import {
 } from "./page-client.ts";
 import { frameSocket } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
-import { writes } from "./racing-db.ts";
 
 // Revocation's tests' helpers (page-client-revocation*.test.ts): how a
 // page is followed and let go of, and the databases, hosts and clocks

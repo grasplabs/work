@@ -24,7 +24,7 @@ import {
   commitStatement,
   ownSourcesOnly,
 } from "./brain-sync-world.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
 

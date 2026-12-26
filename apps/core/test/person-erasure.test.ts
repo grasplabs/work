@@ -36,7 +36,7 @@ import { testApp } from "./app-definitions.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { consentCode } from "./connect-providers.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   aloneInTheStore,

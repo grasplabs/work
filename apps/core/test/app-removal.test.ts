@@ -17,9 +17,9 @@ import { appPreview } from "../src/durable-objects.ts";
 import { requestPermission } from "../src/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import { published, settlingStop } from "./apps.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { steppedDb } from "./racing-db.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 

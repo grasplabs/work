@@ -13,7 +13,7 @@ import {
 import { teammateObject } from "../src/durable-objects.ts";
 import { createProfile } from "../src/teammate-access.ts";
 import { says } from "./agent-chat.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt, racingDb } from "./d1-faults.ts";
 import {
   connectedDirectory,
   directoryHolds,
@@ -22,7 +22,6 @@ import {
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
-import { racingDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,

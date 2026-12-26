@@ -45,7 +45,7 @@ import {
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
 import { ownAlarmRun, ownStoreSettled } from "./brain-worked.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import {
   certificateAlert,
   correctedAlert,

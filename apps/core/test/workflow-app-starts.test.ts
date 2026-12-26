@@ -101,10 +101,10 @@ import {
   standInLive,
 } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { losingDb, steppedDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
