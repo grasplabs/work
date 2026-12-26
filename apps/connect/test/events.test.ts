@@ -12,12 +12,9 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  failedLimit,
-  maxDeliveryAttempts,
-  outboxMax,
-  pollIntervalMs,
-} from "../src/events.ts";
+import { maxDeliveryAttempts, outboxMax } from "../src/event-outbox.ts";
+import { pollIntervalMs } from "../src/event-polling.ts";
+import { failedLimit } from "../src/event-sources.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   addConnection,
