@@ -15,3 +15,8 @@ export interface ShippedSkill {
  * reaches again, and which no export holds.
  */
 export const shippedSkills: readonly ShippedSkill[] = releaseSkills;
+
+/** The names of Grasp's skills this release ships. */
+export const shippedNames: ReadonlySet<string> = new Set(
+  shippedSkills.map(({ name }) => name)
+);

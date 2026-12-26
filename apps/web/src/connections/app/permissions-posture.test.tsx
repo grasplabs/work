@@ -103,6 +103,7 @@ const shown = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <AppPage
+          accountActions={() => null}
           app={{
             id: "workspace",
             name: "Workspace",

@@ -471,7 +471,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     // Nothing read mail this turn: no check line.
     expect(card).not.toContain(say("checkMail", "en"));
     // Cancel decides it: the turn that hears so follows, and its answer
-    // after the card, posted once it ends (answer.ts `postReply`).
+    // after the card, posted once it ends (channel-conversation.ts).
     const { sent } = await reached(person.teams.conversation);
     const cardId = sent.find(({ activity }) =>
       JSON.stringify(activity).includes(confirmAction)
@@ -1545,7 +1545,7 @@ const uncheckedTillGivenUp = async () => {
     "CONNECT",
     new Proxy(connect, {
       get: (target, name): unknown => {
-        if (name === "connectionOwners") {
+        if (name === "connectionAccess") {
           return async (): Promise<never> => {
             await Promise.resolve();
             throw new Error("Connect is out of reach");
@@ -1618,7 +1618,7 @@ describe(
         "CONNECT",
         new Proxy(connect, {
           get: (target, name): unknown => {
-            if (name === "connectionOwners") {
+            if (name === "connectionAccess") {
               return async (): Promise<never> => {
                 await Promise.resolve();
                 out.asked += 1;

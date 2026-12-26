@@ -1461,7 +1461,7 @@ export const tool = <
 };
 
 /** A connector written on the SDK: its server, and what it declares. */
-export interface DefinedConnector extends Connector {
+interface DefinedConnector extends Connector {
   readonly declaration: RegisteredConnector;
 }
 

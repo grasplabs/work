@@ -9,13 +9,12 @@ import {
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Switch } from "@grasp-os/ui/components/switch";
-import { ChevronDownIcon, EllipsisIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { EllipsisIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
-import type { ReactNode } from "react";
 
-import type { App, AppConnection, AppState } from "./model.ts";
+import type { App, AppState } from "./model.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
 const styles = stylex.create({
@@ -44,8 +43,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     textWrap: "pretty",
   },
-  // A host's action, laid out as if it stood there itself.
-  slot: { display: "contents" },
   // A mark the host gave, in its own box at the size asked.
   mark: { display: "inline-flex", flexShrink: 0 },
   // A connection's state: a dot and its word.
@@ -161,12 +158,15 @@ export const StateWord = ({
 export const OfferSetting = ({
   app,
   offered,
+  busy = false,
   membersConnect,
   onChange,
   words,
 }: {
   app: string;
   offered: boolean;
+  /** A change is being saved: it takes no other. */
+  busy?: boolean;
   membersConnect: boolean;
   onChange: (offered: boolean) => void;
   words: AppIntegrationWords;
@@ -187,6 +187,7 @@ export const OfferSetting = ({
         aria-labelledby={`${id}-title`}
         checked={offered}
         onCheckedChange={onChange}
+        readOnly={busy}
       />
     </div>
   );
@@ -194,24 +195,16 @@ export const OfferSetting = ({
 
 /** What the host does for the app's actions; each left out is not offered. */
 export interface AppActions {
-  /**
-   * A Connect of the host's own that opens its connect dialog:
-   * in place of a plain Connect button, for an app not connected or to connect again, so the dialog
-   * grows from it.
-   */
-  connect?: ReactNode;
-  /** Connect it, or connect it again, where no `connect` is given. */
-  onConnect?: (app: App) => void;
-  /** Sign in again: to `connection` where the page's row of that account asks. */
-  onSignIn?: (app: App, connection?: AppConnection) => void;
+  /** Connect it, or connect it again. */
+  onConnect?: () => void;
+  /** Sign in again to the account that asks for it. */
+  onSignIn?: () => void;
   /** Connect a second account. */
-  onConnectAnother?: (app: App) => void;
+  onConnectAnother?: () => void;
   /** Enter again the client the company registered at the app's vendor, in place of the one kept. */
-  onNewClient?: (app: App) => void;
-  /** Disconnect it (the host asks first): `connection` where the page's row of that account asks. */
-  onDisconnect?: (app: App, connection?: AppConnection) => void;
+  onNewClient?: () => void;
   /** Remove the app itself, with every account connected to it (the host asks first). */
-  onRemove?: (app: App) => void;
+  onRemove?: () => void;
   /**
    * The person is a member, who cannot connect apps: where the app waits to be connected, the page
    * says "An admin connects this" in place of Connect. Left out, a missing Connect shows nothing
@@ -221,23 +214,15 @@ export interface AppActions {
   member?: boolean;
 }
 
-/** Manage: a menu of what can be done to the connection, Disconnect and removing the app itself last. */
+/** Manage: a quiet ⋯ with what can be done to the app, removing it last. */
 export const ManageMenu = ({
-  app,
   actions,
   words,
-  size,
-  icon = false,
 }: {
-  app: App;
   actions: AppActions;
   words: AppIntegrationWords;
-  size: "xs" | "sm";
-  /** The trigger is a quiet ⋯ named Manage, where the line beside it already says the state (the page's head). */
-  icon?: boolean;
 }) => {
-  const items: { label: string; run: (app: App) => void; danger?: boolean }[] =
-    [];
+  const items: { label: string; run: () => void; danger?: boolean }[] = [];
   if (actions.onSignIn !== undefined) {
     items.push({ label: words.signInAgain, run: actions.onSignIn });
   }
@@ -246,13 +231,6 @@ export const ManageMenu = ({
   }
   if (actions.onNewClient !== undefined) {
     items.push({ label: words.newClient, run: actions.onNewClient });
-  }
-  if (actions.onDisconnect !== undefined) {
-    items.push({
-      label: words.disconnect,
-      run: actions.onDisconnect,
-      danger: true,
-    });
   }
   if (actions.onRemove !== undefined) {
     items.push({ label: words.remove, run: actions.onRemove, danger: true });
@@ -263,31 +241,18 @@ export const ManageMenu = ({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {icon ? (
-          <Button
-            aria-label={words.manage}
-            size={size === "xs" ? "icon-xs" : "icon-sm"}
-            variant="ghost"
-          >
-            <Icon icon={EllipsisIcon} />
-          </Button>
-        ) : (
-          <Button size={size} variant="outline">
-            {words.manage}
-            <Icon icon={ChevronDownIcon} />
-          </Button>
-        )}
+        <Button aria-label={words.manage} size="icon-sm" variant="ghost">
+          <Icon icon={EllipsisIcon} />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {items.map((item) => (
+        {items.map(({ label, run, danger = false }) => (
           <DropdownMenuItem
-            key={item.label}
-            variant={item.danger === true ? "destructive" : undefined}
-            onSelect={() => {
-              item.run(app);
-            }}
+            key={label}
+            variant={danger ? "destructive" : undefined}
+            onSelect={run}
           >
-            {item.label}
+            {label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -295,42 +260,31 @@ export const ManageMenu = ({
   );
 };
 
-/** Connect, or Connect again: the host's dialog trigger where given, else a plain button. */
+/** Connect, or Connect again; nothing where the host offers neither. */
 export const ConnectAction = ({
   app,
-  actions,
+  actions: { onConnect },
   words,
-  size,
 }: {
   app: App;
   actions: AppActions;
   words: AppIntegrationWords;
-  size: "xs" | "sm";
-}) => {
-  if (actions.connect !== undefined) {
-    return <span {...stylex.props(styles.slot)}>{actions.connect}</span>;
-  }
-  return actions.onConnect === undefined ? null : (
-    <Button
-      onClick={() => {
-        actions.onConnect?.(app);
-      }}
-      size={size}
-    >
+}) =>
+  onConnect === undefined ? null : (
+    <Button onClick={onConnect} size="sm">
       {app.connection === undefined ? words.connect : words.connectAgain}
     </Button>
   );
-};
 
 /** Whether the person may connect it: the host gave a Connect (an admin), else it is said why not. */
 export const canConnect = (actions: AppActions) =>
-  actions.connect !== undefined || actions.onConnect !== undefined;
+  actions.onConnect !== undefined;
 
 /**
  * Whether the app asks to be connected (again) before anything else: none
  * yet; or it stopped, and Connect is offered here, or it is the company's
  * and waits for an admin (`member`). One that stopped which is connected
- * again some other way (disconnected first, from Manage), and a member's
+ * again some other way (disconnected first), and a member's
  * own, which never waits for an admin, keep their Manage menu.
  */
 export const asksConnect = (app: App, actions: AppActions) =>

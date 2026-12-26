@@ -28,6 +28,7 @@ import {
 import type { Call } from "./connect.ts";
 import { linearCopyOrigin, linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
+import { asFetchAnswers } from "./redirects.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 // The internet as the tests of connectors served through an MCP server
@@ -136,12 +137,15 @@ export const mcpInternet = (): void => {
         (each) => each.origin === url.origin
       );
       if (fake !== undefined) {
-        return await fake.handle(request);
+        return await asFetchAnswers(
+          request,
+          async () => await fake.handle(request)
+        );
       }
       const server = servers.get(url.origin);
       return server === undefined
         ? new Response("Not Found", { status: 404 })
-        : await server(request);
+        : await asFetchAnswers(request, async () => await server(request));
     });
   });
   afterEach(() => {

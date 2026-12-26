@@ -81,8 +81,8 @@ import type { Workspace } from "./workspace.ts";
 //   what asking again won't change (models.ts `failurePasses`).
 // - It asks for someone who left, or a Soul that is gone or paused. Both
 //   are read before each try, and the chat reads them again.
-// - Costs run away. It names days and one time, so it asks at most once a
-//   day; a time it missed is asked once, however many passed; a person has
+// - Costs run away. It names days and one time, so by itself it asks at most
+//   once a day; a time it missed is asked once, however many passed; a person has
 //   at most `routinesOnMax` on, counted in the write that adds one; the
 //   company's AI limit holds as for any question; and after three refused
 //   times in a row it switches itself off.
@@ -289,6 +289,25 @@ export class Routines {
     return this.#get(id)?.teammateId ?? refuse("not_found");
   }
 
+  /**
+   * The chat the routine that asks in `chatId` asked in the time before;
+   * null for its first, and for a chat no routine asked in last. It may
+   * still be about to note that it asked there.
+   */
+  chatBefore(chatId: ChatId): ChatId | null {
+    const asking = this.#db
+      .select({ last: routines.chatId, before: routines.beforeChatId })
+      .from(routines)
+      .where(
+        or(
+          eq(routines.chatId, chatId),
+          sql`${routines.claim} ->> 'chatId' = ${chatId}`
+        )
+      )
+      .get();
+    return (asking?.last === chatId ? asking.before : asking?.last) ?? null;
+  }
+
   /** Off, it forgets a time it has yet to ask for; either way, why it couldn't. */
   async switch(
     id: string,
@@ -319,6 +338,28 @@ export class Routines {
     });
     this.#own.deliver();
     await this.arm();
+  }
+
+  /**
+   * Asks routine `id` now, as at a time of its own, which stays as it is:
+   * the chat it asked in, or null where it didn't yet, or is asking already.
+   */
+  async run(id: string, by: AuditActor): Promise<ChatId | null> {
+    const { claim: was } = this.#get(id) ?? refuse("not_found");
+    const person = this.#own.person();
+    if (person === undefined || (was !== null && was.goesOn !== true)) {
+      return null;
+    }
+    const at = Date.now();
+    const chatId = chatIdSchema.parse(crypto.randomUUID());
+    const claim: RoutineClaim = { at, chatId, tries: 0 };
+    this.#db.update(routines).set({ claim }).where(eq(routines.id, id)).run();
+    // Counted as tried before the alarm is set, which goes on after a crash.
+    const trying = this.#try(person, id, claim, at, by);
+    await this.arm();
+    await trying;
+    await this.arm();
+    return this.#get(id)?.chatId === chatId ? chatId : null;
   }
 
   remove(id: string, by: AuditActor): void {
@@ -353,12 +394,16 @@ export class Routines {
         }): RoutineNews[] => {
           const routine = { routineId: id, teammateId, name };
           if (refused !== null) {
-            const { at, code } = refused;
+            const { at, code, inARow } = refused;
             return [
               {
                 ...routine,
                 at: new Date(at).toISOString(),
-                outcome: { state: "refused", code, off: nextAt === null },
+                outcome: {
+                  state: "refused",
+                  code,
+                  off: nextAt === null && inARow > 0,
+                },
               },
             ];
           }
@@ -555,7 +600,9 @@ export class Routines {
     person: string,
     id: string,
     claim: RoutineClaim,
-    askedAt: number
+    askedAt: number,
+    /** Who had it ask: its person; none at its time. */
+    asker?: AuditActor
   ): Promise<void> {
     const { at, chatId } = claim;
     const tries = claim.tries + 1;
@@ -579,9 +626,18 @@ export class Routines {
         key
       );
       this.#storage.transactionSync(() => {
+        // The alarm and a press may both have tried it: noted by the first.
+        if (this.#get(id)?.chatId === chatId) {
+          return;
+        }
         // It asked, also where it was switched off or removed meanwhile.
-        this.#settle(id, chatId, { claim: null, refused: null, chatId });
-        this.#audit(by, "asked", now, { person, chat: chatId });
+        this.#settle(id, chatId, {
+          claim: null,
+          refused: null,
+          chatId,
+          beforeChatId: now.chatId,
+        });
+        this.#audit(asker ?? by, "asked", now, { person, chat: chatId });
       });
       this.#own.deliver();
     } catch (error) {
@@ -609,8 +665,9 @@ export class Routines {
       if (was === undefined) {
         return;
       }
-      const inARow = (was.refused?.inARow ?? 0) + 1;
-      const off = ends.has(code) || inARow >= refusedMost;
+      const isOn = was.nextAt !== null;
+      const inARow = isOn ? (was.refused?.inARow ?? 0) + 1 : 0;
+      const off = isOn && (ends.has(code) || inARow >= refusedMost);
       const settled = this.#settle(id, chatId, {
         claim: null,
         refused: { code, at, inARow },

@@ -174,7 +174,7 @@ const CompanySees = ({ view }: { view: AdminView }) => {
     >
       {sees.teams.length === 0 ? (
         <PartNote>
-          Nothing yet. The teams come with the company’s own sign-in.
+          Nothing yet. The teams come with the company’s staff list.
         </PartNote>
       ) : (
         <Table aria-label="What the company itself sees">
