@@ -7,10 +7,10 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { conditionIn } from "./conditions.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
 import { useStepData } from "./insert-data.tsx";
 import { RuleEditor } from "./rule-editor.tsx";
 import { holdsUnfinished } from "./typed-number.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // A rule that compares data with other data: picked in place of a value and
 // swapped back, whoever wrote it, and only what can hold the same offered.

@@ -12,10 +12,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import type { ShownData } from "./insert-data.tsx";
 import { askedIn, PeopleField } from "./people-field.tsx";
 import { stepDataAt } from "./step-data.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // Who decides a step while their names can't be read: whoever is chosen
 // stays chosen and roles can still be picked, and Try again brings the names.

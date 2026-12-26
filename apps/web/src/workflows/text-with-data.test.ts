@@ -1,10 +1,10 @@
 /* oxlint-disable no-template-curly-in-string -- expressions, as a draft holds them */
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import { stepDataAt } from "./step-data.ts";
 import { valueOfWords, wordsOf } from "./text-with-data.ts";
 import type { NamedData } from "./text-with-data.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // Words with data among them, edited: another person may read them (a
 // question asks them to decide), so an edit changes what it touches alone.

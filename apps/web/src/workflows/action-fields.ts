@@ -1,9 +1,9 @@
 import { isRecord } from "@grasp-os/shared/json";
 
 import { humanized } from "./canvas/step-words.ts";
+import { stepWithId } from "./draft-document.ts";
 import type { ShownData } from "./insert-data.tsx";
 import { shapeOfSchema } from "./sample-values.ts";
-import { stepWithId } from "./workflow-edit.ts";
 
 // What an action asks for, as fields a person fills in, read from the JSON
 // Schema core gives of it (`workflowResources.actionInput`). A detail

@@ -18,26 +18,20 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
+import type { Seen } from "./after-approval.ts";
+import { branchOnAnswer, partNoReply } from "./answer-branch.ts";
 import { KeepUnsaved } from "./autosave.tsx";
+import { firstPathOf } from "./choice-paths.ts";
+import { documentOf, stepRecordAt } from "./draft-document.ts";
+import { EndInspector } from "./end-inspector.tsx";
+import type { EndFields } from "./end-inspector.tsx";
+import { loadExpressionParser } from "./expression-reads.ts";
 import type { Soul } from "./souls.ts";
-import {
-  EndInspector,
-  StepInspector,
-  TriggerInspector,
-} from "./step-inspector.tsx";
-import type { EndFields } from "./step-inspector.tsx";
+import { StepInspector } from "./step-inspector.tsx";
+import { TriggerInspector } from "./trigger-inspector.tsx";
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
-import {
-  branchOnAnswer,
-  documentOf,
-  firstPathOf,
-  loadExpressionParser,
-  partNoReply,
-  stepRecordAt,
-  updateStep,
-} from "./workflow-edit.ts";
-import type { Seen } from "./workflow-edit.ts";
+import { updateStep } from "./workflow-edit.ts";
 
 // The panels of the canvas, every one built alike: a quiet head with the
 // kind and its title; what defines it up front; the rest in one row, More
@@ -1386,15 +1380,22 @@ describe("a panel of the canvas", () => {
       />
     );
     const panel = document.querySelector("[aria-label='Step']")?.textContent;
+    const event = document.querySelector<HTMLElement>("[role='combobox']");
+    // What it says, not the hidden copy a form would send.
+    const chosen = event?.textContent;
+    await act$(() => {
+      event?.click();
+    });
 
     expect({
-      // What it says, not the hidden copy a form would send.
-      event: document.querySelector("[role='combobox']")?.textContent,
+      event: chosen,
+      offered: options(),
       where: panel?.includes("No reply can reach this step yet"),
       match: textbox("Detail of the event"),
       saved,
     }).toStrictEqual({
       event: "Someone replies to this workflow's email",
+      offered: ["Someone replies to this workflow's email"],
       where: true,
       match: undefined,
       saved: [],

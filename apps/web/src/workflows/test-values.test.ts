@@ -1,8 +1,8 @@
 import { sampleRunFileId } from "@grasp-os/shared/run-files";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import { filledIn } from "./test-values.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // What a simulated call would have been given, as far as the draft's own
 // expressions only pass a sample on or put it in words.

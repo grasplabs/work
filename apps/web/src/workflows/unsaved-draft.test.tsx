@@ -28,13 +28,10 @@ import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { useCore } from "../use-core.ts";
+import { documentOf, stepRecordAt } from "./draft-document.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 import { useCanvasDraft } from "./use-workflow-draft.ts";
-import {
-  documentOf,
-  loadExpressionParser,
-  stepRecordAt,
-} from "./workflow-edit.ts";
 import { DraftFlow } from "./workflow-flow.tsx";
 
 // A builder changes a step and goes straight on to Publish or Test, on a

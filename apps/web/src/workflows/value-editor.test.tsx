@@ -8,9 +8,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import { useStepData } from "./insert-data.tsx";
 import { ValueEditor } from "./value-editor.tsx";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // Words with data among them, typed in a step's details: whatever they
 // make on the way, the field a person types in stays theirs until they are

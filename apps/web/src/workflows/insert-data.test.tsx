@@ -5,16 +5,12 @@ import { renderToString } from "react-dom/server";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { stepSummaries } from "./canvas/step-summaries.ts";
+import { documentOf, stepRecordsOf } from "./draft-document.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
 import { useStepData } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { valueOfWords, wordsOf } from "./text-with-data.ts";
-import {
-  documentOf,
-  duplicateStep,
-  loadExpressionParser,
-  moveStep,
-  stepRecordsOf,
-} from "./workflow-edit.ts";
+import { duplicateStep, moveStep } from "./workflow-edit.ts";
 
 // The names a step's data goes by, one for its picker, its rules, the words
 // of a text and its card: each tells its step from every other's.

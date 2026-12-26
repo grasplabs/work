@@ -12,18 +12,18 @@ import { msg, plural } from "@lingui/core/macro";
 import { formatList } from "../../format.ts";
 import { conditionIn, covers } from "../conditions.ts";
 import type { Condition, Rule, RuleOp, RuleValue } from "../conditions.ts";
+import {
+  documentOf,
+  expressionOf,
+  stepRecordAt,
+  stepRecordsOf,
+} from "../draft-document.ts";
+import { neverRuns } from "../never-runs.ts";
 import { preparedNames } from "../readable-data.ts";
 import { dataOf, replyAliases, stepDataAt } from "../step-data.ts";
 import type { StepData } from "../step-data.ts";
 import type { Called } from "../test-calls.ts";
 import { numberText } from "../typed-number.ts";
-import {
-  documentOf,
-  expressionOf,
-  neverRuns,
-  stepRecordAt,
-  stepRecordsOf,
-} from "../workflow-edit.ts";
 import { choiceOf, isOutcome } from "./canvas-layout.ts";
 import { humanized, recordName, spanWords, stepTitle } from "./step-words.ts";
 
