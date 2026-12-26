@@ -1,16 +1,13 @@
 import {
-  brainActionPurpose,
   brainErasureAnswerSchema,
   brainErasurePath,
   brainErasurePurpose,
-  brainReportPurpose,
 } from "@grasp-os/shared/brain-report";
 import type {
   BrainErasureAnswer,
   BrainErasureLookup,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -36,6 +33,7 @@ import {
 import { personErasureAreas } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { retryErasures } from "../src/person-erasure.ts";
+import { signerFor } from "./admin-signing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
@@ -48,7 +46,6 @@ import {
   signedInApi,
   signedInWithRole,
 } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff asking whether a source or a person was erased from this
 // client's Brain (src/brain/report-routes.ts `brainErasureResponse`), as the
@@ -56,8 +53,8 @@ import { adminCallSecret } from "./test-env.ts";
 // naming the staff member. The ways it can fail, from its threat model
 // (GRA-1818), tried first:
 //
-// - Anyone but the admin asking: unsigned, with a member's session, or
-//   signed with the admin's key for the report or the actions.
+// - Anyone but the admin asking: unsigned, or with a member's session (a
+//   wrong signature: admin-signed.test.ts).
 // - A lookup the company can't see in its audit log, or one answered when
 //   the log can't take it; an event or an answer holding the key, the id
 //   or the hash the ledger names it by.
@@ -79,18 +76,8 @@ const storeObject = () =>
 /** Words nobody else uses, to look for where they must not be. */
 const marker = () => `Quokka${crypto.randomUUID().replaceAll("-", "")}`;
 
-/** `body`'s signature as the admin makes it, for `purpose`. */
-const signatureOf = async (
-  body: string,
-  purpose = brainErasurePurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(adminCallSecret(), purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(brainErasurePurpose);
 
 /** A lookup's body, as the admin sends it: now, for `staffEmail`. */
 const bodyOf = (lookup: BrainErasureLookup): string =>
@@ -241,19 +228,12 @@ const unwritten = async (): Promise<number> => {
 };
 
 describe("who may ask whether something was erased", () => {
-  it("refuses anyone but the admin, and records nothing", async () => {
+  it("refuses a member, and a request unsigned or naming no one thing, and records nothing", async () => {
     const member = await signedInWithRole(idp, "user");
     const body = bodyOf({ kind: "person", id: crypto.randomUUID() });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
-      const [
-        brainReportSignature,
-        brainActionSignature,
-        bodySignature,
-        allLookupSignature,
-      ] = await Promise.all([
-        signatureOf(body, brainReportPurpose),
-        signatureOf(body, brainActionPurpose),
+      const [bodySignature, allLookupSignature] = await Promise.all([
         signatureOf(body),
         signatureOf(
           JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } })
@@ -261,11 +241,7 @@ describe("who may ask whether something was erased", () => {
       ]);
       const responses = await Promise.all([
         post(body),
-        post(body, { signature: "0".repeat(64) }),
         post(body, { cookie: member.session }),
-        // The admin's keys for the report and the actions sign no lookup.
-        post(body, { signature: brainReportSignature }),
-        post(body, { signature: brainActionSignature }),
         post(body, { signature: bodySignature, method: "GET" }),
         // Signed, but asking for a list rather than naming one thing.
         post(JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } }), {
@@ -277,7 +253,7 @@ describe("who may ask whether something was erased", () => {
     });
 
     expect({ statuses, events: lookups(events) }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 404, 403],
+      statuses: [401, 401, 404, 403],
       events: [],
     });
   });

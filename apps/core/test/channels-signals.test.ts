@@ -4,11 +4,10 @@ import {
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
 import type { AdminStephenSignals } from "@grasp-os/shared/admin-snapshot";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { signerFor } from "./admin-signing.ts";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { routed, unique } from "./sign-in.ts";
@@ -25,7 +24,6 @@ import {
   uninstalledFor,
   watched,
 } from "./teams-door.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // How Stephen fares in the chat apps, as Grasp's admin reads it in the
 // admin snapshot (src/channels/signals.ts, src/admin-snapshot.ts): each
@@ -48,14 +46,7 @@ const snapshotNow = async () => {
     sentAt: new Date().toISOString(),
     staff: { email: "watch@grasp.test" },
   });
-  const key = await hkdfHmacKey(adminCallSecret(), adminSnapshotPurpose, [
-    "sign",
-  ]);
-  const signature = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
+  const signature = await signerFor(adminSnapshotPurpose)(body);
   const response = await routed(adminSnapshotPath, {
     method: "POST",
     headers: {

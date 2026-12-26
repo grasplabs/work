@@ -4,13 +4,11 @@ import {
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
 import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
 
+import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Asking core for Grasp's admin snapshot (src/admin-snapshot.ts) as the
 // admin does, or as anyone else might try to: what the snapshot's tests
@@ -19,19 +17,8 @@ import { adminCallSecret } from "./test-env.ts";
 /** The Grasp staff member the admin says is asking. */
 export const staffEmail = "ada.lovelace@grasp.test";
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives. */
-export const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = adminSnapshotPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+export const signatureOf = signerFor(adminSnapshotPurpose);
 
 export const bodyAt = (sentAt = new Date().toISOString(), email = staffEmail) =>
   JSON.stringify({ sentAt, staff: { email } });
