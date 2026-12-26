@@ -1,5 +1,6 @@
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -38,6 +39,7 @@ import { useRouteErrorReason } from "../route-error-reason.ts";
 // RowAlert here), or ReadOnlyRow for a value nobody changes
 // (read-only-row.tsx). Then what Damsko has no part for:
 // - SettingsStack: a section's fields and facts, one under the other.
+// - GroupLine: the one line of a group that has no rows.
 // - RowNote: a row's line, or why its action failed.
 // - TitleLine: an Item's title with a quieter detail beside it.
 // - OwnWords: a part's own words in one place, over the catalogue's
@@ -110,6 +112,16 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
+    color: colors.mutedForeground,
+  },
+  // One calm line on a card that has no rows.
+  line: {
+    margin: 0,
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
   alertRow: {
@@ -259,11 +271,11 @@ export const SettingRow = ({
   /** One short line on what it does. */
   help?: string;
   /** More about it behind an info mark. */
-  info?: string;
+  info?: string | undefined;
   /** The info mark's name for a screen reader. */
   infoLabel?: string;
   /** Why its last change did not save: an alert across the row, under it. */
-  error?: string;
+  error?: string | undefined;
   /** A row that saves on change: where the save is. */
   status?: SettingRowState;
   /** Try again, after a failed save. */
@@ -327,7 +339,7 @@ export const FactRow = ({
 }: {
   label: string;
   help?: string;
-  info?: string;
+  info?: string | undefined;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -369,21 +381,30 @@ export const NamedRows = ({
   );
 };
 
+/** The one line a flush group shows where it has no rows: what to do. */
+export const GroupLine = ({ children }: { children: string }) => (
+  <p {...stylex.props(styles.line)}>{children}</p>
+);
+
 /** Something to know about a card's rows, a failure or a warning, as a row of its own. */
 export const RowAlert = ({
   variant = "default",
   title,
+  action,
   children,
 }: {
   variant?: AlertVariant;
   /** Whom or what it is about, where the sentence may not say. */
   title?: string;
-  children: string;
+  /** What to do about it: one Button of size `xs`. */
+  action?: ReactNode;
+  children: ReactNode;
 }) => (
   <div {...stylex.props(styles.alertRow)}>
     <Alert variant={variant}>
       {title === undefined ? null : <AlertTitle>{title}</AlertTitle>}
       <AlertDescription>{children}</AlertDescription>
+      {action === undefined ? null : <AlertAction>{action}</AlertAction>}
     </Alert>
   </div>
 );
