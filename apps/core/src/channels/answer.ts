@@ -18,14 +18,15 @@ import {
   ownMicrosoftNeed,
   takeKeptAsk,
 } from "./connect-own.ts";
-import type { Conversation } from "./connect-own.ts";
 import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
+import { channelPoster, postLine } from "./poster.ts";
+import type { Conversation } from "./poster.ts";
 import { wordsWithQuotes } from "./quoted-reply.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
-import { slackAdapter } from "./slack.ts";
+import { slackRefusalCode, slackUninstalled } from "./slack-refusals.ts";
 import {
   answerDecides,
   heardRequest,
@@ -33,7 +34,6 @@ import {
   settleRequest,
 } from "./stephen-requests.ts";
 import type { Heard } from "./stephen-requests.ts";
-import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 import { postOffers } from "./workflow-offers.ts";
@@ -307,19 +307,12 @@ const refusedSchema = z.looseObject({
     .optional(),
 });
 
-/** What Slack's Web API refused a call with (`ok: false`), as its client throws it. */
-const slackRefusedSchema = z.looseObject({
-  code: z.literal("slack_webapi_platform_error"),
-  data: z.looseObject({ error: z.string() }),
-});
-
 /** Slack's refusals that mean nobody can read the conversation any more. */
 const slackGone: ReadonlySet<string> = new Set([
   "channel_not_found",
   "not_in_channel",
   "is_archived",
-  "account_inactive",
-  "token_revoked",
+  ...slackUninstalled,
 ]);
 
 /** Slack's refusals that may pass when tried again. */
@@ -365,7 +358,7 @@ const passingStatuses: ReadonlySet<number> = new Set([408, 412, 429]);
 export const refusalOf = (
   error: unknown
 ): "gone" | "refused" | { afterMs: number | undefined } => {
-  const slack = slackRefusedSchema.safeParse(error).data?.data.error;
+  const slack = slackRefusalCode(error);
   if (slack !== undefined) {
     return slackRefusalOf(slack);
   }
@@ -395,47 +388,6 @@ export const refusalOf = (
     return "refused";
   }
   return { afterMs: undefined };
-};
-
-/** The adapter that posts to `platform`'s conversations, if Grasp has one. */
-const adapterFor = async (env: Env, platform: string) => {
-  if (platform === "teams") {
-    return await teamsAdapter(env);
-  }
-  return platform === "slack" ? slackAdapter(env) : undefined;
-};
-
-/**
- * What posts in `platform`'s conversation `threadId` through its adapter:
- * a post it refused as forbidden is counted as the app uninstalled
- * (`uninstalled`: Teams answers 403 to a bot no longer in the chat, which
- * its adapter throws as a `PermissionError`). Throws what posting threw.
- */
-export const channelPoster = async (
-  env: Env,
-  platform: ChatChannel,
-  threadId: string
-): Promise<Conversation> => {
-  const adapter = await adapterFor(env, platform);
-  if (adapter === undefined) {
-    throw new Error(`No adapter posts to ${platform}`);
-  }
-  return {
-    id: threadId,
-    post: async (content) => {
-      try {
-        return await adapter.postMessage(threadId, content);
-      } catch (error) {
-        if (error instanceof Error && error.name === "PermissionError") {
-          await countSignal(env, platform, "uninstalled");
-        }
-        throw error;
-      }
-    },
-    startTyping: async () => {
-      await adapter.startTyping(threadId);
-    },
-  };
 };
 
 /** How often typing is shown again while a turn runs. */
@@ -710,17 +662,18 @@ export const carryOnAfterConnecting = async (
     return;
   }
   const kept = await takeKeptAsk(env, userId);
-  if (kept?.platform !== "teams") {
+  if (kept === undefined) {
     return;
   }
+  const { platform, threadId } = kept;
   try {
-    const poster = await channelPoster(env, "teams", kept.threadId);
-    await poster.post(say("connectedOwn", kept.locale));
+    const poster = await channelPoster(env, platform, threadId);
+    await postLine(env, platform, poster, say("connectedOwn", kept.locale));
     // Only ever kept from their direct message (`offerConnectOwn`).
     const ref = await channelThreadOf(env, {
       userId,
-      platform: "teams",
-      threadId: kept.threadId,
+      platform,
+      threadId,
       direct: true,
     });
     await channelConversation(env, ref).receive({
