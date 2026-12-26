@@ -95,6 +95,7 @@ import type { Call } from "./chat-env-faults.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { consoleLines } from "./console-lines.ts";
+import { chatIn } from "./contexts.ts";
 import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -2675,7 +2676,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     /** A new chat of the person's, asked the question. */
     const own = async () =>
       await sentFor(async () => {
-        const chat = await stub.createChat("Questions", person.userId);
+        const chat = await chatIn(stub, "Questions", person.userId);
         await askIn(stub, chat.id, { text: question, model });
       });
     /** A chat of the person's others share, with `outsiders` in it or not. */

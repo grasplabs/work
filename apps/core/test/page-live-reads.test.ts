@@ -1,5 +1,4 @@
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
-import { guestRole } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
@@ -9,6 +8,7 @@ import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { openStore } from "../src/data-stores.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { signedInGuest } from "./guests.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles } from "./notes-client-app.ts";
 import {
@@ -24,7 +24,7 @@ import type { Opened, Push } from "./page-client.ts";
 import { enteredFrame, heldFrame } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
 import { holdPageReads } from "./page-revocation.ts";
-import { openRpc, signedInWithRole } from "./sign-in.ts";
+import { openRpc } from "./sign-in.ts";
 import { memberRoles, newRecordId } from "./store-schemas.ts";
 
 // The gate a live query's push passes once its read is done, through
@@ -176,16 +176,7 @@ const lookingDb = () => {
  * their session says they are, and their page's frame.
  */
 const sharedGuest = async (opened: Opened) => {
-  const guest = await signedInWithRole(idp, "user");
-  await env.DB.batch([
-    env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?").bind(
-      guestRole,
-      guest.userId
-    ),
-    env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(
-      guest.userId
-    ),
-  ]);
+  const guest = await signedInGuest(idp);
   await opened.builder.api.apps.members.add(opened.app, {
     type: "person",
     id: guest.userId,

@@ -80,6 +80,7 @@ import {
 } from "./people-filter.ts";
 import type { PersonShow } from "./people-filter.ts";
 import { countTick } from "./run-charts.tsx";
+import { matches } from "./search-words.ts";
 import { interviewDay } from "./standing.ts";
 import { NoTeams, OneTeam, TeamList } from "./teams.tsx";
 import { formatDate, interviewPhaseWords, linkWords } from "./words.ts";
@@ -645,18 +646,14 @@ export const InterviewPeople = ({
       .map((team) => ({ value: team.team.id, label: team.team.name })),
   ];
   const team = teams.has(filter.team ?? "") ? filter.team : undefined;
-  const wanted = query.trim().toLowerCase();
   const shown = view.people.filter(
     (each) =>
       showsPerson(filter.show, each, factsOf(each)) &&
       (team === undefined || each.person.team === team) &&
-      (wanted === "" ||
-        each.person.name.toLowerCase().includes(wanted) ||
-        (teams.get(each.person.team)?.team.name.toLowerCase() ?? "").includes(
-          wanted
-        ))
+      matches(query, [each.person.name, teams.get(each.person.team)?.team.name])
   );
-  const narrowed = filter.show !== "all" || team !== undefined || wanted !== "";
+  const narrowed =
+    filter.show !== "all" || team !== undefined || query.trim() !== "";
   const clear = () => {
     setQuery("");
     onFilterChange({ show: "all", team: undefined });

@@ -41,6 +41,7 @@ describe("a OneDrive deletion and a later return", setUpTime, () => {
       ]);
     const before = await visible();
     const deletion = offer([held], [own.id, shared.id]);
+    let stoppedBetween = false;
     for (
       let left = 6;
       left < 40 && !box.acks.done.includes(deletion.id);
@@ -48,6 +49,11 @@ describe("a OneDrive deletion and a later return", setUpTime, () => {
     ) {
       // oxlint-disable-next-line no-await-in-loop -- stop at each boundary in order
       await runSync(box.given, { left });
+      // oxlint-disable-next-line no-await-in-loop -- what each stop left
+      const [ownLeft, sharedLeft] = await visible();
+      if (ownLeft !== sharedLeft) {
+        stoppedBetween = true;
+      }
     }
     const removed = await visible();
     offer([own, { ...shared, version: "v2" }]);
@@ -59,11 +65,14 @@ describe("a OneDrive deletion and a later return", setUpTime, () => {
       .all();
     expect({
       before,
+      stoppedBetween,
       removed,
       returned: await visible(),
       results,
     }).toStrictEqual({
       before: [true, true, true],
+      // Some run stopped with one of the two removed and the other not yet.
+      stoppedBetween: true,
       removed: [false, false, true],
       returned: [true, true, true],
       results: [
