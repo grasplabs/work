@@ -11,15 +11,12 @@ import { wait } from "../core.ts";
 import type { Session } from "../core.ts";
 import { coreStandIn } from "../test-core.ts";
 import type { FrameTarget } from "./page-bridge.ts";
-import { appPage, failureOf, previewPage, previewTarget } from "./page-host.ts";
-import type {
-  DraftTellings,
-  FailureReason,
-  FrameLinks,
-  FrameLocation,
-  PageOpening,
-  PageState,
-} from "./page-host.ts";
+import { appPage } from "./page-host.ts";
+import type { FrameLinks, FrameLocation, PageOpening } from "./page-host.ts";
+import { failureOf } from "./page-state.ts";
+import type { FailureReason, PageState } from "./page-state.ts";
+import { previewPage, previewTarget } from "./preview-host.ts";
+import type { DraftTellings } from "./preview-host.ts";
 import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 

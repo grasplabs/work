@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { wordsOf } from "../test-words.ts";
 import { FrameFailure } from "./frame-failure.tsx";
-import type { PageState } from "./page-host.ts";
+import type { PageState } from "./page-state.ts";
 
 // What an App's frame shows once its page failed: Grasp's card, headed
 // under the App's own heading, saying why, with Try again and, for who

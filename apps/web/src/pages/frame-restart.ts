@@ -1,5 +1,5 @@
-import { runs } from "./page-host.ts";
-import type { PageState } from "./page-host.ts";
+import { runs } from "./page-state.ts";
+import type { PageState } from "./page-state.ts";
 
 // When the App's preview starts its frame afresh by itself (page-frame.tsx):
 // a frame that failed takes no updates, so a newer revision of the draft
