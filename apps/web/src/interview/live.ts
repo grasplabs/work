@@ -397,7 +397,8 @@ export const joinAgent = async (
   start?: StartAgent,
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
-  const capture = textOnly ? null : interviewRecorder().requiredCapture();
+  const recorder = interviewRecorder();
+  const capture = textOnly ? null : recorder.requiredCapture();
   const recorded = capture !== null;
   /** What the page is told while the recording it needs doesn't run yet: told once it does, never if it doesn't. */
   let unrecorded: (() => void)[] | null = recorded ? [] : null;
@@ -897,16 +898,11 @@ export const joinAgent = async (
       // Nothing is heard, either way, until recording starts.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
-      recording = interviewRecorder().record(
-        conversation,
-        join.pass,
-        micMuted(),
-        () => {
-          if (interviewRecorder().required()) {
-            void close();
-          }
+      recording = recorder.record(conversation, join.pass, micMuted(), () => {
+        if (recorder.required()) {
+          void close();
         }
-      );
+      });
       const started = await recording?.started;
       if (!canJoin() || !capture.canUnmute(started)) {
         await close();
@@ -1005,11 +1001,7 @@ export const joinAgent = async (
           if (recording) {
             recording.mute(muted);
           } else {
-            recording = interviewRecorder().record(
-              conversation,
-              join.pass,
-              muted
-            );
+            recording = recorder.record(conversation, join.pass, muted);
           }
         }
       },
