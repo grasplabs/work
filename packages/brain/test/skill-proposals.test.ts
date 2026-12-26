@@ -6,38 +6,23 @@
 import { staleProposal, stillDeleting } from "@grasp-os/brain/contract";
 import type {
   AskModel,
-  Embedders,
-  HandOvers,
   ModelRequest,
   PersonReader,
   ProposalSettle,
   SkillProposal,
 } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
+import { workRequest } from "./quiet-host.ts";
 import { kill } from "./store-copy.ts";
 
 let person = "";
 const own = (who = person) => env.BRAIN_STORE.getByName(`person:${who}`);
 const readerOf = (who = person): PersonReader => ({ person: who, groups: [] });
-
-const noModel: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** The draft every call answers. */
 const drafted = `---
@@ -67,14 +52,13 @@ const tick = async (
   picked: readonly string[] = [],
   at = new Date()
 ): Promise<void> => {
-  await own().work({
-    ask,
-    at,
-    embedders: noModel,
-    handOvers: noHandOvers,
-    contextTokens: null,
-    proposalSources: async () => await Promise.resolve([...picked]),
-  });
+  await own().work(
+    workRequest({
+      ask,
+      at,
+      proposalSources: async () => await Promise.resolve([...picked]),
+    })
+  );
 };
 
 /** What drafts here are queued for, in the host's words. */
@@ -127,17 +111,7 @@ const exampleRun = async (result = "Sent the report.") =>
   await sourceOf(`Workflow run completed.\n\n${result}`);
 
 /** A proposal's key: a SHA-256, as hex. */
-const keyOf = async (): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(crypto.randomUUID())
-      )
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+const keyOf = async (): Promise<string> => await sha256Hex(crypto.randomUUID());
 
 /** Queues a draft under `key`, then ticks with `ask`, the host picking `sources`. */
 const propose = async (

@@ -1,15 +1,16 @@
 import type {
   Access,
   AskModel,
-  Embedders,
   Extract,
-  HandOvers,
   ModelRequest,
   Reader,
 } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
+
+import { shared } from "./entity-helpers.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 
 // Memories drawn from a source whose readers change (store.ts
 // `changeReaders`, GRA-1761): a memory is read only by a reader of both its
@@ -19,24 +20,7 @@ import { z } from "zod";
 // the shared store's own calls and its queue, the model answered by the
 // test.
 
-const shared = () => env.BRAIN_STORE.getByName("brain");
-
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
-
-const noModel: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** Each test's answers, by the token its text holds. */
 const answers = new Map<string, unknown>();
@@ -71,12 +55,9 @@ const ticks = async (times = 3): Promise<void> => {
   for (let run = 0; run < times; run += 1) {
     clock += 60_000;
     // oxlint-disable-next-line no-await-in-loop -- one run at a time
-    await shared().work({
+    await tick(shared(), {
       ask,
       at: new Date(clock),
-      embedders: noModel,
-      handOvers: noHandOvers,
-      contextTokens: null,
     });
   }
 };
@@ -192,7 +173,7 @@ describe("memories of a source whose readers change", () => {
       shared().readCurrent({ reader, sources: [source] })
     ).resolves.toMatchObject([{ version: 2, evidenceWeek: "2026-W12" }]);
     await expect(
-      shared().recall({ reader, question: name, budget: { tokens: 4000 } })
+      recallFrom(shared(), { reader, question: name, budget: { tokens: 4000 } })
     ).resolves.toMatchObject({ memories: [{ evidenceWeek: "2026-W12" }] });
     const firstAfter = await statementsOf(inGroup(first), name);
 

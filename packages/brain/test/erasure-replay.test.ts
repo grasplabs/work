@@ -16,11 +16,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BrainStore } from "../src/store.ts";
+import { shared } from "./entity-helpers.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
-
-const shared = (): DurableObjectStub<BrainStore> =>
-  env.BRAIN_STORE.getByName("brain");
 
 /** The most keys a page of the ledger's listing holds here. */
 const pageSize = 10;

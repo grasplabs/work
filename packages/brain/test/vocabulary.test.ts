@@ -3,8 +3,10 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import type { Store } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf } from "./store-copy.ts";
 
 const fleet = (): Store => env.FLEET_STORE.getByName("brain");
@@ -69,9 +71,7 @@ describe("host vocabularies", () => {
         speaker: { kind: "outside" },
       },
     });
-    await open().work({
-      at: new Date(),
-      contextTokens: null,
+    await tick(open(), {
       ask: async ({ purpose }) => {
         await Promise.resolve();
         const proposal = {
@@ -102,17 +102,6 @@ describe("host vocabularies", () => {
           ),
         };
       },
-      embedders: {
-        model: null,
-        embed: async () =>
-          await Promise.resolve({ kind: "unavailable" as const }),
-      },
-      handOvers: {
-        handOver: async (sources) =>
-          await Promise.resolve(
-            sources.map(() => ({ kind: "nothing" as const }))
-          ),
-      },
     });
     const verify = async () => {
       const card = await open().readCard({ reader, entity });
@@ -128,7 +117,7 @@ describe("host vocabularies", () => {
       expect(
         areas.memories.map((memory) => memory.value ?? "").toSorted()
       ).toStrictEqual(["Baltic", "NORTH SEA"]);
-      const { memories } = await open().recall({
+      const { memories } = await recallFrom(open(), {
         reader,
         question: "What is vessel Aurora’s operating area?",
         budget: { tokens: 1000 },
@@ -172,7 +161,7 @@ describe("host vocabularies", () => {
         })),
       ],
     });
-    const pack = await store.recall({
+    const pack = await recallFrom(store, {
       reader,
       question: "When are Celeste’s inspections due?",
       budget: { tokens: 1000 },

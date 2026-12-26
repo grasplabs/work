@@ -5,14 +5,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   audience,
+  called,
   readerOf,
   shared,
   syncEvent,
   unique,
 } from "./entity-helpers.ts";
-
-// Await rejected RPCs as plain promises so only the assertion handles them.
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 // A shared audience must never admit private facts, even if a caller
 // leaves the group out or tries the separate instructions entrypoint.

@@ -1,13 +1,14 @@
 import type { Access, Reader } from "@grasp-os/brain/contract";
 import { reset, runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { chunkBlockRows } from "../src/chunk-blocks.ts";
 import { recallBudgetMax } from "../src/contract.ts";
 import { asMigrated } from "./blocks-migrated.ts";
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
@@ -24,8 +25,6 @@ import type { Copy } from "./store-copy.ts";
 // readable chunk is ever outside its set's blocks. What recall reads of hidden chunks on a store of adds is
 // recall-cost.test.ts's.
 
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
-
 const reader: Reader = { person: "reader", groups: ["team:reader"] };
 const own: Access = { kind: "audience", group: "team:reader" };
 
@@ -37,7 +36,7 @@ const someoneElse = (index: number): Access => ({
 
 /** The sources a recall of `question` as the reader cites. */
 const sourcesFound = async (question: string): Promise<string[]> => {
-  const { items } = await shared().recall({
+  const { items } = await recallFrom(shared(), {
     question,
     reader,
     budget: { tokens: recallBudgetMax },
@@ -125,7 +124,7 @@ const packsFor = async (
   for (const asker of readers) {
     for (const question of questions) {
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
-      const pack = await shared().recall({
+      const pack = await recallFrom(shared(), {
         question,
         reader: asker,
         budget: { tokens: recallBudgetMax },

@@ -10,6 +10,7 @@ import {
   recallBudgetMax,
   recallLimit,
 } from "../src/contract.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 // Removing a source must restore the exact ranking, coverage and budget
@@ -28,7 +29,7 @@ const checked = ["drawing:"];
 
 const afterRemoval = async (request: RecallRequest, source: string) => {
   await store().removeSources({ sources: [source] });
-  return await store().recall(request);
+  return await recallFrom(store(), request);
 };
 
 const packedWith = async (request: RecallRequest) =>
@@ -49,7 +50,7 @@ describe("recall after removing a source", () => {
       budget: { tokens: recallBudgetMax },
       checked,
     };
-    const before = await store().recall(request);
+    const before = await recallFrom(store(), request);
     await add("drawing:gone", "Open the ticket in Xenocobalt.");
     const found = await packedWith(request);
     expect({
@@ -69,7 +70,7 @@ describe("recall after removing a source", () => {
       "Tickets arrive in Zendesk, every one of them, all day long."
     );
     const question = "How do tickets arrive in Zendesk queues?";
-    const unlimited = await store().recall({
+    const unlimited = await recallFrom(store(), {
       question,
       reader,
       budget: { tokens: recallBudgetMax },
@@ -85,7 +86,7 @@ describe("recall after removing a source", () => {
       budget: { tokens: packItemTokens(kept) },
       checked,
     };
-    const before = await store().recall(request);
+    const before = await recallFrom(store(), request);
     // Found after it, by fewer of the question's words, and too long to
     // fit beside it: the budget leaves it out.
     await add("drawing:after", "Zendesk ".padEnd(700, "x"));
@@ -137,7 +138,7 @@ describe("recall after removing a source", () => {
     };
     // A source the host doesn't check, past the list: its word is found.
     await add("upload:past", "Quokka tickets.");
-    const before = await store().recall(request);
+    const before = await recallFrom(store(), request);
     // The eleventh passage the words find, past the list, the only one
     // holding its word.
     await add("drawing:past", "Xenocobalt tickets.");
@@ -179,7 +180,7 @@ describe("recall after removing a source", () => {
       budget: { tokens: recallBudgetMax },
       checked,
     };
-    const before = await store().recall(request);
+    const before = await recallFrom(store(), request);
     // One older version ranks just past the cap, even with shorter text.
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(0) });
     try {
@@ -215,7 +216,7 @@ describe("recall after removing a source", () => {
       budget: { tokens: recallBudgetMax },
       checked,
     };
-    const before = await store().recall(request);
+    const before = await recallFrom(store(), request);
     // Shorter than all of them: the first candidate.
     await add("drawing:first", "tickets of the zendesk");
     const without = await afterRemoval(request, "drawing:first");

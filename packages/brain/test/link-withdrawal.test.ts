@@ -25,6 +25,8 @@ import {
   unique,
 } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
@@ -64,31 +66,6 @@ const byWriter = (
   basis: { kind: "writer", writer: "writer" },
   ...extra,
 });
-
-/** Runs the store's work once, with no model to ask. */
-const tick = async (store: Store = shared()): Promise<void> => {
-  await store.work({
-    ask: async () => {
-      await Promise.resolve();
-      return { kind: "answer", text: "", model: "test/model" };
-    },
-    at: new Date(),
-    embedders: {
-      model: null,
-      embed: async () => {
-        await Promise.resolve();
-        return { kind: "unavailable" };
-      },
-    },
-    handOvers: {
-      handOver: async (sources) => {
-        await Promise.resolve();
-        return sources.map(() => ({ kind: "nothing" as const }));
-      },
-    },
-    contextTokens: null,
-  });
-};
 
 /** Erases `source` from `store` and runs the work that deletes it. */
 const erase = async (
@@ -375,7 +352,7 @@ const settled = async (id: string): Promise<string | undefined> => {
       return status?.state;
     }
     // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-    await tick();
+    await tick(shared());
   }
   const status = await shared().restoreStatus(id);
   return status?.state;
@@ -471,7 +448,7 @@ const failedAtLastPart = async (
     await shared().startRestore(id, "test");
     for (let step = 0; step < 40 && reads.last < 2; step += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-      await tick();
+      await tick(shared());
     }
     if (mode === "interrupted") {
       await runInDurableObject(shared(), (_instance, state) => {
@@ -479,7 +456,7 @@ const failedAtLastPart = async (
           "DELETE FROM work_items WHERE kind = 'brain.restore'"
         );
       });
-      await tick();
+      await tick(shared());
     }
   } finally {
     Reflect.set(env, "BRAIN_OBJECTS", bucket);
@@ -536,7 +513,7 @@ const readsBetweenParts = async (
               reader,
             }),
           async () =>
-            await shared().recall({
+            await recallFrom(shared(), {
               question: at.anna,
               reader,
               budget: { tokens: recallBudgetMax },
@@ -583,7 +560,7 @@ const readsBetweenParts = async (
     await shared().startRestore(id, "test");
     for (let step = 0; step < 40 && reads.last < 2; step += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-      await tick();
+      await tick(shared());
     }
   } finally {
     Reflect.set(env, "BRAIN_OBJECTS", bucket);
@@ -2358,7 +2335,7 @@ describe("a link whose evidence is erased", () => {
     await expect(list()).resolves.toStrictEqual(later.memories);
     await erasePerson(email);
     await expect(list()).resolves.toStrictEqual(first.memories);
-    await tick();
+    await tick(shared());
     await expect(list()).resolves.toStrictEqual(first.memories);
   });
 
@@ -3259,7 +3236,7 @@ describe("a link whose evidence is erased", () => {
       identifiers: [{ type: "email", value: email }],
       reason: "person_erased",
     });
-    await tick();
+    await tick(shared());
 
     await expect(foundBy(anna, reader)).resolves.toStrictEqual([]);
   });
@@ -3497,7 +3474,7 @@ describe("a link whose evidence is erased", () => {
     // Its erasure deletes a batch in the call, the first address with it;
     // the second waits, hidden, for the tick.
     await shared().eraseWriter({ writer, reason: "deleted", change: "1" });
-    await tick();
+    await tick(shared());
     const [own] = await foundBy(anna, reader);
 
     expect({
@@ -3791,7 +3768,7 @@ describe("a link whose evidence is erased", () => {
       if (when === "restored") {
         await restoredAfterLoss(shared, id, empty);
       }
-      await tick();
+      await tick(shared());
       const [own] = await foundBy(globex, reader);
 
       expect({
@@ -4204,7 +4181,7 @@ describe("a link whose evidence is erased", () => {
         [person(unique("Pat Doe"))],
         [byWriter("Pat joined")]
       );
-      await tick();
+      await tick(shared());
       const written = await joinOf(at);
       const again = await startedAgain(id);
 

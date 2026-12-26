@@ -53,8 +53,6 @@ import type {
   ErasureStatus,
 } from "./ops.ts";
 import type {
-  RecallRequest,
-  Pack,
   RecallOutcome,
   FindRequest,
   Finding,
@@ -168,25 +166,29 @@ export interface Brain {
    * added too, so a repeat answers the time the first try made.
    */
   addInstructions: (source: NewInstructions) => Promise<AddedInstructions>;
+  /** Count a pack the host made from one or more finds. Shared store only. */
+  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
   /**
-   * A pack of what the reader may read for the question, within its
-   * budget. Two ways search at once, each among the passages of the
-   * versions the reader may read: words (those holding the question's
-   * telling words in any of their forms, best first: more of them, then
-   * more of its commonest words, the stop words of English, Dutch, German,
-   * French and Spanish, then more of them as asked, then newer, then
-   * shorter; passages holding only its commonest words after them, and only
-   * when the others are fewer than the limit), and exact (for each of its
-   * IDs and quoted phrases, the passages holding it as written, in
-   * the words way's order, then newer, then shorter). Given the question's
-   * vector (`meaning`), a third: the passages whose vectors of that model
-   * and build are nearest it (as `searchVectors`, at most `recallLimit`),
-   * of those at least its `floor` near; none when the store holds no
-   * vectors of that build or the vector has other dimensions than
-   * theirs, so a vector never fails a recall. The
-   * lists are fused by rank and packed to the budget: each passage's best
-   * part first, then whole passages. Meaning never makes a word found:
-   * what was not found is the words way's and the exact way's alone.
+   * What the reader may read for the question, for the host to pack: the
+   * requested lists (`only`) with what they are ordered by (`Finding`). A host
+   * recalls through the client (client.ts), which asks each store the same and
+   * packs what they found together, within the request's budget (across.ts
+   * `packAcross`). Two ways search at once, each among the passages of the
+   * versions the reader may read: words (those holding the question's telling
+   * words in any of their forms, best first: more of them, then more of its
+   * commonest words, the stop words of English, Dutch, German, French and
+   * Spanish, then more of them as asked, then newer, then shorter; passages
+   * holding only its commonest words after them, and only when the others are
+   * fewer than the limit), and exact (for each of its IDs and quoted phrases,
+   * the passages holding it as written, in the words way's order, then newer,
+   * then shorter). Given the question's vector (`meaning`), a third: the
+   * passages whose vectors of that model and build are nearest it (as
+   * `searchVectors`, at most `recallLimit`), of those at least its `floor`
+   * near; none when the store holds no vectors of that build or the vector has
+   * other dimensions than theirs, so a vector never fails a recall. The lists
+   * are fused by rank and packed to the budget: each passage's best part first,
+   * then whole passages. Meaning never makes a word found: what was not found
+   * is the words way's and the exact way's alone.
    *
    * The versions searched are the current ones; as of a moment, each
    * source's version current then, only if the reader is among that
@@ -196,15 +198,6 @@ export interface Brain {
    * are kept for current versions only.
    * Nothing in a pack (its items, their order, what was not found, being
    * cut short) depends on what the reader may not read.
-   */
-  recall: (request: RecallRequest) => Promise<Pack>;
-  /** Count a pack the host made from one or more finds. Shared store only. */
-  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
-  /**
-   * What `recall` finds before packing: the requested lists (`only`) with
-   * what they are ordered by (`Finding`). A host recalling from several
-   * stores asks each, with the same request, and packs them together
-   * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
   find: (request: FindRequest) => Promise<Finding>;
   /** Recheck a batch of name witnesses and read their current scalar facts. */

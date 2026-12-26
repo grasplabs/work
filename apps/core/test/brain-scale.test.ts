@@ -14,6 +14,7 @@ import { z } from "zod";
 import { searchBrainBudget } from "../src/brain/search.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { killStore } from "./brain-store-copy.ts";
+import { recallFrom } from "./recall-from.ts";
 import { resetStorage } from "./reset-storage.ts";
 import { percentile, seededRandom } from "./statistics.ts";
 import { stopIfEnded } from "./test-attempts.ts";
@@ -636,7 +637,7 @@ const modes = {
       { source: revokedSource(asked.question), position: 1 },
     ]),
   recall: async (asked: Asked): Promise<string[]> => {
-    const { items } = await store().recall({
+    const { items } = await recallFrom(store(), {
       question: questionText(asked.question),
       reader: asked.reader,
       budget,

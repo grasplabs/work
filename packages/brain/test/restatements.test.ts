@@ -12,25 +12,13 @@ import type {
   NewMemory,
   PersonReader,
 } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BrainStore } from "../src/store.ts";
-import { readableIds } from "./entity-helpers.ts";
-
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
+import { audience, readableIds, readerOf, shared } from "./entity-helpers.ts";
+import { recallFrom } from "./recalls.ts";
 
 const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const readerOf = (person: string, ...groups: string[]): PersonReader => ({
-  person,
-  groups,
-});
-
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 /**
  * A customer of the add, under key `c`, named `name` Group: a name of two
@@ -340,7 +328,7 @@ describe("merging what one lineage says twice", () => {
     );
     const ids = [...earlier.memories, ...later.memories];
     const shownTo = async (reader: PersonReader) => {
-      const pack = await shared().recall({
+      const pack = await recallFrom(shared(), {
         question: `${name} ships from Rotterdam`,
         reader,
         budget: { tokens: 20_000 },

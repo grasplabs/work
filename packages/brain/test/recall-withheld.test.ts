@@ -20,6 +20,7 @@ import {
 } from "../src/contract.ts";
 import { blockSize, rescoreCandidates } from "../src/vectors.ts";
 import { fact } from "./entity-helpers.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 // A run can lose access while its sources still share the reader's own
@@ -64,7 +65,7 @@ const passages = (text: string, count: number) =>
 const answers = async (request: RecallRequest) => ({
   finding: await store().find(request),
   passages: await store().find({ ...request, only: "passages" }),
-  pack: await store().recall(request),
+  pack: await recallFrom(store(), request),
 });
 
 const model = { name: "test", build: "1" };

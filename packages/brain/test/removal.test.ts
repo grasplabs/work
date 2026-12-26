@@ -16,12 +16,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 /** A word no other test's sources hold, without a digit. */
 const word = (): string =>
@@ -120,7 +120,7 @@ const readsOf = async (
       reader,
     }),
     listed: await shared().listSources({ reader, prefixes: [source] }),
-    recalled: await shared().recall({
+    recalled: await recallFrom(shared(), {
       question,
       reader,
       budget: { tokens: 2000 },
@@ -151,6 +151,26 @@ const rowsOf = async (source: string) =>
       )
       .one()
   );
+
+/**
+ * One of each kind of key: one no one added, one removed before, one
+ * erased before, one in use, which the call names twice.
+ */
+const mixedKeys = async () => {
+  const removedBefore = await teamSource();
+  await shared().removeSources({ sources: [removedBefore.source] });
+  const erasedBefore = await teamSource();
+  await shared().eraseSource({
+    source: erasedBefore.source,
+    reason: "deleted",
+  });
+  return {
+    unknown: `test:${crypto.randomUUID()}`,
+    removed: removedBefore.source,
+    erased: erasedBefore.source,
+    live: await teamSource(),
+  };
+};
 
 describe("removing a source and keeping its history", () => {
   /** The shared store before any test of this file added to it. */
@@ -194,27 +214,8 @@ describe("removing a source and keeping its history", () => {
   });
 
   it("answers each of mixed keys removed in one call as it answers that key removed alone", async () => {
-    /**
-     * One of each kind of key: one no one added, one removed before, one
-     * erased before, one in use, which the call names twice.
-     */
-    const kinds = async () => {
-      const removedBefore = await teamSource();
-      await shared().removeSources({ sources: [removedBefore.source] });
-      const erasedBefore = await teamSource();
-      await shared().eraseSource({
-        source: erasedBefore.source,
-        reason: "deleted",
-      });
-      return {
-        unknown: `test:${crypto.randomUUID()}`,
-        removed: removedBefore.source,
-        erased: erasedBefore.source,
-        live: await teamSource(),
-      };
-    };
     /** What the store has of each key of `keys`, and reads of the one in use. */
-    const stateOf = async (keys: Awaited<ReturnType<typeof kinds>>) => {
+    const stateOf = async (keys: Awaited<ReturnType<typeof mixedKeys>>) => {
       const named = {
         unknown: keys.unknown,
         removed: keys.removed,
@@ -237,7 +238,7 @@ describe("removing a source and keeping its history", () => {
       }
       return { ...each, liveReads };
     };
-    const [together, alone] = [await kinds(), await kinds()];
+    const [together, alone] = [await mixedKeys(), await mixedKeys()];
 
     const answered = await outcome(async () => {
       await shared().removeSources({

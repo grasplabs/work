@@ -23,6 +23,7 @@ import {
   remember,
   shared,
 } from "./entity-helpers.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 const reader = readerOf("reader", "company", "team");
@@ -730,7 +731,7 @@ describe("automatic shared recall", () => {
     );
     await add("upload:other", "Marble arrived yesterday.");
     await add("drawing:open", "Garnet shipment.", "company");
-    const explicit = await shared().recall(request);
+    const explicit = await recallFrom(shared(), request);
     expect(explicit.items.map(({ source }) => source).toSorted()).toStrictEqual(
       ["drawing:open", "upload:depot", "upload:depot", "upload:other"]
     );
@@ -1751,7 +1752,7 @@ describe("automatic shared recall", () => {
       links: "shared" as const,
     };
     const pack = await automaticPack({ ...request, companyGroups });
-    const explicit = await shared().recall(request);
+    const explicit = await recallFrom(shared(), request);
     expect(pack.memories.map(({ statement }) => statement)).toStrictEqual([
       "Delivery tomorrow",
     ]);
@@ -1872,7 +1873,7 @@ describe("automatic shared recall", () => {
       "freight",
       "guide",
     ]);
-    const explicit = await shared().recall({ question, reader, budget });
+    const explicit = await recallFrom(shared(), { question, reader, budget });
     expect(explicit.items.map(({ source }) => source).toSorted()).toStrictEqual(
       ["freight", "guide", "rota"]
     );
@@ -1944,7 +1945,7 @@ describe("automatic shared recall", () => {
     expect(
       automatic.items.map(({ source }) => source).toSorted()
     ).toStrictEqual(["close", "open", "reference"]);
-    const explicit = await shared().recall(request);
+    const explicit = await recallFrom(shared(), request);
     expect(explicit.items.map(({ source }) => source).toSorted()).toStrictEqual(
       ["close", "incidental", "mixed", "open", "reference", "weak"]
     );

@@ -6,11 +6,9 @@
 // question embedded by the same model.
 import type {
   Access,
-  AskModel,
   EmbedModel,
   Embedders,
   EmbeddingOverview,
-  HandOvers,
 } from "@grasp-os/brain/contract";
 import { questionEmbedder } from "@grasp-os/embed/embedder";
 import type { Embedder } from "@grasp-os/embed/embedder";
@@ -34,15 +32,9 @@ import { vectorModelNameOf } from "../src/contract.ts";
 import migrations from "../src/db/migrations/migrations.js";
 import { embedBatch } from "../src/embedding.ts";
 import { workAttemptsMax, workParkedMs, workParksMax } from "../src/work.ts";
+import { workRequest } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
-
-/** No hand-overs: these tests hand nothing over. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** The test models' identities, as their embedders give them. */
 let int8: EmbedModel;
@@ -64,12 +56,6 @@ const breakBulk = async (
       await namespace.getByName(`bulk-${index}`).breakAs(breakage);
     })
   );
-};
-
-/** The host's model: it is never asked here, and answers nothing. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
 };
 
 /**
@@ -96,13 +82,7 @@ const embeddersOf = (
 const clock = { at: Date.now() };
 const tick = async (embedders: Embedders, aheadMs = 0): Promise<void> => {
   clock.at = Math.max(clock.at, Date.now()) + aheadMs;
-  await store().work({
-    ask: quietAsk,
-    at: new Date(clock.at),
-    embedders,
-    handOvers: noHandOvers,
-    contextTokens: null,
-  });
+  await store().work(workRequest({ at: new Date(clock.at), embedders }));
 };
 
 /** A paragraph of its own, about 800 characters: one chunk. */
@@ -389,11 +369,15 @@ describe("embedding through the queue", () => {
     const original = await store().find(dutch);
     expect(original.memories.words).toStrictEqual([]);
     expect(original.memories.meaning).toMatchObject([{ id: first, score: 1 }]);
-    const crossLanguage = await store().recall(dutch);
-    const paraphrase = await store().recall(
+    const crossLanguage = await recallFrom(store(), dutch);
+    const paraphrase = await recallFrom(
+      store(),
       searchReports("rocket rollout", [0, 1])
     );
-    const both = await store().recall(searchReports("Polaris launch", [0, 1]));
+    const both = await recallFrom(
+      store(),
+      searchReports("Polaris launch", [0, 1])
+    );
     expect({
       crossLanguage: crossLanguage.memories,
       paraphrase: paraphrase.memories,
@@ -503,7 +487,10 @@ describe("embedding through the queue", () => {
       codes: 271,
       blocks: 2,
     });
-    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    const pack = await recallFrom(
+      store(),
+      searchReports("verlofbeleid", [1, 0])
+    );
     expect(pack.memories).toMatchObject([
       { statement: "Current policy", found: "meaning" },
     ]);
@@ -607,7 +594,10 @@ describe("embedding through the queue", () => {
       codes: 1,
       blocks: 0,
     });
-    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    const pack = await recallFrom(
+      store(),
+      searchReports("verlofbeleid", [1, 0])
+    );
     expect(pack.memories).toStrictEqual([]);
   });
 
@@ -662,7 +652,7 @@ describe("embedding through the queue", () => {
     const statement = "A question of existence";
     await writeReports("anna", [statement]);
     await tick(semanticHost());
-    const pack = await store().recall({
+    const pack = await recallFrom(store(), {
       ...searchReports('"to be or not to be"', [1, 0]),
       only: "memories",
     });
@@ -684,10 +674,10 @@ describe("embedding through the queue", () => {
             }),
         only: "memories" as const,
       };
-      const initial = await store().recall(request);
+      const initial = await recallFrom(store(), request);
       expect(initial.memories).toMatchObject([{ found: way }]);
       await withholdPolicy(source);
-      const denied = await store().recall(request);
+      const denied = await recallFrom(store(), request);
       expect(denied.memories).toStrictEqual([]);
       const finding = await store().find(request);
       expect(finding.subjects).toStrictEqual([]);
@@ -1112,7 +1102,7 @@ describe("embedding through the queue", () => {
 
     await store().rebuildWords();
     await tick(embeddersOf(int8));
-    const { items } = await store().recall({
+    const { items } = await recallFrom(store(), {
       question: '"Rotterdam"',
       reader: { person: "anna", groups: [groupOf("anna")] },
       budget: { tokens: 4000 },
@@ -1485,7 +1475,7 @@ describe("embedding through the queue", () => {
     );
     await held.reached;
 
-    const { items: byWords } = await store().recall({
+    const { items: byWords } = await recallFrom(store(), {
       question: "Haarlem supplier",
       reader: { person: "anna", groups: [groupOf("anna")] },
       budget: { tokens: 4000 },

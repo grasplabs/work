@@ -57,7 +57,9 @@ import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { seededRandom } from "./statistics.ts";
 
 // Erasure (GRA-1729), through core's functions into the Brain's store and
 // its bucket. From the threat model on the issue: once an erasure returns
@@ -296,6 +298,7 @@ const putCodes = async (
   model: VectorModel,
   chunks: readonly ChunkRef[]
 ): Promise<void> => {
+  const next = seededRandom(1);
   for (let start = 0; start < chunks.length; start += 256) {
     // oxlint-disable-next-line no-await-in-loop -- one put at a time
     await brain().putVectors({
@@ -304,7 +307,7 @@ const putCodes = async (
         chunk,
         vector: Array.from(
           { length: model.centre.length },
-          () => Math.random() * 2 - 1
+          () => next() * 2 - 1
         ),
       })),
     });
@@ -1904,7 +1907,7 @@ const erasedBesideLive = async () => {
   };
   /** The sources recall by meaning cites for the reader. */
   const foundByMeaning = async (): Promise<string[]> => {
-    const { items } = await brain().recall({
+    const { items } = await recallFrom(brain(), {
       question: "Unheardof",
       reader: { person: reader, groups: [`team:${team}`] },
       budget: { tokens: recallBudgetMax },
