@@ -7,6 +7,7 @@ import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
+import { namedTeam, newTeam } from "./teams.ts";
 
 // Settings › Chat apps as core keeps it: who reaches the company's assistant
 // in its chat apps, and whether he acts there, as the chat door asks on
@@ -19,22 +20,6 @@ const idp = mockIdp();
 
 /** Signing people in can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
-
-/** A team of the company's, with `userIds` in it. */
-const teamOf = async (...userIds: string[]): Promise<string> => {
-  const team = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Sales', 'organization', ?)"
-    ).bind(team, Date.now()),
-    ...userIds.map((userId) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), team, userId, Date.now())
-    ),
-  ]);
-  return team;
-};
 
 /** What Stephen does in Teams for each of `people`, now. */
 const inTeams = async (...people: { userId: string }[]) =>
@@ -58,7 +43,7 @@ describe("Settings › Chat apps", setUpTime, () => {
   it("reaches everyone and acts for them in Teams until an admin changes it", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
-    const team = await teamOf(person.userId);
+    const team = await namedTeam("Sales", person.userId);
     await expect(inTeams(person)).resolves.toStrictEqual([reachesActs]);
     const settings = await admin.api.connections.stephenReach();
     // The teams an audience may name, by name.
@@ -112,8 +97,8 @@ describe("Settings › Chat apps", setUpTime, () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const salesTeam = await teamOf(sales.userId, salesAndSupport.userId);
-    const supportTeam = await teamOf(salesAndSupport.userId);
+    const salesTeam = await newTeam(sales.userId, salesAndSupport.userId);
+    const supportTeam = await newTeam(salesAndSupport.userId);
 
     await admin.api.connections.setStephenReach(true, {
       who: "teams",
@@ -198,7 +183,7 @@ describe("Settings › Chat apps", setUpTime, () => {
       classForSomeTeams: await outcome(
         admin.api.connections.setToolClass("reach-others", {
           who: "teams",
-          teams: [await teamOf()],
+          teams: [await newTeam()],
         })
       ),
       asClassForStephen: await outcome(
@@ -230,7 +215,7 @@ describe("Settings › Chat apps", setUpTime, () => {
 
   it("sets only what a change gives, so one admin never puts back what another changed", async () => {
     const admin = await signedInApi(idp, "admin");
-    const team = await teamOf();
+    const team = await newTeam();
     const { connections } = admin.api;
 
     const events = await auditedDuring(async () => {
@@ -300,8 +285,8 @@ describe("Settings › Chat apps", setUpTime, () => {
 
   it("records each change in the audit log, with its teams, and nothing for a change to nothing", async () => {
     const admin = await signedInApi(idp, "admin");
-    const first = await teamOf();
-    const second = await teamOf();
+    const first = await newTeam();
+    const second = await newTeam();
     const [low, high] = [first, second].toSorted();
 
     const events = await auditedDuring(async () => {
