@@ -1,8 +1,7 @@
-import { isExpectedError } from "@grasp-os/shared/errors";
+import { errorCodeOf, isExpectedError } from "@grasp-os/shared/errors";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import type { useCore } from "../use-core.ts";
 
 /** What core answered once through, else why it wasn't. */
@@ -24,7 +23,7 @@ export const give = async <T>(
     return {
       went: false,
       reason: changeFailureText(error),
-      code: codeOf(error),
+      code: errorCodeOf(error),
       closed: isExpectedError(error) && error.code === "brain.gap_closed",
     };
   }

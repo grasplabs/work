@@ -52,9 +52,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { downloadText } from "../download.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
-import { downloadText } from "../frame/artifact-viewer/format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { ConflictBody } from "../inbox/conflict-detail.tsx";
 import { isConflictFor } from "../inbox/conflicts.ts";
@@ -1196,7 +1196,8 @@ export const MemoryDocument = ({
             memoryFileOf(name),
             memoryMarkdownOf(name, kind, current, history, {
               history: historyWord,
-            })
+            }),
+            "text/markdown;charset=utf-8"
           );
         };
   // A side kept here, or found settled elsewhere: said in a line under

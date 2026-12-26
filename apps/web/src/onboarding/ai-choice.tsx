@@ -5,6 +5,7 @@ import type {
   AiProvidersListing,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { ConnectApiKey } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import type { ConnectApiKeyProvider } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -32,7 +33,6 @@ import { useState } from "react";
 
 import { failureMessage } from "../chat/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
-import { codeOf } from "../error-words.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { submitOnPaste } from "../settings/paste-key.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -155,7 +155,7 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
         try {
           added = await session.aiProviders.add({ provider, key });
         } catch (error) {
-          unfinished = codeOf(error) === "ai_provider.model_setup_failed";
+          unfinished = errorCodeOf(error) === "ai_provider.model_setup_failed";
           throw error;
         }
         const model = added.addedModel?.model ?? firstModel(offered);
