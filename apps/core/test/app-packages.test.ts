@@ -2153,6 +2153,15 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     await env.DB.prepare("DELETE FROM sdk_release_pins WHERE app_id = ?")
       .bind(fixture.app)
       .run();
+    // One from before graphs were recorded bundles none, so it keeps none:
+    // revoked, so it stays.
+    await env.DB.prepare(
+      `INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at)
+       SELECT app_id, 0, manifest_hash, manifest, sealed_at, sealed_at
+       FROM sdk_release_manifests WHERE app_id = ? AND version = 1`
+    )
+      .bind(fixture.app)
+      .run();
     await sweptAway(fixture.app, 1);
     const swept = await statusOf();
 
