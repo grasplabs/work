@@ -21,7 +21,7 @@ import {
   lostAttemptOf,
   provisionOf,
   uploadsSeen,
-} from "../hosting/operation.ts";
+} from "../hosting/operation/state.ts";
 import { releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import { stopReason } from "../workflow-steps.ts";
@@ -81,7 +81,10 @@ export const failureCodeOf = async (
 export interface DeployEnd {
   restored?: boolean;
   cause?: string;
-  /** The failure's own words, where it keeps them (src/hosting/operation.ts `detailOf`). */
+  /**
+   * The failure's own words, where it keeps them
+   * (src/hosting/operation/failure.ts `detailOf`).
+   */
   detail?: string | null;
   /** Why a restore was refused or failed: its own code and words. */
   restoreCode?: string;

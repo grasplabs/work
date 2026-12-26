@@ -63,6 +63,8 @@ interface SettingsSection {
    * every other section stands in one centred column.
    */
   wide?: true;
+  /** Who isn't its audience may still follow a link to it, and reads it without changing it. */
+  readable?: true;
 }
 
 const settingsGroups: readonly SettingsGroup[] = [
@@ -126,6 +128,7 @@ const settingsSections: readonly SettingsSection[] = [
     group: "workspace",
     icon: BuildingIcon,
     audience: "admins",
+    readable: true,
   },
   {
     id: "members",
@@ -192,6 +195,18 @@ const maySee = (audience: SettingsAudience, viewer: SettingsViewer): boolean =>
 /** The sections `viewer` may see, in their order. */
 export const sectionsFor = (viewer: SettingsViewer): SettingsSection[] =>
   settingsSections.filter((section) => maySee(section.audience, viewer));
+
+/** Whether `viewer` may open the Settings page at `pathname`: a section for them, or one everyone may read. */
+export const mayOpen = (pathname: string, viewer: SettingsViewer): boolean => {
+  const section = settingsSections.find(({ href }) =>
+    pathname.startsWith(href)
+  );
+  return (
+    section === undefined ||
+    section.readable === true ||
+    maySee(section.audience, viewer)
+  );
+};
 
 /** The groups `viewer` sees, each with its sections; a group with none is left out. */
 export const groupedSectionsFor = (

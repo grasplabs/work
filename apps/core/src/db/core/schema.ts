@@ -839,7 +839,7 @@ export const directoryGroupMembers = sqliteTable(
     /**
      * When the read that last listed them in the group started: a proof
      * of the group for a reader list counts a day from it
-     * (source-readers.ts `provedGroupsOf`). 0 proves nothing.
+     * (source-readers.ts `groupsHeldBy`). 0 proves nothing.
      */
     readAt: timestamp("read_at")
       .notNull()
@@ -1561,8 +1561,8 @@ export const appVersions = sqliteTable(
      * built, sealed and its tests passed (src/app-publish.ts): the version
      * counts as published only while a release with this hash is stored
      * (src/apps.ts, `publishedSql`), so one deleted, by whatever release of
-     * core, or sealed again, is published again. Null until it is, and
-     * cleared when its publish is refused. With `picture`, the only column
+     * core, or sealed again, is published again. Null until it is; a
+     * refused publish leaves it as it was. With `picture`, the only column
      * of a version that changes.
      */
     publishedManifestHash: text("published_manifest_hash"),
@@ -1690,7 +1690,7 @@ export const sdkReleasePins = sqliteTable(
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
  * sealed, app-releases.ts) and a workflow version's (`resource_id` the
- * workflow resource's, recorded as it is published, workflow-resources.ts),
+ * workflow resource's, recorded as it is published, workflow-versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
  * catalog contract fingerprint). What an approval of the subject serves
@@ -1948,8 +1948,8 @@ export const bindingApprovals = sqliteTable(
      * connection's owner, once they consented to this approval's use of
      * their connection's events, and when. Their consent is to this
      * approval alone: a new one has none. Only it lets connect listen
-     * there and core keep what it hears (workflows/event-waits.ts
-     * `consentedSql`); set today only when the owner approves it themself
+     * there and core keep what it hears (workflows/kept-events.ts
+     * `consented`); set today only when the owner approves it themself
      * (binding-approvals.ts `approveBinding`). Null for every other
      * approval.
      */
@@ -3017,8 +3017,9 @@ export const brainSyncDisconnects = sqliteTable(
 );
 
 /**
- * The company's agents an admin made or changed (agents.ts): one row per
- * agent, by the ID its permissions, audit events and instruction file name.
+ * The company's agents an admin once made or changed, records only now
+ * (agents.ts): one row per agent, by the ID its permissions, audit events
+ * and instruction file name.
  * `face` is its look, `orb-<palette>`; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
  * instruction-files.ts); `modelRole` the role it asks the gateway for, or
@@ -3031,13 +3032,11 @@ export const agents = sqliteTable(
     id: text().primaryKey(),
     name: text().notNull(),
     /**
-     * The name as two agents may not share it (`agentNameKey`): folded
-     * by core, since SQLite's `lower` folds ASCII letters alone. Written
-     * with every name.
+     * The name as two agents could not share it: core folded it, since
+     * SQLite's `lower` folds ASCII letters alone.
      */
     nameKey: text("name_key"),
-    // Only ever `orb-<palette>`: every write is checked against
-    // `agentInputSchema`, and migration 0353 gave each older look one.
+    // Only ever `orb-<palette>`: migration 0353 gave each older look one.
     face: text().$type<AgentFace>().notNull(),
     job: text().notNull(),
     modelRole: text("model_role", { enum: modelRoles }),
@@ -3057,8 +3056,8 @@ export const agents = sqliteTable(
      */
     ownerId: text("owner_id"),
     /**
-     * When its owner offered a person's own agent to the company, for its
-     * admins to take on (agent-builder.ts, `adoptAgent`); null for none.
+     * When its owner offered a person's own agent to the company; null
+     * for none.
      */
     offeredAt: timestamp("offered_at"),
     madeBy: text("made_by").notNull(),
@@ -3647,7 +3646,7 @@ export const workflowResources = sqliteTable(
       .on(table.name)
       .where(sql`name_released_at IS NULL`),
     // Every read by name, released holders' included
-    // (`requireUnreleasedVersion`, `releaseWorkflowName`): the partial
+    // (`firstFreeVersion`, `releaseWorkflowName`): the partial
     // index above serves only those that say `name_released_at IS NULL`.
     index("workflow_resources_name_released").on(
       table.name,
@@ -4219,10 +4218,10 @@ export const agentHeldStarts = sqliteTable(
 /**
  * Where an event stands for a connector trigger, or a message for an email
  * trigger, that didn't start its run (src/workflows/connector-triggers.ts,
- * `startOnce`), by the trigger and the event's key: held back at its
- * hourly limit since `held_since` (`settled` null), or settled for it for
- * good: `dropped`, held past a day, or `refused`,
- * refused for good. A settled row is a tombstone, so the same event
+ * `startOnce`), by the trigger and the event's key: held back since
+ * `held_since` (`settled` null), at its hourly limit or for a refusal that
+ * may pass, or settled for it for good: `dropped`, held past a day, or
+ * `refused`, refused for good. A settled row is a tombstone, so the same event
  * delivered again for another trigger's sake is known and starts nothing
  * here. The clock sweeps both past their retention.
  */
@@ -4234,6 +4233,11 @@ export const connectorTriggerHolds = sqliteTable(
       .references(() => triggerResources.id),
     eventKey: text("event_key").notNull(),
     heldSince: timestamp("held_since").notNull(),
+    /**
+     * The code of the refusal it was last held back for, never an error's
+     * text; null for one held at the hourly limit only.
+     */
+    heldFor: text("held_for"),
     settled: text({ enum: ["dropped", "refused"] }),
     /**
      * Why it was refused, as one of `arrivalRefusals`, never an error's
@@ -4384,7 +4388,7 @@ export const workflowStartReceipts = sqliteTable(
  * pinned to the same) and is the only authority on where it is, which
  * `status` follows by the engine's notifications, each applied only if
  * newer than the last (`engine_sequence`). A run that hasn't ended keeps
- * its workflow from being deleted (workflow-resources.ts). It holds no
+ * its workflow from being deleted (workflow-deletion.ts). It holds no
  * details: its input and parameters are the receipt's, its output and
  * failure the engine's, both under run retention.
  */

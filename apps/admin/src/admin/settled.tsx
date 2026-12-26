@@ -8,6 +8,8 @@
  */
 import { use, useDeferredValue, useEffect, useState } from "react";
 
+import { agoWords } from "./words.ts";
+
 /** A value a loader has, or will have. */
 export type Deferred<T> = T | PromiseLike<T>;
 
@@ -83,25 +85,50 @@ const thenableOf = <T,>(value: Deferred<T>): PromiseLike<T> => {
 export const useSettled = <T,>(value: Deferred<T>): T =>
   use(useDeferredValue(thenableOf(value)));
 
+/** Whether React marked `read` settled, as it does a thenable it read (`use`). */
+const isMarkedIn = <T,>(
+  read: PromiseLike<T>
+): read is PromiseLike<T> & { status: "fulfilled"; value: T } =>
+  Reflect.get(read, "status") === "fulfilled";
+
+/** `value` when it is in already: its answer, or a read React marked settled; else null. */
+const inAlready = <T,>(value: Deferred<T>): T | null => {
+  if (!isThenable(value)) {
+    return value;
+  }
+  return isMarkedIn(value) ? value.value : null;
+};
+
+/**
+ * `value` as it stands now: null until it is in, never waiting for it, so
+ * a part that shows at once says what it can and adds the rest as the
+ * answer comes, without being swapped for anything. A newer read shows
+ * once it is in; until then, the one before.
+ */
+export const useSettledNow = <T,>(value: Deferred<T>): T | null => {
+  const [now, setNow] = useState(() => inAlready(value));
+  useEffect(() => {
+    let current = true;
+    const answered = async () => {
+      try {
+        const answer = await value;
+        if (current) {
+          setNow(() => answer);
+        }
+      } catch {
+        // A read that fails is told by the page itself, never here.
+      }
+    };
+    void answered();
+    return () => {
+      current = false;
+    };
+  }, [value]);
+  return now;
+};
+
 /** How often the words of an `Ago` are worked out again. */
 const agoEveryMs = 30_000;
-
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-
-/** How long ago `at` was at `now`, in words: just now, or minutes, hours or days ago. */
-export const agoWords = (at: number, now: number): string => {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) {
-    return "just now";
-  }
-  if (minutes < 60) {
-    return relative.format(-minutes, "minute");
-  }
-  const hours = Math.floor(minutes / 60);
-  return hours < 24
-    ? relative.format(-hours, "hour")
-    : relative.format(-Math.floor(hours / 24), "day");
-};
 
 /** How long ago `at` was, kept up to date while it shows. */
 export const Ago = ({ at }: { at: string }) => {

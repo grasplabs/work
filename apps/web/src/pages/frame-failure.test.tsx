@@ -224,6 +224,16 @@ describe("an App's frame whose page failed", () => {
     expect(button(host, "Fix with Grasp")).toBeUndefined();
   });
 
+  it("offers no fix of an App that isn't published yet", () => {
+    const { host } = shown(
+      { status: "failed", reason: "not-running" },
+      false,
+      () => {}
+    );
+    expect(button(host, "Try again")).toBeDefined();
+    expect(button(host, "Fix with Grasp")).toBeUndefined();
+  });
+
   it("tells who only uses the App that it doesn't load, with Try again alone, and who builds it why, with Fix with Grasp", () => {
     const failed = {
       status: "failed",

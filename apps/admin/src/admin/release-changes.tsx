@@ -24,6 +24,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import { capitalized } from "./words.ts";
+
 const styles = stylex.create({
   list: { display: "flex", flexDirection: "column", gap: space["2"] },
   // A short list inside a dialog: a line a change, close together.
@@ -101,7 +103,7 @@ const changesOf = (changes: ReleaseChanges): Change[] => {
     const words = match.words ?? subject;
     return {
       key: commit,
-      title: `${words.charAt(0).toUpperCase()}${words.slice(1)}`,
+      title: capitalized(words),
       group: groupOf(match.type ?? ""),
     };
   });

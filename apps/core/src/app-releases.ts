@@ -93,7 +93,7 @@ import {
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
-import { keepRecent } from "./keep-recent.ts";
+import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -872,7 +872,7 @@ const verifiedCold = new WeakSet<Release>();
  * Whether the load that answered `release` had to verify it (or wait on
  * its verifying) rather than find it verified: one that may have taken
  * seconds, which a call admitted before it checks its start again for
- * (call-admission.ts `rolesAtStart`).
+ * (call-admission.ts `rolesAdmitted`).
  */
 export const verifiedNow = (release: Release): boolean =>
   verifiedCold.has(release);
@@ -898,7 +898,7 @@ export const releaseFrom = async (
   // revoked as malware since), nothing of it loads.
   requireInForceIn(rows[0]);
   const { manifest, hash } = await manifestFrom(key, rows, pinned);
-  const warm = verified.get(hash);
+  const warm = readRecent(verified, hash);
   const kept =
     warm ??
     (await sharedRun(
