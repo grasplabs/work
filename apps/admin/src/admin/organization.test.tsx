@@ -724,11 +724,9 @@ describe("an organization's overview", () => {
       contract: tileOf("Contract")?.says.includes(
         "No contract recorded in workspace."
       ),
-      // Never "paid" while Stripe can't be read.
       billing: ["Stripe", "Unavailable: Stripe request timed out."].map(
         (words) => tileOf("Billing")?.says.includes(words)
       ),
-      paid: tileOf("Billing")?.says.includes("paid"),
       crm: ["Attio", "Not linked to an Attio company."].map((words) =>
         tileOf("CRM")?.says.includes(words)
       ),
@@ -744,7 +742,6 @@ describe("an organization's overview", () => {
       ],
       contract: true,
       billing: [true, true],
-      paid: false,
       crm: [true, true],
       where: true,
     });

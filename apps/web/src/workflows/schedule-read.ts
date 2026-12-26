@@ -1,6 +1,6 @@
-// A workflow schedule's five-field cron as the days of the week it fires on,
-// Monday first, and its time of day, where it fires at one time of day on
-// whole days of the week. Any other is read by workflows/schedule.ts.
+// The week in a schedule's five cron fields: the days of the week it fires
+// on, Monday first, and its time of day, for a schedule that fires at one
+// time on whole days of the week. Any other is not read here (schedule.ts).
 
 /** The days it fires, Monday first, and its time as hour and minute. */
 export interface WeekSchedule {
