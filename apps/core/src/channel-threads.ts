@@ -5,12 +5,13 @@ import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { outboxed } from "./audit-outbox.ts";
 import type { ChatFacts } from "./chat-transcript.ts";
 import { channelThreads } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { channelConversation } from "./durable-objects.ts";
 import { channelWorkspaceId, personOfChannel } from "./personal-workspace.ts";
 
@@ -195,7 +196,7 @@ export const forgetChatApps = async (
         .where(
           and(
             eq(channelThreads.userId, userId),
-            inArray(channelThreads.chatId, forgotten)
+            inList(channelThreads.chatId, forgotten)
           )
         ),
     ]);
