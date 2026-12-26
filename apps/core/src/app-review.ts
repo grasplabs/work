@@ -2,8 +2,8 @@ import { appCodeFiles } from "@grasp-os/compiler";
 import {
   declaredBinding,
   declaredBindings,
-  descriptorFromText,
   ownFiles,
+  readValueSchema,
 } from "@grasp-os/runtime/host";
 import type {
   AppManifest,
@@ -22,6 +22,7 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { canonicalText } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -66,7 +67,6 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
 import { fixturesFailedMessage } from "./migration-run.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
-import { jsonOf } from "./request-body.ts";
 import { takesStartFiles } from "./workflows/start-files.ts";
 
 // What is App-only about an App's draft, for its builders (`apps.review`,
@@ -103,9 +103,7 @@ const contractTakesFile = (contract: string): boolean => {
     return false;
   }
   try {
-    return takesStartFiles(
-      descriptorFromText(JSON.stringify(parsed.data.args))
-    );
+    return takesStartFiles(readValueSchema(parsed.data.args).descriptor);
   } catch {
     return false;
   }
@@ -285,17 +283,10 @@ const differences = <T>(
   before: ReadonlyMap<string, T>,
   now: ReadonlyMap<string, T>,
   same: (one: T, other: T) => boolean
-): {
-  name: string;
-  change: ReviewChange;
-  now: T | undefined;
-  before: T | undefined;
-}[] =>
+): { name: string; change: ReviewChange }[] =>
   [...new Set([...before.keys(), ...now.keys()])].toSorted().flatMap((name) => {
     const change = changeOf(before.get(name), now.get(name), same);
-    return change === undefined
-      ? []
-      : [{ name, change, now: now.get(name), before: before.get(name) }];
+    return change === undefined ? [] : [{ name, change }];
   });
 
 /** What a draft's review reads from its manifest, or nulls when it can't be read. */
@@ -342,7 +333,7 @@ const manifestReviewOf = async (
       rowRules: rowRulesOf(release.app),
     };
   } catch (error) {
-    log.warn("version_review.manifest_unread", errorFields(error));
+    log.warn("draft_review.manifest_unread", errorFields(error));
     return {
       migrations: null,
       handsFilesToWorkflows: null,
@@ -380,7 +371,7 @@ const definitionReviewOf = async (
       ),
     };
   } catch (error) {
-    log.warn("version_review.definition_unread", errorFields(error));
+    log.warn("draft_review.definition_unread", errorFields(error));
     return { changed: draft.definition !== null, plan: null };
   }
 };
@@ -449,16 +440,14 @@ export const reviewDraft = async (
     new Map(Object.entries(files)),
     (one, other) => one === other
   );
+  const codeBefore = new Map(Object.entries(appCodeFiles(before?.files ?? {})));
+  const code = new Map(Object.entries(appCodeFiles(files)));
   const serverChanges = differences(
-    new Map(Object.entries(appCodeFiles(before?.files ?? {}))),
-    new Map(Object.entries(appCodeFiles(files))),
+    codeBefore,
+    code,
     (one, other) => one === other
   );
-  const codeChange = serverChangeOf(
-    serverChanges,
-    Object.keys(appCodeFiles(before?.files ?? {})).length,
-    Object.keys(appCodeFiles(files)).length
-  );
+  const codeChange = serverChangeOf(serverChanges, codeBefore.size, code.size);
   // The definition is no file: a change of it alone (two fields' IDs
   // swapped, say) changes no code, yet moves the records' values as the
   // draft goes live, so it counts as a change of the server code.

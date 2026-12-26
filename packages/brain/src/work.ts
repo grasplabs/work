@@ -44,7 +44,7 @@ export { WorkError } from "./work-error.ts";
 // The work queue: every piece of the Brain's background work (embedding,
 // extracting memories, linking) is an item in one table of the store,
 // worked by core's clock: each tick is one `workTick`. Nothing else drives
-// it; the store sets no alarm of its own.
+// it but a person's own store's alarm (store.ts `alarm`).
 //
 // Items run in order of their class (`workPriorities`), oldest first,
 // 4 at once (a kind that runs in pages, a page of it as one: `page`), at
@@ -662,10 +662,6 @@ const claimedColumns =
 type Db = DrizzleSqliteDODatabase;
 
 /**
- * Takes `item` off the running, with `changes`; or deletes it when a newer
- * item of its kind and key waits meanwhile, which replaces it.
- */
-/**
  * The row of `item` as this run claimed it: its id, running, at the
  * attempt the claim counted. A row an erasure deleted meanwhile is gone,
  * and whatever was added since is another row, never touched.
@@ -677,6 +673,10 @@ const claimedRow = (item: Claimed) =>
     eq(workItems.attempts, item.attempts)
   );
 
+/**
+ * Takes `item` off the running, with `changes`; or deletes it when a newer
+ * item of its kind and key waits meanwhile, which replaces it.
+ */
 const putBack = (
   storage: DurableObjectStorage,
   item: Claimed,

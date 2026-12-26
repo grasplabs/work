@@ -235,8 +235,6 @@ test("a page starts and cancels a bound workflow's run, and a reload during a st
   await expect(field(reloaded, "Can start")).toHaveText("yes", live);
   await expect(field(reloaded, "Status")).toHaveText("idle");
   await expect(field(reloaded, "Starting")).toHaveText("no");
-  expect(await runsOf(builder, workflow)).toBe(2);
-  // Given the time a resent start would take to land, still those two.
-  await page.waitForTimeout(3000);
+  expect(starts.made()).toBe(2);
   expect(await runsOf(builder, workflow)).toBe(2);
 });

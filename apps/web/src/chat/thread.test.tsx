@@ -1023,8 +1023,12 @@ describe(ChatThread, () => {
     text: "Tell me more about Notion",
   };
 
-  it("thinks in words of what was asked from the first moment, read out once, and in the model's own titles as they come", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  it("thinks from the first moment, in one word after another, read out once, and in the model's own titles as they come", async () => {
+    // Which word comes first goes by the clock.
+    vi.useFakeTimers({
+      now: 0,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
     try {
       // Nothing of the answer is here yet.
       await thread([aboutNotion], null, [], undefined, false);
@@ -1037,12 +1041,8 @@ describe(ChatThread, () => {
       }
 
       expect({ seen, read: workingLine() }).toStrictEqual({
-        seen: [
-          "Looking into Notion",
-          "Thinking through Notion",
-          "Putting together an overview of Notion",
-        ],
-        read: "Looking into Notion",
+        seen: ["Thinking", "Pondering", "Working it out"],
+        read: "Thinking",
       });
     } finally {
       vi.useRealTimers();
@@ -1062,7 +1062,7 @@ describe(ChatThread, () => {
     expect(thinkingWords()).toBe("Comparing workspace options");
   });
 
-  it("says the step Grasp is at over what was asked and what the model thinks", async () => {
+  it("says the step Grasp is at over what the model thinks", async () => {
     await thread([aboutNotion], {
       text: "",
       code: [],
@@ -1230,7 +1230,7 @@ describe(ChatThread, () => {
     }
   });
 
-  it("keeps to the first words for what was asked, still, under reduced motion", async () => {
+  it("keeps to the first word for thinking, still, under reduced motion", async () => {
     const { matchMedia } = globalThis;
     vi.stubGlobal("matchMedia", (query: string) =>
       query.includes("prefers-reduced-motion")
@@ -1250,7 +1250,7 @@ describe(ChatThread, () => {
       expect({
         words: [...words].map(({ textContent }) => textContent),
         moving: thinkingWords(),
-      }).toStrictEqual({ words: ["Looking into Notion"], moving: undefined });
+      }).toStrictEqual({ words: ["Thinking"], moving: undefined });
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
@@ -2509,24 +2509,17 @@ describe(ChatThread, () => {
     });
   });
 
-  it.each([
-    [undefined, "Reading the workspace"],
-    [{ name: "Ada", hue: "coral", shape: "pill" } as const, "Thinking"],
-  ])(
-    "says before the first word, in a chat with %j: %s",
-    async (soul, line) => {
-      const u = undefined;
-      const mail: ChatMessage = {
-        id: 1,
-        role: "user",
-        text: "Hi, what do 20 desks cost?",
-        at: "2026-10-27T09:00:00.000Z",
-      };
-      await thread([mail], null, [], u, false, u, u, u, u, u, u, u, u, u, soul);
+  it("thinks before the first word", async () => {
+    const mail: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "Hi, what do 20 desks cost?",
+      at: "2026-10-27T09:00:00.000Z",
+    };
+    await thread([mail], null, [], undefined, false);
 
-      expect(document.body.textContent).toContain(line);
-    }
-  );
+    expect(document.body.textContent).toContain("Thinking");
+  });
 
   it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {
     const at = "2026-10-27T09:00:05.000Z";

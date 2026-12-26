@@ -552,7 +552,7 @@ describe(MemoriesPage, () => {
     });
   });
 
-  it("settles a disagreement in the open memory, for whoever settles it, with Home's card and its call, its sides among the rest", async () => {
+  it("settles a disagreement in the open memory, for whoever settles it, on a card of its own, its sides among the rest", async () => {
     const { api, calls } = faked();
     const acmeAt = "/brain/memories?store=shared&entity=e-acme";
     // A member who wrote neither side: told of it, not asked.
@@ -637,7 +637,6 @@ describe(MemoriesPage, () => {
         said: pageText().includes("This was settled or changed elsewhere."),
         // Said once, by To check's line, not again by the card.
         alerts: document.querySelectorAll('[role="alert"]').length,
-        toMemories: pageText().includes("Look at it again in Memories"),
         lines: checkLines(),
         focus: document.activeElement?.textContent,
       },
@@ -647,7 +646,6 @@ describe(MemoriesPage, () => {
       check: {
         said: true,
         alerts: 0,
-        toMemories: false,
         lines: ["Which is right about Acme?Status"],
         focus: "Memories",
       },

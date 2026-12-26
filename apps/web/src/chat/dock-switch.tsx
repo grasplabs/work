@@ -43,6 +43,7 @@ const styles = stylex.create({
  */
 const BackToOwn = ({ chatId }: { chatId: string | undefined }) => {
   const { t } = useLingui();
+  // Not from further down the list (`past`): a rename during a drop could be missed there.
   const title = useChatList().chats.find(({ id }) => id === chatId)?.title;
   return (
     <Button

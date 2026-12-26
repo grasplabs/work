@@ -55,7 +55,7 @@ interface __BaseEnv_Env {
   SLACK_BOT_TOKEN?: string;
   /**
    * Grasp's own keys at the AI providers, for platform features
-   * (src/ai-providers.ts): each optional, and a provider whose key is unset
+   * (src/ai-provider-keys.ts): each optional, and a provider whose key is unset
    * isn't offered for them. Never the organization's own keys, which are
    * sealed in the database. Given by Grasp's admin to its hosted
    * deployments alone; on-prem leaves them unset.
@@ -79,8 +79,8 @@ interface __BaseEnv_Env {
    * then may an organization's OpenAI-compatible endpoint be on the
    * deployment's own network, and only at a host `AI_PRIVATE_HOSTS` names
    * (src/ai-endpoint-guard.ts). `cloudflare`, which the deployer sets on
-   * every client's connect (apps/deployer/src/hosting/operation.ts): only then
-   * are a client's own connectors kept and approved
+   * every client's connect (apps/deployer/src/hosting/operation/render.ts):
+   * only then are a client's own connectors kept and approved
    * (src/client-connectors.ts), as only Cloudflare enforces a connector
    * isolate's CPU limit. Unset, as in local dev and tests, is neither.
    */
@@ -99,7 +99,7 @@ interface __BaseEnv_Env {
   /**
    * On-prem only: the AI endpoints' own workerd network, which connect's
    * requests to AI providers and endpoints go through (`aiRoute`,
-   * src/ai-providers.ts). It allows public addresses and the address of
+   * src/ai-endpoint-route.ts). It allows public addresses and the address of
    * each host `AI_PRIVATE_HOSTS` names, and nothing else private:
    * `allow = ["public", "10.0.0.8/32"]`, never `"private"`, which would
    * let any name that resolves to a private address through
@@ -114,7 +114,7 @@ interface __BaseEnv_Env {
    * provider's host in `x-forwarded-host`, such as the deployment's egress
    * proxy, or the e2e stack's fake providers. It must be a host
    * `AI_PRIVATE_HOSTS` names; set anywhere else, every such request is
-   * refused (src/ai-providers.ts).
+   * refused (src/ai-endpoint-route.ts).
    */
   AI_PROVIDER_ORIGIN?: string;
   /**

@@ -1,14 +1,14 @@
 /**
- * A real model behind the Brain baseline (GRA-676) and Stephen's eval, for
- * their opt-in runs only (brain-real-model.test.ts and the others). The
- * harness connects the provider of the model under test with a test key
- * of its own and keeps its bridge (model-provider.ts), so it still sees
- * every request core's model gateway sends through connect; this provider
- * sends each one on, as the gateway built it, to the provider's own API
- * with the real key the run was given, and hands the answer back for the
- * bridge to stream to core. Core's gateway runs as it always does: the
- * rules, the price and the record of what each call used are its own. Nothing
- * here is a model client of its own.
+ * A real model behind the evals of the Brain, Stephen and the chat, for
+ * their opt-in runs only (GRA-676). The harness connects the provider of
+ * the model under test with a test key of its own and keeps its bridge
+ * (model-provider.ts), so it still sees every request core's model gateway
+ * sends through connect; this provider sends each one on, as the gateway
+ * built it, to the provider's own API with the real key the run was given,
+ * and hands the answer back for the bridge to stream to core. Core's
+ * gateway runs as it always does: the rules, the price and the record of
+ * what each call used are its own. Nothing here is a model client of its
+ * own.
  *
  * Chat completions (Mistral's, OpenRouter's) and Anthropic's Messages API;
  * not OpenAI's Responses API, whose items the bridge streams back under
@@ -20,16 +20,10 @@
  */
 import { z } from "zod";
 
-import type { BrainProvider } from "./brain-harness.ts";
-import type { StubTurn } from "./brain-stub-model.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 
 /** What the model said to one request, for the run's log. */
 export interface ModelExchange {
-  /** The trial's task and arm, or the earlier turns before its question. */
-  phase: StubTurn["phase"];
-  taskId?: string;
-  arm?: string;
   /** The model's text, or the provider's refusal. */
   text: string;
   /** The code it ran, by call. */
@@ -353,9 +347,8 @@ export const realProvider =
     key: string,
     log: (exchange: ModelExchange) => void,
     send: typeof fetch = outside
-  ): BrainProvider =>
-  (turn) =>
-  async (requests) => {
+  ) =>
+  async (requests: readonly SentRequest[]): Promise<ProviderReply> => {
     const request = requests.at(-1);
     if (request === undefined) {
       throw new RangeError("No request to answer");
@@ -369,15 +362,7 @@ export const realProvider =
       signal: request.signal,
     });
     const { reply, text, calls } = await replyOf(response, format);
-    const current = turn();
     log({
-      phase: current.phase,
-      ...(current.phase === "question"
-        ? {
-            taskId: current.task.id,
-            ...(current.arm === undefined ? {} : { arm: current.arm }),
-          }
-        : {}),
       text,
       calls,
       status: response.status,

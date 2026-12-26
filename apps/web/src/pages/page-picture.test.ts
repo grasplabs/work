@@ -131,6 +131,7 @@ describe(pictureTarget, () => {
       link: await outcome(page.openLink("help", "https://help.example.com")),
       decide: await outcome(page.decide("run-1", "approve", { secret })),
       location: await outcome(page.location()),
+      logged: await outcome(page.reported("console")),
       report: await outcome(page.reported("error")),
     };
 
@@ -142,9 +143,10 @@ describe(pictureTarget, () => {
         link: "link.unavailable",
         decide: "function.not_found",
         location: "/",
+        logged: { appVersion: 1 },
         report: { appVersion: 1 },
       },
-      // A problem the page reports: no picture is taken.
+      // The error alone, not what the page logged: no picture is taken.
       problems: ["reported"],
     });
     expect(JSON.stringify(answers)).not.toContain("Kantoorhuis");

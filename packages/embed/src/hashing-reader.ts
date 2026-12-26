@@ -1,3 +1,5 @@
+import { toHex } from "@grasp-os/shared/encoding";
+
 /**
  * Reads a stream in blocks of exactly the size asked for (the last may be
  * shorter), hashing every byte with SHA-256 as it comes: how the embedder
@@ -73,7 +75,6 @@ export class HashingReader {
   /** The SHA-256 (hex) of everything read; call once the stream is read to its end. */
   async sha256(): Promise<string> {
     await this.hash.close();
-    const bytes = new Uint8Array(await this.digest.digest);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return toHex(new Uint8Array(await this.digest.digest));
   }
 }
