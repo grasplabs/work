@@ -1,3 +1,21 @@
+import { errorFields, log } from "@grasp-os/shared/log";
+
+/**
+ * What `bucket` keeps under `key`, or null for none, or when the bucket
+ * fails now: it is only a cache, so what it holds is then got again.
+ */
+export const keptIn = async (
+  bucket: R2Bucket,
+  key: string
+): Promise<R2ObjectBody | null> => {
+  try {
+    return await bucket.get(key);
+  } catch (error) {
+    log.warn("gateway.cache_failed", errorFields(error));
+    return null;
+  }
+};
+
 /**
  * `source`, which says it is `length` bytes long, passed on as it is read
  * and saved at the same pace, never held whole (the gateway also carries

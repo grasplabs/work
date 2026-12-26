@@ -39,7 +39,11 @@ import {
   declarationOfPinned,
   listensAsApproved,
 } from "./binding-approvals.ts";
-import { orgReads, requireTargetServes } from "./binding-targets.ts";
+import {
+  isUnreachable,
+  orgReads,
+  requireTargetServes,
+} from "./binding-targets.ts";
 import {
   permissions,
   triggerResources,
@@ -354,7 +358,10 @@ export const coreStartKey = (
 
 // An App dispatch can outlive its lease. Only the reconciled intent
 // records its outcome, since a later hand-over can still admit the start.
-type RefusalAudit = "start" | "intent";
+// An event `held` for a refusal had its refused start audited already, and
+// is tried again until it starts, is refused for good or is dropped, which
+// its trigger audits (workflows/connector-triggers.ts).
+type RefusalAudit = "start" | "intent" | "held";
 
 /** Records a refused start of `workflowId` as `actor`'s, and why. */
 export const refusalWriter =
@@ -363,7 +370,7 @@ export const refusalWriter =
     detail: Record<string, AuditDetailValue>,
     reason: string
   ): Promise<void> => {
-    if (audit === "intent") {
+    if (audit !== "start") {
       return;
     }
     const db = drizzle(env.DB);
@@ -503,9 +510,11 @@ export const appStartHoldsSql = (
 ): SQL => appGrantHoldsSql(env, app, appVersion, person, workflow, "start");
 
 /**
- * That App `app`, at `appVersion`, may send events to `person`'s runs of
- * workflow `workflow` now, as SQL: as `appStartHoldsSql`, by the App's own
- * `send` grant, which its `start` grant doesn't imply (spec 10.4.6).
+ * That App `app`, at `appVersion`, acting for `person`, may send events to
+ * the runs of workflow `workflow` it started, whoever it started them for,
+ * now, as SQL: as `appStartHoldsSql`, by the App's own `send` grant, which
+ * its `start` grant doesn't imply (spec 10.4.6). Whose run it is, its caller
+ * checks.
  */
 export const appSendHoldsSql = (
   env: Pick<Env, "SIGN_IN">,
@@ -667,7 +676,8 @@ const requiredSql = (id: string, version: number, required: string): SQL =>
  * The bindings version `version` of workflow `id` declares, as a start
  * freezes them: for each catalog binding the active approval serving
  * this version's declaration of it (`servesBinding`) and its target
- * (`workflow.binding_unapproved` naming the alias when there is none), as
+ * (`workflow.binding_unapproved` naming the alias when there is none,
+ * `connect.server_unavailable` while its app can't be reached), as
  * canonical JSON; and what of them must still hold as it is admitted.
  */
 const frozenBindings = async (
@@ -707,7 +717,8 @@ const frozenBindings = async (
         approval.target
       );
     } catch (error) {
-      if (isExpectedError(error)) {
+      // An app that is down for a moment needs no approval: it says so itself.
+      if (isExpectedError(error) && !isUnreachable(error)) {
         throw workflowResourceErrors.create("workflow.binding_unapproved", {
           issues: [`${binding.alias}: Its approved target can't serve it now.`],
         });
@@ -1141,6 +1152,32 @@ const requireOwnKey = (invoker: StartInvoker, key: string): void => {
   }
 };
 
+/** How a start is decided and admitted, beside who starts what with which input. */
+export interface StartOptions {
+  /** What else must hold as a new start is admitted, read by the admitting statement. */
+  requires?: SQL | undefined;
+  /** What else its audit events name (the agent that had it made, say). */
+  noted?: Readonly<Record<string, string>> | undefined;
+  /**
+   * Asked just before a new start is admitted, nothing awaited between:
+   * throws to start nothing (a caller that may no longer act).
+   */
+  beforeAdmit?: (() => void) | undefined;
+  /**
+   * The files the start may hand its run: an App's, for its page's or
+   * code's start; a message's attachments, for its email trigger's.
+   */
+  files?: StartFiles | undefined;
+  /**
+   * Whether no try decides it again after this one (`decidedAgain`): a
+   * stale refusal is audited only then. True for a caller that doesn't
+   * decide again.
+   */
+  lastDecision?: boolean;
+  /** Whose audit event a refusal is: the start's own, an intent's or a held event's. */
+  refusalAudit?: RefusalAudit;
+}
+
 /**
  * Decides on `request` (`workflowStartSchema`: the args, the invoker's
  * idempotency key and the version a person expects) to start the live
@@ -1156,10 +1193,11 @@ const requireOwnKey = (invoker: StartInvoker, key: string): void => {
  * Refused with `workflow.resource_unavailable` (a person with no role, as
  * for a workflow that doesn't exist), `workflow.version_not_found`,
  * `workflow.start_invalid`, `workflow.trigger_unavailable`,
- * `workflow.binding_unapproved`, `workflow.params_invalid` or
- * `workflow.start_denied`, audited by the intent for a committed App start,
- * otherwise by `workflow.start.refused` (a stale one only on its
- * `lastDecision`). A new start is admitted only
+ * `workflow.binding_unapproved`, `connect.server_unavailable`,
+ * `workflow.params_invalid` or `workflow.start_denied`, audited as
+ * `refusalAudit` says: by the intent for a committed App start, by its
+ * trigger for an event held already, otherwise by `workflow.start.refused`
+ * (a stale one only on its `lastDecision`). A new start is admitted only
  * while it still holds (`admitWorkflowStart`).
  */
 export const decideWorkflowStart = async (
@@ -1167,17 +1205,11 @@ export const decideWorkflowStart = async (
   invoker: StartInvoker,
   id: unknown,
   request: unknown,
-  /**
-   * The files the start may hand its run: an App's, for its page's or
-   * code's start; a message's attachments, for its email trigger's.
-   */
-  files?: StartFiles,
-  /**
-   * Whether no try decides it again after this one (`decidedAgain`): a
-   * refusal of a decision gone stale is audited only then.
-   */
-  lastDecision = true,
-  refusalAudit: RefusalAudit = "start"
+  {
+    files,
+    lastDecision = true,
+    refusalAudit = "start",
+  }: Pick<StartOptions, "files" | "lastDecision" | "refusalAudit"> = {}
 ): Promise<StartDecision> => {
   const {
     args: input,
@@ -1522,8 +1554,8 @@ const notAdmitted = async (
 
 /**
  * Admits the new start `authorization` decided on: its receipt, written in
- * one statement only while the authorization, and `also` (what its caller
- * requires besides, as SQL), still hold, with its audit event. A start
+ * one statement only while the authorization, and what its caller
+ * `requires` besides, still hold, with its audit event. A start
  * whose authority changed since is refused (`workflow.start_denied`,
  * stale) and the refusal audited, on the `lastDecision`; the same key
  * admitted meanwhile answers that start.
@@ -1531,20 +1563,13 @@ const notAdmitted = async (
 export const admitWorkflowStart = async (
   env: Env,
   authorization: StartAuthorization,
-  also: SQL = sql`1`,
-  /** What else its audit events name (the agent that had it made, say). */
-  noted: Readonly<Record<string, string>> = {},
-  /**
-   * Asked last before the admitting batch, nothing awaited between:
-   * throws to start nothing (a caller that may no longer act).
-   */
-  beforeAdmit?: () => void,
-  /**
-   * Whether no try decides it again after this one (`decidedAgain`): a
-   * refusal of authority that changed since, stale, is audited only then.
-   */
-  lastDecision = true,
-  refusalAudit: RefusalAudit = "start"
+  {
+    requires = sql`1`,
+    noted = {},
+    beforeAdmit,
+    lastDecision = true,
+    refusalAudit = "start",
+  }: Omit<StartOptions, "files"> = {}
 ): Promise<WorkflowStart> => {
   const id = authorization.id ?? crypto.randomUUID();
   const createdAt = new Date();
@@ -1626,7 +1651,7 @@ export const admitWorkflowStart = async (
         db,
         workflowStartReceipts,
         receipt,
-        sql`${authorization.holds} AND ${also} AND ${pending} AND ${underRunLimit(authorization)}`
+        sql`${authorization.holds} AND ${requires} AND ${pending} AND ${underRunLimit(authorization)}`
       ),
       // Its workflow's account in the lineage a trigger started it in.
       ...account.claim,
@@ -1699,7 +1724,7 @@ export const admitWorkflowStart = async (
 
 /**
  * Starts workflow `id` for `invoker` with `request`: decided, then, for a
- * new start, admitted while `also` holds too. Decided once: a caller that
+ * new start, admitted, as `options` say. Decided once: a caller that
  * decides a stale refusal again wraps it in `decidedAgain`.
  */
 export const startWorkflow = async (
@@ -1707,34 +1732,14 @@ export const startWorkflow = async (
   invoker: StartInvoker,
   id: unknown,
   request: unknown,
-  also?: SQL,
-  noted?: Readonly<Record<string, string>>,
-  /**
-   * Asked just before a new start is admitted, nothing awaited between:
-   * throws to start nothing (a caller that may no longer act).
-   */
-  beforeAdmit?: () => void,
-  /**
-   * The files the start may hand its run: an App's, for its page's or
-   * code's start; a message's attachments, for its email trigger's.
-   */
-  files?: StartFiles,
-  /**
-   * Whether no try decides it again after this one (`decidedAgain`): a
-   * stale refusal is audited only then. A caller that doesn't decide
-   * again leaves it true.
-   */
-  lastDecision = true,
-  refusalAudit: RefusalAudit = "start"
+  options: StartOptions = {}
 ): Promise<WorkflowStart> => {
   const decision = await decideWorkflowStart(
     env,
     invoker,
     id,
     request,
-    files,
-    lastDecision,
-    refusalAudit
+    options
   );
   let start: WorkflowStart;
   if ("start" in decision) {
@@ -1742,15 +1747,7 @@ export const startWorkflow = async (
   } else {
     const copiedFor = decision.authorization.id;
     try {
-      start = await admitWorkflowStart(
-        env,
-        decision.authorization,
-        also,
-        noted,
-        beforeAdmit,
-        lastDecision,
-        refusalAudit
-      );
+      start = await admitWorkflowStart(env, decision.authorization, options);
     } catch (error) {
       if (copiedFor !== undefined) {
         await startFilesDropped(env, copiedFor);

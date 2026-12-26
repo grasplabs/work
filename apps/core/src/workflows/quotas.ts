@@ -552,10 +552,8 @@ export interface AttemptAdmission {
   hostCall: () => Promise<void>;
   /**
    * Settles it with the time it used and the calls it made; never throws.
-   * One refused before it ran (`ran` false: past the step's attempts that
-   * may run) gives its hold back and charges none of the lineage's time.
    */
-  settle: (ran?: boolean) => Promise<void>;
+  settle: () => Promise<void>;
 }
 
 /** The least wait a refusal for a busy lineage names, in seconds. */
@@ -589,9 +587,8 @@ const busyFor = async (
 /**
  * Settles the attempt `identity` of the lineage of `root`, admitted at
  * `admittedAt`: its hold is given back, and the lineage counts what it
- * used, the wall time it ran up to its deadline (none for one that never
- * ran, `ran` false), and gives back the `unusedHostCalls` it reserved and
- * didn't make. Once only, however often
+ * used, the wall time it ran up to its deadline, and gives back the
+ * `unusedHostCalls` it reserved and didn't make. Once only, however often
  * it is called, and not at all once its deadline has passed and an
  * admission settled it as used up. Logged, never thrown, when the
  * database can't: the hold stays, and is settled as used up once its
@@ -602,11 +599,10 @@ const settleAttempt = async (
   root: string,
   identity: ReturnType<typeof and>,
   admittedAt: Date,
-  unusedHostCalls: number,
-  ranAtAll = true
+  unusedHostCalls: number
 ): Promise<void> => {
   const held = runLineageAttempts;
-  const ran = ranAtAll ? Math.max(0, Date.now() - admittedAt.getTime()) : 0;
+  const ran = Math.max(0, Date.now() - admittedAt.getTime());
   const db = drizzle(env.DB);
   const open = and(identity, isNull(held.settledAt));
   const reservedOf = sql`(SELECT ${held.reservedMs} FROM ${held} WHERE ${open})`;
@@ -879,7 +875,7 @@ const fencedSettled = (
  * computation no one waits on. In the same transaction, the run's row
  * records the fence
  * (`shares_fenced_through`): an attempt of those generations whose
- * admission lands later takes nothing (`admitAttemptUnder`).
+ * admission lands later takes nothing (`admitAttempt`).
  *
  * Only `run`'s attempts, and only of generations the engine fenced:
  * `through` only grows, so a call however late, or made again, gives back
@@ -922,13 +918,26 @@ const hostCallsLeftSql = (limits: QuotaLimits): SQL =>
 const outOfHostCalls = (made: number, limits: QuotaLimits): boolean =>
   made >= limits.lineageHostCalls;
 
-/** `admitAttempt` under `limits`, its place in the queue kept on a refusal. */
-const admitAttemptUnder = async (
+/**
+ * Admits `attempt` of a step of `run`, of the lineage of `root`: within
+ * the attempts a step may have, while the lineage is young enough and its
+ * attempts haven't used, or don't hold, all of its active time, and while
+ * a slot of the attempts running at once is free, in all and of its App
+ * (admission.ts). Admitted, it holds its allowance (its deadline less
+ * now, at most a minute) until it settles; the same attempt admitted
+ * again holds once, until it settles. Throws, having held nothing,
+ * `execution.stale_attempt` for an attempt past its deadline or already
+ * settled, `workflow.too_many_attempts`, `workflow.lineage_limit` (active
+ * time or age), `workflow.lineage_busy` with the seconds after which an
+ * attempt under way will have given back its hold, or `workflow.queued`
+ * with the seconds to wait before it asks again, when no slot is free.
+ */
+export const admitAttempt = async (
   env: QuotaEnv,
   owner: AttemptOwner,
-  attempt: QuotaAttempt,
-  limits: QuotaLimits
+  attempt: QuotaAttempt
 ): Promise<AttemptAdmission> => {
+  const limits = quotaLimits(env);
   // The run's steps, as the limits are now: the limit an activation
   // counted by when it loaded (host.ts, `stepLimitOf`) never admits work
   // past them.
@@ -1084,14 +1093,13 @@ const admitAttemptUnder = async (
     return {
       attemptsAllowed: limits.workflowAttemptsPerStep,
       hostCall: hostCalls.take,
-      settle: async (itRan = true) => {
+      settle: async () => {
         await settleAttempt(
           env,
           root,
           identity,
           admitted.admittedAt,
-          await hostCalls.close(),
-          itRan
+          await hostCalls.close()
         );
       },
     };
@@ -1127,24 +1135,3 @@ const admitAttemptUnder = async (
     maxWaitMs: limits.workflowQueuedStepMs,
   });
 };
-
-/**
- * Admits `attempt` of a step of `run`, of the lineage of `root`: within
- * the attempts a step may have, while the lineage is young enough and its
- * attempts haven't used, or don't hold, all of its active time, and while
- * a slot of the attempts running at once is free, in all and of its App
- * (admission.ts). Admitted, it holds its allowance (its deadline less
- * now, at most a minute) until it settles; the same attempt admitted
- * again holds once, until it settles. Throws, having held nothing,
- * `execution.stale_attempt` for an attempt past its deadline or already
- * settled, `workflow.too_many_attempts`, `workflow.lineage_limit` (active
- * time or age), `workflow.lineage_busy` with the seconds after which an
- * attempt under way will have given back its hold, or `workflow.queued`
- * with the seconds to wait before it asks again, when no slot is free.
- */
-export const admitAttempt = async (
-  env: QuotaEnv,
-  owner: AttemptOwner,
-  attempt: QuotaAttempt
-): Promise<AttemptAdmission> =>
-  await admitAttemptUnder(env, owner, attempt, quotaLimits(env));

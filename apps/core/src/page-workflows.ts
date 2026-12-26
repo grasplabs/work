@@ -1,6 +1,6 @@
 import {
   declaredWorkflows,
-  schemaFromDescriptor,
+  readValueSchema,
   workflowFingerprint,
   workflowFunctions,
 } from "@grasp-os/runtime/host";
@@ -295,7 +295,7 @@ export const checkedValue = (
   value: unknown,
   code: "contract.invalid_args" | "contract.invalid_return"
 ): Json => {
-  const schema = schemaFromDescriptor(JSON.stringify(descriptor));
+  const schema = readValueSchema(descriptor);
   const result = schema["~standard"].validate(value);
   if (result instanceof Promise || result.issues !== undefined) {
     throw functionErrors.create(code);
@@ -652,9 +652,7 @@ export const resultAsDeclared = (declared: unknown, result: unknown): Json => {
     // retention, there is none to show.
     throw workflowResourceErrors.create("workflow.run_details_removed");
   }
-  const checked = schemaFromDescriptor(JSON.stringify(declared))[
-    "~standard"
-  ].validate(result);
+  const checked = readValueSchema(declared)["~standard"].validate(result);
   if (checked instanceof Promise || checked.issues !== undefined) {
     throw functionErrors.create("contract.invalid_return");
   }
@@ -883,21 +881,20 @@ const startRun = async (
         authorityOf(requester),
         resolved.alias,
         { args, key: coreStartKey("page", key) },
-        undefined,
-        // The binding still names the workflow the release's seal binds.
-        bindingNamesSql(requester.app, resolved.alias, workflowId),
-        undefined,
-        null,
-        // The App's files the person may read now, which its run gets
-        // copies of.
-        appStartFiles(
-          env,
-          requester.by.userId,
-          requester.app,
-          requester.release,
-          { kind: "page", agent: null }
-        ),
-        lastDecision
+        {
+          // The binding still names the workflow the release's seal binds.
+          requires: bindingNamesSql(requester.app, resolved.alias, workflowId),
+          // The App's files the person may read now, which its run gets
+          // copies of.
+          files: appStartFiles(
+            env,
+            requester.by.userId,
+            requester.app,
+            requester.release,
+            { kind: "page", agent: null }
+          ),
+          lastDecision,
+        }
       )
   );
   return {

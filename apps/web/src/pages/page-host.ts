@@ -1,3 +1,4 @@
+import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { shownAt } from "@grasp-os/shared/chat";
@@ -98,9 +99,8 @@ import type { FrameLink } from "./tab-link.ts";
 // (app-versions.ts), and the frame shows it as `updated`: the page
 // switches a page with nothing unsaved at once, and asks once first
 // when it holds unsaved edits (page-frame.tsx). Until it switches, its
-// calls name the version it opened, and core runs each only where its
-// contract is the same in the version current now, never on another
-// (core's app-functions.ts, `pinnedReference`).
+// calls run in the version current now, as that version's own validators
+// accept them (core's app-functions.ts, `publicFunctionOf`).
 
 /** How long a rendered frame has to answer whether it is still the document its start loaded. */
 const stillThereMs = 2000;
@@ -379,14 +379,11 @@ export interface PageOpening {
 }
 
 /**
- * Asks the person whether to open a link to `link.origin` (ASCII; the
- * whole URL too, when core wants it confirmed), in the page's own
- * dialog; rejects while another question waits.
+ * Asks the person whether to open `link`, in the page's own dialog, which
+ * shows its origin (ASCII) and the whole URL; rejects while another
+ * question waits.
  */
-export type ConfirmLink = (link: {
-  readonly origin: string;
-  readonly url?: string;
-}) => Promise<boolean>;
+export type ConfirmLink = (link: LinkDecision) => Promise<boolean>;
 
 /**
  * Asks the person, in Grasp's own dialog outside the frame, to confirm an
@@ -656,7 +653,7 @@ interface Connected {
 export interface FrameLinks {
   /** Spends the person's latest act in the frame, if one is unspent. */
   acted: () => boolean;
-  /** Takes the person's click in the frame for a link or a save, if they made one. */
+  /** Takes the person's click in the frame for a save, if they made one. */
   take: () => boolean;
 }
 
@@ -865,8 +862,7 @@ const runFrame = <Bundle extends FrameCode>(
         // on the same port for a click on its download link: saved for
         // the person's act there, as the App's files are (page-saves.ts).
         cleanups.push(acts.close, madeFileSaves(port1, acts.gesture));
-        // A save or a link asked for by the person in this frame: their
-        // act there, which is the proof (frame-acts.ts).
+        // A save asked for by the person in this frame: their act there, which is the proof (frame-acts.ts).
         const connected = source.connect(link, bundle, refused, cleanups, {
           acted: acts.entry,
           take: acts.gesture,
@@ -960,14 +956,13 @@ export const appPage = (
           const { pages } = await link.session();
           return await pages.checkLink(app, build, resource, url);
         },
-        open: async (resource, url, intent, signal) => {
+        open: async (resource, url, signal) => {
           signal?.throwIfAborted();
           const { pages } = await link.session();
-          return await pages.openLink(app, build, resource, url, intent);
+          return await pages.openConfirmedLink(app, build, resource, url);
         },
       },
       {
-        take,
         active: () => navigator.userActivation.isActive,
         confirm: confirmLink,
         open: openOutside,

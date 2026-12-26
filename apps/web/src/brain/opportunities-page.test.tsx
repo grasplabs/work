@@ -566,9 +566,11 @@ const rowTitles = (): string[] =>
     (each) => each.firstElementChild?.firstElementChild?.textContent ?? ""
   );
 
-/** The open side panel element, if any. */
-const sidePanel = (): HTMLElement | null =>
-  document.querySelector('[data-slot="side-panel"]');
+/** The open side panel element, if any: none as it closes, on its way out. */
+const sidePanel = (): HTMLElement | null => {
+  const panel = document.querySelector<HTMLElement>('[data-slot="side-panel"]');
+  return panel?.closest("[inert]") === null ? panel : null;
+};
 
 /** Whether run `id`'s form is open in the side panel, and says why a change was refused. */
 const runShown = (id: string) => {
@@ -2273,7 +2275,9 @@ describe("Opportunities", () => {
       expect(sidePanel()?.textContent.includes("Another routine")).toBe(
         failure === "changed" ? true : undefined
       );
-      expect(document.body.textContent).not.toContain(message);
+      await vi.waitFor(() => {
+        expect(document.body.textContent).not.toContain(message);
+      });
       openRowNamed("Closing the month");
       await settle();
       expect(sidePanel()?.textContent).not.toContain(message);

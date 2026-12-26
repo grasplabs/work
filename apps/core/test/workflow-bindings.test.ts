@@ -32,8 +32,6 @@ import {
 import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
 import { orgReads, requireTargetServes } from "../src/binding-targets.ts";
 import { boundEventsOf } from "../src/bound-workflows.ts";
-import { classifyOutput } from "../src/data-policy-rpc.ts";
-import { policyOf } from "../src/data-policy.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
@@ -69,6 +67,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
 import { tellingOf } from "./page-revocation.ts";
+import { toldDuring } from "./pages-told.ts";
 import { modelFiles, sealedApp } from "./resource-bindings-harness.ts";
 import { seededApps, seededWorkflows } from "./seeded-workflows.ts";
 import type { SeededWorkflow } from "./seeded-workflows.ts";
@@ -1140,15 +1139,8 @@ describe("a decision binding's deciders", () => {
       noTeamFirst: await decidersChecked([
         `team:${crypto.randomUUID()}`,
         nobody,
-        "role:nobody",
       ]),
       nobodyFirst: await decidersChecked([
-        nobody,
-        `team:${crypto.randomUUID()}`,
-        "role:nobody",
-      ]),
-      noRoleFirst: await decidersChecked([
-        "role:nobody",
         nobody,
         `team:${crypto.randomUUID()}`,
       ]),
@@ -1163,10 +1155,6 @@ describe("a decision binding's deciders", () => {
       },
       nobodyFirst: {
         refused: deciderIssue("There's no such member of the organization."),
-        requests: 2,
-      },
-      noRoleFirst: {
-        refused: deciderIssue("There's no such role."),
         requests: 2,
       },
     });
@@ -2756,38 +2744,6 @@ describe("an App's binding of a workflow, written as a stand-in", () => {
       outcome(deleteWorkflowResource(env, ada, workflow.id))
     ).resolves.toBe("ok");
   });
-
-  it("makes the data of an App that starts a workflow sensitive again when the workflow is granted more", async () => {
-    const admin = await person("admin");
-    const ada = await person("builder");
-    const workflow = await workflowOf(ada);
-    const app = await appOf(ada);
-    await granted(ada, admin, {
-      subject: { type: "app", appId: appIdSchema.parse(app) },
-      object: { type: "workflow", workflowId: workflow.id },
-      actions: ["start"],
-      binding: "GREET",
-    });
-    // An admin judged the App's data ordinary, with the access it had.
-    await env.DB.prepare(
-      `INSERT INTO screen_policies (app_id, output, generation) VALUES (?, 'ordinary', 1)
-       ON CONFLICT (app_id) DO UPDATE SET output = 'ordinary', generation = generation + 1`
-    )
-      .bind(app)
-      .run();
-    const before = await policyOf(env, appIdSchema.parse(app));
-    await granted(ada, admin, {
-      subject: { type: "workflow", workflowId: workflow.id },
-      object: { type: "connection", connectionId: `connection-${unique()}` },
-      actions: ["mail.send"],
-      binding: `MAIL_${unique().toUpperCase()}`,
-    });
-    const after = await policyOf(env, appIdSchema.parse(app));
-    expect({
-      output: after.output,
-      moved: after.generation - before.generation,
-    }).toStrictEqual({ output: "sensitive", moved: 1 });
-  });
 });
 
 /** App `app` granted to start workflow `workflow`, as a request. */
@@ -2814,18 +2770,6 @@ const mailFor = (
   actions: ["mail.send"],
   binding: `MAIL_${unique().toUpperCase()}`,
 });
-
-/** What App `app`'s data is now. */
-const outputOf = async (app: string) => {
-  const { output } = await policyOf(env, appIdSchema.parse(app));
-  return output;
-};
-
-/** Classifies App `app`'s data `ordinary` as `admin`, under the policy read now. */
-const classifiedOrdinary = async (admin: Person, app: string) => {
-  const { generation } = await policyOf(env, appIdSchema.parse(app));
-  await classifyOutput(env, admin, app, "ordinary", generation);
-};
 
 /**
  * A permission written as no request can ask for it (a workflow's call of
@@ -2867,52 +2811,28 @@ const linked = async ({
   return id;
 };
 
-describe("an App's data policy through workflows", () => {
+describe("the pages told to look again as what their App may hold grows through workflows", () => {
   beforeAll(chooseModel);
 
-  it("makes the data of an App sensitive again when a workflow it starts is granted more", async () => {
+  it("are an App's when a workflow it starts is granted more", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
-    // App X starts the workflow: more for the workflow is more for X.
+    // More for the workflow is more for the App that starts it.
     const starter = await appOf(ada);
-    await granted(ada, admin, {
-      subject: { type: "app", appId: appIdSchema.parse(starter) },
-      object: { type: "workflow", workflowId: workflow.id },
-      actions: ["start"],
-      binding: "GREET",
-    });
-    await env.DB.prepare(
-      `INSERT INTO screen_policies (app_id, output, generation) VALUES (?, 'ordinary', 1)
-       ON CONFLICT (app_id) DO UPDATE SET output = 'ordinary', generation = generation + 1`
-    )
-      .bind(starter)
-      .run();
-    const before = await policyOf(env, appIdSchema.parse(starter));
-    await granted(ada, admin, {
-      subject: { type: "workflow", workflowId: workflow.id },
-      object: { type: "connection", connectionId: `connection-${unique()}` },
-      actions: ["mail.send"],
-      binding: `MAIL_${unique().toUpperCase()}`,
-    });
-    const after = await policyOf(env, appIdSchema.parse(starter));
-    expect({
-      output: after.output,
-      moved: after.generation - before.generation,
-    }).toStrictEqual({ output: "sensitive", moved: 1 });
+    await granted(ada, admin, startOn(starter, workflow.id));
+
+    await expect(
+      toldDuring(async () => await granted(ada, admin, mailFor(workflow.id)))
+    ).resolves.toStrictEqual([starter]);
   });
 
-  it("walks through a removed App without writing to it, and grants on past it", async () => {
+  it("are never a removed App's, whose links still carry on to the Apps past it", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
-    // All three start the workflow; two are removed, one of them with a
-    // data policy of its own already.
-    const [live, removed, rowless] = [
-      await appOf(ada),
-      await appOf(ada),
-      await appOf(ada),
-    ];
+    // Both start the workflow; one is removed.
+    const [live, removed] = [await appOf(ada), await appOf(ada)];
     for (const app of [live, removed]) {
       // oxlint-disable-next-line no-await-in-loop -- one grant at a time
       await granted(ada, admin, startOn(app, workflow.id));
@@ -2935,225 +2855,120 @@ describe("an App's data policy through workflows", () => {
       actions: ["read"],
       binding: `READ_${unique().toUpperCase()}`,
     });
-    // Written as granted, so no grant gave it a data policy.
-    await linked({
-      subject: ["app", rowless],
-      object: ["workflow", workflow.id],
-      resource: null,
-      actions: ["start"],
-      status: "active",
-    });
-    await classifiedOrdinary(admin, removed);
-    for (const app of [removed, rowless]) {
-      // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      await setArchived(env, ada, app, true);
-      // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      await removeApp(env, ada, app);
-    }
-    const removedBefore = await policyOf(env, appIdSchema.parse(removed));
+    await setArchived(env, ada, removed, true);
+    await removeApp(env, ada, removed);
     const trigger = await createTriggerResource(env, ada, {
       kind: "webhook",
       workflowId: workflow.id,
       config: await webhookConfig(),
     });
-    // Each grant reaches a live App, and the removed ones past it or on
-    // its way: the App each reaches, and what it is granted.
+    // Each grant carries on through the removed App to both live ones.
     const mail = await appConnection([], undefined, { audience: "everyone" });
-    const grants: Record<string, [string, PermissionRequest]> = {
-      workflow: [live, mailFor(workflow.id, mail.id)],
-      liveApp: [
-        live,
-        {
-          subject: { type: "app", appId: appIdSchema.parse(live) },
-          object: { type: "platform" },
-          actions: ["brain"],
-          binding: `BRAIN_${unique().toUpperCase()}`,
-        },
-      ],
-      trigger: [
-        live,
-        {
-          subject: {
-            type: "trigger",
-            triggerId: triggerIdSchema.parse(trigger.id),
-          },
-          object: { type: "workflow", workflowId: workflow.id },
-          actions: ["start"],
-          binding: `START_${unique().toUpperCase()}`,
-        },
-      ],
-      behindRemoved: [behind, mailFor(entry.id)],
-    };
-    const outcomes: Record<string, [string, string]> = {};
-    for (const [name, [app, request]] of Object.entries(grants)) {
-      // oxlint-disable-next-line no-await-in-loop -- one grant at a time
-      await classifiedOrdinary(admin, app);
-      // oxlint-disable-next-line no-await-in-loop -- one grant at a time
-      const landed = await outcome(granted(ada, admin, request));
-      // oxlint-disable-next-line no-await-in-loop -- one grant at a time
-      outcomes[name] = [landed, await outputOf(app)];
-    }
-    const events = await allEvents();
-
-    expect({
-      outcomes,
-      removed: await policyOf(env, appIdSchema.parse(removed)),
-      rowless: await outputOf(rowless),
-      classifiedRemoved: events.filter(
-        ({ action, target, detail }) =>
-          action === "app.output.classified" &&
-          detail.output === "sensitive" &&
-          [removed, rowless].includes(target?.id ?? "")
-      ),
-    }).toStrictEqual({
-      outcomes: {
-        workflow: ["ok", "sensitive"],
-        liveApp: ["ok", "sensitive"],
-        trigger: ["ok", "sensitive"],
-        behindRemoved: ["ok", "sensitive"],
+    const grants: Record<string, PermissionRequest> = {
+      workflow: mailFor(workflow.id, mail.id),
+      liveApp: {
+        subject: { type: "app", appId: appIdSchema.parse(live) },
+        object: { type: "platform" },
+        actions: ["brain"],
+        binding: `BRAIN_${unique().toUpperCase()}`,
       },
-      // Untouched: neither classified nor its generation moved.
-      removed: removedBefore,
-      rowless: "sensitive",
-      classifiedRemoved: [],
+      trigger: {
+        subject: {
+          type: "trigger",
+          triggerId: triggerIdSchema.parse(trigger.id),
+        },
+        object: { type: "workflow", workflowId: workflow.id },
+        actions: ["start"],
+        binding: `START_${unique().toUpperCase()}`,
+      },
+      behindRemoved: mailFor(entry.id),
+    };
+    const told: Record<string, string[]> = {};
+    for (const [name, request] of Object.entries(grants)) {
+      // oxlint-disable-next-line no-await-in-loop -- one grant at a time
+      told[name] = await toldDuring(
+        async () => await granted(ada, admin, request)
+      );
+    }
+
+    const past = [live, behind].toSorted();
+    expect(told).toStrictEqual({
+      workflow: past,
+      liveApp: past,
+      trigger: past,
+      behindRemoved: past,
     });
-    const [row] = await env.DB.prepare(
-      "SELECT 1 AS found FROM screen_policies WHERE app_id = ?"
-    )
-      .bind(rowless)
-      .raw();
-    expect(row).toBeUndefined();
   });
 
-  it("classifies the Apps a grant reaches through a link another grant adds before it lands, whatever was classified between", async () => {
+  it("are those a grant reaches as it lands, through a link added since it was decided", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const [first, second] = [await workflowOf(ada), await workflowOf(ada)];
     const app = await appOf(ada);
     await granted(ada, admin, startOn(app, first.id));
-    // Asked for, both: the second workflow reads more, and the first may
-    // start it, which then carries what it reads back to the App.
     const reads = await requestPermission(
       env,
       ada,
       mailFor(second.id),
       rolesOf(ada)
     );
-    const link = await requestPermission(
-      env,
-      ada,
-      {
-        subject: { type: "workflow", workflowId: first.id },
-        object: { type: "workflow", workflowId: second.id },
-        actions: ["start"],
-        binding: `START_${unique().toUpperCase()}`,
-      },
-      rolesOf(ada)
-    );
-    await classifiedOrdinary(admin, app);
-    // Just before the read's batch, the link is granted (the App is
-    // sensitive again), and an admin, seeing that the second workflow
-    // holds nothing yet, classifies the App ordinary. The read's batch
+    // Just before the read's batch, the first workflow may start the
+    // second, and so carries what it reads back to the App: the batch
     // reads the graph as it lands, the link in it.
     const raced = racingDb(async () => {
-      await grantPermission(env, admin, link.id, { version: null });
-      await classifiedOrdinary(admin, app);
+      await linked({
+        subject: ["workflow", first.id],
+        object: ["workflow", second.id],
+        resource: null,
+        actions: ["start"],
+        status: "active",
+      });
     }, /^update "permissions" set "status"/iu);
-    const landed = await outcome(
-      grantPermission({ ...env, DB: raced }, admin, reads.id, {
-        version: null,
-      })
-    );
-    const statuses = await env.DB.prepare(
-      "SELECT status FROM permissions WHERE id IN (?, ?) ORDER BY id = ?"
-    )
-      .bind(reads.id, link.id, link.id)
-      .raw();
 
-    expect({
-      landed,
-      statuses: statuses.flat(),
-      output: await outputOf(app),
-    }).toStrictEqual({
-      landed: "ok",
-      // Both grants land.
-      statuses: ["active", "active"],
-      output: "sensitive",
-    });
+    await expect(
+      toldDuring(
+        async () =>
+          await grantPermission({ ...env, DB: raced }, admin, reads.id, {
+            version: null,
+          })
+      )
+    ).resolves.toStrictEqual([app]);
   });
 
-  it("classifies an App sensitive again once a link reaches a workflow granted more before it", async () => {
+  it("are an App's once a link reaches a workflow granted more before it", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const [first, second] = [await workflowOf(ada), await workflowOf(ada)];
     const app = await appOf(ada);
     await granted(ada, admin, startOn(app, first.id));
-    await classifiedOrdinary(admin, app);
     // The second workflow reads more while nothing links it to the App.
-    await granted(ada, admin, mailFor(second.id));
-    const beforeLink = await outputOf(app);
+    const beforeLink = await toldDuring(
+      async () => await granted(ada, admin, mailFor(second.id))
+    );
     // Then the first may start it, carrying what it reads back to the App.
-    await granted(ada, admin, {
-      subject: { type: "workflow", workflowId: first.id },
-      object: { type: "workflow", workflowId: second.id },
-      actions: ["start"],
-      binding: `START_${unique().toUpperCase()}`,
-    });
+    const withLink = await toldDuring(
+      async () =>
+        await granted(ada, admin, {
+          subject: { type: "workflow", workflowId: first.id },
+          object: { type: "workflow", workflowId: second.id },
+          actions: ["start"],
+          binding: `START_${unique().toUpperCase()}`,
+        })
+    );
 
-    expect({ beforeLink, afterLink: await outputOf(app) }).toStrictEqual({
-      beforeLink: "ordinary",
-      afterLink: "sensitive",
+    expect({ beforeLink, withLink }).toStrictEqual({
+      beforeLink: [],
+      withLink: [app],
     });
   });
 
-  it("leaves no App ordinary that an admin classifies as a grant reaching it lands", async () => {
-    const admin = await person("admin");
-    const ada = await person("builder");
-    const workflow = await workflowOf(ada);
-    const app = await appOf(ada);
-    await granted(ada, admin, startOn(app, workflow.id));
-    const mail = await appConnection([], undefined, { audience: "everyone" });
-    // Classified just before the grant's batch: the grant takes it back.
-    const before = await requestPermission(
-      env,
-      ada,
-      mailFor(workflow.id, mail.id),
-      rolesOf(ada)
-    );
-    const raced = racingDb(async () => {
-      await classifiedOrdinary(admin, app);
-    }, /^update "permissions" set "status"/iu);
-    await grantPermission({ ...env, DB: raced }, admin, before.id, {
-      version: null,
-    });
-    const afterRace = await outputOf(app);
-    // Classified under the policy read before a grant lands: refused.
-    const { generation } = await policyOf(env, appIdSchema.parse(app));
-    await granted(ada, admin, mailFor(workflow.id, mail.id));
-    const stale = await outcome(
-      classifyOutput(env, admin, app, "ordinary", generation)
-    );
-
-    expect({
-      afterRace,
-      stale,
-      output: await outputOf(app),
-    }).toStrictEqual({
-      afterRace: "sensitive",
-      stale: "page.review_outdated",
-      output: "sensitive",
-    });
-  });
-
-  it("lands grants given at once, an agent's among them, and classifies each App they reach", async () => {
+  it("are those of each App that grants given at once reach, an agent's among them, and each grant lands", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
     const [starter, joining] = [await appOf(ada), await appOf(ada)];
     await granted(ada, admin, startOn(starter, workflow.id));
     // `joining` starts it only through one of the grants given at once.
-    await classifiedOrdinary(admin, starter);
-    await classifiedOrdinary(admin, joining);
     const trigger = await createTriggerResource(env, ada, {
       kind: "webhook",
       workflowId: workflow.id,
@@ -3168,7 +2983,7 @@ describe("an App's data policy through workflows", () => {
       actions: ["start"],
       binding: `START_${unique().toUpperCase()}`,
     }));
-    const asked = [];
+    const asked: { id: string }[] = [];
     for (const request of [
       ...agentStarts,
       {
@@ -3187,23 +3002,23 @@ describe("an App's data policy through workflows", () => {
       asked.push(await requestPermission(env, ada, request, rolesOf(ada)));
     }
 
-    const landed = await Promise.all(
-      asked.map(
-        async ({ id }) =>
-          await outcome(grantPermission(env, admin, id, { version: null }))
-      )
-    );
+    let landed: string[] = [];
+    const told = await toldDuring(async () => {
+      landed = await Promise.all(
+        asked.map(
+          async ({ id }) =>
+            await outcome(grantPermission(env, admin, id, { version: null }))
+        )
+      );
+    });
 
-    expect({
-      landed,
-      outputs: await Promise.all([starter, joining].map(outputOf)),
-    }).toStrictEqual({
+    expect({ landed, told }).toStrictEqual({
       landed: asked.map(() => "ok"),
-      outputs: ["sensitive", "sensitive"],
+      told: [starter, joining].toSorted(),
     });
   });
 
-  it("follows a chain of triggers, calls, starts and reads to the Apps a grant reaches, and no further", async () => {
+  it("are those down a chain of triggers, calls, starts and reads from a grant, and no further", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const [entry, next, apart] = [
@@ -3233,10 +3048,6 @@ describe("an App's data policy through workflows", () => {
       binding: `READ_${unique().toUpperCase()}`,
     });
     await granted(ada, admin, startOn(elsewhere, apart.id));
-    for (const app of [called, reader, elsewhere]) {
-      // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      await classifiedOrdinary(admin, app);
-    }
     // A webhook's trigger may start the entry workflow: what anyone
     // outside posts runs down the chain.
     const trigger = await createTriggerResource(env, ada, {
@@ -3244,22 +3055,24 @@ describe("an App's data policy through workflows", () => {
       workflowId: entry.id,
       config: await webhookConfig(),
     });
-    await granted(ada, admin, {
-      subject: {
-        type: "trigger",
-        triggerId: triggerIdSchema.parse(trigger.id),
-      },
-      object: { type: "workflow", workflowId: entry.id },
-      actions: ["start"],
-      binding: `START_${unique().toUpperCase()}`,
-    });
 
     await expect(
-      Promise.all([called, reader, elsewhere].map(outputOf))
-    ).resolves.toStrictEqual(["sensitive", "sensitive", "ordinary"]);
+      toldDuring(
+        async () =>
+          await granted(ada, admin, {
+            subject: {
+              type: "trigger",
+              triggerId: triggerIdSchema.parse(trigger.id),
+            },
+            object: { type: "workflow", workflowId: entry.id },
+            actions: ["start"],
+            binding: `START_${unique().toUpperCase()}`,
+          })
+      )
+    ).resolves.toStrictEqual([called, reader].toSorted());
   });
 
-  it("makes no App sensitive again that only an App granted more holds data of, not the other way", async () => {
+  it("aren't those of an App whose data the App granted more may hold, not the other way", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
@@ -3273,23 +3086,21 @@ describe("an App's data policy through workflows", () => {
       binding: `READ_${unique().toUpperCase()}`,
     });
     await granted(ada, admin, startOn(starter, workflow.id));
-    for (const app of [reader, starter]) {
-      // oxlint-disable-next-line no-await-in-loop -- one App at a time
-      await classifiedOrdinary(admin, app);
-    }
-    await granted(ada, admin, {
-      subject: { type: "app", appId: appIdSchema.parse(reader) },
-      object: { type: "platform" },
-      actions: ["brain"],
-      binding: `BRAIN_${unique().toUpperCase()}`,
-    });
 
     await expect(
-      Promise.all([reader, starter].map(outputOf))
-    ).resolves.toStrictEqual(["sensitive", "ordinary"]);
+      toldDuring(
+        async () =>
+          await granted(ada, admin, {
+            subject: { type: "app", appId: appIdSchema.parse(reader) },
+            object: { type: "platform" },
+            actions: ["brain"],
+            binding: `BRAIN_${unique().toUpperCase()}`,
+          })
+      )
+    ).resolves.toStrictEqual([reader]);
   });
 
-  it("makes the Apps starting a workflow sensitive again when a trigger starting it is granted its connection", async () => {
+  it("are those of the Apps starting a workflow when a trigger starting it is granted its connection", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
@@ -3309,7 +3120,6 @@ describe("an App's data policy through workflows", () => {
       actions: ["start"],
       binding: `START_${unique().toUpperCase()}`,
     });
-    await classifiedOrdinary(admin, app);
     // Then it hears a connection's events, as a connector trigger asks
     // to beside its start.
     const hears = await linked({
@@ -3319,9 +3129,12 @@ describe("an App's data policy through workflows", () => {
       actions: ["deals.list"],
       status: "requested",
     });
-    await grantPermission(env, admin, hears, { version: null });
 
-    await expect(outputOf(app)).resolves.toBe("sensitive");
+    await expect(
+      toldDuring(
+        async () => await grantPermission(env, admin, hears, { version: null })
+      )
+    ).resolves.toStrictEqual([app]);
   });
 });
 
