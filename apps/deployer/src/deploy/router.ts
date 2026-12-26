@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { DeployError } from "./errors.ts";
 
-/** The router's hostname map, as the admin uses it (the router's `HOSTS`, a KV namespace). */
+/** The router's hostname map, as the admin uses it (the router's `ROUTER_HOSTS`, a KV namespace). */
 export interface RouterHosts {
   get: (key: string, type: "json") => Promise<unknown>;
   put: (key: string, value: string) => Promise<void>;

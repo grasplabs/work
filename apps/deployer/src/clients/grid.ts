@@ -404,7 +404,7 @@ const liveOf = async (
         clientId,
         secrets === null
           ? undefined
-          : { dispatcher: env.DISPATCHER, secrets, signal }
+          : { dispatcher: env.CLIENT_DISPATCHER, secrets, signal }
       ),
     null,
     "grid.drift_unread",

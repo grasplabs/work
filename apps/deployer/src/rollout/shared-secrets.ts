@@ -314,7 +314,7 @@ export const checkRevocation = async (
             await liveMatches(
               db,
               await driftOf(db, id, {
-                dispatcher: env.DISPATCHER,
+                dispatcher: env.CLIENT_DISPATCHER,
                 secrets,
                 signal,
               }),
