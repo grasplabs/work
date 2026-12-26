@@ -276,9 +276,15 @@ export const useHomeRewrite = (
       }
       cancel();
       if (!given.went) {
+        if (given.code === undefined) {
+          setNote(t`Grasp can't be reached right now. Try again in a moment.`);
+          return;
+        }
+        // The Soul that wrote it is gone, or somebody else's now.
+        const name = prepared.writer?.name;
         setNote(
-          given.code === undefined
-            ? t`Grasp can't be reached right now. Try again in a moment.`
+          name !== undefined && given.code.startsWith("teammate.")
+            ? t`${name} can’t rewrite this any more. You can still change it yourself.`
             : codeText(given.code, codeText("home.rewrite_failed", ""), "own")
         );
         return;

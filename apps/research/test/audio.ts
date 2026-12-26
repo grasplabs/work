@@ -32,29 +32,26 @@ export const join = async (browser: Browser) =>
         await post(browser, "interview", { ...openVoice, recordingProtocol: 2 })
       )
     ).pass;
+type Recorder = Browser & { pass: string; clip: string; at: number };
+
+export const uploadHeaders = ({ id, cookie, pass, clip, at }: Recorder) => ({
+  origin,
+  cookie,
+  "x-interview-id": id,
+  "x-voice-pass": pass,
+  "x-clip-id": clip,
+  "x-clip-time": String(at),
+  "content-type": "audio/wav",
+});
+
 export const upload = async (
-  {
-    id,
-    cookie,
-    pass,
-    clip,
-    at,
-  }: Browser & { pass: string; clip: string; at: number },
+  recorder: Recorder,
   body: BodyInit = wave(),
   extra: Record<string, string> = {}
 ) => {
   const response = await exports.default.fetch(`${origin}/api/audio`, {
     method: "POST",
-    headers: {
-      origin,
-      cookie,
-      "x-interview-id": id,
-      "x-voice-pass": pass,
-      "x-clip-id": clip,
-      "x-clip-time": String(at),
-      "content-type": "audio/wav",
-      ...extra,
-    },
+    headers: { ...uploadHeaders(recorder), ...extra },
     body,
   });
   expect(response.headers.get("cache-control")).toContain("no-store");

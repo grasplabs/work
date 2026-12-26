@@ -1,3 +1,4 @@
+import { silver } from "@grasp-os/souls/design";
 import type { SoulDesign } from "@grasp-os/souls/draw";
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -16,7 +17,6 @@ const styles = stylex.create({
   eye: {
     fill: { default: "#fff", [media.forcedColors]: "CanvasText" },
   },
-  asleep: { filter: "grayscale(1)" },
 });
 
 export const PlainHead = ({
@@ -26,14 +26,11 @@ export const PlainHead = ({
   colours: SoulDesign["colours"];
   asleep?: boolean;
 }) => {
-  const [, light, middle] = colours;
+  const [, light, middle] = asleep ? silver : colours;
   // Its own: one in a part of the page that is hidden fills no other.
   const fill = useId();
   return (
-    <svg
-      viewBox="0 0 100 100"
-      {...stylex.props(styles.root, asleep && styles.asleep)}
-    >
+    <svg viewBox="0 0 100 100" {...stylex.props(styles.root)}>
       <linearGradient id={fill} x1="0" x2="0" y1="0" y2="1">
         <stop offset="0" stopColor={light} />
         <stop offset="1" stopColor={middle} />

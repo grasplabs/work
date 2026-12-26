@@ -12,15 +12,14 @@ import { Socket } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  startSandboxSupervisor,
-  subOwnerHeader,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxSubOwnerHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { cleanUp } from "./workerd-test-server.ts";
 
@@ -57,12 +56,12 @@ describe("sub-owners on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "20000",
-        [cpuHeader]: "5000",
-        [waitHeader]: "5000",
-        [callIdHeader]: crypto.randomUUID(),
-        [ownerHeader]: "platform:builder",
-        [subOwnerHeader]: subOwner,
+        [sandboxDeadlineHeader]: "20000",
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: "5000",
+        [sandboxCallIdHeader]: crypto.randomUUID(),
+        [sandboxOwnerHeader]: "platform:builder",
+        [sandboxSubOwnerHeader]: subOwner,
       },
     });
     upgrade.end();

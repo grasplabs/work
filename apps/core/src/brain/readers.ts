@@ -426,7 +426,7 @@ export const readerMemberOf = async (
 };
 
 /** The personal reader of an already checked membership. */
-export const personReaderFor = ({
+const personReaderFor = ({
   person,
   groups,
   audiences,

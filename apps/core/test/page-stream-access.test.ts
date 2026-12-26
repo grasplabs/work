@@ -185,6 +185,23 @@ describe("a streaming action's bounds and access", { timeout: 120_000 }, () => {
     });
   });
 
+  it("says the outcome of a stream whose answer is larger than a page takes is uncertain, with its key", async () => {
+    const opened = await openedApp();
+    const { client } = clientFor(opened);
+    const failure = await failureOf(
+      client.stream(
+        apiOf(opened.release).long,
+        {},
+        { idempotencyKey: "too-long", onProgress: ignoreProgress }
+      )
+    );
+    expect(failure).toMatchObject({
+      code: "page.answer_too_large",
+      category: "uncertain",
+      details: { idempotencyKey: "too-long" },
+    });
+  });
+
   it("keeps one App's stream from another App's path, under the same key", async () => {
     const opened = await openedApp();
     const other = await openedApp({

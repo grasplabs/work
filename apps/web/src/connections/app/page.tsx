@@ -289,6 +289,8 @@ export interface AppPageProps extends AppActions {
   offered?: boolean;
   /** A change of whether it is offered: the host keeps it. */
   onOfferedChange?: (offered: boolean) => void;
+  /** Whether `onOfferedChange` is still saving: the setting takes no other change. */
+  offerBusy?: boolean;
   /**
    * Whether members connect accounts of their own, so the offer's words say they sign in; else they
    * use the connections an admin shares. @default false
@@ -522,6 +524,7 @@ export const AppPage = ({
   accountNote,
   offered,
   onOfferedChange,
+  offerBusy,
   membersConnect,
   view = "overview",
   settingsLink,
@@ -561,6 +564,7 @@ export const AppPage = ({
           app={app.name}
           membersConnect={membersConnect === true}
           offered={offered}
+          busy={offerBusy}
           onChange={onOfferedChange}
           words={words}
         />

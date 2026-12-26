@@ -29,6 +29,11 @@ import { readResearchMetrics } from "./research-metrics.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The English catalog, which the page loads as they pick English (i18n.ts
+// `chooseLocale`): fetched while this file loads, so none of the time a test
+// gives the page goes to it.
+await import("../locales/en/messages.po");
 const labNotice = labNoticeFor(undefined, "optional");
 const expiresAt = Date.parse("2030-10-12T10:15:00Z");
 const session: InterviewSession = {
@@ -174,11 +179,6 @@ const FakeAudioContext = function FakeAudioContext() {
     state: "running",
     currentTime: 0,
     destination: {},
-    audioWorklet: {
-      addModule: async () => {
-        await Promise.reject(new Error("No worklets here."));
-      },
-    },
     createAnalyser: () => ({
       fftSize: 1024,
       connect: vi.fn<() => void>(),
@@ -234,6 +234,10 @@ const browserMic = (answer: { given: boolean; stopped?: number }) => {
   });
   return asked;
 };
+/** What the buttons on the page say. */
+const buttons = (): string[] =>
+  [...document.querySelectorAll("button")].map((item) => item.textContent);
+
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find(
     (item) =>
@@ -641,6 +645,50 @@ describe("lab participation", () => {
     await press("I agree and want to continue");
     expect(document.body.textContent).toContain("Forgot something? Add it");
     expect(mic).not.toHaveBeenCalled();
+  });
+
+  it("asks again for what wasn't agreed to in an earlier interview, offering no call before they agree to add", async () => {
+    const { api } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "completed" as const,
+            told: true,
+            facts: [
+              {
+                id: "f1",
+                tag: "step" as const,
+                text: "You check the ticket.",
+                record: "Check the ticket.",
+              },
+            ],
+          },
+        }),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+      approve: async () =>
+        await Promise.resolve({
+          approved: true,
+          receipt: "receipt",
+          at: "now",
+        }),
+    });
+    await render(api, {
+      participating: true,
+      agreeToAdd: async () => await Promise.resolve(null),
+    });
+    const onOpening = buttons();
+    await press("I’m done");
+    expect({
+      goesOn: onOpening.includes("Continue"),
+      done: onOpening.includes("I’m done"),
+      agreeToAdd: buttons().includes("I agree and want to continue"),
+    }).toStrictEqual({
+      goesOn: false,
+      done: true,
+      agreeToAdd: true,
+    });
   });
 
   it("deletes a submitted interview and immediately ends access", async () => {
