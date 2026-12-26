@@ -34,47 +34,8 @@
  *   are opaque to the caller; their own returned rows or fragments are checked
  *   where they are defined.
  */
-import { readFileSync, statSync } from "node:fs";
-import nodePath from "node:path";
-
-import { parseSync } from "oxc-parser";
-
-interface Node {
-  type: string;
-  name?: Node | string;
-  value?: unknown;
-  quasis?: { value: { raw: string; cooked?: string | null } }[];
-  expressions?: Node[];
-  expression?: Node;
-  openingElement?: Node;
-  attributes?: Node[];
-  children?: Node[];
-  argument?: Node;
-  arguments?: Node[];
-  callee?: Node;
-  object?: Node;
-  property?: Node;
-  computed?: boolean;
-  properties?: Node[];
-  key?: Node;
-  elements?: (Node | null)[];
-  consequent?: Node;
-  alternate?: Node;
-  left?: Node;
-  right?: Node;
-  operator?: string;
-  declarations?: Node[];
-  declaration?: Node | null;
-  id?: Node | null;
-  init?: Node | null;
-  body?: Node | Node[];
-  source?: Node | null;
-  specifiers?: Node[];
-  local?: Node;
-  imported?: Node;
-  importKind?: string;
-  parent?: Node;
-}
+import { isNode, moduleFile, statementsOf } from "./ast.ts";
+import type { Node } from "./ast.ts";
 
 interface Context {
   filename?: string;
@@ -183,11 +144,6 @@ const VALUE_WRAPPERS = new Set([
   "TSInstantiationExpression",
   "ParenthesizedExpression",
 ]);
-
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "type") === "string";
 
 const unwrap = (node: Node | null | undefined): Node | undefined => {
   let current = node ?? undefined;
@@ -566,40 +522,9 @@ const collectStylexFromStatements = (
   return result;
 };
 
-/** Cached parsed orientations for relative styles modules, keyed by absolute file path. */
-const externalStylesCache = new Map<
-  string,
-  { mtimeMs: number; orientations: OrientationMap }
->();
-
-const resolveRelativeModule = (
-  fromFile: string,
-  specifier: string
-): string | undefined => {
-  try {
-    const base = nodePath.resolve(nodePath.dirname(fromFile), specifier);
-    return [base, `${base}.ts`, `${base}.tsx`].find(
-      (candidate) =>
-        statSync(candidate, { throwIfNoEntry: false })?.isFile() === true
-    );
-  } catch {
-    return undefined;
-  }
-};
-
 const orientationsOfFile = (filePath: string): OrientationMap => {
   try {
-    const { mtimeMs } = statSync(filePath);
-    const cached = externalStylesCache.get(filePath);
-    if (cached?.mtimeMs === mtimeMs) {
-      return cached.orientations;
-    }
-    const { program } = parseSync(filePath, readFileSync(filePath, "utf-8"));
-    const body: unknown[] = program.body;
-    const statements = body.filter(isNode);
-    const orientations = collectStylexFromStatements(statements);
-    externalStylesCache.set(filePath, { mtimeMs, orientations });
-    return orientations;
+    return collectStylexFromStatements(statementsOf(filePath));
   } catch {
     return new Map();
   }
@@ -634,7 +559,7 @@ const collectStylexOrientations = (
     ) {
       continue;
     }
-    const resolved = resolveRelativeModule(filename, source);
+    const resolved = moduleFile(filename, source);
     if (resolved === undefined) {
       continue;
     }
@@ -990,6 +915,17 @@ export const consistentButtonSizes = {
       }
     };
 
+    /** The branches of what stands in `slots` together, its mismatches reported. */
+    const joinSlots = (every: readonly ButtonEntry[][][]): ButtonEntry[][] => {
+      const slots = every.filter((branches) => branches.length > 0);
+      const [only] = slots;
+      if (only === undefined || slots.length === 1) {
+        return only ?? [];
+      }
+      reportSiblingButtons(slots);
+      return [slots.flat().flat()];
+    };
+
     /** Collects the mutually exclusive branches of buttons a single child node renders. */
     const collectBranches = (
       node: Node | null | undefined
@@ -998,20 +934,6 @@ export const consistentButtonSizes = {
       if (inner === undefined) {
         return [];
       }
-      const fromChildren = (children: readonly Node[]): ButtonEntry[][] => {
-        const slots = children
-          .map(collectBranches)
-          .filter((branches) => branches.length > 0);
-        const [only] = slots;
-        if (slots.length === 0) {
-          return [];
-        }
-        if (slots.length === 1 && only !== undefined) {
-          return only;
-        }
-        reportSiblingButtons(slots);
-        return [slots.flat().flat()];
-      };
       switch (inner.type) {
         case "JSXExpressionContainer": {
           return collectBranches(inner.expression);
@@ -1032,7 +954,7 @@ export const consistentButtonSizes = {
           ];
         }
         case "JSXFragment": {
-          return fromChildren(inner.children ?? []);
+          return joinSlots((inner.children ?? []).map(collectBranches));
         }
         case "JSXElement": {
           const tagName = tagNameOf(inner);
@@ -1045,7 +967,7 @@ export const consistentButtonSizes = {
             return button === undefined ? [] : [[button]];
           }
           if (isTransparentWrapper(tagName, opening)) {
-            return fromChildren(inner.children ?? []);
+            return joinSlots((inner.children ?? []).map(collectBranches));
           }
           return [];
         }
