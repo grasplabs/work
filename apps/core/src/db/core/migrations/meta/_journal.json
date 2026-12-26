@@ -2675,6 +2675,13 @@
       "when": 1798299961932,
       "tag": "0381_forgotten_captures",
       "breakpoints": true
+    },
+    {
+      "idx": 382,
+      "version": "6",
+      "when": 1798300382813,
+      "tag": "0382_sync_items_counted_by_index",
+      "breakpoints": true
     }
   ]
 }
