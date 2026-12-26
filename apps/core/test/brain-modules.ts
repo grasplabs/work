@@ -1,7 +1,7 @@
 /**
  * Core callers of the Brain, through src/brain/index.ts,
  * each with the surface of the Brain's permission harness that probes
- * what it hands on (`brainSurfaces`, brain-surfaces.ts). The lint
+ * what it hands on (`brainSurfaces`, brain-surfaces/index.ts). The lint
  * config (the root vite.config.ts) lets these callers reach
  * the Brain, so no module reaches the Brain without its probes,
  * and the harness fails when one names a surface it doesn't have. Plain

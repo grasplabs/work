@@ -41,14 +41,11 @@ import {
 import type { Finding } from "./brain-leaks-harness.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import type { StoreCopy } from "./brain-store-copy.ts";
-import {
-  chatCodeRecallProbe,
-  recallFixture,
-  markedDay,
-  markedDayAsked,
-  textOf,
-} from "./brain-surfaces.ts";
-import type { Answer, Probe, Probing } from "./brain-surfaces.ts";
+import { markedDay, markedDayAsked } from "./brain-surfaces/asked.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Answer, Probe, Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
+import { chatCodeRecallProbe } from "./brain-surfaces/recall.ts";
 import { brainWorkForgotten, brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";

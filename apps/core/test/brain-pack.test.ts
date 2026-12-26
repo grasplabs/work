@@ -35,7 +35,7 @@ import { newTeam } from "./teams.ts";
 // version its reader may read, now or as of a moment, by the rule
 // `readSourceVersionAs` follows; and what a pack says was not found, or
 // cut short, is the same for a reader without access to a source as in a
-// store without it. The permission harness (brain-surfaces.ts)
+// store without it. The permission harness (brain-surfaces/)
 // probes the same with markers, and the random test
 // (brain-random.test.ts) holds the order to a brute-force answer.
 
