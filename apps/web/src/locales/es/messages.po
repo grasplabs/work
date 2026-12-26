@@ -3049,7 +3049,6 @@ msgid "A work instruction, maybe?"
 msgstr "¿Una instrucción de trabajo, quizá?"
 
 #: src/apps/draft-changes.tsx
-#: src/settings/event-sources.tsx
 msgid "A workflow"
 msgstr "Un flujo de trabajo"
 
@@ -7433,7 +7432,6 @@ msgstr "Borrar"
 msgid "Clear all"
 msgstr "Borrar todo"
 
-#: src/apps/app-code.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
@@ -7515,7 +7513,6 @@ msgctxt "put away the card of one item"
 msgid "Close"
 msgstr "Cerrar"
 
-#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Cerrar {name}"
@@ -9450,7 +9447,6 @@ msgid "Detail of the event"
 msgstr "Dato del evento"
 
 #: src/activity/audit-event.tsx
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
@@ -9483,7 +9479,6 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Detalles"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
@@ -9503,13 +9498,11 @@ msgstr "Detalles de {name}"
 msgid "Details they see"
 msgstr "Datos que ven"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Detalles: {name}"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
@@ -9629,6 +9622,10 @@ msgstr "No ha iniciado ninguna ejecución: tenía demasiados archivos adjuntos o
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it waited a day because too many emails came in."
 msgstr "No ha iniciado ninguna ejecución: esperó un día porque llegaron demasiados correos."
+
+#: src/workflows/trigger-arrivals.tsx
+msgid "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
+msgstr "No ha iniciado ninguna ejecución: esperó un día y el flujo de trabajo seguía sin poder iniciarla. Puede que falte una aprobación o un ajuste, o que haya demasiadas ejecuciones sin terminar."
 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it was an automatic message."
@@ -13084,10 +13081,6 @@ msgstr "Grasp no ha podido iniciar tu sesión. Vuelve a intentarlo."
 #: src/frame/person-menu.tsx
 msgid "Grasp couldn't sign you out"
 msgstr "Grasp no ha podido cerrar tu sesión"
-
-#: src/guest-sign-in.tsx
-msgid "Grasp couldn't sign you out. Try again."
-msgstr "Grasp no ha podido cerrar tu sesión. Vuelve a intentarlo."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp couldn't tell how this server signs in"
@@ -17892,10 +17885,6 @@ msgstr "Ya no: {replaced}"
 msgid "No matches"
 msgstr "Sin coincidencias"
 
-#: src/apps/app-code.tsx
-msgid "No matching files"
-msgstr "No hay archivos que coincidan"
-
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "No se ha encontrado ningún micrófono."
@@ -18056,10 +18045,6 @@ msgstr "Aún no hay ninguna regla. Cada ejecución que llegue aquí seguirá est
 #: src/workflows/kind-parts.tsx
 msgid "No rule yet, so no run takes this path."
 msgstr "Aún no hay ninguna regla, así que ninguna ejecución sigue esta ruta."
-
-#: src/settings/event-sources.tsx
-msgid "No run started from it lately."
-msgstr "Últimamente no se ha iniciado ninguna ejecución desde ella."
 
 #: src/routes/_shell.workflows.runs.tsx
 msgid "No runs match this filter."
@@ -18936,10 +18921,6 @@ msgstr "Ahora mismo no hay nada propuesto para ti."
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "No se comparte nada hasta que lo hayas revisado y aprobado."
 
-#: src/guest-sign-in.tsx
-msgid "Nothing is shared with you yet"
-msgstr "Aún no se ha compartido nada contigo"
-
 #: src/routes/guest.tsx
 msgid "Nothing is shared with you yet."
 msgstr "Todavía no se ha compartido nada contigo."
@@ -19514,10 +19495,6 @@ msgstr "Solo el propietario de la aplicación o un administrador puede eliminarl
 msgid "Only the event whose"
 msgstr "Solo el evento cuyo dato"
 
-#: src/routes/decisions.$decision.tsx
-msgid "Only the people this decision is from can answer it."
-msgstr "Solo pueden responderla las personas a quienes va dirigida esta decisión."
-
 #: src/workflows/run-detail.tsx
 msgid "Only the person it ran for and the organization's admins see what it returned or why it failed."
 msgstr "Solo la persona para la que se ejecutó y los administradores de la organización ven qué devolvió o por qué falló."
@@ -19789,6 +19766,10 @@ msgstr "Abrir enlace"
 #: src/pages/call-failed.tsx
 msgid "Open Live"
 msgstr "Abrir En vivo"
+
+#: src/chat/answer-words.tsx
+msgid "Open mail app"
+msgstr "Abrir la aplicación de correo"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
@@ -21790,10 +21771,6 @@ msgstr "Leyendo los lugares"
 msgid "Reading the places {label} can open…"
 msgstr "Leyendo los lugares que {label} puede abrir…"
 
-#: src/settings/event-sources.tsx
-msgid "Reading the runs…"
-msgstr "Leyendo las ejecuciones…"
-
 #: src/chat/thread.tsx
 msgid "Reading the workspace"
 msgstr "Leyendo el espacio de trabajo"
@@ -21901,7 +21878,6 @@ msgstr "Correos recientes"
 msgid "Recent inputs"
 msgstr "Datos iniciales recientes"
 
-#: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
 #: src/workflows/workflow-menu.tsx
 msgid "Recent runs"
@@ -23927,10 +23903,6 @@ msgstr "Busca gastos e informes y resume el gasto"
 msgid "Search fictional people"
 msgstr "Buscar un personaje ficticio"
 
-#: src/apps/app-code.tsx
-msgid "Search files"
-msgstr "Buscar archivos"
-
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
 msgstr "La búsqueda encuentra nombres y lo que dicen los recuerdos que puedes leer. Prueba con otras palabras."
@@ -25223,10 +25195,6 @@ msgstr "Volver a iniciar sesión en {app}"
 msgid "Sign in to {label} again"
 msgstr "Volver a iniciar sesión en {label}"
 
-#: src/routes/decisions.$decision.tsx
-msgid "Sign in to answer"
-msgstr "Inicia sesión para responder"
-
 #: src/error-words.ts
 msgid "Sign in to continue."
 msgstr "Inicia sesión para continuar."
@@ -25256,7 +25224,6 @@ msgid "Sign in with your work account to open your interview."
 msgstr "Inicia sesión con tu cuenta de trabajo para abrir tu entrevista."
 
 #: src/frame/person-menu.tsx
-#: src/guest-sign-in.tsx
 #: src/interview/route.tsx
 #: src/routes/_shell.settings.security.tsx
 #: src/routes/guest.tsx
@@ -28184,10 +28151,6 @@ msgstr "La ejecución se ha detenido aquí."
 msgid "The run's own files"
 msgstr "Los archivos propios de la ejecución"
 
-#: src/settings/event-sources.tsx
-msgid "The runs couldn't be loaded. Reload the page to try again."
-msgstr "No se han podido cargar las ejecuciones. Vuelve a cargar la página para intentarlo de nuevo."
-
 #: src/workflows/trigger-input-fields.tsx
 msgid "The same for every run"
 msgstr "Lo mismo para todas las ejecuciones"
@@ -29399,6 +29362,10 @@ msgstr "Este archivo ya no está adjunto. Vuelve a adjuntarlo."
 msgid "This file is still used in a record. Remove it from the record first."
 msgstr "Este archivo todavía se usa en un registro. Quítalo primero del registro."
 
+#: src/pages/page-saves.ts
+msgid "This file is too large to save. An App can save files of up to {fileMax} MB."
+msgstr "Este archivo es demasiado grande para guardarlo. Una App puede guardar archivos de hasta {fileMax} MB."
+
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Este archivo es demasiado grande. Un archivo puede ocupar hasta {chatFileMax} MB, con hasta 1 MB de texto, y una imagen hasta {pictureMax} MB y {picturePixels} píxeles por lado."
@@ -29685,6 +29652,10 @@ msgstr "Esto ya no funciona: se retiró su acceso o el modelo de IA ya no está 
 #: src/brain/opportunities-page.tsx
 msgid "This only needs a connection."
 msgstr "Esto solo necesita una conexión."
+
+#: src/chat/answer-words.tsx
+msgid "This opens your mail app."
+msgstr "Esto abre tu aplicación de correo."
 
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
@@ -32119,6 +32090,10 @@ msgid "Waiting on someone"
 msgstr "Esperando a alguien"
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+msgstr "En espera: el flujo de trabajo no puede iniciar ninguna ejecución ahora. Puede que falte una aprobación o un ajuste, o que haya demasiadas ejecuciones sin terminar. Grasp lo intentará de nuevo."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."
 msgstr "En espera: han llegado demasiados correos en esta hora. Grasp lo intentará de nuevo."
 
@@ -33613,6 +33588,10 @@ msgid "Withdrew a run's held start"
 msgstr "Retiró el inicio retenido de una ejecución"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "Retiró el uso compartido de una skill al eliminarla"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "Retiró una versión del conector propio de la empresa"
 
@@ -33923,6 +33902,10 @@ msgstr "Escribe un breve informe de salud de nuestra última versión: errores n
 #: src/workflows/kind-parts.tsx
 msgid "Write a whole number above 0, such as 3."
 msgstr "Escribe un número entero mayor que 0, como 3."
+
+#: src/chat/answer-words.tsx
+msgid "Write an email?"
+msgstr "¿Escribir un correo?"
 
 #: src/connections/descriptions.ts
 msgid "Write and optimize articles for search"
@@ -34536,10 +34519,6 @@ msgstr "Tú tienes el control:"
 #: src/drafts/share-with-team.tsx
 msgid "You’re seeing your version."
 msgstr "Estás viendo tu versión."
-
-#: src/guest-sign-in.tsx
-msgid "You’re signed in as a guest with {email}. What someone shares with you shows here."
-msgstr "Has iniciado sesión como invitado con {email}. Lo que alguien comparta contigo aparece aquí."
 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."

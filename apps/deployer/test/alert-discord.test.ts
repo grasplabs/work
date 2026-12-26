@@ -27,6 +27,7 @@ const factsOf = (
   event,
   organization: "clientId" in event ? acme : null,
   at: failedAt,
+  toldAt: given.at ?? failedAt,
   link,
   stage: "staging",
   test: false,
@@ -600,6 +601,40 @@ describe("the Discord alert card", () => {
         fields: ["Stage: staging"],
         color: red,
       },
+    ]);
+  });
+
+  it("says what holds when it's told, for an alert that got through 23 hours later: a pause is over, and a setup stuck a day longer", () => {
+    const late = { toldAt: new Date(failedAt.getTime() + 23 * 60 * 60_000) };
+    const kinds = [
+      factsOf(
+        { kind: "rollout_blocked", until: failedAt.getTime() + 5 * 60_000 },
+        late
+      ),
+      factsOf(
+        {
+          kind: "setup_needs_person",
+          clientId: "acme",
+          reason: "stuck",
+          since: failedAt.getTime() - 45 * 60_000,
+        },
+        late
+      ),
+    ];
+
+    expect(
+      kinds.map((facts) =>
+        read(embed(facts)).description.split("\n\n").slice(0, 2)
+      )
+    ).toStrictEqual([
+      [
+        "Cloudflare refused the deployer token at <t:1795851192:f> for making too many requests, so no organization started deploying until <t:1795851492:f>.",
+        "Nobody needs to do anything.",
+      ],
+      [
+        "Acme still isn't set up, 23 hours 45 minutes after it was last started.",
+        "Grasp keeps trying by itself. Someone needs to look at its Setup page.",
+      ],
     ]);
   });
 
