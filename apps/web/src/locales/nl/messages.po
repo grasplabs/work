@@ -21572,6 +21572,10 @@ msgstr "Privacyvriendelijke websitestatistieken lezen"
 msgid "Read product reviews and buyer intent"
 msgstr "Productreviews en koopintenties lezen"
 
+#: src/connections/descriptions.ts
+msgid "Read project databases, logs, and docs"
+msgstr "Projectdatabases, logs en documentatie lezen"
+
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "Records van een gevoelige tabel gelezen"

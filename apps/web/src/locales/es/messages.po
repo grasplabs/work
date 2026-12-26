@@ -21572,6 +21572,10 @@ msgstr "Lee estadísticas web que respetan la privacidad"
 msgid "Read product reviews and buyer intent"
 msgstr "Lee reseñas de productos e intención de compra"
 
+#: src/connections/descriptions.ts
+msgid "Read project databases, logs, and docs"
+msgstr "Lee bases de datos, registros y documentación del proyecto"
+
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "Leyó registros de una tabla sensible"

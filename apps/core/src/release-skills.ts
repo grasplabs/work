@@ -22,6 +22,8 @@ import notionMeetingIntelligence from "../skills/notion-meeting-intelligence/SKI
 import notionResearchDocumentation from "../skills/notion-research-documentation/SKILL.md";
 import notionSpecToImplementation from "../skills/notion-spec-to-implementation/SKILL.md";
 import sentryIssues from "../skills/sentry-issues/SKILL.md";
+import supabasePostgresBestPractices from "../skills/supabase-postgres-best-practices/SKILL.md";
+import supabase from "../skills/supabase/SKILL.md";
 import type { ShippedSkill } from "./shipped-skills.ts";
 
 /**
@@ -47,7 +49,10 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  * which state no licence: none is claimed for them. `sentry-issues` is
  * adapted from a skill under the Apache License 2.0 (its licence and what
  * Grasp changed are in its LICENSE.txt), rewritten for Sentry's own MCP
- * server. Each needs its connection and the tools it can't work without.
+ * server. The `supabase*` ones are adapted from Supabase's own (MIT, each
+ * with its LICENSE.txt) to its read-only server: they read a project and
+ * advise, and write out a change for the person to apply rather than
+ * run it. Each needs its connection and the tools it can't work without.
  * The Google ones are adapted from skills for Google Drive (MIT too, each
  * with its LICENSE.txt) to what the native Google Workspace connector
  * reads, and need its connection and those reads. It has no tool that
@@ -78,5 +83,10 @@ const skills: readonly ShippedSkill[] = [
   { name: "notion-research-documentation", text: notionResearchDocumentation },
   { name: "notion-spec-to-implementation", text: notionSpecToImplementation },
   { name: "sentry-issues", text: sentryIssues },
+  { name: "supabase", text: supabase },
+  {
+    name: "supabase-postgres-best-practices",
+    text: supabasePostgresBestPractices,
+  },
 ];
 export default skills;

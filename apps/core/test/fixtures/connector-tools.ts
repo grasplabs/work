@@ -13,13 +13,20 @@ import { nativeToolClasses } from "../../src/native-tool-classes.gen.ts";
 /**
  * A connector's tool names, each starting with one of `prefixes` (letters,
  * digits, hyphens and dots), and where they come from: `recorded` is the
- * day a vendor's were, none for a native connector's.
+ * day a vendor's were, none for a native connector's. A server whose tools
+ * share no prefix (`list_tables`, `execute_sql`) has none: its tools are
+ * told by their whole names, and only in a skill that requires its
+ * connection, as another connector may have a tool of the same name
+ * (`search_docs`). `unserved` are the vendor's other tools, which the
+ * connector's address leaves out: a skill that names one names a tool its
+ * connection doesn't serve.
  */
-interface ServedTools {
+export interface ServedTools {
   prefixes: readonly string[];
   source: string;
   recorded?: string;
   tools: readonly string[];
+  unserved?: readonly string[];
 }
 
 /**
@@ -31,7 +38,15 @@ interface ServedTools {
  * https://mcp.notion.com/mcp): every tool name the reference pages of Notion's MCP guide name, those its
  * FAQ's table leaves out included (the meeting-note tools), without the
  * four older names it says only cached lists still call
- * (`notion-list-recent-pages` and its siblings).
+ * (`notion-list-recent-pages` and its siblings). Supabase's
+ * (packages/connectors/supabase, serving https://mcp.supabase.com/mcp in
+ * read-only mode with its database, debugging and docs tools alone) were
+ * not read from its server, which lists them only after a sign-in: they
+ * are taken from its MCP guide and its server's public source on the day
+ * `recorded` gives. `tools` are those read-only mode keeps of those
+ * groups, `get_logs` among them, which the server lists where it has no
+ * `query_logs`; `unserved` the rest the guide names. Replace them with
+ * the list the server gives at the first real connection.
  */
 export const servedTools: Readonly<Record<string, ServedTools>> = {
   google: {
@@ -129,6 +144,58 @@ export const servedTools: Readonly<Record<string, ServedTools>> = {
       "notion-upload-skill",
       "notion-view-version",
       "notion-wait-session",
+    ],
+  },
+  supabase: {
+    prefixes: [],
+    source:
+      "https://supabase.com/docs/guides/getting-started/mcp and https://github.com/supabase-community/supabase-mcp, not the live server",
+    recorded: "2026-12-21",
+    tools: [
+      "execute_sql",
+      "get_advisors",
+      "get_issues",
+      "get_logs",
+      "list_extensions",
+      "list_migrations",
+      "list_tables",
+      "query_logs",
+      "search_docs",
+    ],
+    unserved: [
+      "apply_migration",
+      "confirm_cost",
+      "create_branch",
+      "create_edge_function_secret",
+      "create_notebook",
+      "create_project",
+      "delete_branch",
+      "delete_feedback",
+      "delete_notebook",
+      "deploy_edge_function",
+      "generate_typescript_types",
+      "get_cost",
+      "get_edge_function",
+      "get_notebook",
+      "get_organization",
+      "get_project",
+      "get_project_url",
+      "get_publishable_keys",
+      "get_storage_config",
+      "list_branches",
+      "list_edge_functions",
+      "list_notebooks",
+      "list_organizations",
+      "list_projects",
+      "list_storage_buckets",
+      "merge_branch",
+      "pause_project",
+      "rebase_branch",
+      "reset_branch",
+      "restore_project",
+      "run_notebook",
+      "submit_feedback",
+      "update_storage_config",
     ],
   },
 };
