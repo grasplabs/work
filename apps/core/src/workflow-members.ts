@@ -20,8 +20,8 @@ import {
   unreadableBy,
 } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

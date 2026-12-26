@@ -27,7 +27,7 @@ import {
 } from "../../../packages/shared/test/tagged-text.ts";
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addAs,
   addSource,

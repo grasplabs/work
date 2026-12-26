@@ -86,7 +86,7 @@ export const losingDb = (
   return { db, lost: () => losing.length - left.size };
 };
 
-/** The read of whether someone is a member, as signing in asks it (auth.ts `membershipIdOf`). */
+/** The read of whether someone is a member, as signing in asks it (joining.ts `membershipIdOf`). */
 export const membershipRead = /^select "id" from "members" where/iu;
 
 /** A membership being written. */
