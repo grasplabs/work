@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { WebSearchRequest } from "./capability.ts";
-import { companyToolClassSchema } from "./company-tool-classes.ts";
 import type {
   ChatConnectionProposal,
   HeldCall,
@@ -90,17 +89,20 @@ export type ChatChannel = z.infer<typeof chatChannelSchema>;
 
 /**
  * The kinds of thing a question may mention: what the person picks with
- * `/` (skills) or `@` (context) in the composer. Agents appear only in history.
+ * `/` (skills) or `@` (context) in the composer.
  */
 export const chatMentionKinds = [
   "skill",
   "connector",
   "app",
   "workflow",
-  "agent",
   "person",
 ] as const;
 export type ChatMentionKind = (typeof chatMentionKinds)[number];
+
+/** The kinds a question already asked may show: the agents once made by hand too. */
+const shownMentionKinds = [...chatMentionKinds, "agent"] as const;
+export type ShownMentionKind = (typeof shownMentionKinds)[number];
 
 /** One thing a question mentions: of a kind, by its ID (a person's user ID). */
 export const chatMentionSchema = z.strictObject({
@@ -122,6 +124,7 @@ export interface MentionablePerson {
 
 /** Only the fields a question needs to draw its tokens, as resolved when sent. */
 export const shownMentionSchema = chatMentionSchema.extend({
+  kind: z.enum(shownMentionKinds),
   label: z.string(),
   provider: z.string().optional(),
   hasLogo: z.boolean().optional(),
@@ -215,7 +218,7 @@ export interface ChatSummary {
    */
   unread: boolean;
   /** What it was started to make, for good; null for any other chat. */
-  make: ChatMake | null;
+  make: KeptChatMake | null;
   /** The agent ID recorded by a past setup chat, if any. */
   madeAgentId: string | null;
   /**
@@ -1173,19 +1176,15 @@ export type ChatPlanKind = (typeof chatPlanKinds)[number];
 /** What a chat can be started to make: what a plan makes, or a Soul. */
 export const chatMakeKinds = [...chatPlanKinds, "soul"] as const;
 
-/** What a chat was started to make. Agent setup survives only in history. */
-export const chatMakeSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(chatMakeKinds) }),
-  z.strictObject({
-    kind: z.literal("agent"),
-    toolClasses: z
-      .array(companyToolClassSchema)
-      .refine((classes) => new Set(classes).size === classes.length, {
-        message: "Each class of tools is named once",
-      }),
-  }),
-]);
+/** What a new chat is started to make. */
+export const chatMakeSchema = z.strictObject({ kind: z.enum(chatMakeKinds) });
 export type ChatMake = z.infer<typeof chatMakeSchema>;
+
+/**
+ * What a chat was started to make, as kept with it: also the agents once
+ * set up in a chat, which is only read since.
+ */
+export type KeptChatMake = ChatMake | { kind: "agent" };
 
 /**
  * A chat the page starts (`ChatQuestion.start`): the page names it, by a

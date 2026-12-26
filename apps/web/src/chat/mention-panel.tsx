@@ -1,3 +1,4 @@
+import type { ChatMentionKind } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
@@ -53,7 +54,7 @@ import {
   useSkillSource,
   valueOf,
 } from "./mentions.tsx";
-import type { Mentionable, MentionList, PickKind } from "./mentions.tsx";
+import type { Mentionable, MentionList } from "./mentions.tsx";
 
 // What `/` and `@` open over the chat's box: the skills this chat can use,
 // or what can be mentioned in it. One surface as wide as the box, standing
@@ -85,14 +86,14 @@ const mentionKinds = [
   "workflow",
   "person",
   "connector",
-] as const satisfies readonly PickKind[];
+] as const satisfies readonly ChatMentionKind[];
 
 type Tab = "all" | (typeof mentionKinds)[number];
 
 const isTab = (value: string | null): value is Tab =>
   value === "all" || mentionKinds.some((kind) => kind === value);
 
-const skillKinds = ["skill"] as const satisfies readonly PickKind[];
+const skillKinds = ["skill"] as const satisfies readonly ChatMentionKind[];
 
 const kindsOf = (trigger: string) =>
   trigger === "/" ? skillKinds : mentionKinds;
@@ -411,8 +412,8 @@ const useSections = () => {
   const sourceOf = useSkillSource();
   const kinds = useMentionKinds();
   return (
-    shown: readonly PickKind[],
-    lists: Partial<Record<PickKind, MentionList>>,
+    shown: readonly ChatMentionKind[],
+    lists: Partial<Record<ChatMentionKind, MentionList>>,
     query: string
   ): Section[] => {
     const items = shown.flatMap((kind) => {

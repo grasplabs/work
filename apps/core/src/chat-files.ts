@@ -119,7 +119,7 @@ const extractedText = async (
  * {@link chatFileTextMaxBytes}), and as unreadable or without text when
  * its text can't be read.
  */
-export const readChatFile = async (
+export const extractChatFile = async (
   env: LocalExtractorEnv,
   input: unknown
 ): Promise<{
@@ -322,7 +322,7 @@ export const withFileText = async (
 /**
  * The picture `input` holds, by its bytes alone, whatever its name says;
  * `undefined` for anything that isn't one, to be read as a file by its
- * name (`readChatFile`). Refused as too large past
+ * name (`extractChatFile`). Refused as too large past
  * {@link chatPictureMaxBytes} or {@link chatPictureMaxPixels} a side, and
  * as unsupported when its header says it has no pixels or it stops
  * short of its end.

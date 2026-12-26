@@ -167,7 +167,7 @@ const summaryOf = (id: string): ChatSummary => ({
   running: false,
   waiting: false,
   unread: false,
-  make: id === setup ? { kind: "agent", toolClasses: [] } : null,
+  make: id === setup ? { kind: "agent" } : null,
   madeAgentId: id === setup ? "scout" : null,
   archived: false,
   about: id === builder ? invoices : null,

@@ -10,6 +10,7 @@ import type {
   SubjectChatsOptions,
   ChatListUpdate,
   ChatMake,
+  KeptChatMake,
   ChatStart,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -199,12 +200,9 @@ const newChatIdSchema = z
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({
-  makeKind,
-  makeToolClasses,
-}: Pick<Chat, "makeKind" | "makeToolClasses">): ChatMake | null => {
+const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): KeptChatMake | null => {
   if (makeKind === "agent") {
-    return { kind: "agent", toolClasses: makeToolClasses ?? [] };
+    return { kind: "agent" };
   }
   const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
@@ -226,7 +224,6 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
-  makeToolClasses: chats.makeToolClasses,
   madeAgentId: chats.madeAgentId,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
@@ -755,9 +752,6 @@ export class Workspace extends CoreObject {
     make?: ChatMake,
     named?: { id: ChatId; key: string; about?: ChatStart["about"] }
   ): Chat {
-    if (make?.kind === "agent") {
-      throw agentErrors.create("agent.invalid_request");
-    }
     // Only this object's own person's: every chat of theirs is here, and
     // whatever is kept of it elsewhere takes this object's name as its
     // workspace.

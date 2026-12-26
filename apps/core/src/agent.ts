@@ -21,6 +21,7 @@ import type {
   ChatAppPlan,
   ChatAsk,
   ChatMake,
+  KeptChatMake,
   ChatPlan,
 } from "@grasp-os/shared/chat";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
@@ -257,7 +258,7 @@ export const refusedCallOf = (message: Message): string | undefined =>
  */
 export const questionsLeft = (
   history: readonly Message[],
-  make: ChatMake | undefined
+  make: KeptChatMake | undefined
 ): number => {
   if (make === undefined || make.kind === "agent") {
     return chatAskLimits.questions;
@@ -511,7 +512,7 @@ export interface QuestionAbout {
   subject?: QuestionSubject | undefined;
   mentions?: readonly QuestionMention[] | undefined;
   /** What the chat was started to make, if it was, and still makes. */
-  make?: ChatMake | undefined;
+  make?: KeptChatMake | undefined;
   /** Build it, said to the chat's plan: what Grasp made of it. */
   built?: QuestionBuilt | undefined;
   /** Asked in Plan mode (`ChatQuestion.planMode`). */
@@ -806,7 +807,7 @@ export interface TurnContext {
    * a Soul, its questions before a plan or proposal are counted
    * (`questionsLeft`).
    */
-  make?: ChatMake;
+  make?: KeptChatMake;
   /** Whether the person may be proposed a new Soul here (chat-teammate.ts `soulsIn`): only then is `proposeSoul` offered. */
   souls?: true;
 }

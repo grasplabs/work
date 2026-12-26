@@ -60,7 +60,7 @@ import { createApp, editableApp } from "./apps.ts";
 import type { MadePart } from "./chat-binding.ts";
 import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
-import { readChatFile, readChatPicture } from "./chat-files.ts";
+import { extractChatFile, readChatPicture } from "./chat-files.ts";
 import {
   mentionableConnectors,
   mentionablePeople,
@@ -483,10 +483,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     chatId: ChatId,
     start: ChatStart
   ): Promise<ChatAbout | undefined> {
-    if (
-      start.make?.kind === "agent" ||
-      (start.make?.kind === "soul" && start.about?.kind === "teammate")
-    ) {
+    if (start.make?.kind === "soul" && start.about?.kind === "teammate") {
       throw agentErrors.create("agent.invalid_request");
     }
     const chats = this.#chatsOf(person.userId);
@@ -757,7 +754,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             return repeated;
           }
           const read =
-            readChatPicture(file) ?? (await readChatFile(this.#env, file));
+            readChatPicture(file) ?? (await extractChatFile(this.#env, file));
           const bytes =
             "picture" in read
               ? read.picture
@@ -842,9 +839,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             start,
             ...asked
           } = parsed.data;
-          if (picked?.some(({ kind }) => kind === "agent") === true) {
-            throw agentErrors.create("agent.invalid_request");
-          }
           const id =
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);
