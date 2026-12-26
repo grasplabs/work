@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+import type { DecisionView } from "@grasp-os/shared/decisions";
+import {
+  runIdSchema,
+  workflowIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -29,7 +35,8 @@ let root: Root | undefined;
 /** Traces with `runs`, its published versions labelled as `labels`, at its page's address. */
 const shown = async (
   labels: ReadonlyMap<number, string> | undefined,
-  runs: WorkflowResourceRun[] = []
+  runs: WorkflowResourceRun[] = [],
+  decisions: DecisionView[] = []
 ) => {
   const rootRoute = createRootRoute();
   const page = createRoute({
@@ -38,6 +45,7 @@ const shown = async (
     component: () => (
       <Traces
         activity={{ state: "ready", data: [] }}
+        decisions={{ state: "ready", data: decisions }}
         labels={labels}
         names={{ me: "ada", people: new Map() }}
         onPartChange={() => {
@@ -54,7 +62,7 @@ const shown = async (
     history: createMemoryHistory({
       initialEntries: ["/workflows/wf-invoices?view=runs"],
     }),
-    // Without a run that goes on, nothing is read of core.
+    // Nothing is read of core: the page reads what it shows.
     context: { core: {} },
   });
   await act(async () => {
@@ -74,6 +82,20 @@ const shown = async (
 /** What each of `cells` says. */
 const textsOf = (cells: string): string[] =>
   [...document.querySelectorAll(cells)].map((cell) => cell.textContent);
+
+/** A run that waits, by its ID. */
+const paused = (id: string): WorkflowResourceRun => ({
+  id,
+  workflowId: "wf-invoices",
+  version: 1,
+  manifestHash: "manifest",
+  buildHash: "build",
+  principal: "ada",
+  source: "person",
+  status: "paused",
+  createdAt: "2026-12-01T09:00:00.000Z",
+  endedAt: null,
+});
 
 describe("a workflow's traces", () => {
   afterEach(() => {
@@ -145,6 +167,34 @@ describe("a workflow's traces", () => {
         expect.stringContaining("Dec 2, 2026"),
       ],
     });
+  });
+
+  it("lead from a run that waits for the reader's answer to that answer, and only from it", async () => {
+    await shown(
+      new Map([[1, "26.12.1"]]),
+      [paused("run-1"), paused("run-2")],
+      [
+        {
+          id: "decision-1",
+          workflowResource: {
+            id: workflowResourceIdSchema.parse("wf-invoices"),
+            name: "invoices",
+          },
+          workflow: workflowIdSchema.parse("wf-invoices"),
+          run: runIdSchema.parse("run-2"),
+          description: "Pay Globex?",
+          status: "open",
+          expiresAt: "2026-12-20T09:00:00.000Z",
+          revision: "revision-asked",
+        },
+      ]
+    );
+
+    expect(
+      [...document.querySelectorAll("tbody tr")].map((row) =>
+        row.querySelector('a[href^="/decisions/"]')?.getAttribute("href")
+      )
+    ).toStrictEqual([undefined, "/decisions/decision-1"]);
   });
 
   it("lead back to Flow", async () => {

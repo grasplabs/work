@@ -36,7 +36,12 @@ import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
-import { diagramApart, humanized, stepName } from "./canvas/step-words.ts";
+import {
+  diagramApart,
+  everyTask,
+  humanized,
+  stepName,
+} from "./canvas/step-words.ts";
 import { rowTriggersOf, workflowBlock } from "./overview.ts";
 import type { StartsWith } from "./overview.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
@@ -66,12 +71,6 @@ const styles = stylex.create({
   // A sentence each, one under the other.
   note: { display: "block" },
 });
-
-const everyTask = (tasks: readonly DiagramTask[]): DiagramTask[] =>
-  tasks.flatMap((task) => [
-    task,
-    ...task.scopes.flatMap((scope) => everyTask(scope.tasks)),
-  ]);
 
 const Fact = ({
   icon,
@@ -135,7 +134,10 @@ const approvedKinds = [
 ] as const;
 
 /** What a workflow uses of each kind, in words. */
-const useKindWords = (): Record<(typeof approvedKinds)[number], string> => {
+const useUsedThingWords = (): Record<
+  (typeof approvedKinds)[number],
+  string
+> => {
   const { t } = useLingui();
   return {
     model: t({ message: "AI", context: "what a workflow uses" }),
@@ -159,7 +161,7 @@ const useUses = (
   catalog: StepCatalog
 ): { label: string; ownWord: boolean }[] => {
   const { t } = useLingui();
-  const words = useKindWords();
+  const words = useUsedThingWords();
   const uses = new Map<string, boolean>();
   const add = (label: string, ownWord: boolean) => {
     if (!uses.has(label)) {
@@ -566,7 +568,7 @@ export const PublishNotes = ({
   workflow: PublishedWorkflow;
 }) => {
   const { t } = useLingui();
-  const words = useKindWords();
+  const words = useUsedThingWords();
   const declared = declaredIn(draft?.source ?? "");
   const approved = approvedKinds.filter((kind) => declared.has(kind));
   if (draft === undefined) {

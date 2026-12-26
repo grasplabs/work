@@ -19,7 +19,7 @@ export const unended: WorkflowRunStatus[] = ["starting", "running", "paused"];
 
 /**
  * Whether a run goes on (starting or running): the runs a step of which
- * may wait in the queue for a share (admission.ts, `runActive`).
+ * may be held for its AI provider (admission.ts, `queuedRuns`).
  */
 export const goesOn = (status: WorkflowRunStatus): boolean =>
   status === "starting" || status === "running";

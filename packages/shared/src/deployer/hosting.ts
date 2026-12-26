@@ -308,15 +308,11 @@ export interface NeedsAttention {
 }
 
 /** One of a Worker's deployments, as Cloudflare names its versions. */
-const deploymentSchema = z.object({
-  id: z.string(),
-  created_on: z.string(),
-  versions: z.array(
-    z.object({ version_id: z.string(), percentage: z.number() })
-  ),
-});
-
-export type WorkerDeployment = z.infer<typeof deploymentSchema>;
+export interface WorkerDeployment {
+  id: string;
+  created_on: string;
+  versions: { version_id: string; percentage: number }[];
+}
 
 /**
  * Where a client's provisioning is, as its page tells staff what to do:

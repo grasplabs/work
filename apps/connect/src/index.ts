@@ -96,16 +96,14 @@ import type {
 import type { ClockRegistration } from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+import { checkAiProviderKey } from "./ai-key-check.ts";
 import {
   aiProviderRoutes,
-  checkAiProviderKey,
   listAiProviderKeys,
-  modelFetch,
-  modelSocket,
   removeAiProviderKey,
   saveAiProviderKey,
   updateAiProviderKey,
-} from "./ai-providers.ts";
+} from "./ai-provider-keys.ts";
 import { ackAuditEvents, takeAuditEvents } from "./audit.ts";
 import {
   auditedHeldOutcome,
@@ -181,6 +179,7 @@ import {
   keepToolList,
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
+import { modelFetch, modelSocket } from "./model-transport.ts";
 import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
 import {
   abandonFlow,
@@ -275,7 +274,7 @@ export default class Connect
   /**
    * Connect's health, and the one model request that can't go over RPC: a
    * realtime WebSocket core's gateway decided, to the provider's own URL
-   * with its grant (`modelSocket`, src/ai-providers.ts).
+   * with its grant (`modelSocket`, src/model-transport.ts).
    */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.has(aiGrantHeader)) {
@@ -673,9 +672,10 @@ export default class Connect
     return await webhookPost(this.env, post);
   }
 
-  // AI providers (src/ai-providers.ts): organization and personal keys,
-  // sealed here and never answered back, and every model request core's
-  // gateway decided, sent on with the credential its grant names.
+  // AI providers: organization and personal keys, sealed here and never
+  // answered back (src/ai-provider-keys.ts), and every model request
+  // core's gateway decided, sent on with the credential its grant names
+  // (src/model-transport.ts).
 
   async checkAiProviderKey(
     scope: unknown,

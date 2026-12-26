@@ -54,7 +54,6 @@ export const HEALTH_AREAS = [
   "workflows",
   "account",
 ] as const;
-export type HealthArea = (typeof HEALTH_AREAS)[number];
 
 export type HealthSignal =
   /** What the company connected, how many of those stopped, and whether its sign-in is in. */

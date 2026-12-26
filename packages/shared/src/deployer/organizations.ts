@@ -76,7 +76,7 @@ export interface GridRow {
    * (apps/deployer/src/rollout/deploy.ts, `deploy.fail`), classified as the pass
    * will treat it (`standingOf`, apps/deployer/src/rollout/plan.ts), and how many
    * imported releases it is behind the one it should run (its pin, or its
-   * channel's), counted from the oldest any of its Workers runs, and why why
+   * channel's), counted from the oldest any of its Workers runs, and why
    * nothing new deploys on its channel, if nothing does: its rollout halted
    * (apps/deployer/src/rollout/scheduler.ts).
    */

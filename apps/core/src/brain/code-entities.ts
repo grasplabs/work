@@ -26,6 +26,7 @@ import type { z } from "zod";
 
 import { memoryPin } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
+import { cursorIn } from "./cursors.ts";
 import { erasedAs } from "./memories.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
@@ -37,8 +38,10 @@ import { checked } from "./validation.ts";
 
 // Entities for code (GRA-1837, threat model on the issue): the entities
 // an App's action or a workflow's step reads, and their cards. All of it
-// in the shared store, read as the company alone (`company`): code never
-// reads a person's own store or a team's. Whether code may read at all
+// in the shared store, never a person's own: read as the company alone, or
+// by a chat's code in its person's own chat, as their teams and the company
+// (`CodeReach`), and by an App's own code also as the App's users, who alone
+// see what it remembered (`appUsersGroup`). Whether code may read at all
 // (its grant) is its caller's to decide first (brain/code-recall.ts).
 
 /**
@@ -72,9 +75,6 @@ export const refusedAs = (error: unknown): unknown => {
 const cursorTextOf = (cursor: object | undefined): string | null =>
   cursor === undefined ? null : btoa(JSON.stringify(cursor));
 
-/** The moments a store's cursor holds, which JSON wrote as text. */
-const cursorMoments = ["at", "learned", "learnedAt"] as const;
-
 /**
  * A cursor `cursorTextOf` wrote, read back as `schema` (the store's own,
  * which the store checks again): refused as `brain.request_invalid` when
@@ -90,14 +90,7 @@ const cursorOfText = <T>(schema: z.ZodType<T>, text: string): T => {
   if (typeof read !== "object" || read === null || Array.isArray(read)) {
     throw brainSourceErrors.create("brain.request_invalid");
   }
-  const cursor: Record<string, unknown> = { ...read };
-  for (const moment of cursorMoments) {
-    const value = cursor[moment];
-    if (typeof value === "string") {
-      cursor[moment] = new Date(value);
-    }
-  }
-  return checked(schema, cursor);
+  return checked(schema, cursorIn(read));
 };
 
 /**

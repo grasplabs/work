@@ -45,13 +45,13 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.connection_not_accessible":
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
+  // A first save undone because whether the person was erased couldn't
+  // be read after it (core's home-rpc.ts): nothing of it was kept.
+  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   // Kept choices that can't be read: refused, never read as every
   // connection (as before a first save) nor as any other choice, and
   // carrying the version kept (`details.version`), so the person's next
   // save replaces them.
-  // A first save undone because whether the person was erased couldn't
-  // be read after it (core's home-rpc.ts): nothing of it was kept.
-  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
   "home.brief_running":
@@ -577,8 +577,14 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
   (prepared.confidence === "low" || prepared.confidence === "conflict") &&
   !hasDraft(prepared);
 
-/** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
-const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
+/**
+ * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
+ * digits, derived inside the person's own Workspace object via HMAC-SHA256
+ * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
+ * stores only the keyed digest.
+ */
+export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
+const briefItemId = z.string().regex(briefItemIdPattern);
 
 /**
  * Prepares cards of the person's own brief, each in a model call of its own.

@@ -39,8 +39,8 @@ import {
   startWorkflow,
 } from "../workflow-starts.ts";
 import { startOfferCard } from "./cards.tsx";
-import type { Conversation } from "./connect-own.ts";
 import { inertOn } from "./inert.ts";
+import type { Conversation } from "./poster.ts";
 import { keepCardsOf, pressedStart } from "./stephen-requests.ts";
 import type { ChannelLocale, LineName } from "./words.ts";
 
