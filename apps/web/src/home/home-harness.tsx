@@ -958,3 +958,11 @@ export const counts = () => {
 /** What Home said was done, for a screen reader. */
 export const said = (): string =>
   document.querySelector("output[aria-live]")?.textContent ?? "";
+
+/** Whether `button` can't be pressed now. */
+export const off = (
+  button: HTMLButtonElement | undefined
+): boolean | undefined =>
+  button === undefined
+    ? undefined
+    : button.disabled || button.getAttribute("aria-disabled") === "true";
