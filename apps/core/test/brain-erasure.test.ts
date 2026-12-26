@@ -22,6 +22,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
@@ -82,7 +83,7 @@ const idp = mockIdp();
 /** The Brain's shared store, as core reaches it. */
 const store = () => inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
 
-/** The Brain's contract on the store, for what core has no way to (vectors). */
+/** The Brain's contract on the store, for what core has no way to. */
 const brain = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
 
 /** A member of the organization, signed in. */
@@ -292,25 +293,19 @@ const chunkedSource = async (
   }));
 };
 
-/** Puts a vector for each of `chunks`, as many puts as it takes. */
+/** Puts a vector for each of `chunks`. */
 const putCodes = async (
   model: VectorModel,
   chunks: readonly ChunkRef[]
 ): Promise<void> => {
   const next = seededRandom(1);
-  for (let start = 0; start < chunks.length; start += 256) {
-    // oxlint-disable-next-line no-await-in-loop -- one put at a time
-    await brain().putVectors({
-      model,
-      vectors: chunks.slice(start, start + 256).map((chunk) => ({
-        chunk,
-        vector: Array.from(
-          { length: model.centre.length },
-          () => next() * 2 - 1
-        ),
-      })),
-    });
-  }
+  await putVectorsIn(store(), {
+    model,
+    vectors: chunks.map((chunk) => ({
+      chunk,
+      vector: Array.from({ length: model.centre.length }, () => next() * 2 - 1),
+    })),
+  });
 };
 
 /** The store's rows of the chunks of `source`'s versions. */
@@ -1886,7 +1881,7 @@ const erasedBesideLive = async () => {
   );
   // At the vector `foundByMeaning` asks with, past any floor: found by
   // meaning whatever the erased chunks' codes are.
-  await brain().putVectors({
+  await putVectorsIn(store(), {
     model,
     vectors: livePassages.map((chunk) => ({
       chunk,

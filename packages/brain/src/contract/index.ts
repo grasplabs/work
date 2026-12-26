@@ -58,9 +58,6 @@ import type {
   Finding,
   CounterpartsRequest,
   Counterparts,
-  VectorsToPut,
-  VectorSearch,
-  VectorsFound,
 } from "./recall.ts";
 import type {
   SkillListRequest,
@@ -182,8 +179,9 @@ export interface Brain {
    * fewer than the limit), and exact (for each of its IDs and quoted phrases,
    * the passages holding it as written, in the words way's order, then newer,
    * then shorter). Given the question's vector (`meaning`), a third: the
-   * passages whose vectors of that model and build are nearest it (as
-   * `searchVectors`, at most `recallLimit`), of those at least its `floor`
+   * passages whose vectors of that model and build are nearest it (an exact
+   * scan of 1-bit codes, the nearest re-scored by cosine, vectors.ts; at
+   * most `recallLimit`), of those at least its `floor`
    * near; none when the store holds no vectors of that build or the vector has
    * other dimensions than theirs, so a vector never fails a recall. The lists
    * are fused by rank and packed to the budget: each passage's best part first,
@@ -334,34 +332,6 @@ export interface Brain {
    * changing nothing, while the store reads its erasure ledger.
    */
   rebuildWords: () => Promise<StaffActionOutcome>;
-  /**
-   * Keeps each vector as the codes of its chunk for `model`, readable as
-   * the chunk's version is. A chunk that is not of a current version is
-   * left out, so a late put never brings back what a newer version
-   * replaced. Codes are written once per chunk and model name: a chunk
-   * that already holds codes for the model keeps them, so a put is safe
-   * to repeat, and a wrong vector stays until the chunk's next version,
-   * so a model's every build needs a name of its own. Refused when the
-   * model's name is known with another centre. For the Brain's own work
-   * queue (GRA-1768): the host has no way to it.
-   */
-  putVectors: (request: VectorsToPut) => Promise<void>;
-  /**
-   * The chunks of current versions the reader may read whose codes for
-   * the model are nearest the vector, nearest first, none for a model
-   * with no codes: an exact 1-bit scan of every such code, then the
-   * nearest candidates re-scored by cosine, so a chunk near the top by
-   * cosine whose 1-bit code is not among the candidates is missed. For
-   * recall (GRA-1769): the host has no way to it.
-   */
-  searchVectors: (request: VectorSearch) => Promise<VectorsFound>;
-  /**
-   * Repacks one block of codes that holds removed ones, dropping them for
-   * good: true when more are left. Harmless to run at any time or twice;
-   * the store's own tick repacks a few blocks each time (`work`), and an
-   * erasure repacks each block it removed codes from.
-   */
-  repackVectors: () => Promise<boolean>;
   /**
    * Erases a source for good: every version, its chunks and their words,
    * vector codes, change keys and queued work, the memories drawn from it
@@ -1049,10 +1019,7 @@ export type {
   Finding,
   VectorModel,
   ChunkRef,
-  VectorsToPut,
-  VectorSearch,
   FoundChunk,
-  VectorsFound,
   MemoryFoundBy,
   FoundMemory,
   PackMemory,
@@ -1074,13 +1041,7 @@ export {
   searchWays,
   tokensOf,
   packItemTokens,
-  vectorsPerPutMax,
-  vectorSearchLimitMax,
-  modelNameMaxLength,
-  vectorModelSchema,
-  chunkRefSchema,
-  vectorsToPutSchema,
-  vectorSearchSchema,
+  vectorCentreSchema,
   packMemoryTokens,
   counterpartsRequestSchema,
 } from "./recall.ts";

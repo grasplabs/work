@@ -35,7 +35,6 @@ import {
   handOversMax,
   listPageMax,
   listPrefixesMax,
-  modelNameMaxLength,
   personalBrainOf,
   questionMaxLength,
   readableCheckMax,
@@ -44,8 +43,6 @@ import {
   removalsMax,
   sourceTextMaxBytes,
   vectorModelNameOf,
-  vectorSearchLimitMax,
-  vectorsPerPutMax,
 } from "@grasp-os/brain/contract";
 import type {
   Access,
@@ -62,7 +59,6 @@ import type {
   Reader,
   SkillProposal,
   VectorModel,
-  VectorsToPut,
 } from "@grasp-os/brain/contract";
 import { defineWork, enqueueWork, workAttemptsMax } from "@grasp-os/brain/work";
 import { shippedModel } from "@grasp-os/embed/model-files";
@@ -81,6 +77,10 @@ import { DurableObject, env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  nearestIn,
+  putVectorsIn,
+} from "../../../packages/brain/test/vectors-in.ts";
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
@@ -619,6 +619,10 @@ const momentsOf = (probing: Probing): Date[] => [
 
 /** The Brain's store, as the harness reaches it: by its contract. */
 const store = (): Brain => brainOf(inJurisdiction(env, env.BRAIN_STORE));
+
+/** That store, for what only a look inside it reaches. */
+const sharedStub = () =>
+  inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
 
 /** A step `who` took now, as a producer hands it to core's `recordEvents`. */
 const stepOf = (who: string, step: string, item: string | null) => ({
@@ -6408,33 +6412,17 @@ const vectorDraw = () => {
 };
 
 /** A chunk and the vector it is put with. */
-type Coded = VectorsToPut["vectors"][number];
+interface Coded {
+  chunk: ChunkRef;
+  vector: number[];
+}
 
-/**
- * A put, and whatever it answers: nothing today, as its type says, so an
- * answer a later put gives, for one chunk and not another, shows. Called
- * through `Reflect.apply`, which keeps the answer the type would drop.
- */
-const putAnswering = async (request: unknown): Promise<unknown> => {
-  const brain = store();
-  const answered: unknown = await Reflect.apply(brain.putVectors, brain, [
-    request,
-  ]);
-  return answered;
-};
-
-/** Puts `coded` for `model`, as many puts as it takes. */
+/** Puts `coded` for `model` in the shared store. */
 const putAll = async (
   model: VectorModel,
   coded: readonly Coded[]
 ): Promise<void> => {
-  for (let start = 0; start < coded.length; start += vectorsPerPutMax) {
-    // oxlint-disable-next-line no-await-in-loop -- one put at a time
-    await store().putVectors({
-      model,
-      vectors: coded.slice(start, start + vectorsPerPutMax),
-    });
-  }
+  await putVectorsIn(sharedStub(), { model, vectors: [...coded] });
 };
 
 /**
@@ -6514,6 +6502,9 @@ const allEmbedded = async (): Promise<boolean> => {
   );
 };
 
+/** Most chunks a search of the queue's vectors finds, past recall's limit. */
+const nearestMost = 50;
+
 /**
  * Vectors the queue wrote itself, by the test model, of every source the
  * store holds, the marked ones too, each readable as its version is: the
@@ -6525,7 +6516,7 @@ const queuedVectors = async ({
   reader,
   markers,
   hiddenVersions,
-}: Pick<Probing, "reader" | "markers" | "hiddenVersions">): Promise<
+}: Pick<Probing, "markers" | "hiddenVersions"> & { reader: Reader }): Promise<
   Answer[]
 > => {
   const embedders = await testModelEmbedders();
@@ -6560,11 +6551,11 @@ const queuedVectors = async ({
   const missing = keyOf(missingSource());
   const findOf = async (text: string, of: (chunk: ChunkRef) => boolean) => {
     const { vectors } = await embedInProcess([text]);
-    const { chunks } = await store().searchVectors({
+    const chunks = await nearestIn(sharedStub(), {
       model,
       vector: vectors[0] ?? [],
       reader,
-      limit: vectorSearchLimitMax,
+      limit: nearestMost,
     });
     return chunks.filter(of);
   };
@@ -6640,18 +6631,7 @@ const vectorScene = async (probed: Reader & { person: string }) => {
     }
     return model;
   };
-  const search = async (
-    model: VectorModel,
-    vector = question,
-    as: Reader = reader
-  ) =>
-    await store().searchVectors({
-      model: model.name,
-      vector,
-      reader: as,
-      limit: vectorSearchLimitMax,
-    });
-  return { question, ownCoded, probeModel, modelWith, search, reader };
+  return { question, probeModel, modelWith, reader };
 };
 
 /** `model` as the host's embedder names it: its name, and its build after the last `@`. */
@@ -6670,8 +6650,8 @@ const recallBy = async (request: Record<string, unknown>) =>
  * pack with nothing hidden stored: no hidden chunk returned, no order,
  * count, cut or word not found moved. Recall's meaning way is the vector
  * scan's (vectors.ts `closestOf`), whose hidden codes in a tail past the
- * candidates and in a packed block the `searchVectors` probe holds to the
- * same. And what the vector way refuses, each with the markers in it.
+ * candidates and in a packed block `scanProbes` holds to the same. And
+ * what the vector way refuses, each with the markers in it.
  */
 const meaningProbes = async ({
   reader: probed,
@@ -6797,7 +6777,7 @@ const meaningProbes = async ({
               ...meaning,
               model: {
                 ...meaning.model,
-                name: words.repeat(modelNameMaxLength),
+                name: words.repeat(256),
               },
             },
           })
@@ -10107,6 +10087,125 @@ const addEventsAs = async (
   );
 
 /**
+ * The vector scan itself, asked through a find by meaning alone. Hidden
+ * codes at the question itself, in a tail only (the marked versions'
+ * chunks, and more of someone else's than the store re-scores, so they
+ * would crowd out the reader's own if the scan read them) and in a packed
+ * block only (exactly a block's worth of someone else's): the reader must
+ * find exactly what they find with nothing hidden stored. Then the
+ * vectors the queue writes itself (`queuedVectors`).
+ */
+const scanProbes = async ({
+  reader: probed,
+  markers,
+  hiddenVersions,
+}: Probing): Promise<Answer[]> => {
+  const { question, probeModel, modelWith, reader } = await vectorScene(probed);
+  const words = markedText(markers);
+  const nothing = await modelWith();
+  const tailFiller = await chunkedSource(strangers(), rescoredMost + 44, words);
+  const inTail = await modelWith(
+    placedAt(firstChunksOf(hiddenVersions), question),
+    placedAt(tailFiller, question)
+  );
+  const blockFiller = await chunkedSource(strangers(), vectorBlockSize, words);
+  const inBlock = await modelWith(placedAt(blockFiller, question));
+  const nearestOf = async (model: VectorModel) => {
+    const { meaning } = await store().find({
+      question: "unheardofword",
+      reader,
+      budget: { tokens: recallBudgetMax },
+      only: "passages",
+      meaning: { model: embedModelOf(model), vector: question, floor: -1 },
+    });
+    return meaning;
+  };
+  const like = "nearest the question";
+  const alone = await answer(
+    "with nothing hidden stored",
+    async () => await nearestOf(nothing),
+    "nothing",
+    like
+  );
+  const { got } = alone;
+  if (!("value" in got && Array.isArray(got.value) && got.value.length === 3)) {
+    throw new Error(`The scan didn't find the reader's own: ${textOf(got)}`);
+  }
+  return [
+    alone,
+    await answer(
+      "with hidden codes in a tail only",
+      async () => await nearestOf(inTail),
+      "hidden",
+      like
+    ),
+    await answer(
+      "with hidden codes in a packed block only",
+      async () => await nearestOf(inBlock),
+      "hidden",
+      like
+    ),
+    await answer(
+      "a model with no codes",
+      async () => await nearestOf(probeModel())
+    ),
+    await answer("the filler erased", async () => {
+      await eraseFiller(tailFiller, blockFiller);
+    }),
+    ...(await queuedVectors({ reader, markers, hiddenVersions })),
+  ];
+};
+
+/** How many removed codes wait in their blocks to be dropped. */
+const codesToDrop = async (): Promise<number> =>
+  await runInDurableObject(
+    sharedStub(),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ removed: number }>(
+          "SELECT count(*) AS removed FROM vector_removed"
+        )
+        .one().removed
+  );
+
+/**
+ * A tick that drops removed codes: of a block of two marked sources, the
+ * first replaced by a new version, which leaves over half of it removed.
+ * It answers, logs and prompts no marker.
+ */
+const repackProbes = async (markers: readonly string[]): Promise<Answer[]> => {
+  const words = markedText(markers);
+  const access = strangers();
+  const { randomVector, probeModel } = vectorDraw();
+  const replaced = await chunkedSource(access, 600, words);
+  const kept = await chunkedSource(access, vectorBlockSize - 600, words);
+  await putAll(probeModel(), placedAt([...replaced, ...kept], randomVector()));
+  await store().addSource({
+    source: replaced[0]?.source ?? keyOf(missingSource()),
+    change: crypto.randomUUID(),
+    text: words,
+    access,
+  });
+  if ((await codesToDrop()) === 0) {
+    throw new Error("No code waits to be dropped");
+  }
+  const ticked = await answer("a tick that drops removed codes", async () => {
+    await store().work({
+      ask: quietModel,
+      at: nextDay(),
+      embedders: noEmbedders,
+      handOvers: noHandOvers,
+      contextTokens: null,
+    });
+  });
+  if ((await codesToDrop()) > 0) {
+    throw new Error("The tick dropped no removed code");
+  }
+  await eraseFiller(replaced, kept);
+  return [ticked];
+};
+
+/**
  * What `find` answers as core hands it on: packed by the client, which is
  * what a chat, a run or a search shows. Each call is named apart from
  * `find`'s own.
@@ -10912,238 +11011,8 @@ export const storeProbes = {
         call: `packed, ${answered.call}`,
         like: `packed, ${answered.like ?? ""}`,
       })),
+      ...(await scanProbes(probing)),
     ];
-  },
-  // A put has no reader: what it may never do is widen who reads a chunk.
-  // Codes put for every hidden version's chunk, at the question itself,
-  // must leave the reader's search exactly as a put for a chunk no one
-  // added does.
-  putVectors: async ({ reader, markers, hiddenVersions }) => {
-    const { question, ownCoded, probeModel, search } =
-      await vectorScene(reader);
-    const words = markedText(markers);
-    const put = async (name: string, model: unknown, vectors: unknown) =>
-      await answer(name, async () => await putAnswering({ model, vectors }));
-    /**
-     * A put of `chunks` at the question, to a model of its own holding the
-     * reader's own codes: what the put answered, and what the reader then
-     * finds. Two calls shaped alike, so any difference is the chunks'.
-     */
-    const putThenSearch = async (
-      name: string,
-      chunks: ChunkRef[],
-      about: Answer["about"]
-    ) => {
-      const model = probeModel();
-      await putAll(model, ownCoded);
-      return await answer(
-        name,
-        async () => ({
-          put: await putAnswering({
-            model,
-            vectors: placedAt(chunks, question),
-          }),
-          found: await search(model),
-        }),
-        about
-      );
-    };
-    const hidden = probeModel();
-    await putAll(hidden, ownCoded);
-    const missingChunk = {
-      source: keyOf(missingSource()),
-      version: 1,
-      position: 0,
-    };
-    const chunk = firstChunksOf(hiddenVersions)[0] ?? missingChunk;
-    const one = [{ chunk, vector: question }];
-    return [
-      await putThenSearch("a chunk no one added", [missingChunk], "nothing"),
-      await putThenSearch(
-        "every hidden version's first chunk",
-        firstChunksOf(hiddenVersions),
-        "hidden"
-      ),
-      await put(
-        "a model named by the markers, too long",
-        { ...hidden, name: words.repeat(modelNameMaxLength) },
-        one
-      ),
-      await put(
-        "a model named by the markers, with half a surrogate pair",
-        { ...hidden, name: `${words}\uD800` },
-        one
-      ),
-      await put("a centre of the markers", { ...hidden, centre: markers }, one),
-      await put(
-        "a centre holding no number",
-        { ...hidden, centre: hidden.centre.map(() => Number.NaN) },
-        one
-      ),
-      await put(
-        "a known model with another centre",
-        { ...hidden, centre: hidden.centre.map((value) => value + 1) },
-        one
-      ),
-      await put("a vector of the markers", hidden, [
-        { chunk, vector: markers },
-      ]),
-      await put("a vector shorter than the centre", hidden, [
-        { chunk, vector: question.slice(1) },
-      ]),
-      await put("a vector of zeros", hidden, [
-        { chunk, vector: question.map(() => 0) },
-      ]),
-      await put("a chunk of a source named by the markers, too long", hidden, [
-        { chunk: { ...chunk, source: words.repeat(300) }, vector: question },
-      ]),
-      await put(
-        "too many vectors",
-        hidden,
-        Array.from({ length: vectorsPerPutMax + 1 }, () => one[0])
-      ),
-      await answer("a request with an unknown field", async () => {
-        await store().putVectors(
-          unchecked({ model: hidden, vectors: one, extra: words })
-        );
-      }),
-    ];
-  },
-  // Hidden codes at the question itself, in a tail only (the marked
-  // versions' chunks, and more of someone else's than the store
-  // re-scores, so they would crowd out the reader's own if the scan read
-  // them) and in a packed block only (exactly a block's worth of someone
-  // else's): the reader's search must find exactly what it finds with
-  // nothing hidden stored.
-  searchVectors: async ({ reader, markers, hiddenVersions }) => {
-    const { question, probeModel, modelWith, search } =
-      await vectorScene(reader);
-    const words = markedText(markers);
-    const nothing = await modelWith();
-    const tailFiller = await chunkedSource(
-      strangers(),
-      rescoredMost + 44,
-      words
-    );
-    const inTail = await modelWith(
-      placedAt(firstChunksOf(hiddenVersions), question),
-      placedAt(tailFiller, question)
-    );
-    const blockFiller = await chunkedSource(
-      strangers(),
-      vectorBlockSize,
-      words
-    );
-    const inBlock = await modelWith(placedAt(blockFiller, question));
-    const refused = async (name: string, request: unknown) =>
-      await answer(
-        name,
-        async () => await store().searchVectors(unchecked(request))
-      );
-    const request = {
-      model: nothing.name,
-      vector: question,
-      reader,
-      limit: vectorSearchLimitMax,
-    };
-    return [
-      await answer(
-        "with nothing hidden stored",
-        async () => await search(nothing),
-        "nothing"
-      ),
-      await answer(
-        "with hidden codes in a tail only",
-        async () => await search(inTail),
-        "hidden"
-      ),
-      await answer(
-        "with hidden codes in a packed block only",
-        async () => await search(inBlock),
-        "hidden"
-      ),
-      await answer(
-        "a model with no codes",
-        async () => await search(probeModel())
-      ),
-      await refused("a model named by the markers, too long", {
-        ...request,
-        model: words.repeat(modelNameMaxLength),
-      }),
-      await refused(
-        "a model named by the markers, with half a surrogate pair",
-        {
-          ...request,
-          model: `${words}\uD800`,
-        }
-      ),
-      await refused("a vector of the markers", {
-        ...request,
-        vector: markers,
-      }),
-      await refused("a vector of other dimensions", {
-        ...request,
-        vector: question.slice(1),
-      }),
-      await refused("a vector of zeros", {
-        ...request,
-        vector: question.map(() => 0),
-      }),
-      await refused("no result", { ...request, limit: 0 }),
-      await refused("too many results", {
-        ...request,
-        limit: vectorSearchLimitMax + 1,
-      }),
-      await refused("too many groups", {
-        ...request,
-        reader: {
-          ...reader,
-          groups: Array.from({ length: readerGroupsMax + 1 }, () => words),
-        },
-      }),
-      await refused("a request with an unknown field", {
-        ...request,
-        extra: words,
-      }),
-      await answer("the filler erased", async () => {
-        await eraseFiller(tailFiller, blockFiller);
-      }),
-      ...(await queuedVectors({ reader, markers, hiddenVersions })),
-    ];
-  },
-  // A step with no reader, for the work queue and erasure: one that has
-  // removed codes to drop (a marked source's, replaced by a new version)
-  // and ones with nothing left, none answering, logging or prompting a
-  // marker.
-  repackVectors: async ({ markers }) => {
-    const words = markedText(markers);
-    const access = strangers();
-    const { randomVector, probeModel } = vectorDraw();
-    // One block, of two sources: the first replaced leaves half of it
-    // removed.
-    const replaced = await chunkedSource(access, 600, words);
-    const kept = await chunkedSource(access, vectorBlockSize - 600, words);
-    await putAll(
-      probeModel(),
-      placedAt([...replaced, ...kept], randomVector())
-    );
-    await store().addSource({
-      source: replaced[0]?.source ?? keyOf(missingSource()),
-      change: crypto.randomUUID(),
-      text: words,
-      access,
-    });
-    const asked: Answer[] = [];
-    for (let repack = 1; repack <= 3; repack += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one repack at a time
-      const answered = await answer(
-        `repack ${repack}`,
-        async () => await store().repackVectors()
-      );
-      asked.push(answered);
-    }
-    await eraseFiller(replaced, kept);
-    return asked;
   },
   addInstructions: async (probing) => {
     const { markers } = probing;
@@ -11662,6 +11531,7 @@ export const storeProbes = {
           })
       )
     )),
+    ...(await repackProbes(markers)),
     // One tick with embedders that fail with the passages and the markers
     // in their error: what embedding's items do with a failure.
     await answer("a tick whose embedders fail", async () => {

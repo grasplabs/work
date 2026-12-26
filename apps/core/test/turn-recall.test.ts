@@ -4564,9 +4564,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const incidental = "Parking is available near the station.";
     const readers = owner(chat.personId);
     const source = await added(incidental, readers);
-    const own = personalBrainOf(
-      inJurisdiction(env, env.BRAIN_STORE),
-      chat.personId
+    const own = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${chat.personId}`
     );
     await meantAs(own, source, 1, question);
     const subject = word();
