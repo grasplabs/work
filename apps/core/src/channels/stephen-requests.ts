@@ -49,7 +49,7 @@ import type { Sorted } from "./request-sorting.ts";
 //   company's time zone; never the time.
 // - What they asked, read off its question: a question is Grasp's general
 //   wording (request-sorting.ts), and Stephen's week shows it only once
-//   five or more people asked it (stephen-requests.ts).
+//   five or more people asked it (stephen-report.ts).
 // - A record outliving its use, or its person: kept thirteen months, the
 //   history a report over the past year reads (`keptDays`), then swept;
 //   erasing a person takes theirs (organization/erasure/person-erasure.ts), and

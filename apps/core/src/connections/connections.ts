@@ -301,8 +301,8 @@ const recheckPersonalDisconnect = async (
 };
 
 /**
- * Erases what the Brain kept through `connectionId` (
- * connections/captures/capture.ts) once `person` disconnected it, in the
+ * Erases what the Brain kept through `connectionId`
+ * (connections/captures/capture.ts) once `person` disconnected it, in the
  * background (`waitUntil`), when it is their own connection of a kind capture
  * keeps reads from (`mayHoldCapturesOf`). The disconnect never waits on it:
  * should it fail, it is logged, and the drain of connect's audit outbox erases

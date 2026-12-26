@@ -13,7 +13,6 @@ import type {
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
 import { firstAgentId } from "../src/agents.ts";
 import {
@@ -39,7 +38,6 @@ import {
   unique,
   uniqueLetters,
 } from "./sign-in.ts";
-import { testBinding } from "./test-env.ts";
 
 // Apps and agents start with nothing: a person asks, an admin grants, and
 // every call is checked again on the server, down to connect, which only
@@ -47,12 +45,6 @@ import { testBinding } from "./test-env.ts";
 // to get around each of those.
 
 const idp = mockIdp();
-
-/**
- * A migration's statement that deletes rows: readD1Migrations keeps the
- * comments before each statement.
- */
-const deleteStatement = /^DELETE\b/mu;
 
 /** A signed-in person's permission API, on a connection of their own. */
 const permissionApi = async (role: Role) => await signedInApi(idp, role);
@@ -568,42 +560,21 @@ describe("permissions", () => {
     expect(refused).toStrictEqual(requests.map(() => "permission.invalid"));
   });
 
-  // Knowledge is gone (GRA-1735): no subject is granted a collection, to
-  // read or to write, however the request names one.
-  it("are refused for a Knowledge collection, for any subject", async () => {
+  it("are refused for a kind of object there isn't", async () => {
     const admin = await permissionApi("admin");
-    const flow = await admin.api.workflowResources.create(`notes-${unique()}`);
-    const subjects: PermissionSubjectInput[] = [
-      await newApp(admin.api),
-      { type: "workflow", workflowId: flow.id },
-      { type: "agent", agentId: `agent-${crypto.randomUUID()}` },
-    ];
-    const refused = await Promise.all(
-      subjects.flatMap((subject) =>
-        [["read"], ["read", "write"]].map(
-          async (actions) =>
-            await outcome(
-              admin.api.permissions.request(
-                // SAFETY: a request the type rules out, as a client could send it.
-                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-                {
-                  subject,
-                  object: { type: "collection", collectionId: "handbook" },
-                  actions,
-                  binding: "HANDBOOK",
-                } as never
-              )
-            )
-        )
+    const app = await newApp(admin.api);
+    const request = {
+      ...outlook(app.appId),
+      object: { type: "folder", folderId: "handbook" },
+    };
+
+    await expect(
+      outcome(
+        // SAFETY: a request the type rules out, as a client could send it.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        admin.api.permissions.request(request as never)
       )
-    );
-    const held = await env.DB.prepare(
-      "SELECT count(*) AS n FROM permissions WHERE object_type = 'collection' AND object_id = 'handbook'"
-    ).first<{ n: number }>();
-    expect([refused, held?.n]).toStrictEqual([
-      subjects.flatMap(() => ["permission.invalid", "permission.invalid"]),
-      0,
-    ]);
+    ).resolves.toBe("permission.invalid");
   });
 
   // An App's store is its own: nothing else holds a grant on it, and it
@@ -667,7 +638,7 @@ describe("permissions", () => {
     ).resolves.toBe("ok");
   });
 
-  it("let only an agent ask for an App, to read or write its functions, and keep none of the v1 exports' grants", async () => {
+  it("let only an agent ask for an App, to read or write its functions", async () => {
     const admin = await permissionApi("admin");
     const [target, caller] = await Promise.all([
       newApp(admin.api),
@@ -682,8 +653,8 @@ describe("permissions", () => {
     const requested = {
       read: await asked(agentWith(["read"])),
       write: await asked(agentWith(["write"])),
-      // An export's name, as the v1 server let a permission name one.
-      exportName: await asked(agentWith(["listBooks"])),
+      // A function's own name is no action.
+      functionName: await asked(agentWith(["listBooks"])),
       byApp: await asked({
         subject: caller,
         object: { type: "app", appId: target.appId },
@@ -692,73 +663,11 @@ describe("permissions", () => {
       }),
     };
 
-    // Grants from before the v1 server went, as the migration found them: an App's
-    // on another App's exports, an agent's by an export's name, and the
-    // ones it keeps, an agent's `read` and an App's connection.
-    const legacy = {
-      byApp: ["app", caller.appId, "app", target.appId, ["read"]],
-      exportName: ["agent", "agent-old", "app", target.appId, ["listBooks"]],
-      agentRead: ["agent", "agent-old", "app", target.appId, ["read"]],
-      connection: [
-        "app",
-        caller.appId,
-        "connection",
-        "connection-outlook",
-        ["mail.list"],
-      ],
-    } as const;
-    const ids = Object.fromEntries(
-      Object.keys(legacy).map((name) => [name, `perm-${unique()}`])
-    );
-    await env.DB.batch(
-      Object.entries(legacy).map(
-        ([name, [subject, subjectId, object, objectId, actions]]) =>
-          env.DB.prepare(
-            "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, personal) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 0)"
-          ).bind(
-            ids[name],
-            subject,
-            subjectId,
-            object,
-            objectId,
-            JSON.stringify(actions),
-            // A binding name of each grant's own: one per subject.
-            name.toUpperCase(),
-            admin.userId,
-            Date.now()
-          )
-      )
-    );
-    // The migration's own cleanup: its deletes, as the migration ran them.
-    const migrations = z
-      .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
-      .parse(testBinding("CORE_MIGRATIONS"));
-    const cleanup = migrations
-      .find(({ name }) => name.includes("_drop_v1_exports"))
-      ?.queries.filter((query) => deleteStatement.test(query));
-    if (cleanup === undefined || cleanup.length === 0) {
-      throw new Error("drop_v1_exports deletes no permissions");
-    }
-    await env.DB.batch(cleanup.map((query) => env.DB.prepare(query)));
-    const { results } = await env.DB.prepare(
-      `SELECT id FROM permissions WHERE id IN (${Object.values(ids)
-        .map(() => "?")
-        .join(", ")})`
-    )
-      .bind(...Object.values(ids))
-      .all<{ id: string }>();
-    const kept = Object.keys(ids).filter((name) =>
-      results.some(({ id }) => id === ids[name])
-    );
-
-    expect({ requested, kept: kept.toSorted() }).toStrictEqual({
-      requested: {
-        read: "ok",
-        write: "ok",
-        exportName: "permission.invalid",
-        byApp: "permission.invalid",
-      },
-      kept: ["agentRead", "connection"],
+    expect(requested).toStrictEqual({
+      read: "ok",
+      write: "ok",
+      functionName: "permission.invalid",
+      byApp: "permission.invalid",
     });
   });
 

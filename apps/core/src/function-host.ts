@@ -3021,7 +3021,7 @@ const letGo = async (
  * is kept (`keepEvidence`): long enough for an outboxed write, short of
  * holding the call.
  */
-export const useEvidenceWaitMs = 2000;
+const useEvidenceWaitMs = 2000;
 
 /**
  * Keeps the evidence of a use refused at the host's admission

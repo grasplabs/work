@@ -92,7 +92,7 @@ export const connectOnboardingWithKey = async (
   { provider, key }: Pick<ConnectWithKey, "provider"> & { key: string }
 ): Promise<{ connectionId: string }> => {
   requireAdmin(identity);
-  // As the connections page connects with a key (connections.ts).
+  // As the connections page connects with a key (connections/connections.ts).
   const before = await readToolClasses(env);
   const classes = classesOnIn(before);
   const connected = await env.CONNECT.connectWithKey({
