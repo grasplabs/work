@@ -17,7 +17,7 @@ import { defineErrorFamily } from "./errors.ts";
 // alone. Its source is a draft in its own object, as an App's and a
 // workflow's are (core's client-connectors.ts), written as files.
 
-/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connect). */
+/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connectors). */
 export type ClientConnectorId = z.infer<typeof clientConnectorIdSchema>;
 
 /** The most characters of a client connector's title. */
