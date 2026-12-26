@@ -42,7 +42,6 @@ import type { AdminDatabase } from "../db/act.ts";
 import { withLease } from "../db/lease.ts";
 import {
   apiBudget,
-  auditEvents,
   channels,
   clientDeploys,
   clientPlacements,
@@ -112,8 +111,9 @@ const factColumns = {
   deployStartedAt: clientDeploys.startedAt,
 };
 
-/** A client as a page reads it: its facts, and its deploy's run. */
+/** A client as a page reads it: its facts, its window as stored, and its deploy's run. */
 export interface ClientRow extends Organization {
+  storedWindow: string | null;
   run: { runId: string; startedAt: Date } | null;
 }
 
@@ -141,6 +141,7 @@ const clientRows = async (
     channel: row.channel,
     pinnedReleaseId: row.pinnedReleaseId,
     window: windowOf(row.window),
+    storedWindow: row.window,
     outsideWindowReleaseId: row.outsideWindowReleaseId,
     platformFaults: row.deployPlatformFaults ?? 0,
     size: row.people ?? 0,
@@ -299,10 +300,11 @@ const newRunId = (): string =>
  * it won. One batch, compare-and-set on both claims as read: the client's
  * runner (`client_runs`, replacing `replacing`, a run that ended, or none)
  * and its deploy (`client_deploys`, replacing the row as read, by its
- * run). Either changed since, the client moved channel or pin, or the
- * rollout it's for no longer runs (halted, or superseded by a channel
- * move), and nothing is claimed: the
- * runner claim is undone in the same batch when the deploy's lost.
+ * run). Either changed since, the client was offboarded, moved channel or
+ * pin, or got another window or leave to deploy outside it, or the rollout
+ * it's for no longer runs (halted, or superseded by a channel move), and
+ * nothing is claimed: the runner claim is undone in the same batch when
+ * the deploy's lost.
  */
 const claim = async (
   db: AdminDatabase,
@@ -334,8 +336,9 @@ const claim = async (
     rolloutId === null
       ? sql`COALESCE((SELECT ${clients.pinnedReleaseId} FROM ${clients} WHERE ${clients.id} = ${row.id}), (SELECT ${channels.releaseId} FROM ${channels} WHERE ${channels.id} = ${row.channel})) = ${releaseId}`
       : sql`EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId} AND ${rollouts.status} = 'running') AND ${failedSql(rolloutId)} < ${rolloutLimits.failuresToHalt}`;
-  // The client as read: on its channel, pinned (or not) as it was.
-  const asReadClient = sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${row.id} AND ${clients.channel} = ${row.channel} AND ${clients.pinnedReleaseId} IS ${row.pinnedReleaseId})`;
+  // The client as read: active, on its channel, and pinned (or not), with
+  // its window and its leave to deploy outside it, as they were.
+  const asReadClient = sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${row.id} AND ${clients.status} = 'active' AND ${clients.channel} = ${row.channel} AND ${clients.pinnedReleaseId} IS ${row.pinnedReleaseId} AND ${clients.maintenanceWindow} IS ${row.storedWindow} AND ${clients.outsideWindowReleaseId} IS ${row.outsideWindowReleaseId})`;
   const claimable = sql`EXISTS (SELECT 1 FROM ${clientRuns} WHERE ${clientRuns.clientId} = ${row.id} AND ${clientRuns.runId} = ${runId}) AND ${rolloutRuns} AND ${asReadClient}`;
   const asRead = row.run?.runId;
   // Platform faults in a row on this release for this rollout (or none),
@@ -694,22 +697,6 @@ const recordRollouts = async (
 };
 
 /**
- * Records that a 429 blocks the deployer token until `until`: audited
- * (`rollout.blocked`) and alerted once a block, however many passes see
- * it. Alerted by each, which `alert` records once: a pass cut off between
- * the two never loses it.
- */
-const recordBlocked = async (db: AdminDatabase, until: Date): Promise<void> => {
-  const target = until.toISOString();
-  await db
-    .insert(auditEvents)
-    .select(
-      sql`SELECT ${crypto.randomUUID()}, ${Date.now()}, 'system', 'rollout.blocked', NULL, ${target}, ${JSON.stringify({ until: target })} WHERE NOT EXISTS (SELECT 1 FROM ${auditEvents} WHERE ${auditEvents.action} = 'rollout.blocked' AND ${auditEvents.target} = ${target})`
-    );
-  await alert(db, { kind: "rollout_blocked", until: until.getTime() });
-};
-
-/**
  * Whether a release's core reads a newer shape of the config than this
  * admin writes (deployment-config.ts `coreConfigShape`), which no
  * operation of the deployer's may take anywhere (`admin_older_than_release`,
@@ -873,7 +860,13 @@ const passOnce = async (
   await recordRollouts(db, current, plan, now);
   await alertSetAside(db, organizations, plan);
   if (plan.blocked && facts.budget.blockedUntil !== null) {
-    await recordBlocked(db, facts.budget.blockedUntil);
+    // Audited and alerted as it was set (src/rollout/api-budget.ts), and
+    // alerted by each pass, which `alert` records once: a run cut off
+    // between the two never loses it.
+    await alert(db, {
+      kind: "rollout_blocked",
+      until: facts.budget.blockedUntil.getTime(),
+    });
   }
   await admitAll(env, db, facts, plan.admit, renew);
 };

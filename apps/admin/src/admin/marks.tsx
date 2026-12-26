@@ -2,8 +2,7 @@
  * Marks drawn with Damsko's tokens: words with a mark before them, what
  * needs someone (`Attention`, the warning's dot) and what is in place
  * (`Done`, a check in the success colour); and how much Grasp knows, in
- * dots (`KnowledgeDots`). The Damsko counterparts of parts.tsx's, which
- * the pages still on the kit keep until their area moves.
+ * dots (`KnowledgeDots`).
  */
 import type { OrgKnowledge } from "@grasp-os/shared/admin/onboarding-admin";
 import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";

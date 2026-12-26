@@ -852,7 +852,7 @@ const useWorkingLabel = (): ((
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const time = formatDuration(modelWait.seconds * 1000, "narrow");
+      const time = formatDuration(modelWait.seconds * 1000);
       return t({
         message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
@@ -1974,7 +1974,7 @@ const workTime = (durationMs: number) => {
     seconds % 60,
   ]
     .filter((amount) => amount > 0)
-    .map((amount) => formatDuration(amount * 1000, "narrow"))
+    .map((amount) => formatDuration(amount * 1000))
     .join(" ");
 };
 
@@ -1996,10 +1996,7 @@ const useWorkSummary = () => {
     }
     const time = worked
       ? workTime(durationMs)
-      : formatDuration(
-          Math.max(1, Math.round(durationMs / 1000)) * 1000,
-          "narrow"
-        );
+      : formatDuration(Math.max(1, Math.round(durationMs / 1000)) * 1000);
     return worked ? t`Worked for ${time}` : t`Thought for ${time}`;
   };
 };
@@ -3054,7 +3051,7 @@ const ThreadRow = ({
 );
 
 /** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
-const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+const useThreadFacts = (messages: readonly ChatMessage[], running: boolean) => {
   const answerThinking = useAnswerThinking(messages, running);
   const turns = turnsOf(messages);
   return {
@@ -3230,7 +3227,7 @@ export const ChatThread = ({
   /** What the Soul does now. */
   const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
-  const said = useSaid(messages, running);
+  const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
   const { worked, recovered, built } = said;
   const { shown, doing, step } = progressOf(said.turns, partial, running);
@@ -3452,10 +3449,11 @@ export const ChatThread = ({
               </MessageScrollerViewport>
               <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
+            {/* In the provider, so it starts again with the log it reads. */}
+            <QuoteSelection logId={logId} onQuote={onQuote} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>
-      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };

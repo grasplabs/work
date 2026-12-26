@@ -13,7 +13,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { inList } from "../db/d1.ts";
+import { chunks, inList } from "../db/d1.ts";
 import { releaseRevocationSql } from "../release-in-force.ts";
 import { workflowRoleSql } from "../workflow-roles.ts";
 import { detailsRemoved } from "../workflows/run-retention.ts";
@@ -35,9 +35,10 @@ import { detailsRemoved } from "../workflows/run-retention.ts";
 //
 // So every read of a person's own store decides each run source it would
 // serve by core's records now, as those pages do, and serves only those
-// that pass (brain/access.ts `personalSourceAccess`): one statement for the runs'
-// roles, retention and sealed App bindings, then one walk of their sources,
-// then that statement again for those whose sources passed.
+// that pass (brain/access.ts `personalSourceAccess`): one statement for
+// each `runsPerStatementMax` runs' roles, retention and sealed App
+// bindings, then one walk of their sources, then that statement again for
+// those whose sources passed.
 // A copy whose retention ended is withheld even before the sweep erases it.
 // What can't be decided (a run gone, a connection's owner connect can't
 // tell now) is withheld, never served. The clock still takes what was
@@ -113,36 +114,44 @@ export const holdsRunSql = (env: Pick<Env, "SIGN_IN">): SQL => {
       ELSE ${workflowRoleSql(env, runs.principalId, runs.workflowResourceId)} END)`;
 };
 
+/** Most runs one statement asks of: their IDs, as one value, stay well within D1's 2 MB. */
+const runsPerStatementMax = 10_000;
+
 /** The retained runs the person may still open. */
 const candidatesFor = async (
   env: RunReaderEnv,
   person: string,
-  ids: string[]
+  ids: readonly string[]
 ) => {
   const runs = workflowResourceRuns;
   const receipts = workflowStartReceipts;
-  const rows = await drizzle(env.DB)
-    .select({
-      id: runs.id,
-      workflowId: runs.workflowResourceId,
-      endedAt: runs.endedAt,
-      detailsRemovedAt: receipts.detailsRemovedAt,
-      app: sql<
-        string | null
-      >`CASE WHEN ${receipts.invokerType} = 'app' THEN ${receipts.invokerId} END`,
-    })
-    .from(runs)
-    .innerJoin(receipts, eq(receipts.id, runs.id))
-    .where(
-      and(
-        inList(runs.id, ids),
-        eq(runs.principalId, person),
-        eq(receipts.principalId, person),
-        isNotNull(runs.endedAt),
-        holdsRunSql(env)
-      )
-    );
-  return rows.filter((row) => !detailsRemoved(row));
+  const db = drizzle(env.DB);
+  const heldAmong = async (some: readonly string[]) =>
+    await db
+      .select({
+        id: runs.id,
+        workflowId: runs.workflowResourceId,
+        endedAt: runs.endedAt,
+        detailsRemovedAt: receipts.detailsRemovedAt,
+        app: sql<
+          string | null
+        >`CASE WHEN ${receipts.invokerType} = 'app' THEN ${receipts.invokerId} END`,
+      })
+      .from(runs)
+      .innerJoin(receipts, eq(receipts.id, runs.id))
+      .where(
+        and(
+          inList(runs.id, some),
+          eq(runs.principalId, person),
+          eq(receipts.principalId, person),
+          isNotNull(runs.endedAt),
+          holdsRunSql(env)
+        )
+      );
+  const rows = await Promise.all(
+    chunks(ids, runsPerStatementMax).map(heldAmong)
+  );
+  return rows.flat().filter((row) => !detailsRemoved(row));
 };
 
 /** Runs missing or no longer readable are withheld before the sweep. */

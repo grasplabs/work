@@ -943,12 +943,16 @@ describe("stored versions", () => {
     )
       .bind(altered.id)
       .run();
+    const listed = await workflowVersions(env, ada, altered.id);
     expect({
       definition: await outcome(workflowDefinition(env, ada, child.id, 1)),
-      altered: await outcome(workflowVersions(env, ada, altered.id)),
+      altered: listed.map(({ refused, build }) => ({
+        refused: refused?.code,
+        build,
+      })),
     }).toStrictEqual({
       definition: "workflow.version_corrupt",
-      altered: "workflow.version_corrupt",
+      altered: [{ refused: "workflow.version_corrupt", build: null }],
     });
   });
 

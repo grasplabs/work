@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { OnboardingDirectoryApi } from "./directory.ts";
-import type { OnboardingPlacesApi } from "./document-places.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { OnboardingHrApi } from "./hr.ts";
 import type { Campaign, Nudged } from "./onboarding-campaign.ts";
@@ -41,9 +40,6 @@ export const interviewerName = "Stephen";
 export const interviewKinds = ["own", "lead"] as const;
 export const interviewKindSchema = z.enum(interviewKinds);
 export type InterviewKind = z.infer<typeof interviewKindSchema>;
-
-/** The mark of the text that spoke: its SHA-256, in hex. */
-export const interviewerTextMarkSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // The onboarding's store (core's onboarding/store.ts): one per deployment.
 // Its admin gives it the people and the plan, and reads back numbers per
@@ -351,8 +347,8 @@ export interface OnboardingView {
    */
   mailSends: boolean;
   /**
-   * The domain Grasp's mail comes from (`MAIL_FROM`'s address), for the
-   * admin to let through their mail filter; null while no sender is set.
+   * The domain Grasp's mail comes from (`MAIL_FROM`'s address), as the
+   * admin is told it; null while no sender is set.
    */
   mailDomain: string | null;
   /** What holds Grasp's mail back now; null while nothing does. */
@@ -459,7 +455,6 @@ export interface OnboardingApi
     OnboardingDocumentsApi,
     OnboardingDirectoryApi,
     OnboardingChoicesApi,
-    OnboardingPlacesApi,
     OnboardingHrApi {
   /**
    * Whether the company has its onboarding behind it (`onboardingBehind`,

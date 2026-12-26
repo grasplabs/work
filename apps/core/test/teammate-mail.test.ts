@@ -635,6 +635,28 @@ describe("Approving a teammate's reply to be sent", () => {
     await expect(gmail.sent()).resolves.toStrictEqual([]);
   });
 
+  it("answers an erasure a teammate can't take as failed on every run, also between its tries, until it takes it", async () => {
+    const { api, key } = await fixture();
+    await api.eraseContact({ ...key, address: work.to });
+    const away: Env = {
+      ...env,
+      TEAMMATES: new Proxy(env.TEAMMATES, {
+        get: () => () => {
+          throw new Error("held by the test");
+        },
+      }),
+    };
+    const now = Date.now();
+    const failed = [
+      await cleanupTeammates(away, new Date(now)),
+      // Its next try isn't due yet.
+      await cleanupTeammates(env, new Date(now + 1000)),
+      await cleanupTeammates(env, new Date(now + 60_000)),
+    ];
+
+    expect(failed).toStrictEqual([1, 1, 0]);
+  });
+
   it("allows only one reviewer to queue and either reviewer to undo until claim", async () => {
     const { api, backup, key, draft, gmail, input, alarm, owner } =
       await fixture();

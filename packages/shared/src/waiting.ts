@@ -251,14 +251,6 @@ export interface BriefItem extends ItemBase {
   mailbox?: string;
 }
 
-/**
- * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
- * digits, derived inside the person's own Workspace object via HMAC-SHA256
- * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
- * stores only the keyed digest.
- */
-export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
-
 export interface TeammateHandoverItem extends ItemBase {
   kind: "teammateHandover";
   verdicts: [];
@@ -478,7 +470,7 @@ export interface BriefSyncIssue {
   /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
   name: string;
   status: "failing" | "stale";
-  /** When it last synced successfully (ISO 8601), or null if never. */
+  /** When it last synced successfully (ISO 8601), or null if never or not known now. */
   lastSuccessAt: string | null;
 }
 

@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { recordEvents, shareAudiencesAs } from "../src/brain/index.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
 import { landingAt, withD1ValueLimit } from "./d1-faults.ts";
@@ -321,6 +322,38 @@ describe("a person the directory's read places, before they sign in", () => {
       landed: true,
       naming: [{ who: userId, provider: "microsoft" }],
       teams: [team.id],
+    });
+  });
+
+  it("is one member when their first sign-in lands while their first message on Teams makes them one, whatever case their token gives the object ID in", async () => {
+    const oid = crypto.randomUUID();
+    let userId = "";
+    const { coreEnv, landed } = landingAt(
+      /insert into "users"/u,
+      "before",
+      async () => {
+        ({ userId } = await signsIn(oid.toUpperCase()));
+      }
+    );
+
+    const answered = await memberFromDirectory(coreEnv, oid, {
+      id: oid,
+      name: "Daan Bakker",
+      email: "",
+      department: "",
+      title: "",
+      manager: null,
+    });
+    const naming = await membersNaming(oid);
+
+    expect({
+      landed: landed(),
+      answered,
+      naming: naming.map(({ userId: who, provider }) => ({ who, provider })),
+    }).toStrictEqual({
+      landed: true,
+      answered: userId,
+      naming: [{ who: userId, provider: "microsoft" }],
     });
   });
 

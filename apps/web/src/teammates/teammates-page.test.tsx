@@ -58,6 +58,7 @@ import {
 import { draftKeyOf } from "../chat/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
+import { CoreTimeoutError } from "../core.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
@@ -601,6 +602,10 @@ const said = (who: string): string => `Copied for ${who}@client.example.`;
 const field = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="The reply"]'
+  );
+const howItWorks = (): HTMLTextAreaElement | null =>
+  document.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="How Ada works"]'
   );
 const subjectField = (): HTMLInputElement | null =>
   document.querySelector<HTMLInputElement>('input[aria-label="Subject"]');
@@ -3014,6 +3019,118 @@ describe("teammates", () => {
     expect(behind()).toHaveLength(2);
   });
 
+  it("says that how a teammate works changed under a half-written edit, before the edit takes its place", async () => {
+    const core = fakeCore();
+    const books = [{ version: 1, body: "Be kind.", createdAt: at }];
+    core.teammates.playbook = async () =>
+      await Promise.resolve(listOf(books.toReversed()));
+    core.teammates.savePlaybook = async ({ version, body }) => {
+      await Promise.resolve();
+      if (version !== books.length) {
+        throw teammateErrors.create("teammate.conflict");
+      }
+      books.push({ version: version + 1, body, createdAt: at });
+      if (body === "Be quick.") {
+        throw new Error("The answer was lost");
+      }
+      return { version: version + 1 };
+    };
+    const changed = "This changed since you began.";
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(pageText()).toContain("Be kind.");
+    });
+    await press("Edit");
+    await writeIn(howItWorks(), "Be brief.");
+    expect(pageText()).not.toContain(changed);
+
+    // Its owner saved another on their phone, which this page hasn't heard of.
+    books.push({ version: 2, body: "Be formal.", createdAt: at });
+    await press("Save");
+    await until(() => {
+      expect(pageText()).toContain(changed);
+    });
+    expect({ own: howItWorks()?.value, kept: books.length }).toStrictEqual({
+      own: "Be brief.",
+      kept: 2,
+    });
+
+    await press("Save");
+    await until(() => {
+      expect(books.map(({ body }) => body)).toStrictEqual([
+        "Be kind.",
+        "Be formal.",
+        "Be brief.",
+      ]);
+    });
+
+    // Their own save, its answer lost, is nobody else's change.
+    await press("Edit");
+    await writeIn(howItWorks(), "Be quick.");
+    await press("Save");
+    await until(() => {
+      expect(books).toHaveLength(4);
+    });
+    await press("Save");
+    await until(() => {
+      expect(buttonsNamed("Save")[0]?.getAttribute("aria-disabled")).toBe(
+        "true"
+      );
+    });
+    await writeIn(howItWorks(), "Be quick and kind.");
+    expect(pageText()).not.toContain(changed);
+  });
+
+  it("saves of a teammate's name and look only what the person changed", async () => {
+    const core = fakeCore();
+    let now = profile;
+    const saved: unknown[] = [];
+    core.teammates.get = async () => await Promise.resolve(now);
+    core.teammates.update = async (input) => {
+      saved.push("profile" in input ? input.profile : input);
+      return await Promise.resolve(now);
+    };
+    const { readAgain } = await open(core, at1);
+    await openDetails();
+    await writeIn(inputOf("What it does"), "Answers suppliers");
+
+    // Renamed by an admin meanwhile.
+    now = { ...profile, name: "Adele", generation: 2 };
+    await readAgain();
+    await press("Save");
+    await until(() => {
+      expect(saved).toMatchObject([
+        { name: "Adele", role: "Answers suppliers" },
+      ]);
+    });
+  });
+
+  it("forgets an edit of a teammate's look once core has it, though the answer to saving it was lost", async () => {
+    const core = fakeCore();
+    let now = profile;
+    core.teammates.get = async () => await Promise.resolve(now);
+    core.teammates.update = async () => {
+      now = { ...profile, role: "Answers suppliers", generation: 2 };
+      await Promise.resolve();
+      throw new Error("The answer was lost");
+    };
+    const { readAgain } = await open(core, at1);
+    await openDetails();
+    await writeIn(inputOf("What it does"), "Answers suppliers ");
+    await press("Save");
+    await readAgain();
+    await until(() => {
+      expect(buttonsNamed("Save")).toHaveLength(0);
+    });
+
+    now = { ...now, role: "Answers everyone", generation: 3 };
+    await readAgain();
+    await until(() => {
+      expect(inputOf("What it does")?.value).toBe("Answers everyone");
+    });
+  });
+
   it("offers to read how a teammate works again where it couldn't be", async () => {
     const core = fakeCore();
     core.failing.add("playbook");
@@ -3026,6 +3143,23 @@ describe("teammates", () => {
     await press("Try again");
     await until(() => {
       expect(pageText()).toContain("Be kind.");
+    });
+  });
+
+  it("opens the Soul a link names whatever else the link carries", async () => {
+    await open(
+      fakeCore(),
+      `?item=${teammateId}&view=company&draft=gone&utm_source=mail`
+    );
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Ada");
+    });
+  });
+
+  it("shows the overview where a link names a Soul or a page that can't be", async () => {
+    await open(fakeCore(), "?item=gone&view=work&draft=gone&team=Sales");
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Souls");
     });
   });
 
@@ -3482,6 +3616,36 @@ describe("teammates", () => {
       "Never guess.",
       "Who buys from us: shops",
     ]);
+  });
+
+  it("keeps what was written to share a Soul when core can't be reached", async () => {
+    const core = fakeCore();
+    let reads = 0;
+    core.teammates.get = async () => {
+      reads += 1;
+      return await Promise.resolve(profile);
+    };
+    core.teammates.blueprints.mark = async () =>
+      await Promise.reject(new CoreTimeoutError(1));
+    await open(core, at1);
+    await openDetails();
+    await until(() => {
+      expect(buttonsNamed("Share Ada")).toHaveLength(1);
+    });
+    await press("Share Ada");
+    await until(() => {
+      expect(inputOf("What colleagues see")?.value).toBe("Customer questions");
+    });
+    await writeIn(inputOf("What colleagues see"), "Answers customers");
+    const before = reads;
+    await press("Share");
+
+    await until(() => {
+      expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    });
+    // Read again now, the page would fail too, and take the words along.
+    expect(reads).toBe(before);
+    expect(inputOf("What colleagues see")?.value).toBe("Answers customers");
   });
 
   it("shares a Soul in the words its owner read over, and takes it back", async () => {
