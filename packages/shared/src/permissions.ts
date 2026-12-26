@@ -249,7 +249,7 @@ export const permissionMaxActions = 16;
 const platformBindingNames: ReadonlySet<string> = new Set([
   // One foreground action's invocation (core's src/action-invocation.ts).
   "ACTION_INVOCATIONS",
-  // On-prem, the AI endpoints' network (connect's src/ai-providers.ts).
+  // On-prem, the AI endpoints' network (connect's src/ai-endpoint-route.ts).
   "AI_NETWORK",
   // A workflow run's own App (its server methods), next to its permissions.
   "APP",
