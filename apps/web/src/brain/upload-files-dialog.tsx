@@ -610,6 +610,17 @@ const UploadFilesForm = ({
       ...files.map((file) => ({ file, uploadId: crypto.randomUUID() })),
     ]);
   };
+  /** Who may read the files, or what Grasp may do with them, is another now: each is a new upload, as an ID stands for one file sent one way. */
+  const anew = () => {
+    setRefusal(undefined);
+    setQueued((before) =>
+      before.map(({ file }) => ({ file, uploadId: crypto.randomUUID() }))
+    );
+  };
+  const choose = (next: Choice) => {
+    setChoice(next);
+    anew();
+  };
   const browse = () => {
     picker.current?.click();
   };
@@ -811,7 +822,7 @@ const UploadFilesForm = ({
                 group={group}
                 icon={LockIcon}
                 onChoose={() => {
-                  setChoice("me");
+                  choose("me");
                 }}
                 text={t`Private to your own chats`}
                 title={t`Only me`}
@@ -822,7 +833,7 @@ const UploadFilesForm = ({
                 group={group}
                 icon={BuildingIcon}
                 onChoose={() => {
-                  setChoice("everyone");
+                  choose("everyone");
                 }}
                 text={t`Anyone in your company`}
                 title={t`Everyone`}
@@ -834,7 +845,7 @@ const UploadFilesForm = ({
                   group={group}
                   icon={UsersIcon}
                   onChoose={() => {
-                    setChoice("team");
+                    choose("team");
                   }}
                   text={t`People in one team`}
                   title={t`A team`}
@@ -853,6 +864,7 @@ const UploadFilesForm = ({
                   onValueChange={(value) => {
                     if (value !== null) {
                       setTeamId(value);
+                      anew();
                     }
                   }}
                   value={teamId}
@@ -870,13 +882,7 @@ const UploadFilesForm = ({
             disabled={busy}
             onChange={(checked) => {
               setExtractMemories(checked);
-              setRefusal(undefined);
-              setQueued(
-                queued.map(({ file }) => ({
-                  file,
-                  uploadId: crypto.randomUUID(),
-                }))
-              );
+              anew();
             }}
           >
             <Trans>

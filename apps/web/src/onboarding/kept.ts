@@ -1,11 +1,11 @@
 // What this browser keeps of an admin's setup (routes/setup.tsx), by
-// account: how far they went, the message they wrote to their employees
-// and what they settled, and the lines said on its steps
-// (step-voice.tsx). Their own words, left on a computer others may use:
+// account: how far they went, the message they wrote to their employees,
+// and the lines said on its steps (step-voice.tsx). Their own words, left on a computer others may use:
 // forgotten when they sign out here or elsewhere, are removed, or someone
 // else signs in (core-connection.ts `end`); a session that merely ran out
 // keeps them for its person, and anyone else's sign-in forgets them.
 
+import { storeOverStills } from "../souls/kept-stills.ts";
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 
@@ -27,11 +27,8 @@ export const writeKept = (key: string, value: unknown): void => {
   if (!writesTyped()) {
     return;
   }
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage refused, or full: kept only while the page is open.
-  }
+  // Storage refused, or full: kept only while the page is open.
+  storeOverStills(key, JSON.stringify(value));
 };
 
 /** Forgets the setups this browser keeps of the accounts `whose` names. */

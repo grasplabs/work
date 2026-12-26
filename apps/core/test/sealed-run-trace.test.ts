@@ -4,7 +4,7 @@ import type {
 } from "@grasp-os/workerflow/run";
 import { describe, expect, it } from "vite-plus/test";
 
-import { waitKeyOf, waitStepPrefix } from "../src/workflows/host.ts";
+import { waitKeyOf, waitStep, waitStepPrefix } from "../src/workflows/host.ts";
 import { traceReading } from "../src/workflows/resource-run-trace.ts";
 import type { SealedSteps } from "../src/workflows/sealed-steps.ts";
 
@@ -53,8 +53,11 @@ const recordOf = (
   };
 };
 
-/** The engine's records of a `do` step `name` that completed. */
-const done = (name: string): HistoryRecord[] => {
+/** The engine's records of a `do` step `name` that completed, or failed. */
+const done = (
+  name: string,
+  end: "step_completed" | "step_errored" = "step_completed"
+): HistoryRecord[] => {
   ordinals += 1;
   const step = {
     ordinal: ordinals,
@@ -65,7 +68,7 @@ const done = (name: string): HistoryRecord[] => {
   };
   return [
     recordOf("step_started", step, { attempt: 1 }),
-    recordOf("step_completed", step, { attempt: 1 }),
+    recordOf(end, step, { attempt: 1 }),
   ];
 };
 
@@ -171,6 +174,27 @@ describe("a run on the run host's trace", () => {
         { task: "approve", item: null, state: "reached", attempts: 1 },
       ],
     });
+  });
+
+  it("shows a step that waited for its AI provider waiting until it runs again, then as that run left it, the wait's end recorded after", async () => {
+    const round = waitStep(await waitKeyOf("linger:task"), "key", 1);
+    const waiting = [
+      ...done("linger:task"),
+      ...done(`${round}:waiting`),
+      ...waited(round, "waitForEvent", true),
+    ];
+    const ended = done(`${round}:ended`);
+    const states = await Promise.all(
+      [
+        waiting,
+        [...waiting, ...done(`${round}:run`), ...ended],
+        [...waiting, ...done(`${round}:run`, "step_errored"), ...ended],
+      ].map(async (records) => {
+        const steps = await traced(records);
+        return steps.map(({ state }) => state);
+      })
+    );
+    expect(states).toStrictEqual([["waiting"], ["reached"], ["failed"]]);
   });
 
   it("shows each run of a loop's task as its own step, placed by its run", async () => {

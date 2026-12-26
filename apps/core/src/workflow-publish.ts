@@ -23,14 +23,14 @@ import { landedLive, madeLiveStatement } from "./object-drafts.ts";
 import type { MadeLive } from "./object-drafts.ts";
 import type { PublishSteps } from "./publish.ts";
 import { triggersFollowing } from "./trigger-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import {
   buildWorkflowVersion,
   definitionProblems,
-  requireWorkflowRole,
   versionOutdated,
   workflowDraftDefinition,
-} from "./workflow-resources.ts";
-import { stillBuildsWorkflow } from "./workflow-roles.ts";
+} from "./workflow-versions.ts";
 import {
   bindingConnectionsSql,
   deletedPayloadsGone,
@@ -39,10 +39,10 @@ import {
 
 // Publishing an independent workflow (GRA-1665): its steps of
 // publish.ts's publish (`workflowSteps`); nothing else changes what it
-// runs. Its draft is its definition (workflow-resources.ts,
+// runs. Its draft is its definition (workflow-versions.ts,
 // `workflowDraftDefinition`); building it checks it as the profile and the catalog
 // do and compiles it once into the version's sealed build
-// (workflow-resources.ts, `buildWorkflowVersion`); activating a version
+// (workflow-versions.ts, `buildWorkflowVersion`); activating a version
 // makes it the one the workflow runs: what a start by hand, an agent's,
 // an App's binding and its triggers start from then on, for everyone.
 //

@@ -31,6 +31,7 @@ import {
   connectVersionPath,
   provisionProbePath,
 } from "@grasp-os/shared/provision-probe";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
 import { adminCommandResponse } from "./admin-command.ts";
@@ -74,7 +75,6 @@ import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
-import { boundedBytes } from "./request-body.ts";
 import { webIconResponse } from "./web-icons.ts";
 import {
   runFileResponse,
@@ -127,10 +127,9 @@ const authResponse = async (
  * An interview's plain routes, beside its calls over core's connection
  * (src/onboarding/interview-rpc.ts), each reading the session of the
  * account it belongs to (interview-caller.ts): its lines are said at the
- * speech endpoint, also for an admin signed in (src/onboarding/speech.ts);
- * what they say is written down over a WebSocket, which also takes a
- * member's dictation (src/onboarding/transcription.ts); and the page's
- * farewell (src/onboarding/leave.ts).
+ * speech endpoint, also for an admin signed in (src/onboarding/speech.ts),
+ * and the page's farewell (src/onboarding/leave.ts). And a member's
+ * dictation, written down over a WebSocket (src/onboarding/transcription.ts).
  */
 const voiceResponse = async (
   pathname: string,

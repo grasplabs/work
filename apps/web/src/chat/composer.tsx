@@ -1071,7 +1071,7 @@ const modelPicker = ({
  * else at its end ("+N").
  */
 export interface SubjectBar {
-  /** Whether it says what the chat is about or is told of: shown without the box too (`ScopeLine`). */
+  /** Whether it says what the chat is about or is told of: shown without the box too. */
   scoped: boolean;
   icon: IconData | false;
   line: ReactNode;

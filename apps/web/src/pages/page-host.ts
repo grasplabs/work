@@ -99,9 +99,8 @@ import type { FrameLink } from "./tab-link.ts";
 // (app-versions.ts), and the frame shows it as `updated`: the page
 // switches a page with nothing unsaved at once, and asks once first
 // when it holds unsaved edits (page-frame.tsx). Until it switches, its
-// calls name the version it opened, and core runs each only where its
-// contract is the same in the version current now, never on another
-// (core's app-functions.ts, `pinnedReference`).
+// calls run in the version current now, as that version's own validators
+// accept them (core's app-functions.ts, `publicFunctionOf`).
 
 /** How long a rendered frame has to answer whether it is still the document its start loaded. */
 const stillThereMs = 2000;

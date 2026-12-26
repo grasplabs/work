@@ -6,6 +6,7 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { shownWordsOf, spokenOf } from "@grasp-os/shared/interview-speech";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import {
   speechErrors,
@@ -25,7 +26,6 @@ import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
 import { models } from "../models.ts";
 import { platformAi } from "../platform-ai.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
 import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
 import type { SpokenKey } from "../speech-cache.ts";
 import { platformSpeech, speechModel } from "../speech.ts";
@@ -38,7 +38,7 @@ import {
 } from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // `POST /api/speech` (`@grasp-os/shared/voice`): a line of the onboarding
 // said out loud, with when each of its words is said, so the page lights

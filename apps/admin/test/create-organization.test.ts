@@ -14,10 +14,8 @@ import {
   episodeOf,
   markNeedsAttention,
 } from "../../deployer/src/hosting/attention.ts";
-import {
-  runClientProvision,
-  provisionSteps,
-} from "../../deployer/src/hosting/operation.ts";
+import { runClientProvision } from "../../deployer/src/hosting/operation.ts";
+import { provisionSteps } from "../../deployer/src/hosting/operation/state.ts";
 import {
   cloudLines,
   provisioningProgress,

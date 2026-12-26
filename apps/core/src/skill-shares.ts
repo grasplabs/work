@@ -1,6 +1,6 @@
 import { skillLookupOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -36,8 +36,16 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/membership-sql.ts";
+import {
+  auditedBatch,
+  outboxedEventWithDetailWhere,
+  outboxedIfChanged,
+} from "./audit-outbox.ts";
+import {
+  activeMember,
+  erasureBegan,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import {
   addOwnSkill,
   audienceKeyOf,
@@ -52,7 +60,6 @@ import {
 } from "./brain/index.ts";
 import type { SkillAudience, SkillCardAt } from "./brain/index.ts";
 import {
-  personErasures,
   skillDecisions,
   skillDeletions,
   skillShares,
@@ -62,7 +69,7 @@ import {
 } from "./db/core/schema.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { stillAdminSql } from "./organization-admin.ts";
-import { shippedSkills } from "./shipped-skills.ts";
+import { shippedNames } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
 // the asker's teams (GRA-1844). Threat models on both; what could go
@@ -109,17 +116,13 @@ import { shippedSkills } from "./shipped-skills.ts";
 //   retiring one creates no permission, binding or grant.
 // - Audit: asks and decisions by the share's ID (the share says its
 //   audience), a retirement by the skill's name (a team's, by its team's
-//   ID and its name), its only identifiers; never a skill's text. A person's own
-//   skills, which affect no one else, are not audited, as their own
-//   instruction file isn't.
+//   ID and its name), its only identifiers; asks withdrawn by deleting the
+//   skill by how many, never its name; never a skill's text. A person's own
+//   skills, which affect no one else, are not audited themselves, as their
+//   own instruction file isn't.
 
 const nameSchema = z.string().min(1).max(64);
 const versionSchema = z.int().positive();
-
-/** The names of Grasp's skills this release ships, which a company skill replaces. */
-const shippedNames: ReadonlySet<string> = new Set(
-  shippedSkills.map(({ name }) => name)
-);
 
 /** Grasp's skills aren't the page's: none of their names is asked for. */
 const noShipped: ReadonlySet<string> = new Set();
@@ -136,8 +139,7 @@ const stillHere = (
   env: Pick<Env, "SIGN_IN">,
   personId: string
 ) => sql`${activeMember(env, personId)}
-  AND NOT EXISTS (SELECT 1 FROM ${personErasures}
-    WHERE ${personErasures.userId} = ${personId})`;
+  AND NOT ${erasureBegan(personId)}`;
 
 /** The company, as an audience is stored (`audienceKeyOf`). */
 const companyKey = audienceKeyOf({ kind: "company" });
@@ -632,10 +634,10 @@ export const saveOwnSkill = async (
 
 /**
  * Deletes `by`'s own skill `name` for good: first records the deletion
- * and takes away the share of it that waits, in one batch, so from then on
- * no ask of it is written and none can be decided; then erases it from
- * their own store. A failure in between leaves a skill nobody can share,
- * and the call is safe to repeat.
+ * and takes away the shares of it that wait, in one batch with their one
+ * event, so from then on no ask of it is written and none can be decided;
+ * then erases it from their own store. A failure in between leaves a
+ * skill nobody can share, and the call is safe to repeat.
  */
 export const removeOwnSkill = async (
   env: Env,
@@ -644,7 +646,7 @@ export const removeOwnSkill = async (
 ): Promise<void> => {
   const named = skillErrors.parse("skills.invalid", nameSchema, name);
   const db = drizzle(env.DB);
-  await db.batch([
+  await auditedBatch(env, db, [
     // Only for someone still here: a deletion that waited while they were
     // removed and erased leaves nothing of theirs behind.
     insertWhere(
@@ -662,6 +664,17 @@ export const removeOwnSkill = async (
           eq(skillShares.status, "pending")
         )
       ),
+    // The asks were audited, so their end is: how many, never the name of
+    // a skill that was theirs alone.
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        { actor: actorOf(by), action: "skill.share.withdrawn" },
+        "core"
+      ),
+      { shares: sql`changes()` },
+      sql`changes() > 0`
+    ),
   ]);
   await eraseOwnSkill(env, by.userId, named);
 };

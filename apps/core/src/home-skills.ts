@@ -326,8 +326,8 @@ export const filterFollowUpActions = (
 export interface SpokeRead<T> {
   skill: string;
   tool: string;
-  /** The lookup itself, as the person; given up when `signal` aborts. */
-  run: (signal: AbortSignal) => Promise<T>;
+  /** The lookup itself, as the person. */
+  run: () => Promise<T>;
 }
 
 /** What came of one lookup. */
@@ -359,8 +359,9 @@ const waitFor = async (ms: number, signal: AbortSignal): Promise<void> => {
  * The lookups of one card, all of them at once (one call per card): only
  * those through a read tool of one of `spokes`, the first
  * `homeCardReadBudget` of those, each given `homeCardReadTimeoutMs`. One
- * that fails or takes too long is reported as such and aborted, and the
- * card is prepared without it. `wait` is the clock (a test's own).
+ * that fails or takes too long is reported as such, and the card is
+ * prepared without it: the call itself runs on, its late answer ignored.
+ * `wait` is the clock (a test's own).
  */
 export const runBoundedSpokeReads = async <T>(
   reads: readonly SpokeRead<T>[],
@@ -386,7 +387,7 @@ export const runBoundedSpokeReads = async <T>(
       const controller = new AbortController();
       try {
         return await Promise.race([
-          run(controller.signal).then((value) => ({
+          run().then((value) => ({
             skill,
             tool,
             status: "ok" as const,

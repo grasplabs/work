@@ -39,7 +39,6 @@ const brandTints: Readonly<Record<string, string>> = {
   canva: "#00c4cc",
   blitz: "#0055fe",
   lemlist: "#316bff",
-  hubspot: "#ff7a59",
 };
 
 /** The quiet grey useMarkTint gives a mark with no colour of its own: a wash of it would be flat. */

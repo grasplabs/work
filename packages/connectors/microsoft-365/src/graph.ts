@@ -76,6 +76,13 @@ export const mailboxNamed =
 /** A drive: a OneDrive's or a SharePoint document library's ID, `b!...`. */
 export const drive = v.string().min(3).max(256).segment();
 
+/**
+ * An OData string literal of `text`: in single quotes, each one in it
+ * doubled (OData's ABNF, `SQUOTE-in-string`).
+ */
+export const odataString = (text: string): string =>
+  `'${text.replaceAll("'", "''")}'`;
+
 /** How many items a page holds: Graph's `$top`. */
 export const top = v.number().integer().min(1).max(50).optional();
 

@@ -2529,7 +2529,7 @@ describe("a connector's definition", () => {
       domain: "stock.com",
       catalog: {
         category: "CRM",
-        tags: ["Inventory"],
+        tags: ["Order management"],
         products: ["Acme Stock"],
       },
     });
@@ -2537,7 +2537,7 @@ describe("a connector's definition", () => {
       ...stock.manifest,
       catalog: {
         group: "CRM",
-        categories: ["Inventory"],
+        categories: ["Order management"],
         products: ["Acme Stock"],
       },
     });

@@ -86,7 +86,7 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   step recorded (held to the build's sealed template and to a text,
 //   number or boolean, sealed-run.ts) and which core computes again from
 //   the event's own data. A wait without a match takes no outside event
-//   (publication refuses one on such a type: workflow-resources.ts), so
+//   (publication refuses one on such a type: workflow-definition-checks.ts), so
 //   no event goes to whichever run waits first. A run takes only events
 //   from the origin its binding's approval names, frozen at its start:
 //   the source (`target.source`), or the connection and part its grant

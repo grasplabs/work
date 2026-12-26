@@ -1,3 +1,4 @@
+import { isNameTyped } from "@grasp-os/shared/members";
 import type {
   Erasure,
   ErasureArea,
@@ -362,7 +363,9 @@ const EraseDialog = ({
   // A guest, who has no name, is confirmed by their address.
   const confirmed =
     preview !== undefined &&
-    typed === (preview.name === "" ? preview.email : preview.name);
+    (preview.name === ""
+      ? typed === preview.email
+      : isNameTyped(typed, preview.name));
   return (
     <Dialog
       onOpenChange={(open) => {

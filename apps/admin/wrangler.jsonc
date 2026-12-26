@@ -96,7 +96,7 @@
     },
     // The router: how the admin calls an organization's core, as
     // everyone's request reaches it, the router finding it by hostname and
-    // adding its secret (src/clients/client-core.ts).
+    // adding its secret (src/clients/admin-call.ts).
     { "binding": "ROUTER", "service": "grasp-router" },
     {
       "binding": "INTERVIEW_LAB",
@@ -138,9 +138,9 @@
     },
     // A read-only Attio API key (records, object configuration, notes and
     // meetings read; user management read to name deal owners), for the
-    // company, its people, deals and calls under Details and the won deals
-    // a new organization starts from (src/crm/attio.ts). The admin's
-    // alone: never copied to a client, never sent to the browser.
+    // company, its people, deals and calls under Details
+    // (src/crm/attio.ts). The admin's alone: never copied to a client,
+    // never sent to the browser.
     // Optional: added to the stage's 1Password Environment, it's bound at
     // the next Deploy platform; until then, Details says Attio isn't
     // connected.

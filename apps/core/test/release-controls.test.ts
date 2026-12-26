@@ -104,18 +104,19 @@ describe("an App's releases over /rpc", () => {
             version: 2,
             manifestHash: second.manifestHash,
             reason: "Leaks data",
+            versions: 1,
           },
         },
       ],
     });
   });
 
-  it("are revoked with every other version holding the same code, the live one included, each audited", async () => {
+  it("are revoked with every other version holding the same code, the live one included, audited once with how many", async () => {
     const fixture = await sealedTwice();
     const { app, owner, first } = fixture;
     // Version 1's code again, as restoring it and publishing leaves it.
     await commitDefined(env, owner, app, notesFiles);
-    const third = await seal(fixture, 3);
+    await seal(fixture, 3);
     const admin = await signedInApi(idp, "admin");
     const { releases } = admin.api.apps;
     const before = await releases.list(app);
@@ -131,7 +132,11 @@ describe("an App's releases over /rpc", () => {
         revokedAt !== null,
       ]),
       loads: await failure(async () => await loadRelease(env, app, 3)),
-      logged: logged.map(({ detail }) => [detail.version, detail.manifestHash]),
+      logged: logged.map(({ detail }) => [
+        detail.version,
+        detail.manifestHash,
+        detail.versions,
+      ]),
     }).toStrictEqual({
       alike: [
         [3, [1]],
@@ -144,10 +149,7 @@ describe("an App's releases over /rpc", () => {
         [1, true],
       ],
       loads: "version.revoked",
-      logged: [
-        [1, first.manifestHash],
-        [3, third.manifestHash],
-      ],
+      logged: [[1, first.manifestHash, 2]],
     });
   });
 

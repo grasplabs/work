@@ -9,9 +9,12 @@
 #
 # Run by hand on the branch that changes the glue (`gh workflow run
 # build-oxc-wasm.yml --ref <branch>`), as its pull request needs the
-# release to test, and on a push to main. A release, once there, is built
-# again and compared byte for byte (.github/actions/oxc-wasm-build), and a
-# mismatch fails the run.
+# release to test; never on main. The release is published before the pull
+# request merges, so main never needs a run: the build runs the build
+# scripts of oxc's whole dependency tree, which have no business where
+# main's caches are written. A release, once there, is built again and
+# compared byte for byte (.github/actions/oxc-wasm-build), and a mismatch
+# fails the run.
 #
 # What a run proves is no more than its branch's copy of this file says:
 # anyone with write access can run their own, or make a release by hand.
@@ -27,13 +30,6 @@
 name: Build oxc WASM
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - packages/compiler/oxc-wasm/**
-      - packages/runtime/src/common/oxc-parse.wasm
-      - .github/actions/oxc-wasm-build/**
-      - .github/workflows/build-oxc-wasm.yml
   workflow_dispatch:
 
 permissions:
@@ -46,6 +42,7 @@ concurrency:
 jobs:
   build:
     name: build
+    if: github.ref != 'refs/heads/main'
     # An exact image, so the host's tools stay put; the toolchain is oxc's
     # (rust-toolchain.toml at the pinned commit).
     runs-on: ubuntu-24.04

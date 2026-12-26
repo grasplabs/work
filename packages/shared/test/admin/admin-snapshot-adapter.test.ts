@@ -7,6 +7,7 @@ import {
   adminOrgOf,
   staffSnapshotOf,
 } from "../../src/admin/admin-snapshot-adapter.ts";
+import { needText } from "../../src/admin/admin-tools.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
 import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
@@ -369,6 +370,26 @@ describe("an organization from core's admin snapshot", () => {
     expect(kindsOf(untold)).not.toContain("paused");
   });
 
+  it("wants Grasp to look at background jobs that don't do their work, naming each", () => {
+    const failing = adminOrgOf(
+      {
+        ...snapshot,
+        failingJobs: [
+          { name: "members.erasures", failures: 12 },
+          { name: "oauth.revocations", failures: 0 },
+        ],
+      },
+      client
+    );
+    const view = adminViewOf(failing.org, failing.state, "2026-10-14");
+    const [first] = view.needs;
+
+    expect(first === undefined ? null : needText(first, view)).toBe(
+      "2 background jobs aren’t doing their work: members.erasures (12 failures in a row), oauth.revocations (not running on time). The organization’s logs say why."
+    );
+    expect(kindsOf(adminOrgOf(snapshot, client))).not.toContain("jobs");
+  });
+
   it("runs the interviews as long as core's plan, past the samples' fourteen days", () => {
     // Six weeks planned; day 27 now. Tom finished on day 23 and Grasp's go came on day 20.
     const long = adminOrgOf(
@@ -438,9 +459,17 @@ describe("an organization from core's admin snapshot", () => {
 
   it("works out the interviews before core first counted, and takes core's count from that day on", () => {
     // Core counted only from Tom's day: Lisa's interview, before it, is
-    // worked out from its 40 minutes; Tom's, on it, is what core counted.
+    // worked out from its 40 minutes; Tom's, on it and spoken too, is what
+    // core counted.
     const late = adminOrgOf(
-      { ...snapshot, usage: snapshot.usage.slice(1) },
+      {
+        ...snapshot,
+        interviews: snapshot.interviews.map((interview) => ({
+          ...interview,
+          typed: false,
+        })),
+        usage: snapshot.usage.slice(1),
+      },
       client
     );
     const { days } = adminViewOf(late.org, late.state, "2026-10-14").usage;
@@ -573,32 +602,6 @@ describe("an organization from core's admin snapshot", () => {
     ]);
   });
 
-  it("reads a contract core doesn't hold as unknown, not as a draft or as none, and its work as core sends it", () => {
-    const { view } = shown();
-    const { org, state } = adminOrgOf(snapshot, client);
-    const real = {
-      ...org.real,
-      unknown: { contract: false, works: false },
-    };
-    const knownView = adminViewOf({ ...org, real }, state, "2026-10-14");
-
-    expect({
-      unknown: view.unknown,
-      contractNeed: view.needs.some((need) => need.kind === "contract"),
-    }).toStrictEqual({
-      unknown: { contract: true, works: false },
-      contractNeed: false,
-    });
-    // Once core holds them, the draft contract waits for Grasp as before.
-    expect({
-      unknown: knownView.unknown,
-      contractNeed: knownView.needs.some((need) => need.kind === "contract"),
-    }).toStrictEqual({
-      unknown: { contract: false, works: false },
-      contractNeed: true,
-    });
-  });
-
   it("counts a team's links from when its colleagues' went out, and asks no one to read words core never sends", () => {
     const { view } = shown();
     const sales = view.teams.find((team) => team.team.id === "sales");
@@ -613,16 +616,9 @@ describe("an organization from core's admin snapshot", () => {
   it("leaves unknown what core doesn't hold", () => {
     const { org, view } = shown();
 
-    // No contract: nothing signed, no fee, no seats, no invoices.
-    expect({
-      status: view.contract.status,
-      fee: view.contract.fee,
-      seats: view.contract.seats,
-      invoices: view.invoices,
-    }).toStrictEqual({ status: "draft", fee: 0, seats: 0, invoices: [] });
     expect({
       contacts: view.contacts,
-      integrations: view.integrations,
+      connections: org.connections,
       // No work drawn: no hours claimed for any.
       works: view.works,
       hours: [view.value.hours, view.value.counted],
@@ -630,7 +626,7 @@ describe("an organization from core's admin snapshot", () => {
       transcripts: org.real?.transcripts.size,
     }).toStrictEqual({
       contacts: {},
-      integrations: [],
+      connections: null,
       works: [],
       hours: [0, 0],
       languages: [],
@@ -771,7 +767,6 @@ describe("an organization from core's admin snapshot", () => {
       : [];
 
     expect({
-      unknown: view.unknown.works,
       rules: state.rules,
       evidence: view.works.map(({ id, approved, state: stands, byHand }) => [
         id,
@@ -784,7 +779,6 @@ describe("an organization from core's admin snapshot", () => {
       heardFrom: record?.interviews.map(({ person }) => person.id),
       missing,
     }).toStrictEqual({
-      unknown: false,
       rules,
       // Two of three talked: not known by the rules, but counted by hand.
       evidence: [["orders", 2, "complete", true]],

@@ -107,11 +107,15 @@ const appOnly: ChatPlanned = {
   parts: plan.parts.filter(({ kind }) => kind === "app"),
 };
 
+/** Whether the person connected what the plan needs, whether core can't say (`away`), and how often it was asked. */
+interface Connected {
+  current: boolean;
+  away?: boolean;
+  reads?: number;
+}
+
 /** Core's side of the thread: the person's connections, what the chat was started to make, and Build it. */
-const fakeCore = (
-  connected: { current: boolean },
-  make: ChatSummary["make"]
-) => {
+const fakeCore = (connected: Connected, make: ChatSummary["make"]) => {
   const built: ChatBuild[] = [];
   const session = {
     connections: {
@@ -121,12 +125,16 @@ const fakeCore = (
             { source: "native", id: "google", name: "Google Workspace" },
           ],
         }),
-      list: async () =>
-        await Promise.resolve(
-          connected.current
-            ? [{ source: "native", provider: "microsoft", status: "active" }]
-            : []
-        ),
+      list: async () => {
+        connected.reads = (connected.reads ?? 0) + 1;
+        await Promise.resolve();
+        if (connected.away === true) {
+          throw new Error("Out of reach.");
+        }
+        return connected.current
+          ? [{ source: "native", provider: "microsoft", status: "active" }]
+          : [];
+      },
     },
     chats: {
       summary: async () => await Promise.resolve({ about: null, make }),
@@ -161,7 +169,7 @@ const thread = async (
   }: {
     running?: boolean;
     tools?: ChatToolEvent[];
-    connected?: { current: boolean };
+    connected?: Connected;
     make?: ChatSummary["make"];
     credential?: ChatQuestionCredential;
   } = {}
@@ -245,6 +253,12 @@ const settle = async (): Promise<void> => {
     await promise;
   });
 };
+
+/** Try again on the plan's card, whose own words for how it went come after it. */
+const tryAgain = (): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find((each) =>
+    each.textContent?.startsWith("Try again")
+  );
 
 /** The agent's one question, asked by call `callId`. */
 const asks = (callId: string) => ({
@@ -405,6 +419,79 @@ describe("making something in a chat's thread", () => {
         ["Open workflow", "/workflows/workflow-1"],
       ],
     });
+  });
+
+  it("keeps Build it on when a later read of the connections fails, and says why with Try again when none was answered", async () => {
+    const focus = async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+      await settle();
+    };
+    const messages = [
+      said(1, 0, "Keep track of the month-end close."),
+      reply(2, 1, { planned: plan }),
+    ];
+    const connected: Connected = { current: true };
+    await thread(messages, { connected });
+    await settle();
+    connected.away = true;
+    await focus();
+    const kept = {
+      off: button("Build it")?.disabled,
+      again: tryAgain() !== undefined,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await thread(messages, { connected });
+    await settle();
+    const unknown = {
+      off: button("Build it")?.disabled,
+      said: document.body.textContent?.includes(
+        "Grasp can't be reached right now."
+      ),
+    };
+    connected.away = false;
+    await act(async () => {
+      tryAgain()?.click();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect({
+      kept,
+      unknown,
+      after: {
+        off: button("Build it")?.disabled,
+        again: tryAgain() !== undefined,
+      },
+    }).toStrictEqual({
+      kept: { off: false, again: false },
+      unknown: { off: true, said: true },
+      after: { off: false, again: false },
+    });
+  });
+
+  it("reads the connections only for the plan that waits for the person", async () => {
+    const connected: Connected = { current: true };
+    await thread(
+      [
+        said(1, 0, "Keep track of the month-end close."),
+        reply(2, 1, { planned: { ...plan, callId: "call-first" } }),
+        said(3, 2, "Mail the team lead too."),
+        reply(4, 3, { planned: plan }),
+      ],
+      { connected }
+    );
+    await settle();
+
+    expect({
+      off: button("Build it")?.disabled,
+      reads: connected.reads,
+    }).toStrictEqual({ off: false, reads: 1 });
   });
 
   it("after Build it, shows the agent's work as any turn, a retried step no failure", async () => {

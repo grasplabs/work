@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
@@ -205,9 +206,6 @@ const languageNow = () => {
   return parsed.success ? parsed.data : "en";
 };
 
-const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
-
 /** How long a text takes to read at the pace of speech, in ms. */
 const readingMs = (text: string): number => readingSeconds(text) * 1000;
 
@@ -303,7 +301,7 @@ const streamedClip = async (
   try {
     for await (const event of streamEvents(body)) {
       if ("audio" in event) {
-        pieces.push(bytesOf(event.audio));
+        pieces.push(fromBase64(event.audio));
       } else if ("words" in event) {
         all = true;
         timed = scheduleBy(text, event.words);
@@ -589,16 +587,6 @@ const playSound = (
   return mine;
 };
 
-/** Who wants to know when a line is first heard: how fast he answers is measured to it. */
-const soundListeners = new Set<(at: number) => void>();
-
-/** Tells `listener` the moment each line said out loud is first heard, on the page's clock; until stopped. */
-export const onFirstSound = (listener: (at: number) => void): (() => void) => {
-  soundListeners.add(listener);
-  return () => {
-    soundListeners.delete(listener);
-  };
-};
 /** Who waits for the line being said to be over. */
 let ending: (() => void) | null = null;
 
@@ -767,12 +755,6 @@ const playHeard = (
         }
       })();
     });
-    if (at === 0) {
-      const heardAt = performance.now();
-      for (const listener of soundListeners) {
-        listener(heardAt);
-      }
-    }
   };
   const onward = async (at: number): Promise<void> => {
     const next = coming[at];
@@ -1002,10 +984,4 @@ export const useSaidOf = (text: string): number => {
     return -1;
   }
   return reached.id === being.id ? reached.at : 0;
-};
-
-/** How many characters of `line` are said, while what follows `from` in it is being said; what comes before stands said. */
-export const useSaidIn = (line: string, from: number): number => {
-  const said = useSaidOf(line.slice(from));
-  return said < 0 ? -1 : from + said;
 };

@@ -7,41 +7,46 @@ import { labSpeech, speechLineOf } from "../src/speech.ts";
 
 const key = "test";
 const line = { interview: {}, language: "nl", text: "Hoi daar!", stream: true };
-const say = async (body: unknown, signal = new AbortController().signal) =>
-  await labSpeech(JSON.stringify(body), key, signal);
+/** `body` as the Worker reads it. */
+const lineOf = (body: unknown) => speechLineOf(JSON.stringify(body));
+/** Says `body`, a line of Stephen's. */
+const say = async (body: unknown, signal = new AbortController().signal) => {
+  const asked = lineOf(body);
+  if (asked === undefined) {
+    throw new TypeError("Not a line of Stephen's");
+  }
+  return await labSpeech(asked, key, signal);
+};
 
 describe("lab speech", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("rejects malformed or out-of-scope requests before spending speech credits", async () => {
+  it("takes only a line of Stephen's in the interview's own terms", () => {
+    const taken = [
+      { ...line, text: "[laughs] Hi" },
+      { ...line, text: "a".repeat(maxSpeechChars + 1) },
+      { ...line, interview: undefined },
+      { ...line, voice: "another" },
+      { ...line, language: "invalid" },
+      { ...line, speaker: "mark" },
+    ].filter((body) => lineOf(body) !== undefined);
+
+    expect(taken).toStrictEqual([]);
+    expect(speechLineOf("{")).toBeUndefined();
+    expect(lineOf(line)).toMatchObject(line);
+  });
+
+  it("asks the provider nothing without a key", async () => {
     const network = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", network);
-    const responses = await Promise.all(
-      [
-        { ...line, text: "[laughs] Hi" },
-        { ...line, text: "a".repeat(maxSpeechChars + 1) },
-        { ...line, interview: undefined },
-        { ...line, voice: "another" },
-        { ...line, language: "invalid" },
-        { ...line, speaker: "mark" },
-      ].map(async (body) => {
-        expect(speechLineOf(JSON.stringify(body))).toBeUndefined();
-        return await say(body);
-      })
-    );
-    for (const response of responses) {
-      expect(response.status).toBe(400);
-    }
-    expect(speechLineOf("{")).toBeUndefined();
-    expect(speechLineOf(JSON.stringify(line))).toMatchObject(line);
-    const unavailable = await labSpeech(
-      JSON.stringify(line),
-      undefined,
-      new AbortController().signal
-    );
-    expect(unavailable.status).toBe(503);
+    const asked = lineOf(line);
+    const unavailable =
+      asked &&
+      (await labSpeech(asked, undefined, new AbortController().signal));
+
+    expect(unavailable?.status).toBe(503);
     expect(network).not.toHaveBeenCalled();
   });
 

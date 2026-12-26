@@ -121,8 +121,6 @@ export const workflowResourceErrors = defineErrorFamily({
     "This run failed because a step got or gave data in the wrong form. Ask Grasp in the chat to fix the workflow.",
   "workflow.arguments_too_deep":
     "This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.",
-  "workflow.branch_cancelled":
-    "Skipped: another path of the workflow finished first.",
   "workflow.loop_limit":
     "This run visited too many items across its loops. Split the work into smaller runs.",
   "workflow.collection_invalid":
@@ -149,7 +147,6 @@ export const workflowResourceErrors = defineErrorFamily({
     "That delivery key was used for another event to this run. Send a new event under a new key.",
   "workflow.event_timeout":
     "This run stopped because what it was waiting for didn't arrive in time.",
-  "workflow.run_paused": "This run is paused. Resume it to continue.",
   "workflow.run_format_unsupported":
     "This run was stopped by a Grasp update. Start the workflow again.",
   "workflow.start_unconfirmed":
@@ -476,7 +473,6 @@ export const catalogContractSchema = z
       catalogContractMaxBytes,
     { message: "A contract is at most 512 KiB, its operations included." }
   );
-export type CatalogContractInput = z.input<typeof catalogContractSchema>;
 /** A catalog contract, its key included, as published. */
 export type CatalogContractDefinition = z.infer<typeof catalogContractSchema>;
 
@@ -1033,9 +1029,6 @@ export const workflowCandidateEventAnswerSchema = z.discriminatedUnion(
     }),
   ]
 );
-export type WorkflowCandidateEventAnswer = z.infer<
-  typeof workflowCandidateEventAnswerSchema
->;
 
 /**
  * A test run of a workflow's draft (GRA-815): the draft's exact revision,
@@ -1213,7 +1206,6 @@ export interface WorkflowDefinitionProblem {
  */
 export const uncheckedProblemCode = "definition.unchecked";
 
-/** Independent workflows over `/rpc`. */
 /**
  * A file a run of a workflow wrote: what it is and which run wrote it,
  * never its bytes. Seen as a run's results are: by the person the run
@@ -1267,6 +1259,7 @@ export type WorkflowActivity =
  */
 export type WorkflowRunTold = Record<string, never>;
 
+/** Independent workflows over `/rpc`. */
 export interface WorkflowResourcesApi {
   /**
    * Creates a workflow the caller owns, named `name`; for builders.

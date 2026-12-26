@@ -334,9 +334,8 @@ const rateLimited = (url: URL, host: string): Response => {
 
 /**
  * The voice's endpoints: where a line is said (core's
- * src/onboarding/speech.ts), and where what someone says is written down
- * (src/onboarding/transcription.ts, once per socket opened), in an
- * interview or a member's dictation.
+ * src/onboarding/speech.ts), and where a member's dictation is written
+ * down (src/onboarding/transcription.ts, once per socket opened).
  */
 const voicePaths: ReadonlySet<string> = new Set([
   speechPath,

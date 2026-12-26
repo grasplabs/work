@@ -524,8 +524,11 @@ const press = async (text: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].findLast((each) =>
     each.textContent.startsWith(text)
   );
+  if (button === undefined) {
+    throw new Error(`No button "${text}"`);
+  }
   await act(async () => {
-    button?.click();
+    button.click();
     await Promise.resolve();
   });
 };

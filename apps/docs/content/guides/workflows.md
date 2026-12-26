@@ -21,7 +21,7 @@ Builders can add triggers before a workflow is first published, and admins can a
 
 - **Changing a trigger.** Only its owner can change it, while they still build the workflow. The address, approvals and on or off state stay the same. A trigger keeps its connection and event, or its webhook source and event type. For another one, add a new trigger, which needs its own approval.
 - **Inputs.** A published workflow's new triggers, and changes to them, are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
-- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting at the hourly limit, dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
+- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting (at the hourly limit, or because the workflow can't start a run now), dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
 
 ## Who can read a workflow's data
 

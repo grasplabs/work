@@ -78,7 +78,7 @@ import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { downloadCsv } from "../csv.ts";
@@ -391,6 +391,30 @@ const RecordHistory = ({
 };
 
 /**
+ * Runs `read` after render each time it falls `due`. It begins a moment on,
+ * so that an effect taken back at once, as React does in development, reads
+ * nothing.
+ */
+const useReadWhenDue = (due: boolean, read: () => Promise<void>): void => {
+  const onDue = useEffectEvent(read);
+  useEffect(() => {
+    let current = true;
+    const begin = async (): Promise<void> => {
+      await Promise.resolve();
+      if (current) {
+        await onDue();
+      }
+    };
+    if (due) {
+      void begin();
+    }
+    return () => {
+      current = false;
+    };
+  }, [due]);
+};
+
+/**
  * A record's fields and its change history, in a sheet: the history of
  * the live App's version `version`'s record; none for test data.
  */
@@ -451,15 +475,15 @@ const RecordSheet = ({
       setNext(page.next);
     }
   };
-  if (
+  const first =
     version !== null &&
     changes === undefined &&
     !busy &&
     failure === undefined &&
-    !stale
-  ) {
-    void load(null);
-  }
+    !stale;
+  useReadWhenDue(first, async () => {
+    await load(null);
+  });
   const shown = recordName(record);
   return (
     <Sheet
@@ -488,7 +512,7 @@ const RecordSheet = ({
             />
             {version === null ? null : (
               <RecordHistory
-                busy={busy}
+                busy={busy || first}
                 changes={changes}
                 people={people}
                 failure={failure}
@@ -935,18 +959,18 @@ const useRecordPages = (
     }
   };
   const idle = !busy && failure === undefined;
-  if (live !== undefined && records === undefined && idle && !stale) {
-    void load(null);
-  } else if (readFor !== reads && idle) {
-    // Read again in place: the records shown stay until the new ones land.
+  const first = live !== undefined && records === undefined && idle && !stale;
+  // Read again in place: the records shown stay until the new ones land.
+  const anew = live !== undefined && readFor !== reads && idle;
+  useReadWhenDue(first || anew, async () => {
     setReadFor(reads);
-    void load(null);
-  }
+    await load(null);
+  });
   return {
     records: records ?? [],
     failure,
     /** The first page is on its way. */
-    loading: records === undefined && busy,
+    loading: records === undefined && (busy || first),
     /** A next page is on its way. */
     loadingMore: records !== undefined && busy,
     /** There is a next page to read. */
@@ -956,7 +980,7 @@ const useRecordPages = (
       void load(asked);
     },
     handleEnd: () => {
-      if (cursor !== null && idle) {
+      if (cursor !== null && idle && !anew) {
         void load(cursor);
       }
     },
@@ -1226,7 +1250,10 @@ export const TableRecords = ({
   );
 };
 
-/** An App's live tables, one picked at a time, and its records. */
+/**
+ * An App's live tables, one picked at a time, and its records: its state
+ * is of one App's version, which its key names.
+ */
 export const AppData = ({
   app,
   version,
@@ -1238,11 +1265,8 @@ export const AppData = ({
   tables: AppDataTable[];
 }) => {
   const { t } = useLingui();
-  // The table picked, with the App it was picked in: another App
-  // opened on the same page starts from its own first table.
-  const [picked, setPicked] = useState({ app, table: tables[0]?.name });
-  const wanted = picked.app === app ? picked.table : tables[0]?.name;
-  const table = tables.find(({ name }) => name === wanted) ?? tables.at(0);
+  const [picked, setPicked] = useState<string>();
+  const table = tables.find(({ name }) => name === picked) ?? tables.at(0);
   if (table === undefined || version === null) {
     return (
       <Empty style={styles.empty}>
@@ -1263,9 +1287,7 @@ export const AppData = ({
     <div {...stylex.props(styles.tables)}>
       <PillTabs
         label={t`Tables`}
-        onChange={(value) => {
-          setPicked({ app, table: value });
-        }}
+        onChange={setPicked}
         panelStyle={styles.panel}
         style={styles.tabs}
         tabs={tables.map(({ name, records }) => ({
@@ -1277,9 +1299,9 @@ export const AppData = ({
       >
         <TableRecords
           app={app}
-          // Its own state for each App and table: nothing read of one is
-          // shown, or kept, for another.
-          key={`${app}/${version}/${table.name}`}
+          // Its own state for each table: nothing read of one is shown, or
+          // kept, for another.
+          key={table.name}
           columns={table.fields.map(({ name, kind }) => ({
             field: name,
             header: name,

@@ -121,7 +121,7 @@ describe("in a group chat", setUpTime, () => {
     ]);
   });
 
-  it("counts someone the directory made a second member for as who signed in", async () => {
+  it("makes no second member of someone who signed in when the directory names them too, and counts them", async () => {
     const ann = await member(idp);
     const bo = await memberAnsweredBy(idp, ann.provider);
     await memberFromDirectory(env, bo.teams.aadObjectId, {

@@ -78,7 +78,6 @@ const HAND_TOPIC: Record<TrailEntry["what"], LogTopic> = {
   contact: "setup",
   channel: "interviews",
   agreed: "agreements",
-  contract: "agreements",
   go: "platform",
   goBack: "platform",
   invited: "platform",
@@ -112,14 +111,9 @@ const COMPANY: Record<
   (LogEvent | AccountEvent)["kind"],
   { topic: LogTopic; actor: LogActor }
 > = {
-  contractSent: { topic: "agreements", actor: "grasp" },
-  contractSigned: { topic: "agreements", actor: "company" },
-  contractStarts: { topic: "agreements", actor: "itself" },
   agreement: { topic: "agreements", actor: "company" },
-  connected: { topic: "platform", actor: "company" },
   invited: { topic: "platform", actor: "company" },
   joined: { topic: "platform", actor: "company" },
-  live: { topic: "work", actor: "company" },
   conversation: { topic: "setup", actor: "company" },
   told: { topic: "interviews", actor: "company" },
   lead: { topic: "interviews", actor: "person" },

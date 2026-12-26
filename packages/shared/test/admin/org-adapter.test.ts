@@ -8,11 +8,7 @@ import { todosAt } from "../../src/admin/admin-todo.ts";
 import { MODEL_NAMES, PRICES, valueOf } from "../../src/admin/admin-usage.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
 import type { InterviewFact } from "../../src/admin/interview-turn.ts";
-import {
-  logOf,
-  personLog,
-  stephenOf,
-} from "../../src/admin/onboarding-admin-record.ts";
+import { logOf, stephenOf } from "../../src/admin/onboarding-admin-record.ts";
 import { meteredOf, orgOfSnapshot } from "../../src/admin/org-adapter.ts";
 import { NEW_CLIENT, NOTHING_SAID } from "../../src/admin/org-record.ts";
 import type {
@@ -482,7 +478,7 @@ describe("a real organization as the admin reads it", () => {
       },
     });
     const seen = adminViewOf(elsewhere, elsewhere.seed, "2026-10-06");
-    const tickets = valueOf(seen, "2026-10-06").works.find(
+    const tickets = valueOf(seen).works.find(
       (each) => each.evidence.work.id === "w-tickets"
     );
     expect({
@@ -506,9 +502,8 @@ describe("a real organization as the admin reads it", () => {
     });
     const seen = adminViewOf(counted, counted.seed, "2026-10-06");
     return (
-      valueOf(seen, "2026-10-06").works.find(
-        (each) => each.evidence.work.id === "w-tickets"
-      )?.hours ?? null
+      valueOf(seen).works.find((each) => each.evidence.work.id === "w-tickets")
+        ?.hours ?? null
     );
   };
 
@@ -629,8 +624,6 @@ describe("a real organization as the admin reads it", () => {
       day: seen.day,
       closed: seen.closed,
       mark: seen.people.find((each) => each.person.id === "mark")?.state,
-      expired: personLog(seen, "mark").find((each) => each.what === "expired")
-        ?.day,
       on: logOf(seen).find((each) => each.kind === "closed")?.on,
       // AI use is counted up to the day it closed, not a week past it.
       asOf: seen.asOf,
@@ -639,7 +632,6 @@ describe("a real organization as the admin reads it", () => {
       day: 7,
       closed: true,
       mark: "expired",
-      expired: 7,
       on: "2026-10-12",
       asOf: "2026-10-12",
     });

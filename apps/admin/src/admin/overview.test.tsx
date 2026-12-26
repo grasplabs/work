@@ -148,9 +148,6 @@ describe("the admin's frame", () => {
       ),
       opensAcme:
         container.querySelector('a[href="/organizations/acme"]') !== null,
-      oldBar:
-        container.querySelector('[aria-label="Console"]') !== null ||
-        (container.textContent ?? "").includes("Back to the console"),
     }).toStrictEqual({
       placesInOrder: true,
       listed: [true, true, true],
@@ -162,7 +159,6 @@ describe("the admin's frame", () => {
       // of their own, then the page's bar and Platform's places.
       landmarks: ["Sidebar", "Main", "Organizations", "Breadcrumb", "Platform"],
       opensAcme: true,
-      oldBar: false,
     });
   });
 

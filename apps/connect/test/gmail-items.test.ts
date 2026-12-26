@@ -42,24 +42,22 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // A person's own mailbox as the Brain's items on the declared sync
-// (gmail-items.ts), read through connect against one Gmail mocked at its
-// host: a poll in a fresh isolate of the connector and the egress, with
-// each item's content read by ID as core reads it. The sync takes no place:
-// its read action (`gmail.users.me.messages.list`) and every route it sends
-// name the connected account's own mailbox, Google's `me`. The egress
-// binds a message (`messages/{message}`, the read action's route) and an
-// attachment's message to the IDs asked for (declared-syncs.test.ts holds
-// that binding). So the ways it can go wrong come first: say of an item anything
-// but what the native sync it replaced said (an ID, a version, a title, a
-// time, its sender, its reader, its content), so the cut-over adds the
-// Brain's mail again or leaves old mail behind; read any mailbox but the
-// account's own; read a
-// message's content that wasn't asked for, or that is in the bin,
-// in spam or a draft; take a lost history ID for a failure, or a failure
-// for a lost history ID; say a message twice, or leave one out, where a
-// page stops inside one of Gmail's; fail a read for good on one message's
-// lasting refusal, or give up on one that passes; read past a content
-// read's room, requests or deadline; send an ID no path can carry.
+// (gmail-items.ts), read through connect against one Gmail mocked at its host:
+// a poll in a fresh isolate of the connector and the egress, with each item's
+// content read by ID as core reads it. The sync takes no place: its read
+// action (`gmail.users.me.messages.list`) and every route it sends name the
+// connected account's own mailbox, Google's `me`. The egress binds a message
+// (`messages/{message}`, the read action's route) and an attachment's message
+// to the IDs asked for (declared-syncs.test.ts holds that binding). So the
+// ways it can go wrong come first: say of an item anything but what is pinned
+// below (an ID, a version, a title, a time, its sender, its reader, its
+// content), so the Brain takes its mail in again; read any mailbox but the
+// account's own; read a message's content that wasn't asked for, or that is in
+// the bin, in spam or a draft; take a lost history ID for a failure, or a
+// failure for a lost history ID; say a message twice, or leave one out, where
+// a page stops inside one of Gmail's; fail a read for good on one message's
+// lasting refusal, or give up on one that passes; read past a content read's
+// room, requests or deadline; send an ID no path can carry.
 //
 // The grant is a personal connection's today (`syncGrant`), and, as a
 // company may have it, read own alone: the class of the sync's read
@@ -724,7 +722,7 @@ const declaredView = async (
 };
 
 /**
- * An item of the mailbox as the native sync said it: sent at the time
+ * An item of the mailbox as the Brain keeps it: sent at the time
  * Gmail gives, read by the mailbox's own address alone, a part's version
  * its message's.
  */
@@ -798,7 +796,7 @@ const askedSince = (before: number) =>
   gmailSince(before).map(({ below }) => below);
 
 describe("a person's own mailbox, declared", () => {
-  it("says of every item what the native sync said, field by field, with its content, through a listing over Gmail's pages and the history after it", async () => {
+  it("says of every item each field, with its content, through a listing over Gmail's pages and the history after it", async () => {
     const { connectionId, place } = await connected();
     mail.pageSize = 2;
     mail.listed = ["m1", "m2", "m3", "m4", "m5", "m6"];

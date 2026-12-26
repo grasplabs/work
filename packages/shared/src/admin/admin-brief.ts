@@ -23,11 +23,8 @@ export interface Brief {
   questions: number;
   /** What the step the company is at still asks, before the next one; none once Grasp is open. */
   next: Todo[];
-  /** Once open: the work with the most hours by hand that no workflow takes on yet, the most first. */
+  /** Once open: the work with the most hours, the most first. */
   opportunities: { id: string; name: string; hours: number }[];
-  /** Once open: hours a week freed, and what they are worth a month. */
-  freed: number;
-  value: number;
 }
 
 /** At most this many of each, so the brief fits in one look. */
@@ -38,17 +35,13 @@ export const WITH_COMPANY: readonly Need["kind"][] = [
   "paused",
   "go",
   "short",
-  "ending",
   "blocked",
   "lead",
   "quiet",
   "agreement",
-  "contract",
   "conflict",
   "ask",
-  "budget",
   "overdue",
-  "signin",
   "split",
 ];
 
@@ -56,13 +49,7 @@ export const briefOf = (view: AdminView): Brief => {
   const brain = brainOf(view);
   const todo = todoOf(view);
   const opportunities = view.value.works
-    .filter(
-      (work) =>
-        !work.live &&
-        work.expected === 0 &&
-        work.hours !== null &&
-        work.hours > 0
-    )
+    .filter((work) => work.hours !== null && work.hours > 0)
     .map((work) => ({
       id: work.evidence.id,
       name: work.evidence.work.name,
@@ -86,7 +73,5 @@ export const briefOf = (view: AdminView): Brief => {
       ? []
       : todo.todos.filter((each) => !each.done).slice(0, BRIEF_ITEMS),
     opportunities: view.open ? opportunities.slice(0, BRIEF_ITEMS) : [],
-    freed: view.value.freed,
-    value: view.value.value,
   };
 };

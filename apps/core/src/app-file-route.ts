@@ -97,8 +97,8 @@ import { routeMember } from "./staff-audit.ts";
 //   binding's operation (`upload`, `read` or `delete`) in the sealed
 //   release's `binding.files` declaration, never in what the request says.
 // - A flood: each request but a chunk counts against the person's
-//   requests of the App's pages (`AppHost.admitRequest`); each chunk
-//   against a chunk budget of its own (`AppHost.admitChunk`), charged before it is
+//   requests of the App's pages (`App.admitRequest`); each chunk
+//   against a chunk budget of its own (`App.admitChunk`), charged before it is
 //   read or anything is looked up, a refused or repeated one too. What is
 //   kept is bounded by the store's quotas (file-host.ts, `begin`).
 // - A chunk larger than it says, or other bytes than it says: the body is

@@ -43,13 +43,6 @@ const hues = stylex.create({
     stroke: `color-mix(in oklab, ${graph.tools} 30%, transparent)`,
   },
   toolsInk: { color: graph.tools },
-  statementsGround: {
-    backgroundColor: `color-mix(in oklab, ${graph.statements} 10%, transparent)`,
-  },
-  statementsGrid: {
-    stroke: `color-mix(in oklab, ${graph.statements} 30%, transparent)`,
-  },
-  statementsInk: { color: graph.statements },
   candidatesGround: {
     backgroundColor: `color-mix(in oklab, ${graph.candidates} 10%, transparent)`,
   },
@@ -95,11 +88,6 @@ const tone: Record<Group, Tone> = {
     ground: hues.toolsGround,
     grid: hues.toolsGrid,
     ink: hues.toolsInk,
-  },
-  statements: {
-    ground: hues.statementsGround,
-    grid: hues.statementsGrid,
-    ink: hues.statementsInk,
   },
   candidates: {
     ground: hues.candidatesGround,

@@ -1,6 +1,7 @@
 import type {
   ActionShows,
   CatalogGroup,
+  CatalogTag,
   InputPath,
   ToolReach,
 } from "@grasp-os/shared/connect";
@@ -848,7 +849,7 @@ export interface CatalogDeclaration {
   /** Primary category in the Integrations filter. */
   category: CatalogGroup;
   /** Additional terms people can search for. */
-  tags?: string[];
+  tags?: CatalogTag[];
   /** Products in the suite that people can find by name. */
   products?: string[];
 }
@@ -1461,7 +1462,7 @@ export const tool = <
 };
 
 /** A connector written on the SDK: its server, and what it declares. */
-export interface DefinedConnector extends Connector {
+interface DefinedConnector extends Connector {
   readonly declaration: RegisteredConnector;
 }
 

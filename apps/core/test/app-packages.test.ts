@@ -201,7 +201,7 @@ const deleteKeys = async (keys: readonly string[]): Promise<void> => {
   }
 };
 
-/** Forgets every package bundle in the build cache (`bundleCached`): the next build bundles its graph. */
+/** Forgets every package bundle in the build cache: the next build bundles its graph. */
 const forgetCachedBundles = async (): Promise<void> => {
   await deleteKeys(
     await keysUnder(buildCachePrefix, (key) =>

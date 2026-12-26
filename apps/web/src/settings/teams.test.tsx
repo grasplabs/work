@@ -48,6 +48,10 @@ const ada: Member = {
   suspension: null,
 };
 
+/** Someone the directory places, and a team of theirs. */
+const boris = { userId: "boris", name: "Boris", email: "boris@acme.test" };
+const sales = { id: "team-sales", name: "Sales" };
+
 const nobodyToPlace: DirectoryPlacement = {
   unplaced: [],
   movers: [],
@@ -140,11 +144,13 @@ const shown = ({
   placement = nobodyToPlace,
   members = [ada],
   answered = Promise.resolve(true),
+  staff = false,
 }: {
   teams?: OrganizationTeam[];
   placement?: DirectoryPlacement;
   members?: Member[];
   answered?: Promise<boolean>;
+  staff?: boolean;
 } = {}) => {
   const session = {
     members: {
@@ -166,7 +172,7 @@ const shown = ({
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin", staff } }),
   });
   const pageAt = {
     id: "/settings/teams",
@@ -546,6 +552,7 @@ describe("Settings › Members › Teams", () => {
     });
     root = undefined;
     document.body.innerHTML = "";
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -575,6 +582,61 @@ describe("Settings › Members › Teams", () => {
     }).toStrictEqual({
       waiting: { busy: "Loading…", teams: false, router: "pending" },
       answered: { busy: false, teams: true, router: "idle" },
+    });
+  });
+
+  it("shows Grasp's staff the teams as they are, with nothing to change them by", async () => {
+    await shownRead({
+      staff: true,
+      teams: [
+        { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+        { id: "team-legal", name: "Legal", memberIds: [] },
+      ],
+      placement: {
+        unplaced: [{ ...boris, department: "Legal", departmentTeam: null }],
+        movers: [
+          {
+            ...boris,
+            department: "Legal",
+            departmentTeam: null,
+            team: sales,
+          },
+        ],
+        pins: [
+          { ...boris, team: sales, kept: true, pinnedAt: ada.joinedAt },
+          {
+            ...boris,
+            team: { id: "team-legal", name: "Legal" },
+            kept: false,
+            pinnedAt: ada.joinedAt,
+          },
+        ],
+      },
+    });
+    const page = document.body.textContent ?? "";
+
+    expect({
+      teams: ["Sales", "Legal", "Ada", "No one yet"].filter(
+        (words) => !page.includes(words)
+      ),
+      said: page.includes("Only the company's own admins can change teams."),
+      // Nor are they told to place or move anyone.
+      told: ["Add each to one", "until you move them"].filter((words) =>
+        page.includes(words)
+      ),
+      placed: [...document.querySelectorAll("li, [role=listitem]")].filter(
+        (row) => wordsOf(row).includes("Boris")
+      ).length,
+      // What core itself takes from them: letting the directory decide.
+      buttons: [...document.querySelectorAll<HTMLElement>("button")].map(
+        wordsOf
+      ),
+    }).toStrictEqual({
+      teams: [],
+      said: true,
+      told: [],
+      placed: 4,
+      buttons: ["Let the directory decide"],
     });
   });
 
@@ -610,6 +672,162 @@ describe("Settings › Members › Teams", () => {
       asked: ["/api/auth/organization/create-team"],
       dialog: false,
       listed: ["Sales", "Support"],
+    });
+  });
+
+  it("asks for the next team's name afresh after one was made, and after a refusal was cancelled", async () => {
+    const teams: OrganizationTeam[] = [];
+    await shownRead({ teams });
+    vi.stubGlobal("fetch", async () => {
+      teams.push({ id: "team-support", name: "Support", memberIds: [] });
+      return await Promise.resolve(Response.json({ id: "team-support" }));
+    });
+    const opened = async () => {
+      await click(found("button", "New team"));
+      return {
+        name: document.querySelector<HTMLInputElement>('[role="dialog"] input')
+          ?.value,
+        taken: dialogText("dialog").includes("There is a team with this name"),
+        refused: dialogText("dialog").includes("couldn't be created"),
+      };
+    };
+    await opened();
+    await typedName("Support");
+    await click(found("button", "Create team"));
+    const afterMade = await opened();
+    refusing("SOMETHING_ELSE");
+    await typedName("Legal");
+    await click(found("button", "Create team"));
+    await click(found("button", "Cancel"));
+
+    expect({ afterMade, afterRefused: await opened() }).toStrictEqual({
+      afterMade: { name: "", taken: false, refused: false },
+      afterRefused: { name: "", taken: false, refused: false },
+    });
+  });
+
+  it("keeps the dialog open for the next team when one asked for in a dialog closed since is made", async () => {
+    await shownRead();
+    const answered = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await answered.promise);
+    await click(found("button", "New team"));
+    await typedName("Support");
+    await click(found("button", "Create team"));
+    await click(found("button", "Cancel"));
+    await click(found("button", "New team"));
+    await typedName("Legal");
+    await act(async () => {
+      answered.resolve(Response.json({ id: "team-support" }));
+      await answered.promise;
+    });
+    await settled();
+
+    expect(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value
+    ).toBe("Legal");
+  });
+
+  it("starts the next team's name afresh though the dialog it follows is still closing", async () => {
+    await shownRead();
+    // The dialog's way out, still playing.
+    vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([
+      Object.assign(new Animation(), {
+        finished: Promise.withResolvers<Animation>().promise,
+      }),
+    ]);
+    await click(found("button", "New team"));
+    await typedName("Support");
+    await click(found("button", "Cancel"));
+    const closing = document.querySelectorAll('[role="dialog"]').length;
+    await click(found("button", "New team"));
+
+    expect({
+      closing,
+      name: document.querySelector<HTMLInputElement>('[role="dialog"] input')
+        ?.value,
+    }).toStrictEqual({ closing: 1, name: "" });
+  });
+
+  it("keeps a team's dialog open when another's, closed since, is saved", async () => {
+    await shownRead({
+      teams: [
+        { id: "team-sales", name: "Sales", memberIds: [] },
+        { id: "team-legal", name: "Legal", memberIds: [] },
+      ],
+    });
+    const answered = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async () => await answered.promise);
+    await click(found("button", "Sales"));
+    await typedName("Field sales");
+    await click(found("button", "Save changes"));
+    await click(found("button", "Cancel"));
+    await click(found("button", "Legal"));
+    await typedName("Lawyers");
+    await act(async () => {
+      answered.resolve(Response.json({ ok: true }));
+      await answered.promise;
+    });
+    await settled();
+
+    expect(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value
+    ).toBe("Lawyers");
+  });
+
+  it("leaves a team its new name when a colleague renamed it while the dialog was open", async () => {
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+    ];
+    const { router } = await shownRead({ teams });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Sales"));
+    // Typed and put back: not a change.
+    await typedName("Sale");
+    await typedName("Sales");
+    teams[0] = { id: "team-sales", name: "Field sales", memberIds: ["ada"] };
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    const name = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input'
+    )?.value;
+    await click(found("button", "Save changes"));
+
+    expect({ name, asked }).toStrictEqual({ name: "Field sales", asked: [] });
+  });
+
+  it("changes only whom the person ticked, so someone a colleague added while the dialog was open stays", async () => {
+    const eva: Member = {
+      ...ada,
+      userId: "eva",
+      name: "Eva Jansen",
+      email: "eva@acme.test",
+    };
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+    ];
+    const { router } = await shownRead({ teams, members: [ada, eva] });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return await Promise.resolve(Response.json({ ok: true }));
+    });
+    await click(found("button", "Sales"));
+    await typedName("Field sales");
+    teams[0] = { id: "team-sales", name: "Sales", memberIds: ["ada", "eva"] };
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    const counted = dialogText("dialog").includes("2 people in the team");
+    await click(found("button", "Save changes"));
+
+    expect({ counted, asked }).toStrictEqual({
+      counted: true,
+      asked: ["/api/auth/organization/update-team"],
     });
   });
 

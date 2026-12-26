@@ -1,16 +1,11 @@
 import type { AdminView } from "./admin-view.ts";
 import { KNOWLEDGE_SOURCES, listenDays } from "./onboarding-admin.ts";
-import type {
-  KnowledgeSource,
-  Need,
-  WorkEvidence,
-} from "./onboarding-admin.ts";
+import type { KnowledgeSource, Org, WorkEvidence } from "./onboarding-admin.ts";
 
 /**
  * How one organization is doing, in a few signals Grasp can act on before the company asks: its
- * phase, the health of what it connected, its interviews, its brain, its workflows and its
- * account. Everything follows from the admin's view of the organization on its day; nothing is
- * stored. Pure.
+ * phase, the health of what it connected, its interviews, its brain and its workflows.
+ * Everything follows from the admin's view of the organization on its day; nothing is stored. Pure.
  */
 
 /** The phases Grasp's list of organizations is cut into: from the first conversation until the company works in Grasp. */
@@ -47,23 +42,13 @@ export const isKnown = (work: WorkEvidence): boolean =>
 /** Nothing to say yet; all is well; worth a look; needs Grasp. */
 export type HealthLevel = "none" | "good" | "watch" | "attention";
 
-export const HEALTH_AREAS = [
-  "connections",
-  "interviews",
-  "brain",
-  "workflows",
-  "account",
-] as const;
-export type HealthArea = (typeof HEALTH_AREAS)[number];
-
 export type HealthSignal =
-  /** What the company connected, how many of those stopped, and whether its sign-in is in. */
+  /** Its shared connections, how many of those stopped, both null where they aren't known. */
   | {
       area: "connections";
       level: HealthLevel;
-      connected: number;
-      stopped: number;
-      signIn: boolean;
+      connected: number | null;
+      stopped: number | null;
     }
   /** Who talked of everyone asked, on which day of the interviews, and how many teams have gone quiet. */
   | {
@@ -85,19 +70,13 @@ export type HealthSignal =
       covered: number;
       teams: number;
     }
-  /** Pieces of work known of all, and once open, how many run and whether any stand still. */
+  /** Pieces of work known of all. */
   | {
       area: "workflows";
       level: HealthLevel;
       known: number;
       of: number;
-      live: number;
-      designs: number;
-      stuck: number;
-      open: boolean;
-    }
-  /** The contract and what it covers: what of it needs Grasp. */
-  | { area: "account"; level: HealthLevel; needs: Need["kind"][] };
+    };
 
 /** One team as the brain has heard it. */
 export interface BrainTeam {
@@ -185,19 +164,14 @@ export const brainOf = (view: AdminView): BrainHealth => {
   };
 };
 
-const ACCOUNT_NEEDS: ReadonlySet<Need["kind"]> = new Set<Need["kind"]>([
-  "contract",
-  "ending",
-  "budget",
-  "overdue",
-]);
-
-/** The connections: one stopped needs a look; the sign-in in place is good. */
-const connectionsLevel = (stopped: number, signIn: boolean): HealthLevel => {
-  if (stopped > 0) {
-    return "attention";
+/** The connections: one stopped needs a look; any there is, all working, is good. */
+const connectionsLevel = (connections: Org["connections"]): HealthLevel => {
+  if (connections === null || connections.length === 0) {
+    return "none";
   }
-  return signIn ? "good" : "none";
+  return connections.some(({ state }) => state === "again")
+    ? "attention"
+    : "good";
 };
 
 /** The interviews, once the company is told: someone quiet needs a look, falling behind is worth watching. */
@@ -226,42 +200,18 @@ const brainLevel = (view: AdminView, brain: BrainHealth): HealthLevel => {
   return view.told ? "watch" : "none";
 };
 
-/** The workflows: once open, whether they run; before, whether any is blocked or known. */
-const workflowsLevel = (
-  view: AdminView,
-  stopped: number,
-  known: number
-): HealthLevel => {
-  if (view.open) {
-    if (stopped > 0) {
-      return "attention";
-    }
-    return view.value.live === 0 ? "watch" : "good";
-  }
+/** The workflows: one blocked needs a look; any known is good. */
+const workflowsLevel = (view: AdminView, known: number): HealthLevel => {
   if (view.works.some((work) => work.state === "blocked")) {
     return "attention";
   }
   return known > 0 ? "good" : "none";
 };
 
-/** The account: anything of it that needs Grasp needs a look; a signed contract is good. */
-const accountLevel = (
-  view: AdminView,
-  account: Need["kind"][]
-): HealthLevel => {
-  if (account.length > 0) {
-    return "attention";
-  }
-  return view.contract.status === "signed" ? "good" : "none";
-};
-
-/** The health of one organization, one signal an area, in the order of `HEALTH_AREAS`. */
+/** The health of one organization, one signal an area. */
 export const healthOf = (view: AdminView): HealthSignal[] => {
   const brain = brainOf(view);
-  const stopped = view.integrations.filter(
-    (integration) => integration.again
-  ).length;
-  const signIn = view.stages.connected === "done";
+  const { connections } = view.org;
   const quiet = view.needs.filter(
     (need) => need.kind === "quiet" || need.kind === "lead"
   ).length;
@@ -274,16 +224,13 @@ export const healthOf = (view: AdminView): HealthSignal[] => {
     view.asked > 0 &&
     talked / view.asked < 1 / 3;
   const known = view.works.filter(isKnown).length;
-  const account = view.needs
-    .filter((need) => ACCOUNT_NEEDS.has(need.kind))
-    .map((need) => need.kind);
   return [
     {
       area: "connections",
-      level: connectionsLevel(stopped, signIn),
-      connected: view.integrations.length,
-      stopped,
-      signIn,
+      level: connectionsLevel(connections),
+      connected: connections?.length ?? null,
+      stopped:
+        connections?.filter(({ state }) => state === "again").length ?? null,
     },
     {
       area: "interviews",
@@ -305,19 +252,9 @@ export const healthOf = (view: AdminView): HealthSignal[] => {
     },
     {
       area: "workflows",
-      level: workflowsLevel(view, stopped, known),
+      level: workflowsLevel(view, known),
       known,
       of: view.works.length,
-      live: view.value.live,
-      designs: view.value.designs,
-      // A workflow that works in an app whose connection stopped stands still until someone signs in again.
-      stuck: view.open ? stopped : 0,
-      open: view.open,
-    },
-    {
-      area: "account",
-      level: accountLevel(view, account),
-      needs: account,
     },
   ];
 };

@@ -22,10 +22,10 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { seededRandom } from "./brain-scoring.ts";
 import { mockIdp } from "./idp.ts";
 import { withoutEmbedder } from "./question-embedder.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { seededRandom } from "./statistics.ts";
 import { testBinding } from "./test-env.ts";
 
 // The random permission test (GRA-1722). From a seed: teams, sources with
@@ -144,7 +144,7 @@ import { testBinding } from "./test-env.ts";
 // in membership so far and the sources holding its words. CI runs the
 // first `defaultSeeds`; vite.brain-random.config.ts as many as asked.
 //
-// The seeded generator is the repository's own (brain-scoring.ts), not a
+// The seeded generator is the repository's own (statistics.ts), not a
 // property-testing library: the catalog has none, and a library's
 // shrinking would rerun a failure hundreds of times against a store that
 // keeps what earlier runs added, at dozens of calls into workerd each.

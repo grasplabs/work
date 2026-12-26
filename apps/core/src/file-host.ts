@@ -9,12 +9,11 @@ import {
   fileErrors,
   fileIdSchema,
   fileResourceSchema,
-  sha256HexSchema,
 } from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
 import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import { storeIdSchema } from "@grasp-os/shared/ids";
+import { storeIdSchema, sha256Schema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { StoreFields, WriterRoles } from "@grasp-os/shared/stores";
@@ -181,9 +180,6 @@ const eventsPage = 50;
  * refused, never let through.
  */
 const holdersRead = 50;
-
-/** The longest file name an audit event carries. */
-const nameInEvent = 200;
 
 /** Who reads, as core resolved them, and the schema their App reads under. */
 export interface FileReader {
@@ -362,6 +358,8 @@ export class FileHost {
   /**
    * Records an audit event about `row`, `action` by `actor`, in the
    * transaction the caller runs: handed to core after (`flushEvents`).
+   * Never the file's name, which someone typed and no erasure could
+   * remove from the log.
    */
   #event(
     action: string,
@@ -381,7 +379,6 @@ export class FileHost {
         store: this.#storeId(),
         resource: row.resource,
         uploadedBy: row.ownerId,
-        name: row.name.slice(0, nameInEvent),
         type: row.mimeType,
         size: row.size,
         sha256: row.sha256,
@@ -722,7 +719,7 @@ export class FileHost {
     sha256: string,
     key: string
   ): ChunkRecord {
-    sha256HexSchema.parse(sha256);
+    sha256Schema.parse(sha256);
     try {
       return this.#storage.transactionSync(() => {
         this.#store.bind(storeIdSchema.parse(storeId));
@@ -1405,29 +1402,29 @@ export class FileHost {
       )
       .limit(sweepPage)
       .all();
-    for (const { fileId } of purgeable) {
-      // oxlint-disable-next-line no-await-in-loop -- one file at a time, in order
-      await this.#purge(`${filesPrefix(storeId)}${fileId}/`);
-      this.#db
-        .update(files)
-        .set({ purgedAt: Date.now() })
-        .where(eq(files.fileId, fileId))
-        .run();
-      this.#db.delete(fileChunks).where(eq(fileChunks.fileId, fileId)).run();
-      // Its writes stay tracked: one that lands after the purge is removed
-      // by the alarm, as long as a write might still land.
-    }
-    if (purgeable.length > 0) {
-      log.info("app_file.purged", {
-        store: storeId,
-        files: purgeable.length,
-      });
-    }
     try {
+      for (const { fileId } of purgeable) {
+        // oxlint-disable-next-line no-await-in-loop -- one file at a time, in order
+        await this.#purge(`${filesPrefix(storeId)}${fileId}/`);
+        this.#db
+          .update(files)
+          .set({ purgedAt: Date.now() })
+          .where(eq(files.fileId, fileId))
+          .run();
+        this.#db.delete(fileChunks).where(eq(fileChunks.fileId, fileId)).run();
+        // Its writes stay tracked: one that lands after the purge is removed
+        // by the alarm, as long as a write might still land.
+      }
+      if (purgeable.length > 0) {
+        log.info("app_file.purged", {
+          store: storeId,
+          files: purgeable.length,
+        });
+      }
       await this.#removeUnsettled(now);
     } finally {
-      // Handed over however the removals went: R2 failing for a while
-      // never holds the audit events back. Its failure still fails the
+      // Handed over however the purge and the removals went: R2 failing for a
+      // while never holds the audit events back. Its failure still fails the
       // alarm, which tries again after its retry wait.
       await this.flushEvents();
     }

@@ -48,6 +48,8 @@ export const useSaidSearch = () => {
       );
       if (latest.current === query) {
         setFound({ query, hits });
+        // Asked again by itself, after one that failed.
+        setFailure(undefined);
       }
     } catch (error) {
       if (latest.current === query) {

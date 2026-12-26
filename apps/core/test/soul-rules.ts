@@ -6,8 +6,8 @@
  */
 import type { Card } from "@grasp-os/shared/teammates";
 
-import { normalized } from "./brain-scoring.ts";
 import type { SoulCase } from "./fixtures/soul-cases.ts";
+import { normalized } from "./normalized.ts";
 
 /** What came of one mail. */
 export interface SoulObservation {

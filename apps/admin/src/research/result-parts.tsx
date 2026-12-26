@@ -41,9 +41,9 @@ import {
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
 
+import { Choice } from "../admin/choice.tsx";
 import { PartNote } from "../admin/page-part.tsx";
 import { formatList, formatPercent, plural } from "../admin/words.ts";
-import { Choice } from "./choice.tsx";
 import type { Cell, KeyEntry, MeasureGroup } from "./comparison.ts";
 
 /**

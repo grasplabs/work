@@ -18,14 +18,14 @@ import {
   connectorManifestSchema,
   declarationMethod,
   manifestMethod,
-  recordedFixtures,
 } from "@grasp-os/runtime/connector";
+import { recordedFixtures } from "@grasp-os/runtime/connector/fixtures";
 import type {
   Captured,
   Exchange,
   FixtureCall,
   Fixtures,
-} from "@grasp-os/runtime/connector";
+} from "@grasp-os/runtime/connector/fixtures";
 import { afterAll, assert, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 

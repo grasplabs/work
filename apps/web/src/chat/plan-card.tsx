@@ -228,11 +228,14 @@ export const PlanCard = ({
   plan,
   unmet = noNeeds,
   made = nothingMade,
+  unread,
   actions,
 }: {
   plan: ChatPlanned;
   unmet?: readonly ChatPlanNeed[];
   made?: readonly ChatSubject[];
+  /** Why it isn't known what it still needs, with the way to read it again. */
+  unread?: ReactNode;
   actions: {
     busy: boolean;
     disabled: boolean;
@@ -313,6 +316,7 @@ export const PlanCard = ({
                 {actions.reason}
               </Text>
             )}
+            {unread}
             <CardFoot
               tools={reviews(
                 <Button onClick={reviewFullSize} size="sm" variant="outline">
@@ -347,6 +351,7 @@ export const PlanCard = ({
         <SheetBody>
           {/* Once it is made, what it lacked is its own page's to say. */}
           <PlanParts plan={plan} unmet={actions === null ? noNeeds : unmet} />
+          {unread}
           {markdown === undefined ? null : (
             <AnswerLinks>
               <Markdown headingLevel={3} live="off">

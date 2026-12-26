@@ -43,10 +43,10 @@ import { resultsOf } from "../workflows/resource-runs.ts";
 import type { RunRow } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
 import { readAnythingOf } from "../workflows/run-evidence.ts";
+import { erasuresBegun } from "./erasure-begun.ts";
 import type { HandOverProducer, TakenHandOver } from "./handover-notes.ts";
 import {
   endedHandOver,
-  erasuresBegun,
   handOverProducers,
   openNotings,
   pendingHandOvers,

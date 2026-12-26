@@ -4,12 +4,7 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
+import { Field, FieldError, FieldLabel } from "@grasp-os/ui/components/field";
 import { Form } from "@grasp-os/ui/components/form";
 import { Input } from "@grasp-os/ui/components/input";
 import {
@@ -26,10 +21,10 @@ import {
   EyeIcon,
   EyeOffIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 // The key step of Add connection: a back control, the chosen provider's tile as its head, then its
 // address and output limit (an endpoint of your own), the key (masked, with show and hide, and Paste
-// while it is empty; a paste sends the form, so the key comes after what goes with it), an optional name where the host keeps one (`nameField`) and the link to where its keys are made. Connected, the form gives way to
+// while it is empty; a paste sends the form, so the key comes after what goes with it) and the link to where its keys are made. Connected, the form gives way to
 // one line that says so. The sheet's foot holds Cancel and Connect, or Done.
 import * as stylex from "@stylexjs/stylex";
 import type { ClipboardEvent } from "react";
@@ -60,7 +55,6 @@ const styles = stylex.create({
     marginInlineStart: `calc(-1 * ${space["3"]})`,
   },
   form: { display: "grid", rowGap: space["5"] },
-  optional: { fontWeight: font.weightNormal, color: colors.mutedForeground },
   link: { justifySelf: "start" },
 });
 
@@ -97,8 +91,6 @@ const pasted = (event: ClipboardEvent<HTMLInputElement>) => {
 /** Every prop the key step takes: the provider, what the fields hold, and where it stands. */
 export interface KeyStepProps {
   provider: AddConnectionProvider;
-  /** The optional name under the key. */
-  nameField: boolean;
   values: KeyStepValues;
   onValues: (values: KeyStepValues) => void;
   status: AddConnectionStatus;
@@ -115,10 +107,9 @@ export interface KeyStepProps {
   words: AddConnectionWords;
 }
 
-/** The address, the key, the name and the link out. */
+/** An endpoint's own fields, the key and the link out. */
 const KeyFields = ({
   provider,
-  nameField,
   values,
   onValues,
   status,
@@ -221,23 +212,6 @@ const KeyFields = ({
         <FieldError match="valueMissing">{words.keyMissing}</FieldError>
         {status === "refused" && <FieldError match>{refusal}</FieldError>}
       </Field>
-      {nameField && (
-        <Field name="name">
-          <FieldLabel>
-            {words.name}{" "}
-            <span {...stylex.props(styles.optional)}>{words.nameOptional}</span>
-          </FieldLabel>
-          <Input
-            autoComplete="off"
-            readOnly={working}
-            value={values.name}
-            onValueChange={(name: string) => {
-              onValues({ ...values, name });
-            }}
-          />
-          <FieldDescription>{words.nameNote}</FieldDescription>
-        </Field>
-      )}
       {provider.keyUrl !== undefined && provider.keyUrl !== "" && (
         <Link
           href={provider.keyUrl}

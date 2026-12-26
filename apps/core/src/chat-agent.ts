@@ -45,6 +45,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
@@ -95,7 +96,6 @@ import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
 import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
 import { noUsage } from "./models.ts";
-import { jsonOf } from "./request-body.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -1578,7 +1578,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? [searchDocs(assets), readDocs(assets)]
       : []),
     // The capabilities the model calls itself; a script's are each API's
-    // own, in its namespace (`apiExtensions`).
+    // own, in its namespace.
     ...capabilityTools(
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")

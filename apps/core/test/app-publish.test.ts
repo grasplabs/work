@@ -454,12 +454,11 @@ export const hello = query({
           ({ action, target }) =>
             action === "app.release.revoked" && target?.id === app
         )
-        .map(({ detail }) => Number(detail.version))
-        .toSorted((left, right) => left - right),
+        .map(({ detail }) => [detail.version, detail.versions]),
     }).toStrictEqual({
       live: copy,
       loads: "version.revoked",
-      audited: [1, copy],
+      audited: [[1, 2]],
     });
   });
 

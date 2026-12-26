@@ -1,12 +1,25 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { referred } from "../src/onboarding/referral.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { answering, eachAloneInTheStore } from "./interview-link.ts";
+import {
+  answering,
+  answeringWith,
+  eachAloneInTheStore,
+} from "./interview-link.ts";
 import { onboardingLog } from "./onboarding-log.ts";
-import { agree, anonymous, fact, mapped, team } from "./onboarding-team.ts";
+import {
+  agree,
+  anonymous,
+  fact,
+  mapped,
+  rosterOf,
+  team,
+} from "./onboarding-team.ts";
+import type { Ids } from "./onboarding-team.ts";
 
 // When someone says the work they were asked about isn't theirs
 // (GRA-1285, src/onboarding/referral.ts): once they agree to it, Grasp
@@ -28,6 +41,97 @@ const referralReply = (does: string, person: string) => ({
   text: JSON.stringify({ does, person }),
   inputTokens: 100,
   outputTokens: 20,
+});
+
+/** Whether the referral `person` made still waits for the model's reading. */
+const referralWaits = async (person: string): Promise<boolean> =>
+  await runInDurableObject(
+    onboardingStore(env),
+    (_store, { storage }) =>
+      storage.sql
+        .exec("SELECT person FROM referrals WHERE person = ?", person)
+        .toArray().length > 0
+  );
+
+/** The team's list again, with the people `coLeads` leading it beside its `lead`. */
+const ledBy = async (
+  ids: Ids,
+  coLeads: ("max" | "mia" | "mo" | "pim")[],
+  lead: "lea" | "max" = "lea"
+): Promise<void> => {
+  const { teams, people } = rosterOf(ids, ["lea", "max", "mia", "mo", "pim"]);
+  await onboardingStore(env).saveRoster(
+    {
+      teams: teams.map((each) => ({
+        ...each,
+        lead: ids[lead],
+        coLeads: coLeads.map((key) => ids[key]),
+      })),
+      people: people.map((person) => ({
+        ...person,
+        email: `${person.id}@acme.test`,
+      })),
+    },
+    { type: "system" }
+  );
+};
+
+describe("a team's second lead", () => {
+  eachAloneInTheStore();
+
+  it("is asked about no single piece of work, as their interview is about the whole team: not by the map, nor once they come to lead it, nor when a colleague names them", async () => {
+    const store = onboardingStore(env);
+    const ids = await team(["lea", "max", "mia", "mo", "pim"]);
+    /** Who is asked about the tickets now, and who does them. */
+    const tickets = async () => {
+      const works = await store.teamWorks(ids.team);
+      const work = works.find(({ name }) => name === "handling new tickets");
+      return {
+        asked: work?.asked.toSorted(),
+        pimDoes: work?.doers.includes(ids.pim),
+      };
+    };
+    // Pim, an agent like those the map names.
+    await ledBy(ids, ["pim"]);
+    await mapped(ids);
+    const map = await tickets();
+    await ledBy(ids, ["pim", "mia"]);
+    const list = await tickets();
+    await agree(ids.max, [
+      fact("x1", "who", "Pim handles the new tickets, not Max."),
+    ]);
+    await answering(
+      [referralReply("none", ids.pim)],
+      async () => await store.drawNext()
+    );
+
+    expect({ map, list, named: await tickets() }).toStrictEqual({
+      map: { asked: [ids.max, ids.mia, ids.mo].toSorted(), pimDoes: false },
+      list: { asked: [ids.max, ids.mo].toSorted(), pimDoes: false },
+      // Max told it already; Pim does it, and is asked about the whole team.
+      named: { asked: [ids.max, ids.mo].toSorted(), pimDoes: true },
+    });
+  });
+
+  it("who no longer leads keeps the piece of work they are asked about, whichever interview they agreed to", async () => {
+    const store = onboardingStore(env);
+    const ids = await team(["lea", "max", "mia", "mo", "pim"]);
+    await mapped(ids);
+    await ledBy(ids, [], "max");
+    const [work] = await store.teamWorks(ids.team);
+    // As the map Max's interview draws would ask Lea about it.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO asked_about (person, work) VALUES (?, ?)",
+        ids.lea,
+        work?.id ?? ""
+      );
+    });
+    await ledBy(ids, [], "max");
+
+    const after = await store.teamWorks(ids.team);
+    expect(after.find(({ id }) => id === work?.id)?.asked).toContain(ids.lea);
+  });
 });
 
 describe("work someone says isn't theirs", () => {
@@ -75,7 +179,10 @@ describe("work someone says isn't theirs", () => {
         "Max plans the rota",
         "not theirs",
       ].filter((words) => (pimContext?.known ?? "").includes(words)),
-      logged: entries.map(({ about, named }) => [about, named]),
+      // The store is shared: only this test's Max counts.
+      logged: entries.flatMap(({ about, named }) =>
+        about === ids.max ? [named] : []
+      ),
     }).toStrictEqual({
       read: 1,
       ticketsBy: [ids.mia, ids.mo, ids.pim].toSorted(),
@@ -84,7 +191,7 @@ describe("work someone says isn't theirs", () => {
       maxKnows: true,
       pimAsked: tickets.local,
       pimHearsMax: [],
-      logged: [[ids.max, ids.pim]],
+      logged: [ids.pim],
     });
   });
 
@@ -92,6 +199,11 @@ describe("work someone says isn't theirs", () => {
     const store = onboardingStore(env);
     const ids = await team(["lea", "max", "mia", "mo", "pim"]);
     await mapped(ids);
+    const works = await store.teamWorks(ids.team);
+    const rota = works.find(({ name }) => name === "planning the rota");
+    if (rota === undefined) {
+      throw new Error("Expected the team's map");
+    }
     // Lea moves the line her map's tickets came from to only counted anonymously.
     await agree(
       ids.lea,
@@ -109,11 +221,13 @@ describe("work someone says isn't theirs", () => {
       fact("x1", "who", "Pim handles the new tickets, not Max."),
       fact("x2", "work", "Max plans the rota with Lea."),
     ]);
+    const waited = await referralWaits(ids.max);
     const sent: string[] = [];
     for (let round = 0; round < 3; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one thing due at a time, as the alarm takes them
-      const { requests } = await answering(
-        [],
+      const { requests } = await answeringWith(
+        // Were Max's words read all the same, they would move Max to the rota.
+        () => referralReply(rota.id, ids.pim),
         async () => await store.drawNext()
       );
       // What each request told the model from the store: its messages, not
@@ -128,10 +242,17 @@ describe("work someone says isn't theirs", () => {
     }
     const entries = await onboardingLog("interview.referred", store);
     expect({
+      waited,
+      waits: await referralWaits(ids.max),
       named: sent.some((said) => mapWords.some((word) => said.includes(word))),
       // The store is shared: only this test's Max counts.
       referred: entries.filter(({ about }) => about === ids.max).length,
-    }).toStrictEqual({ named: false, referred: 0 });
+    }).toStrictEqual({
+      waited: true,
+      waits: false,
+      named: false,
+      referred: 0,
+    });
   });
 
   it("names nobody outside the work's team, nobody away, and nobody who already talked", () => {

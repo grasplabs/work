@@ -138,7 +138,7 @@ const WhatIsAsked = ({
 
 /**
  * How it ended, or why part of it isn't shown: withheld, nobody approves
- * what they can't read, so it takes a rejection alone, and while that can't
+ * what they can't read, so it can only be declined, and while that can't
  * be checked it takes no answer until a later read shows it.
  */
 const Standing = ({ decision }: { decision: DecisionView }) => {
@@ -333,8 +333,8 @@ export const DecisionCard = ({
       })}
     </Button>
   );
-  // Nobody approves what they can't read: a withheld decision takes a
-  // rejection alone.
+  // Nobody approves what they can't read: a withheld decision can
+  // only be declined.
   const approve =
     current.withheld === "revoked" ? null : (
       <Button

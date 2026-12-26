@@ -150,13 +150,6 @@ export const requestIdOf = (error: unknown): string | undefined => {
 export const withReference = (message: string, requestId?: string): string =>
   requestId === undefined ? message : `${message} Reference: ${requestId}`;
 
-/**
- * What a person reads of a failure: its message, and the request ID core
- * gave it, if any, to quote.
- */
-export const failureText = (error: unknown): string =>
-  withReference(messageOf(error), requestIdOf(error));
-
 /** Why core refused a request before it reached any feature. */
 export const requestErrors = defineErrorFamily({
   "request.forbidden": "You don't have access to this.",

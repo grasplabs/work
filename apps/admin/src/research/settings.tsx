@@ -68,11 +68,11 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { Choice } from "../admin/choice.tsx";
 import { PagePart } from "../admin/page-part.tsx";
 import { formatList, plural, whole } from "../admin/words.ts";
 import { Checklist } from "./checklist.tsx";
 import type { Step } from "./checklist.tsx";
-import { Choice } from "./choice.tsx";
 import type { Loaded, ResearchSetup } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";

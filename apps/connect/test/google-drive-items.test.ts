@@ -1,8 +1,10 @@
 import { driveContent } from "@grasp-os/connector-google-workspace/drive-items";
 import {
+  contentBytes,
   droppedEventsMetaKey,
   eventsPollMethod,
   syncModeMetaKey,
+  syncPageLimits,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
@@ -1307,11 +1309,15 @@ describe("the picked shared drives' content", () => {
     // character takes six bytes escaped.
     google.files.push(fileIn(sales.id, "escaped", { mimeType: docType }));
     google.contents.escaped = "\u0001".repeat(2 * 1024 * 1024);
-    // Two files that leave a read 1 KiB, room for no file even without
-    // content: each 4 MiB less 1.5 KiB in base64, 1 KiB besides it.
+    // Two documents that fill a read, each half of it: room for no file
+    // after them, even without content.
     const full = ["t0", "t1"];
     for (const id of full) {
-      sized(id, ((4 * 1024 * 1024 - 1536) / 4) * 3);
+      google.files.push(fileIn(sales.id, id, { mimeType: docType }));
+      google.contents[id] = "x".repeat(
+        syncPageLimits.contentBytes / 2 -
+          contentBytes({ type: "text", text: "" })
+      );
     }
     await held(connectionId, sales.id, [
       ...many,
@@ -1370,8 +1376,8 @@ describe("the picked shared drives' content", () => {
       ],
       full: {
         read: [
-          ["t0", "file"],
-          ["t1", "file"],
+          ["t0", "text"],
+          ["t1", "text"],
         ],
         asked: [sales.id, "t0", "t0", "t0", "t1", "t1", "t1"],
       },

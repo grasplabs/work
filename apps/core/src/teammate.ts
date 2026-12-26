@@ -3820,9 +3820,12 @@ export class Teammate extends CoreObject {
         id,
         d.sync_version
       );
-    } catch {
+    } catch (error) {
       if (d.sync_attempts >= 4) {
-        log.error("teammate.projection_failed", { draftId: id });
+        log.error("teammate.projection_failed", {
+          draftId: id,
+          ...errorFields(error),
+        });
       }
       this.#sql.exec(
         "update drafts set sync_attempts=sync_attempts+1,sync_due=? where id=? and sync_version=?",

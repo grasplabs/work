@@ -39,14 +39,10 @@ import {
   publishCatalogContract,
   resolveCatalogKeys,
 } from "../src/workflow-catalog.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { setWorkflowParams, workflowParams } from "../src/workflow-params.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-  versionContract,
-  workflowVersions,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
@@ -56,6 +52,7 @@ import type {
   StartAuthorization,
   StartInvoker,
 } from "../src/workflow-starts.ts";
+import { versionContract, workflowVersions } from "../src/workflow-versions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { sweepRunDetails } from "../src/workflows/retention.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
@@ -1139,15 +1136,8 @@ describe("a decision binding's deciders", () => {
       noTeamFirst: await decidersChecked([
         `team:${crypto.randomUUID()}`,
         nobody,
-        "role:nobody",
       ]),
       nobodyFirst: await decidersChecked([
-        nobody,
-        `team:${crypto.randomUUID()}`,
-        "role:nobody",
-      ]),
-      noRoleFirst: await decidersChecked([
-        "role:nobody",
         nobody,
         `team:${crypto.randomUUID()}`,
       ]),
@@ -1162,10 +1152,6 @@ describe("a decision binding's deciders", () => {
       },
       nobodyFirst: {
         refused: deciderIssue("There's no such member of the organization."),
-        requests: 2,
-      },
-      noRoleFirst: {
-        refused: deciderIssue("There's no such role."),
         requests: 2,
       },
     });

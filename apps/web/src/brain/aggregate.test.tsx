@@ -10,7 +10,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -74,6 +74,43 @@ const shown = async (node: ReactElement): Promise<void> => {
     );
     await router.load();
   });
+};
+
+/** The statements `before`, on the kind of `opened`, and the next of `after` each time its button is pressed. */
+const Changing = ({
+  before,
+  after,
+  opened,
+}: {
+  before: Statement[];
+  after: Statement[][];
+  opened?: string;
+}) => {
+  const [read, setRead] = useState(0);
+  const rows = [before, ...after][read] ?? [];
+  return (
+    <>
+      <button
+        onClick={() => {
+          setRead(read + 1);
+        }}
+        type="button"
+      >
+        Read again
+      </button>
+      <StatementsByKind
+        activeId={opened}
+        kern={{
+          interviewed: [],
+          counts: rows.map(({ kind }) => ({ kind, count: 1 })),
+        }}
+        rows={rows.map((each) => ({
+          statement: each,
+          place: { source: interviews, context: [], own: 0 },
+        }))}
+      />
+    </>
+  );
 };
 
 /** Each statement's line on the page, and what is said under it. */
@@ -168,6 +205,43 @@ describe("what the Brain page says of the interviews", () => {
       claim: [true, false],
       words: opinion.text,
     });
+  });
+
+  it("shows the kind that is left once the last statement of the one shown was removed, and stays on it when one comes back", async () => {
+    const tool = statement("st-tool", "Zendesk holds every ticket.");
+    const blocker: Statement = {
+      ...statement("st-blocker", "Tickets wait for days."),
+      kind: "blocker",
+    };
+    await shown(
+      <Changing
+        after={[[tool], [blocker, tool]]}
+        before={[tool, blocker]}
+        opened={blocker.id}
+      />
+    );
+    const seen = [lines().map(({ id }) => id)];
+    for (const _read of ["removed", "come back"]) {
+      act(() => {
+        document.querySelector("button")?.click();
+      });
+      seen.push(lines().map(({ id }) => id));
+    }
+    expect(seen).toStrictEqual([[blocker.id], [tool.id], [tool.id]]);
+  });
+
+  it("stays on the kind shown when one of an earlier kind comes in", async () => {
+    const tool = statement("st-tool", "Zendesk holds every ticket.");
+    const blocker: Statement = {
+      ...statement("st-blocker", "Tickets wait for days."),
+      kind: "blocker",
+    };
+    await shown(<Changing after={[[blocker, tool]]} before={[tool]} />);
+    act(() => {
+      document.querySelector("button")?.click();
+    });
+
+    expect(lines().map(({ id }) => id)).toStrictEqual([tool.id]);
   });
 
   it("offers an admin to remove their own statements, whatever they cite, and never a team's claim", async () => {

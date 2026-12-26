@@ -27,6 +27,7 @@ import { signatures } from "../files/upload-checks.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
 import { onboardingStore } from "./store-stub.ts";
+import { tookOf } from "./took.ts";
 
 // A document the company's admin shares in the onboarding (GRA-298), from
 // the prototype's `worker/onboarding-document.ts`: read at once through
@@ -260,14 +261,7 @@ export const shareDocument = async (
   } catch {
     throw documentErrors.create("document.not_read");
   }
-  await store.meter({
-    purpose: "reading",
-    model,
-    tokensIn: answered.usage.inputTokens,
-    tokensCached: answered.usage.cacheRead,
-    tokensOut: answered.usage.outputTokens,
-    seconds: 0,
-  });
+  await store.meter(tookOf("reading", answered));
   const reading = documentReadingOf(answered.output);
   const kept = await keepFile(env, person, id, input);
   let added: OnboardingDocument;

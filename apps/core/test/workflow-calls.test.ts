@@ -18,8 +18,8 @@ import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
-import { workflowDefinition } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { workflowDefinition } from "../src/workflow-versions.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

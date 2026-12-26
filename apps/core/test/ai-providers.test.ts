@@ -7,12 +7,12 @@
  * the audit log are real.
  *
  * The ways it can fail come first (threat model in src/ai-providers.ts,
- * src/model-transport-connect.ts and connect's src/ai-providers.ts): a key
- * that lands in core's database, its logs, the audit log or an answer; a
- * key sent to any host but its provider's, or in more than one header; a
- * custom endpoint on a private, metadata or plain-HTTP address; a call
- * with no provider connected. Then the conformance every provider's route
- * passes, and what the organization's admins do with their keys.
+ * src/model-transport-connect.ts and connect's src/ai-provider-keys.ts and
+ * src/model-transport.ts): a key that lands in core's database, its logs,
+ * the audit log or an answer; a key sent to any host but its provider's,
+ * or in more than one header; a custom endpoint on a private, metadata
+ * or plain-HTTP address; a call with no provider connected. Then the
+ * conformance every provider's route passes, and what the organization's admins do with their keys.
  */
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";

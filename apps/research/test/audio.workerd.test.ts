@@ -17,12 +17,14 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import worker from "../src/index.ts";
 import type { StudyInterview } from "../src/record.ts";
-import { wave, join, upload } from "./audio.ts";
+import { wave, join, upload, uploadHeaders } from "./audio.ts";
 import {
   claim,
   manage,
   openVoice,
+  origin,
   post,
   resetLab,
   setPreviousNotice,
@@ -279,6 +281,29 @@ describe("Research recordings", () => {
         })
       )
     ).resolves.toBe(413);
+  });
+
+  it("gives up on a body that stops arriving", async () => {
+    const browser = await begin();
+    // The Worker's own handler: its deadline runs on this test's clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const answered = worker.fetch(
+      new Request(`${origin}/api/audio`, {
+        method: "POST",
+        headers: uploadHeaders(browser),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(1));
+          },
+        }),
+      }),
+      env
+    );
+    await vi.waitUntil(() => vi.getTimerCount() > 0);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const { status } = await answered;
+    expect(status).toBe(408);
   });
 
   it("validates every byte of the canonical PCM header", async () => {

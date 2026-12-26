@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { speechPath } from "@grasp-os/shared/voice";
@@ -15,9 +16,7 @@ import type { Timing } from "./timing.ts";
 // lighting up as they are said. With the sound off, nothing is said and
 // the words light up at the pace of speech instead; so they do while the
 // browser holds sound back, or the voice is not set up, or has said enough
-// for today. Whether the sound is on, and how loud, is remembered in this
-// browser. Paused, the voice holds mid-word, the words stop lighting up,
-// and whatever waits on a line (`hold`) waits with it.
+// for today. Whether the sound is on is remembered in this browser.
 
 /** How Stephen says a line: one of the tones he may use, none of them sad. */
 export type Tone = (typeof voiceTags)[number];
@@ -40,15 +39,14 @@ export interface VoiceState {
   on: boolean;
   /** The browser has not allowed sound yet: one press on the sound button allows it. */
   blocked: boolean;
-  paused: boolean;
-  /** How loud, 0 to 1. */
-  volume: number;
   line: SaidLine | null;
 }
 
 const onKey = "grasp.voice";
-const volumeKey = "grasp.volume";
-const defaultVolume = 0.8;
+/** How loud Stephen is, 0 to 1. */
+const loudness = 0.8;
+/** How long a line about to be said waits for its sound before it is read silently, in ms. */
+const soundWaitMs = 8000;
 /** How long a line waits for the browser to allow sound before it is read silently, in ms. */
 const allowWaitMs = 400;
 /** How near the end of a sentence has to be for an answer to wait for it, in seconds; further, it waits for the end of the word. */
@@ -66,18 +64,6 @@ const readOn = (): boolean => {
   }
 };
 
-const readVolume = (): number => {
-  try {
-    const stored = localStorage.getItem(volumeKey);
-    const volume = Number(stored);
-    return stored !== null && Number.isFinite(volume)
-      ? Math.min(1, Math.max(0, volume))
-      : defaultVolume;
-  } catch {
-    return defaultVolume;
-  }
-};
-
 const store = (key: string, value: string): void => {
   try {
     localStorage.setItem(key, value);
@@ -89,8 +75,6 @@ const store = (key: string, value: string): void => {
 let state: VoiceState = {
   on: readOn(),
   blocked: false,
-  paused: false,
-  volume: readVolume(),
   line: null,
 };
 const listeners = new Set<() => void>();
@@ -111,44 +95,17 @@ const subscribe = (listener: () => void): (() => void) => {
 
 const current = (): VoiceState => state;
 
-/** The voice as it is now: on, held back, paused, how loud, and the line being said. */
+/** The voice as it is now: on, held back, and the line being said. */
 export const useVoice = (): VoiceState =>
   useSyncExternalStore(subscribe, current, current);
 
-// The page's clock in seconds, standing still while paused: a line read
-// silently, and everything that waits on one, is timed on it.
-let pausedAt: number | null = null;
-let pausedFor = 0;
-const clock = (): number =>
-  ((pausedAt ?? performance.now()) - pausedFor) / 1000;
-
-/** The voice's clock, in seconds: it stands still while paused, so what is timed on it holds too. */
-export const voiceClock = (): number => clock();
-
-/** Waits `ms` on the voice's clock, so a pause holds the wait too. */
-export const hold = async (ms: number): Promise<void> => {
-  const until = clock() + ms / 1000;
-  // oxlint-disable-next-line promise/avoid-new -- a timer that stands still while paused has no promise form
-  await new Promise<void>((resolve) => {
-    const check = () => {
-      const left = until - clock();
-      if (left <= 0 && pausedAt === null) {
-        resolve();
-      } else {
-        window.setTimeout(check, pausedAt === null ? left * 1000 : 100);
-      }
-    };
-    check();
-  });
-};
+/** The page's clock, in seconds: a line read silently is timed on it. */
+export const voiceClock = (): number => performance.now() / 1000;
 
 let context: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
-let gain: GainNode | null = null;
-/** Sound has played before, so a context held back is only paused, not waiting for a press. */
-let allowed = false;
 
-/** The page's audio, made once: the voice goes through a level meter, for the brain, and then the volume. */
+/** The page's audio, made once: the voice goes through a level meter, for the brain, and then its loudness. */
 const audio = (): AudioContext | null => {
   if (context !== null) {
     return context;
@@ -157,8 +114,8 @@ const audio = (): AudioContext | null => {
     const made = new AudioContext();
     analyser = made.createAnalyser();
     analyser.fftSize = 1024;
-    gain = made.createGain();
-    gain.gain.value = state.volume;
+    const gain = made.createGain();
+    gain.gain.value = loudness;
     analyser.connect(gain).connect(made.destination);
     context = made;
   } catch {
@@ -190,9 +147,6 @@ const languageNow = () => {
   return parsed.success ? parsed.data : "en";
 };
 
-const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
-
 /** Has core say a line; without an answer to play, the line is timed at the pace of speech. */
 const fetchLine = async (
   text: string,
@@ -222,7 +176,7 @@ const fetchLine = async (
       return reading;
     }
     return {
-      audio: await made.decodeAudioData(bytesOf(answer.data.audio).buffer),
+      audio: await made.decodeAudioData(fromBase64(answer.data.audio).buffer),
       timing: timingOf(text, answer.data.words),
     };
   } catch {
@@ -388,20 +342,30 @@ const readSilently = async (
   planned: Planned,
   found: Clip
 ): Promise<void> => {
-  startedAt = clock();
+  startedAt = voiceClock();
   silent = id;
   set({
     line: { id, ...planned, timing: found.timing, audible: false },
     blocked: found.audio !== null,
   });
-  await hold(lengthOf(found.timing) * 1000 + 250);
+  await wait(lengthOf(found.timing) * 1000 + 250);
   if (silent === id) {
     finish(id);
   }
 };
 
+/** A line without its sound, once `ms` are over. */
+const readingAfter = async (text: string, ms: number): Promise<Clip> => {
+  await wait(ms);
+  return { audio: null, timing: readingTiming(text) };
+};
+
 const sayLine = async (id: number, planned: Planned): Promise<void> => {
-  const found = await clip(planned.text, planned.voicing, true);
+  // Its sound may still come, for the next time it is said.
+  const found = await Promise.race([
+    clip(planned.text, planned.voicing, true),
+    readingAfter(planned.text, soundWaitMs),
+  ]);
   if (loading === id) {
     loading = 0;
   }
@@ -410,22 +374,19 @@ const sayLine = async (id: number, planned: Planned): Promise<void> => {
     return;
   }
   const made = found.audio === null ? null : audio();
-  if (made !== null && made.state !== "running" && !state.paused) {
+  if (made !== null && made.state !== "running") {
     await allowSoon(made);
     if (id !== lineId || !state.on) {
       over(id);
       return;
     }
   }
-  if (made?.state === "running") {
-    allowed = true;
-  }
   const out = analyser;
   const heard =
     made !== null &&
     out !== null &&
     found.audio !== null &&
-    (made.state === "running" || (state.paused && allowed));
+    made.state === "running";
   if (!heard) {
     await readSilently(id, planned, found);
     return;
@@ -473,7 +434,7 @@ const lineTime = (): number => {
   }
   return line.audible && context !== null
     ? context.currentTime - startedAt
-    : clock() - startedAt;
+    : voiceClock() - startedAt;
 };
 
 const fullStop = /[.?!…]/u;
@@ -485,7 +446,7 @@ const fullStop = /[.?!…]/u;
  */
 const untilBreak = (): number => {
   const { line } = state;
-  if (line === null || !line.audible || state.paused) {
+  if (line === null || !line.audible) {
     return 0;
   }
   const now = lineTime();
@@ -512,7 +473,7 @@ const untilBreak = (): number => {
 const answerSoon = async (planned: Planned): Promise<void> => {
   answering += 1;
   const mine = answering;
-  await hold(untilBreak() * 1000);
+  await wait(untilBreak() * 1000);
   if (answering === mine && state.on) {
     begin(planned);
   }
@@ -572,7 +533,7 @@ export const say = async (
   voicing: Voicing = {}
 ): Promise<void> => {
   if (!state.on || text.trim() === "") {
-    await hold(lengthOf(readingTiming(text)) * 1000);
+    await wait(lengthOf(readingTiming(text)) * 1000);
     return;
   }
   waiting.length = 0;
@@ -608,37 +569,6 @@ export const setVoiceOn = (on: boolean): void => {
   store(onKey, on ? "on" : "off");
 };
 
-/** How loud, 0 to 1; remembered in this browser. */
-export const setVolume = (volume: number): void => {
-  const loud = Math.min(1, Math.max(0, volume));
-  if (gain !== null && context !== null) {
-    gain.gain.setTargetAtTime(loud, context.currentTime, 0.05);
-  }
-  set({ volume: loud });
-  store(volumeKey, String(loud));
-};
-
-/** Holds the voice where it is, and everything that waits on it, until `resumeVoice`. */
-export const pauseVoice = (): void => {
-  if (state.paused) {
-    return;
-  }
-  pausedAt = performance.now();
-  void context?.suspend();
-  set({ paused: true });
-};
-
-/** Goes on from where the pause held it. */
-export const resumeVoice = (): void => {
-  if (!state.paused || pausedAt === null) {
-    return;
-  }
-  pausedFor += performance.now() - pausedAt;
-  pausedAt = null;
-  void context?.resume();
-  set({ paused: false });
-};
-
 /** Allows sound after the browser held it back, and says the line being read again, so it is heard. */
 export const allowSound = async (): Promise<void> => {
   try {
@@ -658,9 +588,9 @@ let level = 0;
 
 /** How loud the voice is right now, 0 to 1, eased so the brain breathes with it rather than flickers. */
 export const voiceLevel = (): number => {
-  const { line, paused } = state;
+  const { line } = state;
   let target = 0;
-  if (paused || line === null) {
+  if (line === null) {
     target = 0;
   } else if (line.audible && analyser !== null) {
     analyser.getByteTimeDomainData(samples);
@@ -671,7 +601,7 @@ export const voiceLevel = (): number => {
     target = Math.min(1, Math.sqrt(sum / samples.length) * 4.5);
   } else {
     // Read silently, the brain follows the words at a speaking rhythm.
-    const now = clock();
+    const now = voiceClock();
     target =
       0.35 + 0.35 * Math.abs(Math.sin(now * 6.1) * Math.sin(now * 2.3 + 0.7));
   }

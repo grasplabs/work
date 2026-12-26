@@ -3,6 +3,7 @@ import { storeIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import type { DataStore } from "../src/data-store.ts";
 import { finishClaimMs, purgeGraceMs } from "../src/file-host.ts";
@@ -169,46 +170,68 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("hands the store's audit events over though removing write objects keeps failing", async () => {
-    const { release } = await openedApp();
-    const left: { before?: number; events?: number; failed?: boolean } = {};
-    await runInDurableObject(
-      env.DATA_STORES.getByName(storeIdSchema.parse(release.store?.storeId)),
-      async (_instance, state) => {
-        const host = new StoreHost(state, { ...env, FILES: failingDeletes });
-        const storeId = storeIdSchema.parse(release.store?.storeId);
-        const principal = `person-${crypto.randomUUID()}`;
-        const { file } = host.files.begin(storeId, principal, "files", {
-          ...declaration(),
-          size: 64,
-        });
-        // A write never recorded, due for removal; and an audit event,
-        // of its publication.
-        host.files.admitChunk(storeId, principal, "files", file, 0, 64);
-        host.files.publish(
-          storeId,
-          { userId: principal, staff: false },
-          "files",
-          file,
-          true,
-          crypto.randomUUID()
-        );
-        left.before = state.storage.sql
-          .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_file_events")
-          .one().n;
-        try {
-          await host.files.sweep(storeId, Date.now() + purgeGraceMs + 1);
-          left.failed = false;
-        } catch {
-          left.failed = true;
+  it.each([
+    ["removing write objects", false],
+    ["purging a deleted file", true],
+  ])(
+    "hands the store's audit events over though %s keeps failing",
+    async (_what, deleted) => {
+      const { release } = await openedApp();
+      const left: { before?: number; events?: number; failed?: boolean } = {};
+      await runInDurableObject(
+        env.DATA_STORES.getByName(storeIdSchema.parse(release.store?.storeId)),
+        async (_instance, state) => {
+          const host = new StoreHost(state, { ...env, FILES: failingDeletes });
+          const storeId = storeIdSchema.parse(release.store?.storeId);
+          const principal = `person-${crypto.randomUUID()}`;
+          const { file } = host.files.begin(storeId, principal, "files", {
+            ...declaration(),
+            size: 64,
+          });
+          // A write never recorded, due for removal; and an audit event,
+          // of its publication.
+          const written = host.files.admitChunk(
+            storeId,
+            principal,
+            "files",
+            file,
+            0,
+            64
+          );
+          host.files.publish(
+            storeId,
+            { userId: principal, staff: false },
+            "files",
+            file,
+            true,
+            crypto.randomUUID()
+          );
+          if (deleted) {
+            // With bytes left in R2, which its purge has to remove.
+            await env.FILES.put(z.string().parse(written), utf8("x"));
+            state.storage.sql.exec(
+              "UPDATE sdk_files SET state = 'deleted', deleted_at = ? WHERE file_id = ?",
+              Date.now(),
+              file
+            );
+          }
+          left.before = state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_file_events")
+            .one().n;
+          try {
+            await host.files.sweep(storeId, Date.now() + purgeGraceMs + 1);
+            left.failed = false;
+          } catch {
+            left.failed = true;
+          }
+          left.events = state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_file_events")
+            .one().n;
         }
-        left.events = state.storage.sql
-          .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_file_events")
-          .one().n;
-      }
-    );
-    expect(left).toStrictEqual({ before: 1, failed: true, events: 0 });
-  });
+      );
+      expect(left).toStrictEqual({ before: 1, failed: true, events: 0 });
+    }
+  );
 
   it("hands every audit event the store kept to core as it was kept, so one core can't take is moved aside and holds no other back, and a hand-over tried again records nothing twice", async () => {
     const { release } = await openedApp();

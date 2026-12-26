@@ -32,10 +32,12 @@ import {
 } from "./kept.ts";
 import {
   agreeToSummary,
+  changeSummary,
   goOn,
   setLoopWords,
   startLoop,
   stopLoop,
+  timeIsUp,
   useLoop,
 } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
@@ -127,6 +129,14 @@ const reading: InterviewProgress = {
   ],
   phase: "readback",
   wants: "readback",
+};
+
+/** Someone who types, in the middle of it. */
+const underWay: InterviewProgress = {
+  ...reading,
+  facts: [],
+  phase: "week",
+  wants: "answer",
 };
 
 /** How core answers the page's asking to open a conversation: one to join, or why not. */
@@ -402,6 +412,26 @@ describe("the interview as it runs", () => {
     });
   });
 
+  it("tells him the time is up again in the conversation a switch of language opens after it was", async () => {
+    const agents = agentSockets();
+    await running(underWay, opening);
+    await joinedTo(agents);
+    await doing(timeIsUp);
+    await doing(() => {
+      setLoopWords({ ...words, locale: "nl" });
+    }, 1000);
+    const told = agents.map(({ heard }) =>
+      heard.flatMap(({ type, text }) =>
+        type === "contextual_update" ? [text] : []
+      )
+    );
+
+    expect(told).toStrictEqual([
+      [expect.not.stringContaining("Time is up."), "Time is up."],
+      [expect.stringMatching(/Switched language\.\nTime is up\.$/u)],
+    ]);
+  });
+
   it("sends his summary one yes, however often they press it", async () => {
     const agents = agentSockets();
     await running(starting, opening);
@@ -415,6 +445,28 @@ describe("the interview as it runs", () => {
       agreeToSummary();
     });
     expect(typedTo(agent?.heard ?? [])).toStrictEqual([words.yes]);
+  });
+
+  it("goes on while they read his summary, and stops for now when nobody answers once they chose to change it", async () => {
+    const agents = agentSockets();
+    await running(starting, opening);
+    await joinedTo(agents);
+    const [agent] = agents;
+    await doing(() => {
+      agent?.says(summaryLine);
+    }, 600_000);
+    const read = agent?.closed;
+    await doing(changeSummary, 140_000);
+    const changing = agent?.closed;
+    await doing(() => {
+      // Nobody says or types a thing.
+    }, 20_000);
+
+    expect({ read, changing, after: agent?.closed }).toStrictEqual({
+      read: 0,
+      changing: 0,
+      after: 1,
+    });
   });
 
   it("finishes the interview after they agree to the summary even when he says goodbye without hanging up", async () => {

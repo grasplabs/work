@@ -6,7 +6,7 @@ import {
 } from "@grasp-os/compiler";
 import {
   migrationPlatformMessages,
-  schemaFromDescriptor,
+  readValueSchema,
 } from "@grasp-os/runtime/host";
 import type { MigrationManifest } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
@@ -325,19 +325,18 @@ const issuesOf = (
       path.length === 0 ? message : `${path.map(String).join(".")}: ${message}`
     );
 
-/** The strict object of `fields`, as a descriptor's JSON text. */
-const objectText = (fields: Readonly<Record<string, unknown>>): string =>
-  JSON.stringify({
-    descriptorVersion: 1,
-    kind: "object",
-    presence: "required",
-    nullable: false,
-    fields,
-  });
+/** The strict object of `fields`, as a descriptor. */
+const objectOf = (fields: Readonly<Record<string, unknown>>) => ({
+  descriptorVersion: 1,
+  kind: "object",
+  presence: "required",
+  nullable: false,
+  fields,
+});
 
 /** What `schema` makes of `value`, as JSON fields, or its issues. */
 const validated = (
-  schema: ReturnType<typeof schemaFromDescriptor>,
+  schema: ReturnType<typeof readValueSchema>,
   value: unknown
 ):
   | { fields: StoreFields }
@@ -439,7 +438,7 @@ const handedRows = (
   if (input.kind !== "object") {
     throw new Error("A migration's input isn't an object");
   }
-  const schema = schemaFromDescriptor(JSON.stringify(input));
+  const schema = readValueSchema(input);
   const handed: TransformRow[] = [];
   for (const row of rows) {
     // Only the fields `input` declares: a record may hold others (kept for
@@ -668,7 +667,7 @@ const transformRows = async (
     };
   }
 
-  const output = schemaFromDescriptor(objectText(target.fields));
+  const output = readValueSchema(objectOf(target.fields));
   const transformed: TransformRow[] = [];
   for (const [index, row] of rows.entries()) {
     const checked = validated(

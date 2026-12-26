@@ -824,12 +824,12 @@ describe("model gateway", { timeout: 30_000 }, () => {
     }
   );
 
-  it("reads a rate limit's wait from retry-after when retry-after-ms is blank, held to core's most", async () => {
+  it("reads a rate limit's wait from retry-after when retry-after-ms is blank, a decimal too, held to core's most", async () => {
     const { providerEnv } = await withProvider(
       Array.from({ length: 3 }, () => ({
         status: 429,
         errorType: "rate_limit_error",
-        headers: { "retry-after-ms": " ", "retry-after": "61" },
+        headers: { "retry-after-ms": " ", "retry-after": "60.5" },
       })),
       { models: [mistral] }
     );

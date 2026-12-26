@@ -1,8 +1,8 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import type { Swept } from "./cleanup.ts";
-import { jsonOf } from "./request-body.ts";
 
 // Lines said before, kept in the deployment's file bucket (`FILES`), so a
 // line said again costs nothing: walking back and forth through the

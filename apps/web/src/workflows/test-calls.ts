@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { callOf, settled, useActions } from "./workflow-actions.ts";
 import type { ActionSource, WorkflowActionCall } from "./workflow-actions.ts";
-import { documentOf, stepRecordAt } from "./workflow-edit.ts";
+import { documentOrEmpty, stepRecordAt } from "./workflow-edit.ts";
 
 // What the actions and App functions a draft calls take and answer, by
 // step, as core has them (`workflowResources.actionInput`): a test's sample
@@ -16,15 +16,6 @@ import { documentOf, stepRecordAt } from "./workflow-edit.ts";
 export type Called = ReadonlyMap<string, WorkflowActionInput>;
 
 export const noneCalled: Called = new Map();
-
-/** The document `source` holds: empty while it doesn't read, as while Grasp's chat writes it. Outside the hook, as `try` is. */
-const readDocument = (source: string): Record<string, unknown> => {
-  try {
-    return documentOf(source);
-  } catch {
-    return {};
-  }
-};
 
 const readOf = async (
   actions: ActionSource | undefined,
@@ -43,7 +34,7 @@ export const useCalledFrom = (
   tasks: readonly DiagramTask[],
   wanted: boolean
 ): { called: Called; reading: boolean } => {
-  const document = readDocument(source);
+  const document = documentOrEmpty(source);
   const calls = tasks.flatMap(({ id, pointer }) => {
     const step = stepRecordAt(document, pointer);
     // One drawn before the draft was changed may be another step by now. A

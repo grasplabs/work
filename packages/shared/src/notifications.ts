@@ -293,9 +293,8 @@ export const appNotificationMaxRecipients = 50;
 export const appNotificationsPerHour = 200;
 
 /**
- * What App code sends: a title, a body if it has one, and the App's page
- * to open on (`link`), the App's first when it names none or one the App
- * doesn't have. Never a URL: a notification opens the App, nothing else.
+ * What App code sends: a title, and a body if it has one. Never a URL: a
+ * notification opens the App, nothing else.
  */
 export const appNotificationMessageSchema = z.strictObject({
   title: z.string().trim().min(1).max(appNotificationTitleMax),

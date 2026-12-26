@@ -78,7 +78,7 @@ const googleUsersPath = "/admin/directory/v1/users";
 /** Each provider's API, sent the token: only on its own host, over HTTPS. */
 const graphSpec = { name: "Microsoft Graph", hosts: [graphHost] };
 export const graph = readFromProvider(graphSpec);
-/** Graph's answer as it came: its deleted users are parsed apart from the fetch (`deletedPageOf`). */
+/** Graph's answer as it came: its deleted users are parsed apart from the fetch (`deletedLists`). */
 const graphBytes = bytesFromProvider(graphSpec);
 const googleSpec = {
   name: "Google's directory",

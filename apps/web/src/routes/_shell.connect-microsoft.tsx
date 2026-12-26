@@ -57,7 +57,10 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
   // made again when their connection drops: each start is a sign-in flow
   // of its own. So never as a link here is pointed at (navigation.ts).
   preload: false,
-  loader: async ({ context: { core } }): Promise<Loaded<{ url: string }>> => {
+  loader: async ({
+    context: { core },
+    abortController,
+  }): Promise<Loaded<{ url: string }>> => {
     // Within a few seconds all told, as a page's read is.
     const signal = deadline();
     try {
@@ -73,7 +76,11 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
         ),
         signal
       );
-      window.location.assign(started.url);
+      // In this page's place, so Back at Microsoft goes to where they were
+      // rather than here, which would start again. Not once they moved on.
+      if (!abortController.signal.aborted) {
+        window.location.replace(started.url);
+      }
       return { state: "ready", data: started };
     } catch (error) {
       return notLoaded(error);

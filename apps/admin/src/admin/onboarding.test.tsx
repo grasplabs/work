@@ -220,14 +220,12 @@ describe("an organization's onboarding in the admin", () => {
       opensResearch: stepOf(html, "Research").includes(
         `href="${base}/steps?stage=research"`
       ),
-      complete: html.includes("nothing is missing"),
     }).toStrictEqual({
       current: true,
       marked: 1,
       statuses: [true, true, true],
       elsewhere: [true, true, true],
       opensResearch: true,
-      complete: false,
     });
   });
 
@@ -283,7 +281,6 @@ describe("an organization's onboarding in the admin", () => {
           "Pause interviews",
           "Open Grasp",
         ].map((text) => opens.html.includes(text)),
-        go: opens.html.includes("Open Grasp for"),
       },
       conversation: {
         current: stepOf(conversation.html, "First conversation").includes(
@@ -298,7 +295,7 @@ describe("an organization's onboarding in the admin", () => {
         'aria-current="page"'
       ),
     }).toStrictEqual({
-      opens: { known: [true, true, true, true, true, true], go: false },
+      opens: { known: [true, true, true, true, true, true] },
       conversation: { current: true, read: true },
       unknown: true,
     });

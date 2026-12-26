@@ -32,7 +32,7 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
+import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
 import type { Check, Pin } from "./company-evidence.ts";
 import {
   permissions,
@@ -80,7 +80,7 @@ export const digest = async (env: Env, values: unknown[]) =>
     )
   );
 export const eligible = (user: string | SQL, admin = false) =>
-  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT EXISTS(SELECT 1 FROM person_erasures WHERE user_id=${user}))`;
+  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT ${erasureBegan(user)})`;
 const allowed = sql`coalesce((select case when json_valid(value) then json_type(value,'$.on') is 'true' and (select count(*) from json_each(org_settings.value))=1 else 0 end from org_settings where kind='member_teammates'),1)`;
 const creation = (user: string) =>
   sql`(${eligible(user)} AND (${allowed} OR ${eligible(user, true)}))`;
@@ -269,7 +269,7 @@ export const permitted = (id: string, edges: Edge[], active = true) =>
       const person =
         active && formerAllowed !== true
           ? eligible(lookup)
-          : sql`not exists(select 1 from person_erasures where user_id=${lookup})`;
+          : sql`NOT ${erasureBegan(lookup)}`;
       return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
     }),
     sql` and `
@@ -632,7 +632,7 @@ export const standing = async (
     id: string;
     name: string;
   }>(
-    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and exists(select 1 from person_erasures where user_id=value->>3)) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
+    sql`select 'draft' what,value->>0 id,'' name from json_each(${edges}) where exists(select 1 from teammate_erasures where teammate_id=value->>1 and kind=value->>2 and lookup=value->>3 and phase!='touched') or (value->>2='person' and ${erasureBegan(sql`value->>3`)}) or (value->>2='address' and exists(select 1 from person_erasures where email_hash=value->>3))
     union all select 'teammate',id,'' from teammates where id in (select value from json_each(${desks})) and ${reviewedBy(user)} and ${eligible(user)}
     union all select 'person',id,name from users where id in (select value from json_each(${asked})) and ${eligible(sql`users.id`)}`
   );

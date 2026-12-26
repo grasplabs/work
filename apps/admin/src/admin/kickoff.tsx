@@ -48,7 +48,7 @@ import type { KickoffAnswer, KickoffRefusal } from "../clients/kickoff.ts";
 import { wordsOf } from "../shared-words.ts";
 import { InvalidFieldError, useAction } from "../use-action.ts";
 import { Choice } from "./choice.tsx";
-import { formatDate } from "./words.ts";
+import { coreRefusalWords, formatDate } from "./words.ts";
 
 const styles = stylex.create({
   kickoff: { display: "flex", flexDirection: "column", gap: space["6"] },
@@ -125,11 +125,7 @@ const kickoffWords = wordsOf(kickoffErrors);
 
 /** What staff read when the company's core didn't take it, by why. */
 const refusals: Readonly<Record<KickoffRefusal, string>> = {
-  not_deployed:
-    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
-  shut_out:
-    "Grasp staff access is turned off for this organization. An organization admin can re-enable it in settings.",
-  refused: "This organization’s Grasp rejected the request.",
+  ...coreRefusalWords,
   // Core's own, in its English (@grasp-os/shared/kickoff): one wording.
   "kickoff.too_short": kickoffWords("kickoff.too_short"),
   "kickoff.too_long": kickoffWords("kickoff.too_long"),
@@ -137,8 +133,6 @@ const refusals: Readonly<Record<KickoffRefusal, string>> = {
   "kickoff.not_read": kickoffWords("kickoff.not_read"),
   "kickoff.invalid": kickoffWords("kickoff.invalid"),
   "kickoff.purged": kickoffWords("kickoff.purged"),
-  not_answered:
-    "This organization’s Grasp didn’t respond. Try again in a moment.",
 };
 
 /** The languages the reading can be written in, as staff pick one. */

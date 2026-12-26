@@ -14,8 +14,7 @@
  *       runs it
  *
  * `BRAIN_EVAL_EVERYTHING_TOKENS` cuts "everything" below the model's
- * window. The model is reached as the Brain baseline's opt-in run reached
- * it (GRA-676, apps/core/vite.brain-model.config.ts): through core's
+ * window. The model is reached through core's
  * model gateway and connect, then to the provider's own API with the real
  * key (Anthropic's, Mistral's or OpenRouter's), which is never committed:
  * give it in the shell. No question starts once what core recorded as
@@ -61,7 +60,7 @@ const root = path.join(import.meta.dirname, "..");
 const git = (...args: string[]): string =>
   execFileSync("git", args, { cwd: root, encoding: "utf-8" }).trim();
 
-/** The model the Brain baseline's run took while none is named. */
+/** The model asked while none is named: Mistral's largest. */
 const named = process.env.BRAIN_MODEL;
 const model =
   named === undefined || named === "" ? "mistral/mistral-large-latest" : named;

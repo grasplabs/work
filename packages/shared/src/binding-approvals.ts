@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { connectorContractIdSchema } from "./connect.ts";
+import { decidersSchema, decisionLimits } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
 import { identifierSchema } from "./ids.ts";
@@ -32,12 +33,6 @@ export const bindingSubjectSchema = z.strictObject({
 });
 export type BindingSubject = z.infer<typeof bindingSubjectSchema>;
 
-/** Most people, teams and roles one decision binding names. */
-export const decisionDecidersMax = 16;
-
-/** Who answers a decision binding: people, teams or an organization role. */
-const deciderSchema = z.string().regex(/^(?:person|team|role):[\w.-]{1,128}$/u);
-
 /**
  * What an admin binds an alias to, by its kind:
  *
@@ -67,7 +62,7 @@ export const bindingTargetSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("decision"),
-    deciders: z.array(deciderSchema).min(1).max(decisionDecidersMax),
+    deciders: z.array(decidersSchema).min(1).max(decisionLimits.recipients),
   }),
   // An event binding, and for one whose contract takes types from a
   // webhook source, the event source whose events reach it (core's

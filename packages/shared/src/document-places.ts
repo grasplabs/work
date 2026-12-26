@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 
 // Where the company's documents live (GRA-370), as connect reads them: a
 // read-only admin connection to SharePoint and OneDrive, or Google Drive,
@@ -103,12 +104,12 @@ const idSchema = z.string().min(1).max(placesLimits.idLength);
 
 /** What core asks connect to list. */
 export const placesReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
 });
 
 /** What core asks connect to read of a place. */
 export const placeItemsRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   place: idSchema,
   /** Null for the place's top. */
   folder: idSchema.nullable(),
@@ -116,15 +117,13 @@ export const placeItemsRequestSchema = z.strictObject({
   query: z.string().trim().min(1).max(placesLimits.queryLength).nullable(),
   cursor: z.string().min(1).max(placesLimits.cursorLength).nullable(),
 });
-export type PlaceItemsRequest = z.input<typeof placeItemsRequestSchema>;
 
 /** What core asks connect to fetch. */
 export const placeFileRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   place: idSchema,
   item: idSchema,
 });
-export type PlaceFileRequest = z.input<typeof placeFileRequestSchema>;
 
 /** Why a place couldn't be read. */
 export const placeErrors = defineErrorFamily({
@@ -134,7 +133,6 @@ export const placeErrors = defineErrorFamily({
   "place.no_item": "This folder or file is no longer there.",
   "place.not_a_file": "This isn't a file Grasp can read.",
   "place.too_large": "This file is larger than 10 MB. Choose a smaller file.",
-  "place.cursor_invalid": "That cursor isn't one connect handed back.",
   "place.throttled":
     "The service is limiting how often Grasp can read it. Try again in a few minutes.",
   "place.provider_failed":

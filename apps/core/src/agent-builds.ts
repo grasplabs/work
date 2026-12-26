@@ -1880,7 +1880,6 @@ export class BuildApi extends RunApi {
   }
 }
 
-/** The types the `build` API returns, as the model reads them. */
 /** One build's findings, as the model reads them. */
 const diagnostics = arr(
   obj({
@@ -2025,6 +2024,7 @@ export const definitionAnswer = union([
         obj({
           table: str(),
           field: str(),
+          date: bool(),
           answer: unknown(),
           answered: bool(),
           absent: bool(),

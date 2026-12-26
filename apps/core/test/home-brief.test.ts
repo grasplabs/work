@@ -4159,7 +4159,7 @@ describe("a person's Home brief", slow, () => {
       90,
       "Hostile nested body",
       {},
-      `${"<div>".repeat(200)}Deep${"</div>".repeat(200)}`
+      `${"<div>".repeat(600)}Deep${"</div>".repeat(600)}`
     );
 
     const { brief } = await makeHomeBrief(

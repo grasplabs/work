@@ -710,9 +710,9 @@ const tokenAnswer = (body: object, status = 200): Response =>
 const tokenError = (error: string, status = 400): Response =>
   tokenAnswer({ error }, status);
 
-/** Whether `given` is `expected`, in constant time. */
 const encoder = new TextEncoder();
 
+/** Whether `given` is `expected`, in constant time. */
 const sameSecret = async (
   expected: string,
   given: string

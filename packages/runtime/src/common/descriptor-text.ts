@@ -2,8 +2,13 @@ import type { ValueDescriptor, ValueSchema } from "./value-descriptor.ts";
 import { readDescriptor, refuseDescriptor } from "./value-read.ts";
 import { schemaOf } from "./value-schema.ts";
 
-/** The descriptor `text` holds, its structure checked (`readDescriptor`). */
-const descriptorRead = (text: string): ValueDescriptor => {
+/**
+ * The descriptor in `text`, checked exactly as {@link schemaFromDescriptor}
+ * checks it, as data: what a host hands the reference generator from
+ * descriptors it holds as text (a catalog contract's, as a bound
+ * workflow's decision).
+ */
+export const descriptorFromText = (text: string): ValueDescriptor => {
   if (typeof text !== "string") {
     return refuseDescriptor("A descriptor is read from its JSON text.");
   }
@@ -33,16 +38,4 @@ const descriptorRead = (text: string): ValueDescriptor => {
  */
 export const schemaFromDescriptor = (
   text: string
-): ValueSchema<unknown, unknown> => schemaOf(descriptorRead(text));
-
-/**
- * The descriptor in `text`, checked exactly as {@link schemaFromDescriptor}
- * checks it, as data: what a host hands the reference generator from
- * descriptors it holds as text (a catalog contract's, as a bound
- * workflow's decision).
- */
-export const descriptorFromText = (text: string): ValueDescriptor => {
-  const descriptor = descriptorRead(text);
-  schemaOf(descriptor);
-  return descriptor;
-};
+): ValueSchema<unknown, unknown> => schemaOf(descriptorFromText(text));

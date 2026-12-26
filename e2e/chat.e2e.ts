@@ -213,6 +213,10 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(chats).toHaveCount(0);
+  // The open chat's head has the new name too.
+  await expect(
+    chat.locator("header").getByText(title, { exact: true })
+  ).toBeVisible();
 });
 
 test("a person grants their Microsoft 365 to a chat, reads the event and then the task its agent holds as themselves, one at a time, and declines each", async ({
@@ -426,6 +430,11 @@ test("a person comes back to a chat that answered while they were away, sees its
     messages.getByText(modelScripts.answersAtLength.opener)
   ).toBeInViewport();
   await expect(messages.getByText(monthEndCloseFirst)).toBeInViewport();
+  // Its words can be asked about, as in a chat opened at its end.
+  await messages.getByText(monthEndCloseFirst).click({ clickCount: 3 });
+  await expect(
+    page.getByRole("button", { name: "Ask about this" })
+  ).toBeVisible();
 
   // Read now, on core: back on Chat's start, the row has no dot, and its
   // title is in the sections' weight again.

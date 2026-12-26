@@ -5,12 +5,10 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
@@ -25,11 +23,10 @@ import { fakeProviders } from "./oauth-provider.ts";
 // Microsoft 365's calendar as the Brain's items on the declared sync
 // (calendar-items.ts), read through connect against a Graph mocked at its
 // host: through a poll in the isolate of the connector and the
-// egress, with each event's content read by ID as core reads it. Core
-// took the Brain's items over from the native sync this replaced under
-// the same IDs, so the ways it can go wrong come first: an item, a
-// version, a reader or a text other than the one the native sync gave
-// (each pinned below as it gave it); a cancelled or removed event that
+// egress, with each event's content read by ID as core reads it. The
+// Brain keeps an event under its ID and version, so the ways it can go
+// wrong come first: an item, a version, a reader or a text written
+// another way than it is pinned below; a cancelled or removed event that
 // stays; a lost token taken for a failure, or a failure taken for a lost
 // token; a page past what a page holds; a series master looked up by a
 // filter that its ID breaks out of.
@@ -533,7 +530,7 @@ describe("the person's own calendar as the Brain's items", () => {
     expect(loads).toStrictEqual({ kept: 1, fresh: 0 });
   });
 
-  it("lists every event over Graph's pages, with the items, readers and text the native sync gave", async () => {
+  it("lists every event over Graph's pages, with its item, readers and text", async () => {
     const { connectionId, owner } = await connected();
     calendar.events.set(weekly.id, weekly);
     publish({ "": { events: [review, standup, skipped, offsite], end: "t1" } });
@@ -1228,178 +1225,6 @@ describe("the grant the declared calendar sync needs", () => {
           "Agenda of own-event",
         ].join("\n"),
       },
-    });
-  });
-
-  it("rewrites an unchanged event stored under the old version once on the scheduled daily relist, then reads nothing on the next relist", async () => {
-    const { connectionId, owner } = await connected(["read-own"]);
-    const teams = event("review", {
-      onlineMeeting: {
-        joinUrl: "https://teams.microsoft.com/l/meetup-join/relist",
-      },
-      webLink: "https://outlook.office365.com/owa/?itemid=relist1",
-    });
-    publish({ "": { events: [teams], end: "t1" } });
-
-    // Seed the source and sync index as if this event had already been listed under the v2 version.
-    const sourceId = crypto.randomUUID();
-    const past = new Date(0);
-    await drizzle(env.DB).insert(eventSources).values({
-      id: sourceId,
-      connectionId,
-      type: declaredType,
-      resource: "",
-      consumer: "brain",
-      pollAt: past,
-      createdAt: past,
-      updatedAt: past,
-    });
-    const index = syncIndex(env, {
-      connectionId,
-      feed: declaredType,
-      place: "",
-    });
-    const oldRecord = {
-      id: teams.id,
-      kind: "event",
-      version: "v2:review-1",
-      changedAt: "2026-11-10T09:00:00.1234567Z",
-      title: "Meeting review",
-      readers: [{ kind: "account", id: owner }],
-      changedBy: null,
-      partOf: null,
-    };
-    const seeded = await index.stage({
-      source: sourceId,
-      stream: "listing",
-      from: null,
-      after: null,
-      records: [
-        { id: teams.id, hash: await recordHash(oldRecord), partOf: null },
-      ],
-      deleted: [],
-      checkpoint: JSON.stringify({
-        changes: { began: Date.now(), token: { kind: "delta", value: "t1" } },
-      }),
-      hasMore: false,
-      leaseEnds: 1000,
-      readAt: 100,
-      whole: true,
-    });
-    expect(seeded.outcome).toBe("staged");
-    if (seeded.outcome !== "staged") {
-      throw new Error("Expected initial seed stage");
-    }
-    await index.commit(seeded.pageId);
-
-    const makeRelistDue = async () => {
-      await runInDurableObject(index, (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE state SET listed_at = 100, relist_turn = 1, relist_after = NULL"
-        );
-      });
-      await drizzle(env.DB)
-        .update(eventSources)
-        .set({ pollAt: past })
-        .where(eq(eventSources.id, sourceId));
-    };
-
-    const pageSchema = z.object({
-      connection: z.string(),
-      payload: z.object({
-        stream: z.string(),
-        records: z.array(z.object({ id: z.string(), version: z.string() })),
-      }),
-    });
-
-    // 1. First scheduled daily relist through brain-sources.ts
-    //   (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
-    await makeRelistDue();
-    await exports.default.syncBrainSources({
-      connections: [connectionId],
-      syncs: [declaredType],
-      dropped: [],
-    });
-    const firstPages = await exports.default.takeBrainPages();
-    const firstTaken = firstPages.filter(
-      ({ event: raw }) =>
-        pageSchema.parse(JSON.parse(raw)).connection === connectionId
-    );
-    const firstRecords = firstTaken.flatMap(
-      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
-    );
-    const beforeContent = sent.length;
-    const read = await contentOf(
-      connectionId,
-      firstRecords.map(({ id }) => id)
-    );
-    const firstEventFetches = sent
-      .slice(beforeContent)
-      .filter(({ path }) =>
-        path.startsWith(`${eventsPath}/${teams.id}`)
-      ).length;
-    const rewrittenText = textsOf(read.contents)[teams.id] ?? "";
-    await exports.default.ackBrainPages({
-      done: firstTaken.map(({ id }) => id),
-      failed: [],
-      triggered: [],
-      expired: [],
-      rejected: [],
-    });
-
-    // 2. Second scheduled daily relist with the same unchanged event: emits no changed records and fetches no content.
-    await makeRelistDue();
-    const beforeSecond = sent.length;
-    await exports.default.syncBrainSources({
-      connections: [connectionId],
-      syncs: [declaredType],
-      dropped: [],
-    });
-    const secondPages = await exports.default.takeBrainPages();
-    const secondTaken = secondPages.filter(
-      ({ event: raw }) =>
-        pageSchema.parse(JSON.parse(raw)).connection === connectionId
-    );
-    const secondRecords = secondTaken.flatMap(
-      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
-    );
-    const secondEventFetches = sent
-      .slice(beforeSecond)
-      .filter(({ path }) =>
-        path.startsWith(`${eventsPath}/${teams.id}`)
-      ).length;
-    await exports.default.ackBrainPages({
-      done: secondTaken.map(({ id }) => id),
-      failed: [],
-      triggered: [],
-      expired: [],
-      rejected: [],
-    });
-
-    expect({
-      firstRecords,
-      firstEventFetches,
-      hasFormatHeader: rewrittenText.startsWith("Format: calendar-v2\n"),
-      hasVideoCall: rewrittenText.includes(
-        "Video call: https://teams.microsoft.com/l/meetup-join/relist"
-      ),
-      hasLink: rewrittenText.includes(
-        "Link: https://outlook.office365.com/owa/?itemid=relist1"
-      ),
-      hasAttendee: rewrittenText.includes(
-        "Attendee: Sales <sales@acme.test> (none)"
-      ),
-      secondRecords,
-      secondEventFetches,
-    }).toStrictEqual({
-      firstRecords: [{ id: teams.id, version: "v3:review-1" }],
-      firstEventFetches: 1,
-      hasFormatHeader: true,
-      hasVideoCall: true,
-      hasLink: true,
-      hasAttendee: true,
-      secondRecords: [],
-      secondEventFetches: 0,
     });
   });
 });

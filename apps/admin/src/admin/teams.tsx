@@ -77,7 +77,13 @@ import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { Dot, Initials, markOf, PeopleDots } from "./interview-parts.tsx";
 import { sectionTo } from "./sections.ts";
-import { formatDate, linkWords, talkedWords, workflowWords } from "./words.ts";
+import {
+  counted,
+  formatDate,
+  linkWords,
+  talkedWords,
+  workflowWords,
+} from "./words.ts";
 
 const styles = stylex.create({
   // The parts of a page, a step further apart than the lines within each.
@@ -124,10 +130,6 @@ const styles = stylex.create({
   },
   badges: { display: "flex", flexWrap: "wrap", gap: space["2"] },
 });
-
-/** `count` and the thing it counts: one for one, many for the rest. */
-const counted = (count: number, one: string, other: string): string =>
-  `${count} ${count === 1 ? one : other}`;
 
 /** With more teams than this, the list can be searched and narrowed. */
 const SEARCH_FROM = 8;

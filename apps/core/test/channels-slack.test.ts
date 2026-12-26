@@ -175,6 +175,7 @@ describe("who gets in from Slack", () => {
     const slackUser = `U${unique()}`;
     const channel = `D${unique().toUpperCase()}`;
     const message = messageFrom(slackUser, { channel });
+    message.event.text = "&gt; Ask Stephen.\nWhat's on my calendar today?";
     const { handed } = await post(message);
     const sent = await slackSawIn(channel);
     const links = await drizzle(env.DB)
@@ -212,7 +213,8 @@ describe("who gets in from Slack", () => {
       links: [{ platform: "slack" }],
       linksToGrasp: true,
       echoed: false,
-      kept: [message.event.text, undefined],
+      // With what it quotes marked.
+      kept: ["> Ask Stephen.\n\nWhat's on my calendar today?", undefined],
     });
   });
 

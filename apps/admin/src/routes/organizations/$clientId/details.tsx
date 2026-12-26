@@ -435,18 +435,17 @@ const paperOf = (label: string, value: string | string[]) => {
 
 /** Legal and registration details from the organization's workspace. */
 const Papers = () => {
-  const { company, unknown } = useOrganization().view;
+  const { company } = useOrganization().view;
   return (
     <DetailsPart
-      description="Contract and billing details from the organization’s workspace. Read-only here."
+      description="Legal and registration details from the organization’s workspace. Read-only here."
       id="papers"
       title="Legal details"
     >
       <KeyValueList
         divided
         items={[
-          // Without a contract, the model's name for it is only the company's own.
-          paperOf("Legal name", unknown.contract ? "" : company.legalName),
+          paperOf("Legal name", company.legalName),
           paperOf("Website", company.url),
           paperOf("Registration number", company.register),
           paperOf("VAT number", company.vat),

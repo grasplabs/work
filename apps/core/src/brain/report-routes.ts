@@ -33,6 +33,7 @@ import {
   brainErasureForStaff,
   brainStaffReport,
 } from "./index.ts";
+import { answer } from "./responses.ts";
 import { syncForStaff } from "./sync.ts";
 
 // How this client's Brain is doing, for Grasp's staff through the admin
@@ -72,9 +73,6 @@ import { syncForStaff } from "./sync.ts";
 // Not gated by the company's staff access switch (staff-access.ts),
 // unlike the snapshot: the report names nobody, and it is how Grasp runs
 // the platform it operates.
-
-const answer = (body: unknown): Response =>
-  Response.json(body, { headers: { "cache-control": "no-store" } });
 
 /** Who staff act as, and on what, in the audit log. */
 const staffActor = (email: string) =>

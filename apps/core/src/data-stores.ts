@@ -346,7 +346,6 @@ export const appStoreFor = async (
       {
         id,
         ownerId: by.userId,
-        physicalNamespaceRole: "data_store",
         createdAt: now,
         deletedAt: null,
         closingAt: null,

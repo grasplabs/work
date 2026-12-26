@@ -1,7 +1,6 @@
 /**
  * Keeps `value` under `key` in `cache` as its newest entry, and drops the
- * oldest one past `max`. A reader that keeps an entry again each time it
- * finds it has the least recently used one dropped instead.
+ * oldest one past `max`.
  */
 export const keepRecent = <Value>(
   cache: Map<string, Value>,
@@ -17,4 +16,20 @@ export const keepRecent = <Value>(
       cache.delete(oldest);
     }
   }
+};
+
+/**
+ * What `cache` keeps under `key`, now its newest entry: read only this way,
+ * it has the least recently used one dropped.
+ */
+export const readRecent = <Value>(
+  cache: Map<string, Value>,
+  key: string
+): Value | undefined => {
+  const value = cache.get(key);
+  if (value !== undefined) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+  return value;
 };

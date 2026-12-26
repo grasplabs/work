@@ -168,6 +168,44 @@ describe("a person's own store at work on its own alarm", () => {
     });
   });
 
+  it.each([
+    {
+      fault: "can't start its work",
+      broken: `CREATE TRIGGER refuse_runs BEFORE UPDATE OF running ON work_items
+        BEGIN SELECT RAISE(ABORT, 'Refused by the test'); END`,
+      mended: "DROP TRIGGER refuse_runs",
+    },
+    {
+      fault: "can't tell when it is next due",
+      broken: "ALTER TABLE restores RENAME TO restores_away",
+      mended: "ALTER TABLE restores_away RENAME TO restores",
+    },
+  ])(
+    "counts as failing for staff while its tick $fault, and no longer once one ends",
+    async ({ broken, mended }) => {
+      const person = await personWithSource();
+      await workedOut(person);
+      const before = await totals();
+      await enqueueOwn(person, `failing-${crypto.randomUUID()}`);
+      await runInDurableObject(ownStore(person), (_store, state) => {
+        state.storage.sql.exec(broken);
+      });
+
+      await ownAlarmRun(ownStore(person));
+      const failed = await totals();
+      await runInDurableObject(ownStore(person), (_store, state) => {
+        state.storage.sql.exec(mended);
+      });
+      await workedOut(person);
+      const after = await totals();
+
+      expect({
+        failed: failed.failing - before.failing,
+        after: after.failing - before.failing,
+      }).toStrictEqual({ failed: 1, after: 0 });
+    }
+  );
+
   it("finishes an item a kill cut off mid-tick, once the store starts again, and runs nothing twice on a tick delivered twice", async () => {
     const person = await personWithSource();
     // Its source embedded first, so this item is all the store has to do:

@@ -952,7 +952,7 @@ const configFor: Record<AddedKind, (given: Given) => Configured> = {
 };
 
 /** What each run of the trigger starts with; nothing for a webhook, whose event is it. */
-const StartFields = ({
+const TriggerInputFields = ({
   kind,
   given: { args, fixed, mapped, values, picked, kept, arrives },
   workflow,
@@ -1318,7 +1318,7 @@ export const TriggerForm = ({
       </div>
       {fields[kind]}
       {form === undefined || takeIn !== undefined ? null : (
-        <StartFields
+        <TriggerInputFields
           about={
             ahead
               ? t`What the published version asks for. Changes in your draft count once you publish them.`

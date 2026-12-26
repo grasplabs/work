@@ -30,7 +30,7 @@ const around = {
 const addable = z.number().min(-1e15).max(1e15);
 
 /** How many parts a ring shows apart: as many as it has colours. */
-export const ringParts = 6;
+const ringParts = 6;
 
 const pointsSchema = z.object({
   ...around,

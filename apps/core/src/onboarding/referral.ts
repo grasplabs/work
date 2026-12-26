@@ -2,7 +2,8 @@ import { z } from "zod";
 
 import { defaultModelOf, modelSettings, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
-import type { Took } from "./store.ts";
+import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // When someone says the work they were asked about isn't theirs (GRA-1285):
 // Stephen asks who does it, or who is responsible for it, and goes on
@@ -82,7 +83,7 @@ export const referralOf = async (
   count: (took: Took) => void
 ): Promise<ReferralFound> => {
   const model = defaultModelOf(await modelSettings(env));
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.drawing",
     trigger: { type: "system" },
@@ -91,21 +92,15 @@ export const referralOf = async (
     input: promptOf(brief),
     schema: referralSchema,
   });
-  count({
-    purpose: "drawing",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
+  count(tookOf("drawing", answered));
   const does =
-    output.does === none
+    answered.output.does === none
       ? undefined
-      : brief.works.find(({ id }) => id === output.does);
+      : brief.works.find(({ id }) => id === answered.output.does);
   const who =
-    output.person === none
+    answered.output.person === none
       ? undefined
-      : brief.people.find(({ id }) => id === output.person);
+      : brief.people.find(({ id }) => id === answered.output.person);
   return { does: does?.id ?? null, who: who?.id ?? null };
 };
 

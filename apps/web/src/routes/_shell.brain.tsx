@@ -27,7 +27,7 @@ import type { Loaded } from "../load-from-core.tsx";
 // navigation on the left; on the right its overview, a space's page, or
 // one note. The workspace is read once on the
 // way in and built into the brain here, in the person's language:
-// switching language reads it again (main.tsx), and so does anything that
+// switching language reads it again (app-routes.tsx), and so does anything that
 // invalidates the router.
 
 /** The onboarding steps the brain's folders are grouped under, by their ids in `Note.path`. */

@@ -20,11 +20,11 @@ import {
   deletePlacedClient,
   offboardPlacedClient,
 } from "../src/hosting/offboarding.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
 import {
-  runClientProvision,
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
 import {
   token,

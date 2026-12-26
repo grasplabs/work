@@ -6,8 +6,8 @@
 // most and never past half the shell, as the product has it.
 //
 // Two things put the panels over the page instead: `covered` (a panel full screen), and a narrow
-// shell, where the panels take the window under the bar's row (F20: the row keeps the Menu button
-// and the panels' own button, which sets them aside for the page). The card then spans the shell
+// shell, where the panels take the window under the bar's row (F20: the row keeps the Menu button).
+// The card then spans the shell
 // beside the sidebar, the page in it fades out and takes no presses or keys, and the panels stand
 // over it, on the card's own ground.
 //
@@ -48,6 +48,7 @@ import { readsBackward } from "./floating.ts";
 import type { PanelPosition } from "./floating.ts";
 import { FOCUSABLE, firstStop, placeOf } from "./focus-place.ts";
 import { useFocusReturn } from "./focus-return.ts";
+import { afterMove, afterPaint } from "./move-time.ts";
 import { gutterMarker, panelFoot } from "./open-margin.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
@@ -56,7 +57,7 @@ const NARROW = "@media (width < 40rem)";
 
 /** The panels' layer over the page (shell.ts). */
 const SHELL_LAYER = 30;
-// Before the script has measured the column (on the server, before hydration), the crowded rule is
+// Before the script has measured the column (the first frame), the crowded rule is
 // guessed in CSS for the default least widths: the page's 366 with its margin and the panels' 340.
 // Once measured, the script decides, with the host's own least.
 const CROWDED = "@container app-shell-column (width < 706px)";
@@ -306,7 +307,7 @@ const styles = stylex.create({
   // Docking, the end is their width beside the page, less the margins at their two ends (`heldDocking`,
   // as `lifted` places them); going full screen, the column
   // less the cards' margins, and the reopen button's room while the sidebar is folded, as
-  // `panelsCovering` and `panelsAfterReopen` place them (the column is the container `cqi` reads).
+  // `panelsCovering` places them (the column is the container `cqi` reads).
   heldDocking: (shown: number) => ({
     gridTemplateColumns: {
       default: `calc(${shown}px - 2 * ${size.sidebarCardGap})`,
@@ -468,14 +469,12 @@ const styles = stylex.create({
   handleGuess: {
     display: { default: "block", [CROWDED]: "none", [NARROW]: "none" },
   },
-  // On a phone the panels leave the bar's row to the shell (its Menu button, their own button):
+  // On a phone the panels leave the bar's row to the shell (its Menu button):
   // they start under it, whichever of the rules above placed them. One row high (shellBar); a bar
   // whose middle takes a row of its own keeps only its first row over them.
   panelsUnderRow: {
     insetBlockStart: { default: null, [NARROW]: size.appShellBar },
   },
-  // Set aside for the page, on a phone only.
-  panelsAside: { display: { default: null, [NARROW]: "none" } },
   // Shown on a narrow shell only, so the script can read what the CSS decided.
   probe: {
     position: "absolute",
@@ -504,10 +503,6 @@ interface PanelsProps {
   panels: ReactNode;
   /** Whether the panels show. Turning it off plays their leaving while `panels` is still given. */
   open: boolean;
-  /** Runs when the panels have arrived. */
-  onShown?: () => void;
-  /** Runs when the panels are gone. */
-  onGone?: () => void;
   /** Their width, docked or floating; unset, each placement's first width. */
   width?: number;
   min: number;
@@ -527,8 +522,6 @@ interface PanelsProps {
   /** The floating window's height; unset, its first height. */
   height?: number;
   onHeightChange?: (height: number) => void;
-  /** On a phone, set aside for the page. */
-  aside: boolean;
   /** The handle's name. */
   resizeLabel: string;
   onWidthChange?: (width: number) => void;
@@ -687,48 +680,11 @@ const holdFocus = (
 
 type Phase = "closed" | "start" | "coming" | "open" | "going";
 
-/** How long an element's own transition takes, in milliseconds: 0 with reduced motion. */
-const moveTime = (element: HTMLElement | null): number => {
-  if (element === null) {
-    return 0;
-  }
-  const time = (
-    getComputedStyle(element).transitionDuration.split(",")[0] ?? ""
-  ).trim();
-  const value = Number(time.replace(/m?s$/u, ""));
-  if (Number.isNaN(value)) {
-    return 0;
-  }
-  return time.endsWith("ms") ? value : value * 1000;
-};
-
-/** Runs `done` once the start state has been drawn: two frames on. */
-const afterPaint = (done: () => void) => {
-  let second = 0;
-  const first = requestAnimationFrame(() => {
-    second = requestAnimationFrame(done);
-  });
-  return () => {
-    cancelAnimationFrame(first);
-    cancelAnimationFrame(second);
-  };
-};
-
-/** Runs `done` when the side's movement has ended. */
-const afterMove = (element: HTMLElement | null, done: () => void) => {
-  const timer = setTimeout(done, moveTime(element) + 20);
-  return () => {
-    clearTimeout(timer);
-  };
-};
-
 /** Where the panels are in their coming and going. */
 const usePhase = (
   given: boolean,
   open: boolean,
-  side: RefObject<HTMLDivElement | null>,
-  onShown?: () => void,
-  onGone?: () => void
+  side: RefObject<HTMLDivElement | null>
 ) => {
   const want = given && open;
   const [phase, setPhase] = useState<Phase>(want ? "open" : "closed");
@@ -747,11 +703,6 @@ const usePhase = (
   if (!given && phase === "going") {
     setPhase("closed");
   }
-  // The host's callbacks as they are now, without starting the movement's wait again.
-  const told = useRef({ onShown, onGone });
-  useEffect(() => {
-    told.current = { onShown, onGone };
-  });
   useEffect(() => {
     // What each phase waits for before the next; a phase at rest waits for nothing.
     const steps: Partial<Record<Phase, () => () => void>> = {
@@ -762,12 +713,10 @@ const usePhase = (
       coming: () =>
         afterMove(side.current, () => {
           setPhase("open");
-          told.current.onShown?.();
         }),
       going: () =>
         afterMove(side.current, () => {
           setPhase("closed");
-          told.current.onGone?.();
         }),
     };
     return steps[phase]?.();
@@ -953,7 +902,7 @@ const useRoom = ({
   max: number;
   onNarrowChange: (narrow: boolean) => void;
 }) => {
-  // The pixels the two cards share, once measured; 0 before (and on a server).
+  // The pixels the two cards share, once measured; 0 before.
   const [shared, setShared] = useState(0);
   useEffect(() => {
     const element = column.current;
@@ -989,7 +938,6 @@ interface SideProps {
   measured: boolean;
   covered: boolean;
   crowded: boolean;
-  aside: boolean;
   /** Where they are in going full screen or coming back. */
   cover: Cover;
   headLine: boolean;
@@ -1044,7 +992,6 @@ const PanelsCard = ({
   measured,
   covered,
   crowded,
-  aside,
   cover,
   headLine,
   float,
@@ -1071,7 +1018,6 @@ const PanelsCard = ({
             openChatLook(docked, cover, crowded, float.on, phase),
             dockedCloseLook(docked, phase, closePull, endDirection),
             styles.panelsUnderRow,
-            aside && styles.panelsAside,
             // The phone's leaving first, then the wide one: the phone's sets no opacity on a wide
             // shell (null), and after the wide one it took its fade away, so panels over the page
             // (crowded, covered, floating) vanished at the end of their time instead of fading out.
@@ -1282,14 +1228,11 @@ export const Panels = ({
   card,
   panels,
   open,
-  onShown,
-  onGone,
   width,
   min,
   max,
   covered,
   morph,
-  aside,
   resizeLabel,
   onWidthChange,
   onNarrowChange,
@@ -1304,7 +1247,7 @@ export const Panels = ({
   const column = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLDivElement>(null);
   const given = panels !== undefined && panels !== null;
-  const phase = usePhase(given, open, side, onShown, onGone);
+  const phase = usePhase(given, open, side);
   // Closed, by their Close, Escape or the host: focus goes back to what opened them, never the body.
   useFocusReturn(given && open, column);
   // Floating, the panels lie over the page as a window and their side of the group has no width: the
@@ -1480,7 +1423,6 @@ export const Panels = ({
               measured={measured}
               covered={covered}
               crowded={crowded}
-              aside={aside}
               cover={cover}
               headLine={headLine}
               float={float}

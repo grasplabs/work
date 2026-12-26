@@ -636,6 +636,38 @@ describe("the chats window", () => {
     });
   });
 
+  it("lists what a search asked again by itself finds, after one that failed", async () => {
+    const core = { away: true };
+    const { complete } = await shown({
+      found: async () => {
+        await Promise.resolve();
+        if (core.away) {
+          throw new Error("Out of reach.");
+        }
+        return [{ chat: lease, said: null }];
+      },
+      searchComplete: false,
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    await type("lease");
+    const failed = await vi.waitFor(() => {
+      const row = dialog()?.querySelector(
+        '[data-command-value="retry-search"]'
+      );
+      if (row === null || row === undefined) {
+        throw new Error("No way to search again");
+      }
+      return rows();
+    });
+    core.away = false;
+    await complete();
+
+    await vi.waitFor(() => {
+      expect(rows()).toStrictEqual(["Lease of the office"]);
+    });
+    expect(failed).toStrictEqual([]);
+  });
+
   it("takes a chat archived from a search's results out of them", async () => {
     const archivedIds = new Set<string>();
     await shown({
@@ -752,16 +784,6 @@ describe("the chats window", () => {
 
     await openWindow({ key: "k", ctrlKey: true });
     // The same keys again, the focus now in the window, close it.
-    await press({ key: "k", ctrlKey: true });
-    await vi.waitFor(() => {
-      expect(dialog()).toBeNull();
-    });
-  });
-
-  it("closes again with the same keys", async () => {
-    await shown();
-    await openWindow({ key: "k", ctrlKey: true });
-
     await press({ key: "k", ctrlKey: true });
     await vi.waitFor(() => {
       expect(dialog()).toBeNull();

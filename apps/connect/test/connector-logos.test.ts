@@ -4,7 +4,6 @@ import type { Catalog } from "@grasp-os/shared/connect";
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { vendorServers } from "../../../packages/connectors/testing.ts";
 import { logoDomainOf } from "../src/logo-domain.ts";
 import { forgetCatalogLogos } from "../src/logos.ts";
 import { connectWith, outcome } from "./connect.ts";
@@ -150,28 +149,13 @@ describe("a connector's logo from logo.dev", () => {
   describe("a connector made from a URL", () => {
     it("names its logo on the deployment's own origin, when Logo.dev is configured, and the built-ins none", async () => {
       const id = await added();
-      const logos = {
-        ...Object.fromEntries(vendorServers.map(({ name }) => [name, null])),
-        "sample-tracker": null,
-        "sample-chat": null,
-        "sample-forms": null,
-        "sample-notes": null,
-        "sample-ledger": null,
-        "sample-almanac": null,
-        "sample-register": null,
-        "sample-register-client": null,
-        "sample-register-grasp": null,
-        "sample-lookup": null,
-        "sample-outreach": null,
-        "sample-wiki": null,
-        [id]: catalogLogoUrl(id),
-      };
-      expect(logosOf(await withKey().catalog())).toStrictEqual(logos);
+      const { [id]: logo, ...builtIns } = logosOf(await withKey().catalog());
+      expect(logo).toBe(catalogLogoUrl(id));
       const withoutKey = connectWith({ LOGO_DEV_SECRET_KEY: "" });
-      expect(logosOf(await withoutKey.catalog())).toStrictEqual({
-        ...logos,
-        [id]: null,
-      });
+      const without = logosOf(await withoutKey.catalog());
+      expect(
+        [builtIns, without].map((logos) => [...new Set(Object.values(logos))])
+      ).toStrictEqual([[null], [null]]);
       await expect(withoutKey.catalogLogo({ id })).resolves.toBeNull();
       // Naming it asks nobody for it.
       expect(sentElsewhere()).toStrictEqual([]);

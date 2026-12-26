@@ -245,7 +245,7 @@ export interface RunEnd {
   status: CodeRunStatus;
   result?: string | undefined;
   error?: string | undefined;
-  /** Whether part of it was cut or replaced before (`CodeRun.cut`). */
+  /** Whether part of it was cut or replaced before. */
   cut?: boolean | undefined;
 }
 

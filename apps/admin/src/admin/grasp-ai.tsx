@@ -281,13 +281,7 @@ const RequestMeter = ({
  */
 const ThisMonth = ({ ai }: { ai: AdminGraspAi }) => {
   const reached = ai.spentUsd >= ai.limitUsd;
-  const near = nearLimit({
-    clientId: "",
-    name: "",
-    thisMonth: 0,
-    lastMonth: 0,
-    graspAi: { spent: ai.spentUsd, limit: ai.limitUsd },
-  });
+  const near = nearLimit({ spent: ai.spentUsd, limit: ai.limitUsd });
   let variant: "default" | "warning" | "destructive" = "default";
   if (reached) {
     variant = "destructive";

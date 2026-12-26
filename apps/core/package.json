@@ -56,7 +56,6 @@
     "@grasp-os/workerflow": "workspace:*",
     "@grasp-os/workflow-schema": "workspace:*",
     "@jridgewell/trace-mapping": "catalog:",
-    "@modelcontextprotocol/sdk": "catalog:",
     "@orama/orama": "catalog:",
     "better-auth": "catalog:",
     "capnweb": "catalog:",
@@ -71,7 +70,6 @@
     "semver": "catalog:",
     "unpdf": "catalog:",
     "webvtt-parser": "catalog:",
-    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

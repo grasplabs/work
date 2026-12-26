@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appTestRuns } from "../db/core/schema.ts";
-import { versionBindingsOf } from "../workflow-resources.ts";
+import { versionBindingsOf } from "../workflow-versions.ts";
 import { callDenied } from "./call-receipts.ts";
 import { taskIdSchema } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";

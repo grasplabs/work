@@ -10,7 +10,7 @@
  */
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import type { MaintenanceWindow } from "@grasp-os/shared/deployer/rollout";
-import { minutesOf } from "@grasp-os/shared/deployer/rollout";
+import { minWindowMs, windowLengthMs } from "@grasp-os/shared/deployer/rollout";
 import { weekdays } from "@grasp-os/shared/deployer/weekdays";
 import type { Weekday } from "@grasp-os/shared/deployer/weekdays";
 import {
@@ -52,6 +52,7 @@ import type { Refresh } from "./setup-actions.tsx";
 import { Actions, Failure, FormStack, Group } from "./setup-parts.tsx";
 import { useMinute } from "./use-minute.ts";
 import { useRolloutAction } from "./use-rollout-action.ts";
+import { untilWords } from "./words.ts";
 
 const dayWords: Readonly<Record<Weekday, string>> = {
   mon: "Monday",
@@ -122,23 +123,6 @@ export const windowWords = ({
 }: MaintenanceWindow): string =>
   `${daysWords(days)}, from ${from} to ${to}${to <= from ? " the next morning" : ""}, ${zoneWords(timeZone)}`;
 
-/** How long until `at` from `now`, in words: "in 3 hours", "in 2 days", "in 20 minutes". */
-const untilWords = (at: Date, now: Date): string => {
-  const minutes = Math.max(
-    1,
-    Math.round((at.getTime() - now.getTime()) / 60_000)
-  );
-  if (minutes < 60) {
-    return `in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
-  }
-  const hours = Math.round(minutes / 60);
-  if (hours < 36) {
-    return `in ${hours} ${hours === 1 ? "hour" : "hours"}`;
-  }
-  const days = Math.round(hours / 24);
-  return `in ${days} days`;
-};
-
 /** `at` in `timeZone`'s own clock, with its weekday: "Monday at 22:00". */
 const localWords = (at: Date, timeZone: string): string =>
   new Intl.DateTimeFormat("en-GB", {
@@ -181,7 +165,7 @@ export const takesWords = (
   }
   return opensAt === null
     ? takes
-    : `${takes} Next window opens ${localWords(opensAt, window.timeZone)} (${untilWords(opensAt, now)}), until ${until}.`;
+    : `${takes} Next window opens ${localWords(opensAt, window.timeZone)} (${untilWords(opensAt.getTime(), now.getTime())}), until ${until}.`;
 };
 
 /** The window `choice` makes: a preset's, `custom`'s own, or none. */
@@ -201,13 +185,9 @@ const chosenWindow = (
       };
 };
 
-/**
- * Whether `window` is open at least an hour, as the admin requires
- * (apps/deployer/src/rollout/windows.ts, `minWindowMs`): a shorter one is easily missed
- * every week. A `to` at or before `from` ends the next day.
- */
-const longEnough = ({ from, to }: MaintenanceWindow): boolean =>
-  (((minutesOf(to) - minutesOf(from)) % 1440) + 1440) % 1440 >= 60;
+/** Whether `window` stays open as long as the deployer requires: a shorter one is easily missed every week. */
+const longEnough = (window: MaintenanceWindow): boolean =>
+  windowLengthMs(window) >= minWindowMs;
 
 /** Whether the choice so far can be saved: a day or more, and an hour or more. */
 const savable = (chosen: MaintenanceWindow | null): boolean =>

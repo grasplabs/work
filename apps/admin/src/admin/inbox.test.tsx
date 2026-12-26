@@ -21,7 +21,7 @@ const open = async () =>
         client: north,
         needs: [
           { kind: "read", count: 3 },
-          { kind: "contract", count: 1 },
+          { kind: "agreement", count: 1 },
         ],
       }),
       answeredSummary({ client: south, needs: [{ kind: "lead", count: 2 }] }),

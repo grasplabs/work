@@ -16,7 +16,8 @@ import {
 import { promptJsonOf } from "../prompt-text.ts";
 import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
-import type { Took } from "./store.ts";
+import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // What a team says of how its work runs, put together (GRA-1084,
 // GRA-1987): the brain's statements of a team are claims made from the
@@ -430,12 +431,6 @@ const limitsOf = (
   };
 };
 
-/**
- * `items` in as few runs as fit one request each: a run's request (the
- * system text and `dataOf` it) and answer (`answerOf` each item) within
- * `limits`. An item that doesn't fit a request on its own is left out:
- * the only thing withheld.
- */
 /** Whether a run of items fits one request (`runsOf`). */
 const fitsOf =
   <T>(
@@ -450,6 +445,12 @@ const fitsOf =
     (limits.answer === undefined ||
       run.reduce((sum, item) => sum + answerOf(item), 0) <= limits.answer);
 
+/**
+ * `items` in as few runs as fit one request each: a run's request (the
+ * system text and `dataOf` it) and answer (`answerOf` each item) within
+ * `limits`. An item that doesn't fit a request on its own is left out:
+ * the only thing withheld.
+ */
 const runsOf = <T>(
   items: readonly T[],
   system: string,
@@ -508,11 +509,7 @@ const ask = async <Output>(
   schema: z.ZodType<Output>
 ): Promise<Output> => {
   const { env, count } = checks;
-  const {
-    output,
-    usage,
-    model: used,
-  } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -522,14 +519,8 @@ const ask = async <Output>(
     input: `<data>\n${promptJsonOf(data)}\n</data>`,
     schema,
   });
-  count({
-    purpose: "drawing",
-    model: used,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
-  return output;
+  count(tookOf("drawing", answered));
+  return answered.output;
 };
 
 /**
@@ -848,11 +839,7 @@ export const teamClaims = async (
     return { claims: [], verification: null };
   }
   const model = await checks.model();
-  const {
-    output,
-    usage,
-    model: used,
-  } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -862,20 +849,14 @@ export const teamClaims = async (
     input: promptOf(facts),
     schema: claimsSchema,
   });
-  count({
-    purpose: "drawing",
-    model: used,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
+  count(tookOf("drawing", answered));
   // A team has no more descriptions than facts that back them: an answer
   // naming more is cut there, in the order it gave them, so what is
   // checked stays bounded by what the team said. What it cuts is
   // withheld, nothing else.
   return await supported(
     checks,
-    candidatesOf(output, facts, brief.names).slice(0, facts.length),
+    candidatesOf(answered.output, facts, brief.names).slice(0, facts.length),
     previous
   );
 };
