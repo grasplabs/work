@@ -18444,10 +18444,6 @@ msgstr "Indisponible : cela provenait de quelque chose qui a depuis été suppri
 msgid "Not bound"
 msgstr "Non lié"
 
-#: src/routes/_shell.settings.members.tsx
-msgid "Not changed"
-msgstr "Non modifié"
-
 #: src/apps/resource-bindings.tsx
 msgid "Not checked"
 msgstr "Non vérifié"

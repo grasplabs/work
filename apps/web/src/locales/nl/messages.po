@@ -18444,10 +18444,6 @@ msgstr "Niet beschikbaar: het kwam uit iets wat inmiddels is verwijderd, dus lat
 msgid "Not bound"
 msgstr "Niet gekoppeld"
 
-#: src/routes/_shell.settings.members.tsx
-msgid "Not changed"
-msgstr "Niet gewijzigd"
-
 #: src/apps/resource-bindings.tsx
 msgid "Not checked"
 msgstr "Niet gecontroleerd"
