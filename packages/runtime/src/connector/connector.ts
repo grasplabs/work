@@ -194,16 +194,15 @@ export { jsonSchemaOf } from "../common/json-schema.ts";
 export { retryAfterOf } from "./provider.ts";
 export {
   classByRules,
-  isJsonArray,
   isNeverDispatch,
   isNeverTool,
   namesPaymentRead,
   neverIn,
   readsMailByRules,
   ruledDeclaration,
-  topNames,
-  webAddressesIn,
 } from "./tool-rules.ts";
+export { isJsonArray, topNames } from "./input-schema.ts";
+export { webAddressesIn } from "./web-addresses.ts";
 export type {
   DeclaredMail,
   RuledRoute,
