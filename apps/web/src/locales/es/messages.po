@@ -16939,8 +16939,8 @@ msgid "More Souls spent less."
 msgstr "Más Souls gastaron menos."
 
 #: src/inbox/conflict-detail.tsx
-msgid "More sources say something else. Memories shows them all."
-msgstr "Más fuentes dicen otra cosa. En Recuerdos las ves todas."
+msgid "More sources say something else."
+msgstr "Más fuentes dicen otra cosa."
 
 #: src/teammates/checking.tsx
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
@@ -19684,10 +19684,6 @@ msgstr "Abrir en una pestaña nueva"
 #: src/home/home-mail-parts.tsx
 msgid "Open in Gmail"
 msgstr "Abrir en Gmail"
-
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "Abrir en Recuerdos"
 
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
@@ -30203,10 +30199,6 @@ msgstr "Esto se quitó del Cerebro, así que no se puede volver a añadir."
 #: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere."
 msgstr "Esto ya se resolvió o cambió en otro sitio."
-
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Esto ya se resolvió o cambió en otro sitio. Vuelve a mirarlo en Recuerdos."
 
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."
