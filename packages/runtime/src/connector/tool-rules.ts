@@ -1169,6 +1169,35 @@ const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
 };
 
 /**
+ * `schema`, within the input's `root`, and every schema it is made of: the
+ * members of its `allOf`, `anyOf` and `oneOf`, what its `$ref` names, and
+ * theirs. Each is read once, so a `$ref` that names one it is in ends:
+ * those in `read` are passed over, and each one read is added to it.
+ * @yields {Record} `schema`, then each schema it is made of.
+ */
+const composedSchemas = function* composedSchemas(
+  schema: Json | undefined,
+  root: Json,
+  read = new Set<Json>()
+): Generator<Readonly<Record<string, Json | undefined>>> {
+  const pending = [schema];
+  while (pending.length > 0) {
+    const next = pending.pop();
+    if (!isRecord(next) || read.has(next)) {
+      continue;
+    }
+    read.add(next);
+    yield next;
+    for (const members of [next.allOf, next.anyOf, next.oneOf]) {
+      if (isJsonArray(members)) {
+        pending.push(...members);
+      }
+    }
+    pending.push(referenced(root, next.$ref));
+  }
+};
+
+/**
  * The properties an input's schema `root` declares itself, not those
  * within them: its own `properties` and `patternProperties`, and those of
  * the schemas it is made
@@ -1178,26 +1207,11 @@ const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
  */
 export const topProperties = (root: Json): Property[] => {
   const found: Property[] = [];
-  const read = new Set<Json>();
-  const pending: Json[] = [root];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || read.has(next)) {
-      continue;
-    }
-    read.add(next);
-    for (const named of [next.properties, next.patternProperties]) {
+  for (const { properties, patternProperties } of composedSchemas(root, root)) {
+    for (const named of [properties, patternProperties]) {
       if (isRecord(named)) {
         found.push(...Object.entries(named));
       }
-    }
-    for (const members of [next.allOf, next.anyOf, next.oneOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const named = referenced(root, next.$ref);
-    if (named !== undefined) {
-      pending.push(named);
     }
   }
   return found;
@@ -1215,34 +1229,20 @@ export const topProperties = (root: Json): Property[] => {
 export const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
   const values: Json[] = [];
   const read = new Set<Json>();
-  const pending: Json[] = schema === undefined ? [] : [schema];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || read.has(next)) {
-      continue;
-    }
-    read.add(next);
-    if (isJsonArray(next.enum)) {
-      values.push(...next.enum);
-    }
-    if (next.const !== undefined) {
-      values.push(next.const);
-    }
-    for (const members of [next.allOf, next.anyOf, next.oneOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
+  // Grows as it is walked, by the items of the schemas read.
+  const starts = [schema];
+  for (const start of starts) {
+    for (const at of composedSchemas(start, root, read)) {
+      if (isJsonArray(at.enum)) {
+        values.push(...at.enum);
       }
-    }
-    const named = referenced(root, next.$ref);
-    if (named !== undefined) {
-      pending.push(named);
-    }
-    if (isJsonArray(next.items)) {
-      pending.push(...next.items);
-    } else if (next.items !== undefined) {
-      pending.push(next.items);
-    }
-    if (isJsonArray(next.prefixItems)) {
-      pending.push(...next.prefixItems);
+      if (at.const !== undefined) {
+        values.push(at.const);
+      }
+      starts.push(...(isJsonArray(at.items) ? at.items : [at.items]));
+      if (isJsonArray(at.prefixItems)) {
+        starts.push(...at.prefixItems);
+      }
     }
   }
   return values;
@@ -1287,30 +1287,10 @@ const offersSending = (root: Json): boolean =>
  * the top of the root's definition a `$ref` there names (JSON Pointer,
  * RFC 6901).
  */
-export const topNames = (schema: Json): string[] => {
-  const found: string[] = [];
-  const pending: Json[] = [schema];
-  const seen = new Set<Json>();
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || seen.has(next)) {
-      continue;
-    }
-    seen.add(next);
-    if (isRecord(next.properties)) {
-      found.push(...Object.keys(next.properties));
-    }
-    for (const members of [next.anyOf, next.oneOf, next.allOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const definition = referenced(schema, next.$ref);
-    if (definition !== undefined) {
-      pending.push(definition);
-    }
-  }
-  return found;
-};
+export const topNames = (schema: Json): string[] =>
+  [...composedSchemas(schema, schema)].flatMap(({ properties }) =>
+    isRecord(properties) ? Object.keys(properties) : []
+  );
 
 /**
  * Whether a property's value can name nobody: its schema says it is a
@@ -1417,7 +1397,8 @@ const saysFlag = (
  * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s), says its value may be a flag
  * (`saysFlag`). `clean` holds every schema already read whose own and
  * composed schemas say none, so the properties of one input read each
- * schema once: a read that finds none has read all it is made of.
+ * schema once: a read that finds none has read all it is made of. One
+ * that finds a flag ends in the middle, so `clean` is of no use after it.
  */
 const mentionsFlag = (
   schema: Json | undefined,
@@ -1425,23 +1406,9 @@ const mentionsFlag = (
   clean: Set<Json>,
   flags: ReadonlySet<Json>
 ): boolean => {
-  const pending: Json[] = schema === undefined ? [] : [schema];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || clean.has(next)) {
-      continue;
-    }
-    if (saysFlag(next, flags)) {
+  for (const at of composedSchemas(schema, root, clean)) {
+    if (saysFlag(at, flags)) {
       return true;
-    }
-    clean.add(next);
-    for (const members of [next.anyOf, next.oneOf, next.allOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const named = referenced(root, next.$ref);
-    if (named !== undefined) {
-      pending.push(named);
     }
   }
   return false;
