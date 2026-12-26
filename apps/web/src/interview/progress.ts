@@ -164,15 +164,15 @@ export const withLine = (
         lines: [...progress.lines, { ...line, text: lineOf(line.text) }],
       };
 
+/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
+const repeatMin = 12;
+
 /**
  * A line heard in a live session (live.ts): the agent hears an answer in
  * stretches, and says a line of his in stretches too. A stretch after one
  * of the same speaker is the same line, its words after the others; after
  * the other's, it is a line of its own.
  */
-/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
-const repeatMin = 12;
-
 export const withSpoken = (
   progress: InterviewProgress,
   line: InterviewLine,

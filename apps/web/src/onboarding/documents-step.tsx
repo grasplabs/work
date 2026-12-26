@@ -79,11 +79,6 @@ const documentsLeft = {
   some: msg`Thanks for the documents. I’ll review them before talking to anyone.`,
 };
 
-/**
- * What Stephen answers as files are dropped in. One he couldn't read shows in the bar at the top,
- * and he answers that as he does every error (step-voice.tsx).
- */
-
 export const DocumentsStep = ({ data, onward }: StepProps) => {
   const { t, i18n } = useLingui();
   const core = useCore();

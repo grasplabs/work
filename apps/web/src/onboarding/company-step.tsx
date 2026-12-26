@@ -199,9 +199,9 @@ const forgetTried = (): void => {
 };
 
 /**
- * Starts connecting the directory of `suite`, the company's own or another
- * of its accounts: the address of its sign-in, which comes back here. Null
- * when it could not start.
+ * Starts connecting the directory of `suite`, the company's own or, as
+ * `way` says, another of its accounts: the address of its sign-in, which
+ * comes back here. Null when it could not start.
  */
 const startDirectory = async (
   core: ReturnType<typeof useCore>,

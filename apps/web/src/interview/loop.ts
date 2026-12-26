@@ -483,7 +483,6 @@ const openingFor = (
   };
 };
 
-/** Where the interview stands, as core is told it with each call. */
 /** Where the interview stands for a conversation opened now, as core is told it. */
 const standingAt = (told: LoopWords) => {
   const at = heldSince ?? Date.now();
@@ -499,6 +498,7 @@ const standingAt = (told: LoopWords) => {
   };
 };
 
+/** Where the interview stands, as core is told it with each call. */
 const standingOf = (told: LoopWords) => {
   if (!isHeld()) {
     return null;
@@ -1392,7 +1392,6 @@ const joinQuietly = async (
   return still() ? await joinQuietly(join, still, tries + 1) : joined;
 };
 
-/** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 /** What stops the page from opening the conversation again by itself; none while it isn't waiting to. */
 let stopRejoining: (() => void) | null = null;
 
@@ -1440,6 +1439,7 @@ const rejoinBySelf = (): void => {
   };
 };
 
+/** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 const notOpened = (message: string, again: boolean): void => {
   show("idle", { sign: null });
   stuck(
