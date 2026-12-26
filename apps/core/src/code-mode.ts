@@ -102,17 +102,6 @@ export const codeRuntime = (
   };
 };
 
-/** A module's SHA-256, in hex: what its run's record keeps of it. */
-export const sourceHash = async (code: string): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(code)
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-};
-
 /**
  * A run's wall-clock limit: {@link codeLimits}' `timeoutMs`, or less where
  * tests set `CODE_RUN_TIMEOUT_MS`; it is never set in wrangler.jsonc, and
@@ -256,7 +245,7 @@ export interface RunEnd {
   status: CodeRunStatus;
   result?: string | undefined;
   error?: string | undefined;
-  /** Whether part of it was cut or replaced before (`CodeRun.cut`). */
+  /** Whether part of it was cut or replaced before. */
   cut?: boolean | undefined;
 }
 

@@ -31,7 +31,7 @@ import {
 // model are on the issue), so a file shared with a group reaches its
 // members who never connected their own Microsoft account. What a read
 // keeps proves a group for a reader for a day, as every proof does
-// (source-readers.ts `provedGroupsOf`). The ways it can go wrong, and what
+// (source-readers.ts `groupsHeldBy`). The ways it can go wrong, and what
 // stops each:
 //
 // - Someone taken for someone else: a group's members are its users'

@@ -1,4 +1,5 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { captureGroupOf } from "./brain/origins.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
@@ -28,17 +29,6 @@ export const mayHoldCapturesOf = (
   personId: string
 ): boolean =>
   connection.source === "native" && connection.ownerUserId === personId;
-
-const encoder = new TextEncoder();
-
-const sha256Hex = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 
 /**
  * The id the item `itemId` (as its connector names it) read by the tool

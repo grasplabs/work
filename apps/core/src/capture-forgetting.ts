@@ -6,8 +6,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
-import { eraseSource, ownCaptureKeyState } from "./brain/index.ts";
+import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
+import {
+  eraseSource,
+  isBrainRestoring,
+  ownCaptureKeyState,
+} from "./brain/index.ts";
 import { closed as disconnected } from "./brain/sync.ts";
 import {
   connectionOfCapture,
@@ -16,7 +20,6 @@ import {
 import { connectionAccessOf } from "./connection-owners.ts";
 import { forgottenCaptures } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { erasureBegan } from "./source-readers.ts";
 
 // Forgetting one capture (GRA-2668, of GRA-1876; the threat model is on
 // the issue). A capture is what a person's agent or run read through
@@ -215,11 +218,12 @@ const owedForgetsPerTick = 100;
  * few that keep failing, or hang past the clock's time, go to the back and
  * never keep the rest waiting. One finished meanwhile is left. One that
  * fails again is logged and left for a later run. The clock calls it.
+ * Answers how many failed.
  */
 export const completeOwedForgets = async (
   env: Env,
   at: Date
-): Promise<void> => {
+): Promise<number> => {
   const db = drizzle(env.DB);
   const owed = await db
     .select()
@@ -227,6 +231,7 @@ export const completeOwedForgets = async (
     .where(sql`${forgottenCaptures.erasing} = 1`)
     .orderBy(asc(forgottenCaptures.triedAt), asc(forgottenCaptures.sourceId))
     .limit(owedForgetsPerTick);
+  let failed = 0;
   for (const row of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -245,12 +250,15 @@ export const completeOwedForgets = async (
         await erased(env, row);
       }
     } catch (error) {
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.capture_forget_owed", {
         connectionId: row.connectionId,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

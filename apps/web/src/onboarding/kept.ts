@@ -1,7 +1,6 @@
 // What this browser keeps of an admin's setup (routes/setup.tsx), by
-// account: how far they went, the message they wrote to their employees
-// and what they settled, and the lines said on its steps
-// (step-voice.tsx). Their own words, left on a computer others may use:
+// account: how far they went, the message they wrote to their employees,
+// and the lines said on its steps (step-voice.tsx). Their own words, left on a computer others may use:
 // forgotten when they sign out here or elsewhere, are removed, or someone
 // else signs in (core-connection.ts `end`); a session that merely ran out
 // keeps them for its person, and anyone else's sign-in forgets them.

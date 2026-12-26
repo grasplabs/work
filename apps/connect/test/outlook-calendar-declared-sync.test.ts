@@ -25,11 +25,10 @@ import { fakeProviders } from "./oauth-provider.ts";
 // Microsoft 365's calendar as the Brain's items on the declared sync
 // (calendar-items.ts), read through connect against a Graph mocked at its
 // host: through a poll in the isolate of the connector and the
-// egress, with each event's content read by ID as core reads it. Core
-// took the Brain's items over from the native sync this replaced under
-// the same IDs, so the ways it can go wrong come first: an item, a
-// version, a reader or a text other than the one the native sync gave
-// (each pinned below as it gave it); a cancelled or removed event that
+// egress, with each event's content read by ID as core reads it. The
+// Brain keeps an event under its ID and version, so the ways it can go
+// wrong come first: an item, a version, a reader or a text written
+// another way than it is pinned below; a cancelled or removed event that
 // stays; a lost token taken for a failure, or a failure taken for a lost
 // token; a page past what a page holds; a series master looked up by a
 // filter that its ID breaks out of.
@@ -533,7 +532,7 @@ describe("the person's own calendar as the Brain's items", () => {
     expect(loads).toStrictEqual({ kept: 1, fresh: 0 });
   });
 
-  it("lists every event over Graph's pages, with the items, readers and text the native sync gave", async () => {
+  it("lists every event over Graph's pages, with its item, readers and text", async () => {
     const { connectionId, owner } = await connected();
     calendar.events.set(weekly.id, weekly);
     publish({ "": { events: [review, standup, skipped, offsite], end: "t1" } });

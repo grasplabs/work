@@ -26,6 +26,7 @@ import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import { keptOf } from "../shared-reads.ts";
+import { cursorIn, cursorOut } from "./cursors.ts";
 import {
   listSourcesAs,
   listVersionsAs,
@@ -41,7 +42,7 @@ import type {
   SourceRef,
   StoredMemory,
 } from "./index.ts";
-import { cursorIn, cursorOut, entityOut, memoryOut } from "./memories-rpc.ts";
+import { entityOut, memoryOut } from "./memories-rpc.ts";
 import { resultForBookmark } from "./source-producers.ts";
 import {
   brainUploadOf,

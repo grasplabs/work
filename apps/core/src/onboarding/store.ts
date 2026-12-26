@@ -142,7 +142,6 @@ import {
   isNotNull,
   isNull,
   like,
-  lt,
   lte,
   ne,
   not,
@@ -205,9 +204,6 @@ import {
   teams,
   checkedDifferences,
   settledWorks,
-  usage,
-  voiceConversations,
-  voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
 import { CoreObject, withOwnObject } from "../durable-objects.ts";
@@ -230,7 +226,6 @@ import {
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
-import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
   checkedOwnCounts,
@@ -298,6 +293,8 @@ import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
+import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
+import type { ListeningRefusal, Took, UsageRow } from "./usage.ts";
 import { drawWork, heldFor, knownOf } from "./work-drawing.ts";
 import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 
@@ -507,7 +504,7 @@ const rosterConfirmedSchema = z.object({
 
 /**
  * What the new Brain was last given of the company's teams: under which of
- * its ids (`rosterBrainIdKey`), the key of that change (a count that only
+ * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
  * confirmed save gives the Brain the teams afresh.
@@ -560,58 +557,6 @@ const waits = (id: string, known: Set<string>, waited: Set<string>) =>
 
 /** Most calls one link makes in a minute: a person talks far slower. */
 const linkCallsPerMinute = 60;
-
-/**
- * Why no live conversation was held (`reserveListening`): one of the
- * link's still live, all the deployment's conversations held, the link's
- * holds not yet settled, or the day's listening spent.
- */
-export type ListeningRefusal = "elsewhere" | "busy" | "closing" | "spent";
-
-/**
- * How a live conversation is counted in the onboarding's use: its own
- * kind, never Stephen's voice alone, as the agent listens, answers and
- * speaks.
- */
-const conversationTook = {
-  purpose: "interviews",
-  model: "conversation",
-} as const satisfies Took;
-
-/**
- * How long a conversation held but not yet named at ElevenLabs counts as
- * still opening: longer than core waits on ElevenLabs as it opens one
- * (voice.ts, 10 s).
- */
-const openingSeconds = 60;
-
-// Even a call whose page disappeared needs a final duration. The alarm
-// keeps only when to ask, by hold. The row owns the call and user.
-const closingPrefix = "voice_closing:";
-const checkCloseMs = 60_000;
-
-/**
- * How long a missing conversation's token could still join it. Only
- * after that, while the call could still be live, can a missing reply
- * distinguish a failed join from a call the provider no longer keeps.
- */
-const unjoinedSeconds = 10 * 60;
-
-/**
- * How long a held conversation may still run, from when it was held: its
- * token may join it until `unjoinedSeconds`, and it runs the longest a
- * conversation does from then. Until ElevenLabs reports it over, it counts
- * as live that long (`reserveListening`): core never learns when it was
- * joined.
- */
-const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
-
-/** By then even a last-minute join has run as long as it can. */
-const settleBy = (at: string): number => Date.parse(at) + liveSeconds * 1000;
-
-/** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
-const secondsBefore = (time: number, seconds: number): string =>
-  new Date(time - seconds * 1000).toISOString();
 
 /** Why someone's interview refused a request (interview-rpc.ts). */
 export type LinkRefusal =
@@ -931,17 +876,6 @@ const regionsItem = "regions";
 const drawNextMs = 500;
 /** And how long before it retries delivering audit events, first and at most. */
 const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
-
-/** What one model call took, to count for the onboarding. */
-export interface Took {
-  purpose: "reading" | "interviews" | "drawing" | "opinions";
-  /** The model, or `voice` for Stephen's. */
-  model: string;
-  tokensIn?: number;
-  tokensCached?: number;
-  tokensOut?: number;
-  seconds?: number;
-}
 
 /** The most words transcription is asked to listen out for. */
 export const listeningTermsMax = 30;
@@ -1471,10 +1405,6 @@ const documentOf = (row: {
 /** How the log names someone who did something on their own interview link. */
 const interviewee = "interviewee";
 
-/** A count as given, when it is one: a number from nothing up. */
-const counted = (value: number | undefined): number =>
-  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
-
 /** How many people's links one query marks as taken. */
 const takenPage = 90;
 
@@ -1699,6 +1629,7 @@ const goesOnFromKept = (
 
 export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
+  readonly #usage = new OnboardingUsage(this.ctx.storage, this.#db);
   #auditRetryMs = auditRetryMs.first;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
@@ -1800,8 +1731,7 @@ export class Onboarding extends CoreObject {
    */
   clearVoiceUseLocally(): boolean {
     if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
-      this.#db.delete(voiceUse).run();
-      this.#db.delete(voiceConversations).run();
+      this.#usage.clearVoice();
       return true;
     }
     return false;
@@ -5742,29 +5672,8 @@ export class Onboarding extends CoreObject {
   }
 
   /** Counts one model call for the day it ends on. */
-  meter(took: Took, at: string = new Date().toISOString()): void {
-    const day = at.slice(0, 10);
-    const add = {
-      calls: 1,
-      tokensIn: counted(took.tokensIn),
-      tokensCached: counted(took.tokensCached),
-      tokensOut: counted(took.tokensOut),
-      seconds: counted(took.seconds),
-    };
-    this.#db
-      .insert(usage)
-      .values({ day, purpose: took.purpose, model: took.model, ...add })
-      .onConflictDoUpdate({
-        target: [usage.day, usage.purpose, usage.model],
-        set: {
-          calls: sql`${usage.calls} + 1`,
-          tokensIn: sql`${usage.tokensIn} + ${add.tokensIn}`,
-          tokensCached: sql`${usage.tokensCached} + ${add.tokensCached}`,
-          tokensOut: sql`${usage.tokensOut} + ${add.tokensOut}`,
-          seconds: sql`${usage.seconds} + ${add.seconds}`,
-        },
-      })
-      .run();
+  meter(...call: Parameters<OnboardingUsage["meter"]>): void {
+    this.#usage.meter(...call);
   }
 
   /**
@@ -5871,40 +5780,13 @@ export class Onboarding extends CoreObject {
   }
 
   /** Seconds of voice said for `who` today. */
-  voiceSaid(who: string, now: string = new Date().toISOString()): number {
-    const [row] = this.#db
-      .select({ seconds: voiceUse.seconds })
-      .from(voiceUse)
-      .where(and(eq(voiceUse.who, who), eq(voiceUse.day, now.slice(0, 10))))
-      .all();
-    return row?.seconds ?? 0;
+  voiceSaid(...of: Parameters<OnboardingUsage["voiceSaid"]>): number {
+    return this.#usage.voiceSaid(...of);
   }
 
-  /**
-   * Counts a line said for `who`: its seconds today, which its budget
-   * goes by, and the onboarding's use of voice by purpose (`meter`).
-   * The days before today go.
-   */
-  countVoice(
-    who: string,
-    purpose: Took["purpose"],
-    seconds: number,
-    now: string = new Date().toISOString()
-  ): void {
-    const day = now.slice(0, 10);
-    const add = counted(seconds);
-    this.ctx.storage.transactionSync(() => {
-      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      this.#db
-        .insert(voiceUse)
-        .values({ who, day, seconds: add })
-        .onConflictDoUpdate({
-          target: [voiceUse.who, voiceUse.day],
-          set: { seconds: sql`${voiceUse.seconds} + ${add}` },
-        })
-        .run();
-      this.meter({ purpose, model: "voice", seconds: add }, now);
-    });
+  /** Counts a line said for `who`, in their day and in the onboarding's use (`OnboardingUsage.countVoice`). */
+  countVoice(...line: Parameters<OnboardingUsage["countVoice"]>): void {
+    this.#usage.countVoice(...line);
   }
 
   /**
@@ -6002,20 +5884,10 @@ export class Onboarding extends CoreObject {
     const { note } = session;
     const audited = note !== undefined && note.person === undefined;
     const held = this.ctx.storage.transactionSync(() => {
-      const left = session.budget - this.voiceSaid(session.who, now);
-      const most = Math.floor(Math.min(left, session.most));
-      if (most <= 0) {
+      const most = this.#usage.hold(session, now);
+      if (most === 0) {
         return 0;
       }
-      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      this.#db
-        .insert(voiceUse)
-        .values({ who: session.who, day, seconds: most })
-        .onConflictDoUpdate({
-          target: [voiceUse.who, voiceUse.day],
-          set: { seconds: sql`${voiceUse.seconds} + ${most}` },
-        })
-        .run();
       if (note?.person !== undefined) {
         this.#noted(note.person, "transcription.opened", now);
       } else if (note !== undefined) {
@@ -6060,20 +5932,10 @@ export class Onboarding extends CoreObject {
     now: string = new Date().toISOString()
   ): void {
     const seconds = Math.min(counted(session.seconds), session.held);
-    const charged = Math.min(Math.max(Math.ceil(seconds), 1), session.held);
-    const back = session.held - charged;
     const { noted } = session;
     const audited = noted !== undefined && noted.note.person === undefined;
     this.ctx.storage.transactionSync(() => {
-      if (back > 0) {
-        this.#db
-          .update(voiceUse)
-          .set({ seconds: sql`max(${voiceUse.seconds} - ${back}, 0)` })
-          .where(
-            and(eq(voiceUse.who, session.who), eq(voiceUse.day, session.day))
-          )
-          .run();
-      }
+      this.#usage.giveBack(session, seconds);
       if (noted === undefined) {
         return;
       }
@@ -6094,259 +5956,44 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /**
-   * Holds `seconds` for a live conversation (voice.ts) against `who`'s
-   * listening today, in one write with every check, so conversations
-   * opened side by side each find what the others held:
-   *
-   * - `elsewhere`: one of the link's is still live, as a link has one at a
-   *   time: a hold that may still run (`liveSeconds`), not in `over`
-   *   (those ElevenLabs reported over as this one was asked for), and
-   *   named, or still opening (`openingSeconds`) when unnamed.
-   * - `busy`: the deployment holds `deploymentConversations` already,
-   *   counted alike across every link.
-   * - `closing`: they don't fit `budget`, but would once the link's holds
-   *   not yet settled are.
-   * - `spent`: they don't fit `budget`, whatever is settled.
-   *
-   * A call from before midnight counts as live after it. Its reservation
-   * belongs to the original day, even when the provider reports the
-   * duration later. A page saying it left gives nothing back.
-   */
+  /** Holds seconds for a live conversation, or says why not (`OnboardingUsage.reserveListening`). */
   reserveListening(
-    who: string,
-    {
-      hold,
-      seconds,
-      budget,
-      over = [],
-      unjoined = [],
-    }: {
-      hold: string;
-      seconds: number;
-      budget: number;
-      over?: readonly string[];
-      unjoined?: readonly string[];
-    },
-    now: string = new Date().toISOString()
+    ...asked: Parameters<OnboardingUsage["reserveListening"]>
   ): { day: string } | { refused: ListeningRefusal } {
-    return this.ctx.storage.transactionSync(() => {
-      const day = now.slice(0, 10);
-      const time = Date.parse(now);
-      const mayRun = secondsBefore(time, liveSeconds);
-      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      // Only unnamed holds expire here. Named calls still need to
-      // settle the onboarding's use even after the day's budget resets.
-      this.#db
-        .delete(voiceConversations)
-        .where(
-          and(
-            isNull(voiceConversations.conversation),
-            lt(voiceConversations.day, day),
-            lt(voiceConversations.at, mayRun)
-          )
-        )
-        .run();
-      const opening = secondsBefore(time, openingSeconds);
-      const live = this.#db
-        .select()
-        .from(voiceConversations)
-        .where(gt(voiceConversations.at, mayRun))
-        .all()
-        .filter((row) => row.endedAt === null && !over.includes(row.hold));
-      if (
-        live.some(
-          (row) =>
-            row.who === who &&
-            !unjoined.includes(row.hold) &&
-            (row.conversation !== null || row.at > opening)
-        )
-      ) {
-        return { refused: "elsewhere" as const };
-      }
-      if (live.length >= platformAi.agent.deploymentConversations) {
-        return { refused: "busy" as const };
-      }
-      const said = this.voiceSaid(who, now);
-      if (said + seconds > budget) {
-        const unsettled = this.#db
-          .select({ seconds: voiceConversations.seconds })
-          .from(voiceConversations)
-          .where(
-            and(
-              eq(voiceConversations.who, who),
-              eq(voiceConversations.day, day)
-            )
-          )
-          .all()
-          .reduce((sum, row) => sum + row.seconds, 0);
-        return {
-          refused:
-            said - unsettled + seconds > budget
-              ? ("spent" as const)
-              : ("closing" as const),
-        };
-      }
-      this.#db
-        .insert(voiceUse)
-        .values({ who, day, seconds })
-        .onConflictDoUpdate({
-          target: [voiceUse.who, voiceUse.day],
-          set: { seconds: sql`${voiceUse.seconds} + ${seconds}` },
-        })
-        .run();
-      this.#db
-        .insert(voiceConversations)
-        .values({ hold, who, day, seconds, at: now })
-        .run();
-      return { day };
-    });
+    return this.#usage.reserveListening(...asked);
   }
 
-  /**
-   * The conversation `hold` opened at ElevenLabs: named by its ID there,
-   * which it is asked how long it ran by, and counted in the onboarding's
-   * use at what it holds,
-   * in the same write, until it is settled. Once: a name it has stands.
-   */
+  /** Names the held conversation by its ID at ElevenLabs, once (`OnboardingUsage.conversationOpened`). */
   conversationOpened(
-    who: string,
-    hold: string,
-    conversation: string,
-    now: string = new Date().toISOString()
+    ...opened: Parameters<OnboardingUsage["conversationOpened"]>
   ): boolean {
-    return this.ctx.storage.transactionSync(() => {
-      // A repeated provider reply must not send another person into an
-      // existing conversation, even when both opens arrived together.
-      const [other] = this.#db
-        .select({ hold: voiceConversations.hold })
-        .from(voiceConversations)
-        .where(eq(voiceConversations.conversation, conversation))
-        .limit(1)
-        .all();
-      if (other !== undefined) {
-        return false;
-      }
-      const [held] = this.#db
-        .update(voiceConversations)
-        .set({ conversation })
-        .where(
-          and(
-            eq(voiceConversations.hold, hold),
-            eq(voiceConversations.who, who),
-            isNull(voiceConversations.conversation)
-          )
-        )
-        .returning()
-        .all();
-      if (held === undefined) {
-        return false;
-      }
-      // Settle even without a close or a return visit. Both the charge
-      // and the eventual credit belong to the day of the reservation.
-      this.ctx.storage.kv.put(closingPrefix + hold, settleBy(now));
-      this.meter({ ...conversationTook, seconds: held.seconds }, held.at);
-      return true;
-    });
+    return this.#usage.conversationOpened(...opened);
   }
 
-  /**
-   * The conversation `hold` is no longer live at ElevenLabs: ended there,
-   * `processing` or over. From now on it holds none of the deployment's
-   * conversations (`reserveListening`), though what it held of the day
-   * stays held until ElevenLabs reports how long it ran
-   * (`settleListening`). Right after a hang-up ElevenLabs reports
-   * `processing` for a while: counted as live, every finished interview
-   * kept its slot for up to `maxConversationSeconds`.
-   */
+  /** The held conversation is no longer live at ElevenLabs (`OnboardingUsage.conversationEnded`). */
   conversationEnded(
-    who: string,
-    hold: string,
-    now: string = new Date().toISOString()
+    ...ended: Parameters<OnboardingUsage["conversationEnded"]>
   ): void {
-    this.#db
-      .update(voiceConversations)
-      .set({ endedAt: now })
-      .where(
-        and(
-          eq(voiceConversations.hold, hold),
-          eq(voiceConversations.who, who),
-          isNull(voiceConversations.endedAt)
-        )
-      )
-      .run();
+    this.#usage.conversationEnded(...ended);
   }
 
-  /**
-   * Gives back all of what `reserveListening` held for the conversation
-   * `hold` that never opened: ElevenLabs refused it, so nothing was
-   * listened to.
-   */
+  /** Gives back all that was held for a conversation that never opened. */
   releaseListening(who: string, hold: string): void {
-    this.#settle(who, hold, 0);
+    this.#usage.settleListening(who, hold, 0);
   }
 
-  /**
-   * A missing call stays held while its token can still join it. After
-   * that, only a call that could still run and was never reported ended
-   * can be refunded as a failed join. Otherwise keep its full charge.
-   * Returns whether the hold was settled.
-   */
+  /** Settles a conversation ElevenLabs doesn't know, once its token can't join it (`OnboardingUsage.settleMissing`). */
   settleMissing(
-    who: string,
-    hold: string,
-    now: string = new Date().toISOString()
+    ...missing: Parameters<OnboardingUsage["settleMissing"]>
   ): boolean {
-    const time = Date.parse(now);
-    return this.#settle(
-      who,
-      hold,
-      (held) =>
-        held.endedAt === null && time < settleBy(held.at) ? 0 : held.seconds,
-      and(
-        isNotNull(voiceConversations.conversation),
-        lt(voiceConversations.at, secondsBefore(time, unjoinedSeconds))
-      )
-    );
+    return this.#usage.settleMissing(...missing);
   }
 
-  /**
-   * The conversations held for `who` that ElevenLabs named, today's and a
-   * day before's that may still run (`reserveListening`), so it can be
-   * asked how each stands (voice.ts); only `hold`, when named.
-   */
+  /** The conversations held that ElevenLabs named (`OnboardingUsage.heldConversations`). */
   heldConversations(
-    who: string,
-    hold?: string,
-    now: string = new Date().toISOString()
+    ...of: Parameters<OnboardingUsage["heldConversations"]>
   ): { hold: string; conversation: string }[] {
-    return this.#db
-      .select({
-        hold: voiceConversations.hold,
-        conversation: voiceConversations.conversation,
-      })
-      .from(voiceConversations)
-      .where(
-        and(
-          eq(voiceConversations.who, who),
-          isNotNull(voiceConversations.conversation),
-          // A new join need not wait for old accounting. The alarm
-          // owns calls that can no longer affect the slot or today's use.
-          hold === undefined
-            ? or(
-                gte(voiceConversations.day, now.slice(0, 10)),
-                gte(
-                  voiceConversations.at,
-                  secondsBefore(Date.parse(now), liveSeconds)
-                )
-              )
-            : eq(voiceConversations.hold, hold)
-        )
-      )
-      .all()
-      .flatMap(({ hold: named, conversation }) =>
-        conversation === null ? [] : [{ hold: named, conversation }]
-      );
+    return this.#usage.heldConversations(...of);
   }
 
   /**
@@ -6358,15 +6005,7 @@ export class Onboarding extends CoreObject {
     hold: string
   ): Promise<{ hold: string; conversation: string }[]> {
     const next = Date.now() + checkCloseMs;
-    const held = this.ctx.storage.transactionSync(() => {
-      const found = this.heldConversations(who, hold);
-      const key = closingPrefix + hold;
-      const due = this.ctx.storage.kv.get<number>(key);
-      if (found.length > 0 && (due === undefined || next < due)) {
-        this.ctx.storage.kv.put(key, next);
-      }
-      return found;
-    });
+    const held = this.#usage.closeBy(who, hold, next);
     if (held.length > 0) {
       await this.#alarmBy(next);
     }
@@ -6379,39 +6018,7 @@ export class Onboarding extends CoreObject {
     if (!this.#settleConversation) {
       return;
     }
-    const { call, next } = this.ctx.storage.transactionSync(() => {
-      const [first, second] = [
-        ...this.ctx.storage.kv.list<number>({ prefix: closingPrefix }),
-      ].toSorted(([, a], [, b]) => a - b);
-      if (first === undefined || first[1] > now) {
-        return { next: first?.[1] };
-      }
-      const [key] = first;
-      const hold = key.slice(closingPrefix.length);
-      const [held] = this.#db
-        .select()
-        .from(voiceConversations)
-        .where(eq(voiceConversations.hold, hold))
-        .all();
-      if (held === undefined || held.conversation === null) {
-        this.ctx.storage.kv.delete(key);
-        return { next: second?.[1] };
-      }
-      // Give the provider one more call lifetime to report the duration.
-      // After that, keep the full charge and stop asking.
-      const due = settleBy(held.at);
-      const expires = due + liveSeconds * 1000;
-      if (now >= expires) {
-        this.#settle(held.who, hold, held.seconds);
-        return { next: second?.[1] };
-      }
-      const check = Math.min(expires, now + Math.max(checkCloseMs, now - due));
-      this.ctx.storage.kv.put(key, check);
-      return {
-        next: Math.min(second?.[1] ?? check, check),
-        call: { who: held.who, hold, conversation: held.conversation },
-      };
-    });
+    const { call, next } = this.#usage.nextClose(now);
     if (next !== undefined) {
       await this.#alarmBy(Math.max(now, next));
     }
@@ -6447,77 +6054,14 @@ export class Onboarding extends CoreObject {
       : "limited";
   }
 
-  /**
-   * Settles the conversation `hold` of `who` at `used` seconds, as
-   * ElevenLabs reported it ran: what was held for it and it didn't use is
-   * given back on the day it was held, in its listening and in the
-   * onboarding's use. Once: the hold goes in the same statement that finds
-   * it, so settling it again, side by side or later, gives nothing more
-   * back.
-   */
+  /** Settles a conversation at the seconds ElevenLabs reported it ran (`OnboardingUsage.settleListening`). */
   settleListening(who: string, hold: string, used: number): void {
-    this.#settle(who, hold, used);
-  }
-
-  /** Settles `hold` (`settleListening`), only when it also meets `when`. */
-  #settle(
-    who: string,
-    hold: string,
-    charge: number | ((held: typeof voiceConversations.$inferSelect) => number),
-    when?: SQL
-  ): boolean {
-    return this.ctx.storage.transactionSync(() => {
-      const [held] = this.#db
-        .delete(voiceConversations)
-        .where(
-          and(
-            eq(voiceConversations.hold, hold),
-            eq(voiceConversations.who, who),
-            when
-          )
-        )
-        .returning()
-        .all();
-      if (held === undefined) {
-        return false;
-      }
-      this.ctx.storage.kv.delete(closingPrefix + hold);
-      const used = typeof charge === "number" ? charge : charge(held);
-      const back =
-        held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
-      if (back <= 0) {
-        return true;
-      }
-      this.#db
-        .update(voiceUse)
-        .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${back})` })
-        .where(and(eq(voiceUse.who, who), eq(voiceUse.day, held.day)))
-        .run();
-      // Only a named one was counted in the use as it opened (`conversationOpened`).
-      if (held.conversation !== null) {
-        this.#db
-          .update(usage)
-          .set({ seconds: sql`max(0, ${usage.seconds} - ${back})` })
-          .where(
-            and(
-              eq(usage.day, held.day),
-              eq(usage.purpose, conversationTook.purpose),
-              eq(usage.model, conversationTook.model)
-            )
-          )
-          .run();
-      }
-      return true;
-    });
+    this.#usage.settleListening(who, hold, used);
   }
 
   /** The AI used, by day, purpose and model. */
-  usage(): (typeof usage.$inferSelect)[] {
-    return this.#db
-      .select()
-      .from(usage)
-      .orderBy(asc(usage.day), asc(usage.purpose), asc(usage.model))
-      .all();
+  usage(): UsageRow[] {
+    return this.#usage.all();
   }
 
   /** Where the agreements stand, as staff last said; none before they did. */
@@ -7785,8 +7329,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team that didn't take part takes part from now on, as the company's
-   * list then says: its lead's link goes out first, by the plan. False for
-   * a team not on the list.
+   * list then says: it starts as a late one, its lead first (`#lateTeams`),
+   * and is due to be given to the Brain again. False for a team not on the
+   * list.
    */
   askIn(team: string, by: AuditActor): boolean {
     const [row] = this.#db
@@ -7798,12 +7343,18 @@ export class Onboarding extends CoreObject {
       return false;
     }
     if (row.off) {
+      const before = this.#roster();
       this.ctx.storage.transactionSync(() => {
         this.#db
           .update(teams)
           .set({ off: false })
           .where(eq(teams.id, team))
           .run();
+        const roster = this.#roster();
+        if (roster !== null) {
+          this.#lateTeams(before, roster, new Date().toISOString());
+        }
+        this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
       this.#deliverAudit();

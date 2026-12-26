@@ -29,7 +29,7 @@ import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
-import { erasuresBegun } from "./handover-notes.ts";
+import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import {
@@ -144,8 +144,10 @@ const owedCapturesOf = async (
 // Only three distinct live web chats of this owner, or one private skill.
 // Repeat at gateway send and at settlement, including pending deletions.
 const canPropose = async (env: Env, person: string, sources: string[]) => {
-  const erased = await erasuresBegun(env, [person]);
-  if (erased.has(person) || (await memberRole(env, person)) === undefined) {
+  if (
+    (await erasureBegun(env, person)) ||
+    (await memberRole(env, person)) === undefined
+  ) {
     return false;
   }
   if (sources.length === 1) {
@@ -286,7 +288,7 @@ export const checkedInParts = async <T, R>(
 };
 
 /** Of `versions` (keys), those `reader` may read in `store` now. */
-export const readableIn = async (
+const readableIn = async (
   store: Pick<Brain, "readableVersions">,
   reader: Reader,
   versions: readonly { source: string; version: number }[]
@@ -301,7 +303,7 @@ export const readableIn = async (
  * retired, each with the entities it is on now; with `about`, those
  * about that entity now, as the store answers it (`readableMemories`).
  */
-export const readableMemoriesIn = async (
+const readableMemoriesIn = async (
   store: Pick<Brain, "readableMemories">,
   reader: Reader,
   memories: Readonly<ReadableMemoriesRequest["memories"]>,

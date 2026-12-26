@@ -110,7 +110,7 @@ type SharedSecret =
  * release that reads it.
  *
  * Grasp's AI provider keys go to connect alone, which makes every
- * provider call (connect's src/ai-providers.ts): never to core, which
+ * provider call (connect's src/model-transport.ts): never to core, which
  * holds no key, and never into the deployer's database. And only ever to
  * Grasp Cloud: a deploy runs only in the stage's Workers for Platforms
  * destination, which the admin's own deployer reaches. On-prem never

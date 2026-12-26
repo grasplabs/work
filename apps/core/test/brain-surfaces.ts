@@ -113,6 +113,7 @@ import * as instructionFiles from "../src/instruction-files.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import * as skillShares from "../src/skill-shares.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
+import { aTag, eventKeyId, routinesReadAnew } from "./brain-routines.ts";
 import { appOf as writingAppOf } from "./brain-writing-app.ts";
 import { noProducers } from "./no-producers.ts";
 import { withFixedMeaning } from "./question-embedder.ts";
@@ -634,28 +635,6 @@ const stepOf = (who: string, step: string, item: string | null) => ({
  */
 const takenOnce = (marker: string): string =>
   `${marker}.${crypto.randomUUID().slice(0, 8)}`;
-
-/** A tag no one's: 64 random hex digits, as the host's MACs are written. */
-const aTag = (): string =>
-  [...crypto.getRandomValues(new Uint8Array(32))]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
-/**
- * The id of core's key the shared store's events are under, or a new one
- * while it has none: so a probe's add or erasure never drops the events
- * a later pass hunts for, as a call under another key would.
- */
-const eventKeyId = async (): Promise<string> =>
-  await runInDurableObject(
-    inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
-    (_store, state) => {
-      const [kept] = state.storage.sql
-        .exec<{ id: string }>("SELECT id FROM event_key WHERE row = 1")
-        .toArray();
-      return kept?.id ?? aTag();
-    }
-  );
 
 /** An event of `team` now, as the store's `addEvents` takes it. */
 const eventOf = (team: string, step: string) => ({
@@ -4764,6 +4743,23 @@ export const coreProbes = {
         )
     ),
   ],
+  pickedSkillAtSchema: async () => [
+    await answer(
+      "a listed skill, and one of a scope there isn't",
+      async () =>
+        await Promise.resolve(
+          ["company", "gone"].map(
+            (scope) =>
+              coreBrain.pickedSkillAtSchema.safeParse({
+                scope,
+                name: "probe",
+                version: 1,
+                description: "Dropped.",
+              }).data
+          )
+        )
+    ),
+  ],
   pinnedVersionRefSchema: async () => [
     await answer(
       "skill scopes",
@@ -5464,6 +5460,7 @@ export const coreProbes = {
         ])
       )
     );
+    await routinesReadAnew();
     return [
       before,
       await answer(
@@ -12604,6 +12601,7 @@ export const storeProbes = {
         ])
       ),
     });
+    await routinesReadAnew();
     return [
       before,
       await answer(

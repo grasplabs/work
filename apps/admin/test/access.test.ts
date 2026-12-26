@@ -393,8 +393,9 @@ const freshTeam = (published: { current: SigningKey[]; failing?: boolean }) => {
   const fetches = { count: 0 };
   const earlier = vi.mocked(globalThis.fetch).getMockImplementation();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const { url } = new Request(input, init);
-    if (url === `${issuer}/cdn-cgi/access/certs`) {
+    const { url, redirect } = new Request(input, init);
+    // Never followed elsewhere: only the team's own address names its keys.
+    if (url === `${issuer}/cdn-cgi/access/certs` && redirect === "manual") {
       fetches.count += 1;
       if (published.failing === true) {
         return new Response("unavailable", { status: 503 });

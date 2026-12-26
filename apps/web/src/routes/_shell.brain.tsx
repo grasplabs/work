@@ -12,6 +12,7 @@ import { BrainPending } from "../brain/brain-pending.tsx";
 import { brainStyles } from "../brain/brain-styles.ts";
 import { buildBrain, folderName, folderTree } from "../brain/brain.ts";
 import type { Folder, Note } from "../brain/brain.ts";
+import { ForgetProvider } from "../brain/forget.tsx";
 import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
 import { readBrain } from "../brain/read-brain.ts";
@@ -216,5 +217,9 @@ export const Route = createFileRoute("/_shell/brain")({
   // Every page of the brain waits for this read on the way in: the
   // skeleton is the page the address names, keeping the same top room.
   pendingComponent: BrainPending,
-  component: BrainLayout,
+  component: () => (
+    <ForgetProvider>
+      <BrainLayout />
+    </ForgetProvider>
+  ),
 });

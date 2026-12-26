@@ -29,7 +29,7 @@
  * shows it as not known.
  */
 import "@tanstack/react-start/server-only";
-import { eachLimited } from "@grasp-os/shared/deployer/live-reads";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { z } from "zod";
 
 /** Attio's API, which only ever gets this key. */
@@ -46,11 +46,10 @@ export const attioLimits = {
 } as const;
 
 /**
- * Where a deal stands, as the prototype's CRM has it (grasplabs/prototype
- * `lib/admin-sources.ts`, `SourceRecords.crm.stage`): a lead, a proposal
- * out, or won. Attio's pipeline stages are each workspace's own titles, so
- * they are read by their words; a stage that says none of these (a lost
- * deal, or one named otherwise) has no kind, only its title.
+ * Where a deal stands: a lead, a proposal out, or won. Attio's pipeline
+ * stages are each workspace's own titles, so they are read by their words;
+ * a stage that says none of these (a lost deal, or one named otherwise)
+ * has no kind, only its title.
  */
 export type DealStageKind = "lead" | "proposal" | "won";
 
@@ -581,12 +580,12 @@ export const readAttioCompany = async (
     const personIds = targets(about.team, "people", attioLimits.people);
     const dealIds = targets(about.associated_deals, "deals", attioLimits.deals);
     const [personRecords, deals, members] = await Promise.all([
-      eachLimited(
+      mapConcurrently(
         personIds,
         concurrency,
         async (id) => await record(read, "people", id, personSchema)
       ),
-      eachLimited(
+      mapConcurrently(
         dealIds,
         concurrency,
         async (id) => await record(read, "deals", id, dealSchema)

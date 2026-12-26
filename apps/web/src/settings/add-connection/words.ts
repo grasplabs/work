@@ -32,9 +32,6 @@ export const useAddConnectionWords = () => {
     hideKey: t`Hide key`,
     paste: t`Paste`,
     name: t`Name`,
-    /** After the name's label: it may be left empty. */
-    nameOptional: t`Optional`,
-    nameNote: t`To tell this key from others.`,
     endpointNamePlaceholder: t`e.g. Azure EU or Local vLLM`,
     endpointNameMissing: t`Enter a name for this endpoint.`,
     address: t`Address`,

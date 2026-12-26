@@ -1,8 +1,5 @@
 import { fileErrors } from "@grasp-os/shared/app-files";
-import {
-  attachmentLimits,
-  sha256Pattern,
-} from "@grasp-os/shared/connector-attachments";
+import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import type {
   AttachmentBytes,
   AttachmentEntry,
@@ -10,6 +7,7 @@ import type {
 import { deadline } from "@grasp-os/shared/deadline";
 import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { sha256Schema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
@@ -196,7 +194,7 @@ const argumentSchemas = {
 // writes only text, and reads only what has text (`readableBytes`).
 const fileMetadataSchema = keptFileSchema.safeExtend({
   size: z.int().min(0).max(runFileLimits.fileBytes),
-  sha256: z.string().regex(sha256Pattern),
+  sha256: sha256Schema,
 });
 
 const fileRefSchema = fileMetadataSchema.safeExtend({

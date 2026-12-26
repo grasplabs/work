@@ -747,8 +747,8 @@ const plantWorld = async () => {
   // is picked (brain/readers.ts `withConnections`): one for a team the
   // outsider isn't in; one whose place was un-picked, though everyone
   // may read the connection; one whose connection has no audience.
-  // Their places, as the sync run keeps them, are never due in a run.
-  const neverDue = Date.parse("2100-01-01T00:00:00.000Z");
+  // Each place is held by a lease, its relist not overdue.
+  const farAhead = Date.parse("2100-01-01T00:00:00.000Z");
   const placeCopy = async (
     marker: string,
     audience: Parameters<typeof chooseAudience>[2] | undefined,
@@ -762,9 +762,9 @@ const plantWorld = async () => {
     }
     const place = `site-${unique()}`;
     await env.DB.prepare(
-      "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relist_cursor, relisting, relist_at, relist_since, leaves_owed, kind, dropped, relist_catch_up, seen_in) VALUES (?, 'sites', ?, NULL, 'microsoft', NULL, NULL, NULL, 1, 0, ?, NULL, ?, NULL, NULL, 0, 0, 0, NULL, 0, ?, NULL, 0, 'file', ?, 0, NULL)"
+      "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, leaves_owed, dropped) VALUES (?, 'sites', ?, NULL, 'microsoft', NULL, NULL, 1, 0, NULL, ?, NULL, NULL, 0, 0, 0, 0, ?, 0, ?)"
     )
-      .bind(connectionId, place, neverDue, neverDue, neverDue, dropped ? 1 : 0)
+      .bind(connectionId, place, farAhead, farAhead, dropped ? 1 : 0)
       .run();
     const source: SourceRef = {
       producer: "sync",
