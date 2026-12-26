@@ -2084,8 +2084,8 @@ export interface ChatQuestion {
   /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
-   * Explicit payer when a person with Personal AI enabled picks a Personal
-   * or Organization model directly in chat. Omitted defaults to Personal AI
+   * Explicit payer when a person with Personal AI enabled picks a model
+   * of their own or the company's in chat. Omitted defaults to Personal AI
    * when active, otherwise the company's AI. Never falls back across payers.
    */
   credential?: ChatQuestionCredential;
