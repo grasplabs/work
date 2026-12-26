@@ -71,8 +71,8 @@ import type { StartFiles } from "./start-files.ts";
 //   connection and part (`allowingPermissionSql`, as an App's calls are
 //   checked), which only an admin gives (permissions.ts); connect listens
 //   only where such a grant is (`triggerListeners`), for that action,
-//   and only where it is the type's own (connect's events.ts). The grant
-//   is read again in the statement that admits the start, so one revoked
+//   and only where it is the type's own (connect's event-listening.ts). The
+//   grant is read again in the statement that admits the start, so one revoked
 //   meanwhile starts nothing. A revoked or disconnected connection
 //   reports nothing.
 // - A trigger acting on authority it lost. Each delivery is a start as any
@@ -923,7 +923,7 @@ export const triggerListenerCount = async (env: Env): Promise<number> => {
 
 /**
  * How long a hold or a tombstone is kept: past connect's two days of
- * deliveries of an event (connect's events.ts, `maxDeliveryAttempts`), so
+ * deliveries of an event (connect's event-outbox.ts, `maxDeliveryAttempts`), so
  * every delivery of it finds its tombstone, and long past a hold's day.
  */
 export const holdsKeptMs = 7 * 24 * 60 * 60 * 1000;

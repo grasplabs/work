@@ -690,7 +690,7 @@ describe("a person's own Drive as the Brain's items", () => {
       const listed = await exports.default.listConnections(person);
       return listed.map(({ status }) => status);
     };
-    // The Brain's poll weighs no class as on (events.ts
+    // The Brain's poll weighs no class as on (brain-sources.ts
     // `syncBrainSources`): refused, it fails as any poll does.
     const polled = await refusalOf(id, "listing", null);
     const afterPoll = await statuses();

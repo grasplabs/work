@@ -12,12 +12,9 @@ import {
 import { z } from "zod";
 
 import { SourceError, requestBudget } from "../src/event-kinds.ts";
-import {
-  failedLimit,
-  outboxMax,
-  pollIntervalMs,
-  requestsPerSync,
-} from "../src/events.ts";
+import { outboxMax } from "../src/event-outbox.ts";
+import { pollIntervalMs, requestsPerSync } from "../src/event-polling.ts";
+import { failedLimit } from "../src/event-sources.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,

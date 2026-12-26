@@ -27,7 +27,7 @@ import {
   syncPositionOf,
 } from "../src/declared-syncs.ts";
 import { requestBudget } from "../src/event-kinds.ts";
-import { requestsPerSync } from "../src/events.ts";
+import { requestsPerSync } from "../src/event-polling.ts";
 import { McpError } from "../src/mcp.ts";
 import { rightsFor } from "../src/provider-rights.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";

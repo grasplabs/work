@@ -64,10 +64,10 @@ import { pausedWait } from "./tokens.ts";
 
 // A sync a release's connector declares (runtime/connector's event.ts
 // `sync`), read where a listener names it, as declared events are
-// (events.ts): one page a poll, from where the source's index says
+// (event-polling.ts): one page a poll, from where the source's index says
 // (sync-index.ts), staged there, told to core as `records.changed` in
 // connect's outbox (`recordsChangedSchema`), and committed. The Brain
-// takes its own pages separately from workflow listeners (events.ts
+// takes its own pages separately from workflow listeners (brain-sources.ts
 // `syncBrainSources`).
 //
 // One poll of a source, in order:
@@ -90,7 +90,7 @@ import { pausedWait } from "./tokens.ts";
 //    again. A `restart` gives up the listing under way (`restart(at)`); a
 //    second one before a page of changes committed since, one on the
 //    checkpoint the restart's own listing ended with included, fails the
-//    source outright (events.ts `failSyncRead`), as does each after it
+//    source outright (event-polling.ts `failSyncRead`), as does each after it
 //    until changes are read: its owners are told once, and it is read
 //    only daily, until a page of its changes is kept, its listing
 //    finishing in between telling nothing again.
@@ -98,7 +98,7 @@ import { pausedWait } from "./tokens.ts";
 //    changed. A Brain record dropped by name requires a fresh reader
 //    check even if its next valid hash is unchanged. No page is staged
 //    for a connection whose owner's erasure began.
-// 4. Kept by events.ts in one batch with its audit event: the page's
+// 4. Kept by event-polling.ts in one batch with its audit event: the page's
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
 //    (`maxEventPayloadLength`), and where the source stands. A page of
@@ -106,7 +106,7 @@ import { pausedWait } from "./tokens.ts";
 //    of it follow (`brainPagePartSchema`), and a listing's end is told
 //    the Brain even where nothing it saw changed, so core knows it ended.
 // 5. Committed only once core took the whole page: by connect's ack that
-//    removes the page's last event from the outbox (events.ts
+//    removes the page's last event from the outbox (event-outbox.ts
 //    `ackConnectorEvents`, `commitTakenPage`). A page with no events never
 //    reaches the outbox and is committed at once (`commit`), only if that
 //    batch wrote. The source reads its next page only once no event of
@@ -129,7 +129,7 @@ import { pausedWait } from "./tokens.ts";
 // - A source that ended (its place no longer listened to, its connection
 //   disconnected, its owner erased) while a page of it was read, staged,
 //   kept or taken by core: its index is erased for it (`eraseIndexOf`)
-//   before its row and its waiting events go (events.ts `stopSource`,
+//   before its row and its waiting events go (event-sources.ts `stopSource`,
 //   person-erasure.ts), and refuses every write of it from then on, so
 //   the read stages nothing, or what it staged is gone, and no ack
 //   commits it. One whose stop died after the erase, its row left while
@@ -154,8 +154,8 @@ import { pausedWait } from "./tokens.ts";
 // - Two syncs reading one source at once: the first holds the source's
 //   lease until it kept its page, or, for a page with no events, until
 //   its commit. Should it outlive the lease before it kept its page, it
-//   keeps nothing (events.ts keeps a sync's page only under its lease, and
-//   only while no other page of the source is in the outbox) and stages
+//   keeps nothing (event-polling.ts keeps a sync's page only under its lease,
+//   and only while no other page of the source is in the outbox) and stages
 //   nothing over the second's page (the index keeps the page of the read
 //   whose lease ends later). Should it outlive the lease between keeping
 //   a page with no events and committing it, the second stages from the
@@ -181,7 +181,7 @@ import { pausedWait } from "./tokens.ts";
 //   refuses the page (`cycle`), and the source fails outright: its
 //   owners are told, and it is read only daily.
 // - A listing whose page keeps failing: each `failedLimit`th failure in a
-//   row of its source (events.ts) gives the listing up
+//   row of its source (event-polling.ts) gives the listing up
 //   (`abandonFailedListing`), deleting nothing, and the
 //   source lists from the start again, with a fresh cursor, which helps
 //   when the failure is tied to the listing's cursor. A listing runs only
@@ -189,8 +189,8 @@ import { pausedWait } from "./tokens.ts";
 //   and giving up changes neither, so its changes stay held back until a
 //   listing finishes. Once given up, the pages read again up to the one
 //   that fails, and its last if it finishes, leave its failures as they
-//   were (events.ts `failuresKept`), so the stretch counts on to its
-//   limit (events.ts
+//   were (event-polling.ts `failuresKept`), so the stretch counts on to its
+//   limit (event-polling.ts
 //   `syncFailedLimit`), where its owners are told once (`failing_told_at`)
 //   and it is read only daily. A listing that fails for a broken token is
 //   given up so too, and once the token is fixed the whole listing is
@@ -203,9 +203,9 @@ import { pausedWait } from "./tokens.ts";
 //   start is never read. Staging its last page says so (sync-index.ts
 //   `emptyListing`), and the audit log records it with that page's
 //   keeping, in the same batch, before the commit: never lost, at least
-//   once (events.ts `keepRead`). A page kept whose commit is then refused
-//   may so leave a record of a gap that never was: the accepted price of
-//   recording first.
+//   once (event-polling.ts `keepRead`). A page kept whose commit is then
+//   refused may so leave a record of a gap that never was: the accepted price
+//   of recording first.
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
 //   turns what it didn't see into deletions. A listing that left out a
@@ -350,7 +350,7 @@ const hashedOf = (
     ? { record, ownReader: ownReaderOf(connection) }
     : record;
 
-/** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
+/** One poll's page of a source, staged in its index: what event-polling.ts keeps, and the commit. */
 export interface SyncRead {
   /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
   stream: IndexStream | "deletions";
@@ -358,7 +358,7 @@ export interface SyncRead {
   events: ReadEvent[];
   /**
    * The IDs of the records it changed and deleted, for the audit log,
-   * which names one longer than an event's ID by its hash (events.ts
+   * which names one longer than an event's ID by its hash (event-polling.ts
    * `eventIdOf`).
    */
   provenance: string[];
@@ -457,7 +457,7 @@ const relistFailureOf = (error: unknown): "failed" | "lost" | "cycle" => {
 
 /**
  * Counts a failed read of the relist `began` read against the relist
- * alone (sync-index.ts `relistFailed`), never its source (events.ts):
+ * alone (sync-index.ts `relistFailed`), never its source (event-polling.ts):
  * `RelistLostError` gives up its cursor, and a cycle, or the `limit`th
  * failure since the relist began, gives it up until its next time of day
  * after `now`, which is logged. Nothing for a read of another stream, nor
@@ -500,7 +500,7 @@ export const countRelistFailure = async (
  * fails, however often, never holds the changes back. None while the
  * source's changes fail (its `failures`) or are rate limited (its
  * `limited_since`): a relist touches none of the source's failures, wait
- * or told mark (events.ts), so it never ends or hides their stretch of
+ * or told mark (event-polling.ts), so it never ends or hides their stretch of
  * failing, nor of being limited.
  */
 export const syncPositionOf = async (
@@ -543,7 +543,7 @@ export const syncPositionOf = async (
  * From when a read of `source` may read its relist again, as
  * `syncPositionOf` would begin it: at once (0) while one is under way,
  * else once its next is due. For a source whose changes read on, no
- * listing under way: events.ts waits no longer than this between its
+ * listing under way: event-polling.ts waits no longer than this between its
  * quiet polls, so a relist starts on time.
  */
 export const relistReadAt = async (
@@ -794,7 +794,7 @@ const eventsOf = (
     payload,
   }));
 
-/** A page of a finished listing's deletions of `source`, as events.ts keeps it. */
+/** A page of a finished listing's deletions of `source`, as event-polling.ts keeps it. */
 const deletionsRead = async (
   env: Env,
   source: EventSource,
@@ -897,7 +897,7 @@ const cycleOf = async (
  * Reads the next page of `sync` at `source` on `connection`, from where
  * the read began (`began`, as `syncPositionOf` answered), counted
  * against the sync's budget, and stages it in the source's index: what
- * events.ts is to keep of it and how to commit it, or why nothing was
+ * event-polling.ts is to keep of it and how to commit it, or why nothing was
  * staged (`NotStaged`), the source then read again by a later sync. While
  * a finished listing's deletions are left, the page is the next of them,
  * read from no vendor. A
@@ -906,7 +906,7 @@ const cycleOf = async (
  * under way, so the source lists from the start, and is answered as a
  * `SyncRestart` to count: a second one before a page of changes
  * committed since fails the source outright, as does each after it,
- * which events.ts tells once and reads only daily (`failSyncRead`): a
+ * which event-polling.ts tells once and reads only daily (`failSyncRead`): a
  * finished listing would otherwise end the stretch each time, and a
  * source that restarts on every checkpoint would list over and over,
  * never told. Neither is taken for a read another overtook
@@ -1044,7 +1044,7 @@ export const readSyncPage = async (
 
 /**
  * Commits the page `pageId` of `source` once core took every one of its
- * events (events.ts `ackConnectorEvents`): its events' outbox keys name
+ * events (event-outbox.ts `ackConnectorEvents`): its events' outbox keys name
  * the page and the part (`${pageId}.${part}`).
  */
 export const commitTakenPage = async (
@@ -1055,7 +1055,7 @@ export const commitTakenPage = async (
 
 /**
  * Discards the page `pageId` of `source`, which core won't take in full
- * (events.ts `ackConnectorEvents`), before any more of its events go: a
+ * (event-outbox.ts `ackConnectorEvents`), before any more of its events go: a
  * commit of it is refused from then on. A page of the relist counts as
  * its failed read (sync-index.ts `discard`): the `limit`th since it began
  * gives it up until its next time of day after `now`, which is logged, as
@@ -1082,7 +1082,7 @@ export const discardPage = async (
 
 /**
  * Gives up the listing a read of `source` that began at `began` was
- * reading, once its source failed too often in a row (events.ts): it
+ * reading, once its source failed too often in a row (event-polling.ts): it
  * deletes nothing, and the source lists from the start again. Gives up
  * nothing of a newer read's listing (`stale`), nor when none is under
  * way.
@@ -1124,7 +1124,7 @@ export const pageOfEvent = (eventId: string): string =>
 //   source's page, a workflow's or one at another place. The index serves
 //   a page's records only while that page is the one it has staged, in
 //   the transaction that reads them (`held`): a page discarded (core
-//   rejected it, or it failed too often, events.ts `discardPage`) is no
+//   rejected it, or it failed too often, event-polling.ts `discardPage`) is no
 //   longer staged, whether or not its events have gone yet; one replaced
 //   by a later read is another page; one committed is the index's
 //   records. The page's events gone while it is still staged (an ack
@@ -1216,7 +1216,7 @@ const checkedContents = (
  * The pages of the source `source` of `connectionId` whose events wait in
  * the outbox, by their outbox keys (`[source, "<page>.<part>"]`, `pageOfEvent`): of a
  * source of the Brain's, the page its lane holds for core, taken and not
- * yet settled, one at most (events.ts keeps a source's page only while
+ * yet settled, one at most (event-polling.ts keeps a source's page only while
  * none of its other pages is there).
  */
 const pagesHeldFor = async (
@@ -1271,7 +1271,7 @@ const brainContentSourceOf = async (env: Env, request: unknown) => {
     throw syncErrors.create("sync.invalid");
   }
   // Only a source the Brain still reads, read as that source: a place no
-  // longer synced is read no more (events.ts `stopSource` erases its
+  // longer synced is read no more (event-sources.ts `stopSource` erases its
   // index, then deletes its row), and the index answers for the source it
   // names, never for one erased (sync-index.ts `held`). Only where the
   // Brain may read it now, in the same statement (`brainMayRead`).

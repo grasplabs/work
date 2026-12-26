@@ -32,7 +32,7 @@ import { listCurrentSyncPlaces } from "./sync.ts";
 // source of its own (brain-places.ts `brainMayRead`). Connect keeps that
 // list (`brain_listed_places`) and reads it from the connector's own
 // listing (sync.ts `listCurrentSyncPlaces`), a read a sync, within the Brain's
-// call's budget and one poll's time of it (events.ts
+// call's budget and one poll's time of it (brain-sources.ts
 // `syncBrainSources`), only of a sync and connection core names. For a
 // shared connection with an authoritative membership list, the same
 // walk restricts the admin's picks. It never grants access by itself.
@@ -58,7 +58,7 @@ import { listCurrentSyncPlaces } from "./sync.ts";
 //   wrote the listing since: of two reads at once only one lands.
 // - One hanging read taking the Brain's call: a read is given up after a
 //   poll's time (`pollTimeoutMs`), and none starts once the call's
-//   listings took that long together (events.ts `syncBrainSources`).
+//   listings took that long together (brain-sources.ts `syncBrainSources`).
 // - The list outliving its connection or its person: a disconnect
 //   deletes it with the connection's tokens (oauth.ts `stop`), and an
 //   erasure with their sources (person-erasure.ts); no write lands on a
@@ -66,7 +66,7 @@ import { listCurrentSyncPlaces } from "./sync.ts";
 //   statement that writes.
 //
 // A folder no longer listed stops reading at once (the rule), and the
-// same call's reconcile stops its source, erasing its index (events.ts
+// same call's reconcile stops its source, erasing its index (event-sources.ts
 // `stopSource`): a folder deleted is gone from the Brain within a day of
 // it going (`brainListingDayMs`), sooner if its own source's read finds it
 // gone.
@@ -456,8 +456,8 @@ export const brainListedSourcesOf = async (
  * on each personal connection it names that reports that sync, with its
  * version, read in one transaction so the two agree: connect's fact,
  * which core's copy follows by its version, as it follows the picks
- * (events.ts `brainPicksOf`). None of a listing never yet whole: an empty
- * list is one that was.
+ * (brain-sources.ts `brainPicksOf`). None of a listing never yet whole: an
+ * empty list is one that was.
  */
 export const brainListedOf = async (
   env: Env,

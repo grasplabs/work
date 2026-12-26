@@ -50,8 +50,8 @@ import { stampedEventRun } from "./mail-stamps.ts";
 // (`listenersOf`), which is where connect listens and nowhere else, then
 // takes the events connect read, delivers each here, and settles them
 // (`pumpConnectorEvents`). The event types a connection reports, and
-// their read actions, are connect's to say (its events.ts); each trigger
-// keeps its event's as it was created (trigger-resources.ts).
+// their read actions, are connect's to say (its event-listening.ts); each
+// trigger keeps its event's as it was created (trigger-resources.ts).
 //
 // A message a run sent to a mailbox it watches carries the run's stamp
 // (mail-stamps.ts): the run never gets the stamp, and the triggers decide
@@ -496,7 +496,7 @@ const routedAll = async (
  * events it read, and settles them.
  * Those read before are delivered even when telling connect fails.
  *
- * Connect hands two queues (connect's events.ts `takeConnectorEvents`):
+ * Connect hands two queues (connect's event-outbox.ts `takeConnectorEvents`):
  * events whose triggers haven't started, oldest first, and events whose
  * triggers started and whose routing to waiting runs was put off
  * (`triggered`), each connection's oldest first. Triggers are never held
