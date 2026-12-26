@@ -421,6 +421,27 @@ const Parts = ({
   </>
 );
 
+/** Which accounts it takes, for a server of one of its vendor's regions. */
+const RegionNote = ({
+  integration: { name: app, region },
+}: {
+  integration: Integration;
+}) => {
+  const { t } = useLingui();
+  if (region === undefined) {
+    return null;
+  }
+  const words = {
+    EU: t`This connects only ${app} accounts hosted in the EU. If ${app} has a server for your account's region, an admin can add it by its address.`,
+    US: t`This connects only ${app} accounts hosted in the US. If ${app} has a server for your account's region, an admin can add it by its address.`,
+  };
+  return (
+    <Alert>
+      <AlertTitle>{words[region]}</AlertTitle>
+    </Alert>
+  );
+};
+
 /**
  * The key a connector's server or a native app takes, typed in here and
  * never shown, after an app's hosts: it stays in this form until it goes
@@ -1027,6 +1048,7 @@ const NativeConnect = ({
           <AlertTitle>{t`Your company added this server itself, and Grasp hasn't reviewed it.`}</AlertTitle>
         </Alert>
       ) : null}
+      {again === undefined ? <RegionNote integration={integration} /> : null}
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeCards
           integration={integration}

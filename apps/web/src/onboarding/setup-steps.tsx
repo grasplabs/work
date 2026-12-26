@@ -23,7 +23,6 @@ import { afterAi } from "./setup.ts";
 import type { SetupStep } from "./setup.ts";
 import { smoothly } from "./smoothly.ts";
 import { SourcesStep } from "./sources-step.tsx";
-import { useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
 import { TeamStep } from "./team-step.tsx";
@@ -75,7 +74,6 @@ const ownKey = msg`Sure—paste your key and I’ll check that it works.`;
  */
 const Welcome = ({ data, onward }: StepProps) => {
   const { t, i18n } = useLingui();
-  const refresh = useRefresh();
   const [picked, setPicked] = useState(languagePicked);
   const { admin } = data;
   useLeaving(talkingIn);
@@ -105,8 +103,8 @@ const Welcome = ({ data, onward }: StepProps) => {
             });
           }}
         />
-        <ForgetKickoff kickoff={data.view.kickoff} onForgotten={refresh} />
-        <ForgetTeams onErased={refresh} teamsInBrain={data.view.teamsInBrain} />
+        <ForgetKickoff kickoff={data.view.kickoff} />
+        <ForgetTeams teamsInBrain={data.view.teamsInBrain} />
       </div>
     </CalmStep>
   );

@@ -37,56 +37,17 @@
  * also when a relative module passes it on, by name, as a namespace's
  * member or destructured) or a name holding an element's.
  */
-import { readFileSync, statSync } from "node:fs";
 import nodePath from "node:path";
 
-import { parseSync } from "oxc-parser";
-
-export interface StyleNode {
-  type: string;
-  name?: StyleNode | string;
-  value?: unknown;
-  object?: StyleNode;
-  property?: StyleNode;
-  computed?: boolean;
-  callee?: StyleNode;
-  init?: StyleNode | null;
-  id?: StyleNode | null;
-  key?: StyleNode;
-  left?: StyleNode;
-  right?: StyleNode;
-  operator?: string;
-  consequent?: StyleNode;
-  alternate?: StyleNode;
-  elements?: (StyleNode | null)[];
-  properties?: StyleNode[];
-  arguments?: StyleNode[];
-  typeAnnotation?: StyleNode | null;
-  typeName?: StyleNode;
-  typeArguments?: StyleNode | null;
-  types?: StyleNode[];
-  members?: StyleNode[];
-  body?: StyleNode | StyleNode[];
-  declaration?: StyleNode | null;
-  kind?: string;
-  expression?: StyleNode;
-  source?: StyleNode | null;
-  imported?: StyleNode;
-  importKind?: string;
-  exportKind?: string;
-  specifiers?: StyleNode[];
-  local?: StyleNode;
-  exported?: StyleNode | null;
-  declarations?: StyleNode[];
-  parent?: StyleNode;
-}
+import { isNode, moduleFile, statementsOf } from "./ast.ts";
+import type { Node } from "./ast.ts";
 
 interface Variable {
   defs: {
     type: string;
-    name: StyleNode;
-    node: StyleNode;
-    parent?: StyleNode | null;
+    name: Node;
+    node: Node;
+    parent?: Node | null;
   }[];
   references: { isWrite: () => boolean; init?: boolean | null }[];
 }
@@ -98,7 +59,7 @@ interface Scope {
 
 export interface StyleContext {
   filename: string;
-  sourceCode: { ast: StyleNode; getScope: (node: StyleNode) => Scope };
+  sourceCode: { ast: Node; getScope: (node: Node) => Scope };
 }
 
 /** Where StyleX and Damsko are imported from. */
@@ -119,7 +80,7 @@ export const isStylesModule = (filename: string): boolean =>
 
 const variableOf = (
   context: StyleContext,
-  node: StyleNode
+  node: Node
 ): Variable | undefined => {
   if (typeof node.name !== "string") {
     return undefined;
@@ -137,7 +98,7 @@ const variableOf = (
   return undefined;
 };
 
-const identifierName = (node: StyleNode | undefined): string | undefined =>
+const identifierName = (node: Node | undefined): string | undefined =>
   node?.type === "Identifier" && typeof node.name === "string"
     ? node.name
     : undefined;
@@ -150,7 +111,7 @@ interface Import {
 }
 
 /** The name an import specifier imports: `*` for a namespace, `default`, or its name. */
-const importedName = (specifier: StyleNode): string => {
+const importedName = (specifier: Node): string => {
   if (specifier.type === "ImportNamespaceSpecifier") {
     return "*";
   }
@@ -164,7 +125,7 @@ const importedName = (specifier: StyleNode): string => {
 
 const importOf = (
   context: StyleContext,
-  node: StyleNode | undefined
+  node: Node | undefined
 ): Import | undefined => {
   const variable =
     node?.type === "Identifier" ? variableOf(context, node) : undefined;
@@ -197,8 +158,8 @@ const isWritten = (variable: Variable): boolean =>
 /** The one interface or type alias a type's name is bound to, in the file. */
 const typeDeclaration = (
   context: StyleContext,
-  name: StyleNode | undefined
-): StyleNode | undefined => {
+  name: Node | undefined
+): Node | undefined => {
   const variable =
     name?.type === "Identifier" ? variableOf(context, name) : undefined;
   const [definition] = variable?.defs ?? [];
@@ -212,7 +173,7 @@ const typeDeclaration = (
 
 /** Whether a type is Damsko's `LayoutStyle`, maybe with `undefined` or `null`. */
 const isLayoutStyleType = (
-  type: StyleNode | undefined,
+  type: Node | undefined,
   context: StyleContext
 ): boolean => {
   if (type?.type === "TSTypeReference") {
@@ -240,7 +201,7 @@ const isLayoutStyleType = (
 };
 
 /** The declared type of `key` among a type literal's or an interface's own members. */
-const ownMemberType = (type: StyleNode, key: string): StyleNode | undefined => {
+const ownMemberType = (type: Node, key: string): Node | undefined => {
   let members = type.members ?? [];
   if (type.type === "TSInterfaceBody") {
     members = Array.isArray(type.body) ? type.body : [];
@@ -256,11 +217,11 @@ const ownMemberType = (type: StyleNode, key: string): StyleNode | undefined => {
 
 /** The declared type of `key` in an object type, followed through the file's own declarations. */
 const memberType = (
-  type: StyleNode | undefined,
+  type: Node | undefined,
   key: string,
   context: StyleContext,
-  seen: Set<StyleNode>
-): StyleNode | undefined => {
+  seen: Set<Node>
+): Node | undefined => {
   if (type === undefined || seen.has(type)) {
     return undefined;
   }
@@ -312,7 +273,7 @@ const memberType = (
 const parameterType = (
   variable: Variable,
   context: StyleContext
-): StyleNode | undefined => {
+): Node | undefined => {
   const [definition] = variable.defs;
   if (
     variable.defs.length !== 1 ||
@@ -321,7 +282,7 @@ const parameterType = (
   ) {
     return undefined;
   }
-  let binding: StyleNode = definition.name;
+  let binding: Node = definition.name;
   const annotation = binding.typeAnnotation ?? undefined;
   if (annotation !== undefined) {
     return annotation.typeAnnotation ?? undefined;
@@ -351,7 +312,7 @@ const parameterType = (
 
 /** Whether a call is StyleX's `create`: imported by name, or a namespace's (or default's) `.create`. */
 const isStylexCreate = (
-  callee: StyleNode | undefined,
+  callee: Node | undefined,
   context: StyleContext
 ): boolean => {
   if (callee?.type === "Identifier") {
@@ -396,10 +357,7 @@ const isStylexStyles = (
  * styles module of an app: the file the path leads to, from this one's
  * folder, is one the rule holds (`isStylesModule`).
  */
-const isImportedStyles = (
-  object: StyleNode,
-  context: StyleContext
-): boolean => {
+const isImportedStyles = (object: Node, context: StyleContext): boolean => {
   const bound = importOf(context, object);
   return (
     bound !== undefined &&
@@ -414,10 +372,7 @@ const isImportedStyles = (
 };
 
 /** A member of StyleX styles, or the `LayoutStyle` property of a parameter. */
-const isPlacementMember = (
-  value: StyleNode,
-  context: StyleContext
-): boolean => {
+const isPlacementMember = (value: Node, context: StyleContext): boolean => {
   const { object } = value;
   if (object?.type !== "Identifier") {
     return false;
@@ -454,7 +409,7 @@ const together = (parts: readonly Holding[]): Holding => {
 };
 
 /** What a `const` holds, else undefined. */
-const constValue = (variable: Variable): StyleNode | undefined => {
+const constValue = (variable: Variable): Node | undefined => {
   const [definition] = variable.defs;
   if (
     variable.defs.length !== 1 ||
@@ -474,7 +429,7 @@ const constValue = (variable: Variable): StyleNode | undefined => {
  * styles. Undefined for any other name.
  */
 const nameHolding = (
-  value: StyleNode,
+  value: Node,
   variable: Variable | undefined,
   context: StyleContext
 ): Holding | undefined => {
@@ -498,8 +453,8 @@ const transparent = new Set([
 
 /** What nothing, or an array or a condition of parts, holds, each part's by `holds`. */
 const combinationHolding = (
-  value: StyleNode,
-  holds: (part: StyleNode | null | undefined) => Holding
+  value: Node,
+  holds: (part: Node | null | undefined) => Holding
 ): Holding => {
   switch (value.type) {
     case "Literal": {
@@ -534,11 +489,11 @@ const combinationHolding = (
  * sibling followed too (`[wide, active && wide]`) is no loop.
  */
 const holding = (
-  value: StyleNode,
+  value: Node,
   context: StyleContext,
   seen: ReadonlySet<Variable>
 ): Holding => {
-  const holds = (part: StyleNode | null | undefined): Holding =>
+  const holds = (part: Node | null | undefined): Holding =>
     part === null || part === undefined
       ? "other"
       : holding(part, context, seen);
@@ -586,7 +541,7 @@ const holding = (
  * (above), with nothing among them or not; nothing alone is no styles.
  */
 export const isPlacement = (
-  value: StyleNode | undefined,
+  value: Node | undefined,
   context: StyleContext
 ): boolean =>
   value !== undefined && holding(value, context, new Set()) === "styles";
@@ -599,11 +554,11 @@ const typeDeclarations = new Set([
 
 /** What one `export { … }` or `export const …` of a styles module gives that isn't StyleX styles. */
 const refusedOfNamed = (
-  statement: StyleNode,
-  isStyles: (name: StyleNode | null | undefined) => boolean
-): StyleNode[] => {
+  statement: Node,
+  isStyles: (name: Node | null | undefined) => boolean
+): Node[] => {
   const { declaration } = statement;
-  const refused: StyleNode[] = [];
+  const refused: Node[] = [];
   if (declaration?.type === "VariableDeclaration") {
     refused.push(
       ...(declaration.declarations ?? []).filter(
@@ -637,11 +592,11 @@ const refusedOfNamed = (
  * re-export from elsewhere.
  */
 export const stylesModuleExports = (
-  program: StyleNode,
+  program: Node,
   context: StyleContext
-): StyleNode[] => {
+): Node[] => {
   const statements = Array.isArray(program.body) ? program.body : [];
-  const isStyles = (name: StyleNode | null | undefined): boolean =>
+  const isStyles = (name: Node | null | undefined): boolean =>
     name?.type === "Identifier" &&
     (isStylexStyles(variableOf(context, name), context) ||
       isPlacement(name, context));
@@ -671,7 +626,7 @@ const componentWrappers = new Set(["memo", "forwardRef"]);
  * The value a component is made from: itself, or what `memo` or
  * `forwardRef` wraps. Undefined for a call of anything else.
  */
-const unwrapped = (value: StyleNode | undefined): StyleNode | undefined => {
+const unwrapped = (value: Node | undefined): Node | undefined => {
   if (value?.type !== "CallExpression") {
     return value;
   }
@@ -712,65 +667,8 @@ const isDeclaredComponent = (definition: Variable["defs"][number]): boolean => {
   );
 };
 
-/** Whether a parsed value is a node, as far as this file reads one. */
-const isNode = (value: unknown): value is StyleNode =>
-  typeof value === "object" &&
-  value !== null &&
-  "type" in value &&
-  typeof value.type === "string";
-
-/** The modules parsed so far, by file, as of when they last changed. */
-const parsed = new Map<string, { mtimeMs: number; body: StyleNode[] }>();
-
-/** The TypeScript files a JavaScript extension of an import stands for. */
-const typedExtensions: Record<string, readonly string[]> = {
-  ".js": [".ts", ".tsx"],
-  ".jsx": [".tsx"],
-  ".mjs": [".mts"],
-  ".cjs": [".cts"],
-};
-
-/**
- * The file a relative import names, as TypeScript finds it: a `.js` path
- * as `.ts` or `.tsx` (`.jsx` as `.tsx`, `.mjs` as `.mts`, `.cjs` as
- * `.cts`), as written, or with `.tsx` or `.ts`, or its folder's `index`.
- * Undefined if none is.
- */
-const moduleFile = (from: string, specifier: string): string | undefined => {
-  const base = nodePath.resolve(nodePath.dirname(from), specifier);
-  const extension = nodePath.extname(base);
-  const stem = base.slice(0, base.length - extension.length);
-  const typed = (typedExtensions[extension] ?? []).map(
-    (typedExtension) => `${stem}${typedExtension}`
-  );
-  return [
-    ...typed,
-    base,
-    `${base}.tsx`,
-    `${base}.ts`,
-    nodePath.join(base, "index.tsx"),
-    nodePath.join(base, "index.ts"),
-  ].find(
-    (file) => statSync(file, { throwIfNoEntry: false })?.isFile() === true
-  );
-};
-
-/** A module's top-level statements, parsed again only once it changes. */
-const statementsOf = (file: string): StyleNode[] => {
-  const { mtimeMs } = statSync(file);
-  const cached = parsed.get(file);
-  if (cached?.mtimeMs === mtimeMs) {
-    return cached.body;
-  }
-  const { program } = parseSync(file, readFileSync(file, "utf-8"));
-  const body: unknown[] = program.body;
-  const statements = body.filter(isNode);
-  parsed.set(file, { mtimeMs, body: statements });
-  return statements;
-};
-
 /** The name a module-level specifier gives or takes (`B` of `export { A as B }` as `exported`). */
-const specifierName = (node: StyleNode | undefined): string | undefined =>
+const specifierName = (node: Node | undefined): string | undefined =>
   identifierName(node) ??
   (typeof node?.value === "string" ? node.value : undefined);
 
@@ -790,7 +688,7 @@ const other: Origin = { kind: "other" };
 
 /** The import a module-level name is bound to, if one is. */
 const importOfName = (
-  statements: readonly StyleNode[],
+  statements: readonly Node[],
   local: string
 ): Origin | undefined => {
   for (const statement of statements) {
@@ -810,7 +708,7 @@ const importOfName = (
 
 /** Whether a pattern binds `name` (`{ Badge }`, `[First]`, `{ a: { Badge } }`). */
 const patternBinds = (
-  pattern: StyleNode | null | undefined,
+  pattern: Node | null | undefined,
   name: string
 ): boolean => {
   if (pattern === null || pattern === undefined) {
@@ -853,8 +751,8 @@ const patternBinds = (
  * is not the module's own.
  */
 const valueOrigin = (
-  statements: readonly StyleNode[],
-  value: StyleNode | null | undefined
+  statements: readonly Node[],
+  value: Node | null | undefined
 ): Origin | string => {
   const component = unwrapped(value ?? undefined);
   if (functionTypes.has(component?.type ?? "")) {
@@ -880,9 +778,9 @@ const valueOrigin = (
  * the module doesn't declare are something else.
  */
 const declarationOf = (
-  statements: readonly StyleNode[],
+  statements: readonly Node[],
   name: string
-): Origin | { readonly init: StyleNode | null | undefined } => {
+): Origin | { readonly init: Node | null | undefined } => {
   for (const statement of statements) {
     const declaration = statement.type.startsWith("Export")
       ? statement.declaration
@@ -912,10 +810,7 @@ const declarationOf = (
 };
 
 /** What a module-level name is bound to, followed through the `const`s that hold it: an import, the module's own, or something else. */
-const localOrigin = (
-  statements: readonly StyleNode[],
-  local: string
-): Origin => {
+const localOrigin = (statements: readonly Node[], local: string): Origin => {
   const seen = new Set<string>();
   let found: Origin | string = local;
   while (typeof found === "string") {
@@ -938,8 +833,8 @@ const localOrigin = (
 
 /** What a module-level value is, as a component, a name it holds followed. */
 const declared = (
-  statements: readonly StyleNode[],
-  value: StyleNode | null | undefined
+  statements: readonly Node[],
+  value: Node | null | undefined
 ): Origin => {
   const origin = valueOrigin(statements, value);
   return typeof origin === "string" ? localOrigin(statements, origin) : origin;
@@ -947,8 +842,8 @@ const declared = (
 
 /** Where an `export { … }` or `export const …` gives `name` from, if it does. */
 const namedExportOrigin = (
-  statements: readonly StyleNode[],
-  statement: StyleNode,
+  statements: readonly Node[],
+  statement: Node,
   name: string
 ): Origin | undefined => {
   const source = statement.source?.value;
@@ -972,10 +867,7 @@ const namedExportOrigin = (
 };
 
 /** Where a module's export of `name` comes from, one step: `export { A as B } from`, an import exported, or declared there. */
-const exportOrigin = (
-  statements: readonly StyleNode[],
-  name: string
-): Origin => {
+const exportOrigin = (statements: readonly Node[], name: string): Origin => {
   const everything: string[] = [];
   for (const statement of statements) {
     const source = statement.source?.value;
@@ -1004,7 +896,7 @@ const exportOrigin = (
  * B }`, a default's own (`export default function A`), else `name`.
  */
 const localNameOf = (
-  statements: readonly StyleNode[],
+  statements: readonly Node[],
   name: string
 ): string | undefined => {
   for (const statement of statements) {
@@ -1037,7 +929,7 @@ const localNameOf = (
  * own with members still to follow (`Menu.Item.Icon`) is something else.
  */
 const memberOrigin = (
-  statements: readonly StyleNode[],
+  statements: readonly Node[],
   object: string | undefined,
   members: readonly string[]
 ): Origin => {
@@ -1157,8 +1049,8 @@ const declaredTakesStylex = (
 
 /** A component's name (`Menu` of `Menu.Item`), and its members in order. */
 const componentPath = (
-  name: StyleNode | undefined
-): { root: StyleNode | undefined; members: string[] } => {
+  name: Node | undefined
+): { root: Node | undefined; members: string[] } => {
   let root = name;
   const members: string[] = [];
   while (root?.type === "JSXMemberExpression") {
@@ -1180,7 +1072,7 @@ const componentPath = (
  * an element's (`Tile` of `"div"`).
  */
 export const takesStylex = (
-  name: StyleNode | undefined,
+  name: Node | undefined,
   context: StyleContext
 ): boolean => {
   const { root, members } = componentPath(name);

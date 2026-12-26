@@ -6,7 +6,7 @@ import type {
   RoleReview,
 } from "@grasp-os/shared/interview-lab";
 import { act } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,13 +20,24 @@ import {
 import type { Filters } from "./comparison.ts";
 import {
   ConversationComparison,
-  ConversationDetails,
+  ConversationMeasures,
+  InterviewRecording,
 } from "./conversation.tsx";
 import { Overview } from "./results.tsx";
 import { RoleReviewPart } from "./role-review.tsx";
 import { archivedOutcome } from "./summary.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** One interview's recording and measures, as its page shows both. */
+const ConversationDetails = (
+  props: ComponentProps<typeof InterviewRecording>
+) => (
+  <>
+    <InterviewRecording {...props} />
+    <ConversationMeasures interview={props.interview} />
+  </>
+);
 
 const persona = { id: "8d5c2c7e-1a51-4c43-9d43-2d1f1c0b6a11", version: 2 };
 const metrics = (change: Partial<ResearchMetrics> = {}): ResearchMetrics => ({

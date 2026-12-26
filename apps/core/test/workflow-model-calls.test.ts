@@ -39,6 +39,7 @@ import {
 } from "./model-provider.ts";
 import { withQuotas } from "./quota-limits.ts";
 import { runObject, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import {
@@ -54,7 +55,6 @@ import {
   greetingWorkflow,
   hold,
   identityOf,
-  person,
   providerAnswering,
   receiptsOf,
   started,

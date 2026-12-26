@@ -13,7 +13,7 @@ import {
 } from "./home-skills.ts";
 import { connectionIdSchema } from "./ids.ts";
 import type { ConnectionId } from "./ids.ts";
-import { oneLineText } from "./members.ts";
+import { oneLineText } from "./one-line-text.ts";
 import { runFileLimits } from "./run-file-limits.ts";
 import { syncResponses } from "./sync-limits.ts";
 import type { Card, Public, Reason } from "./teammates.ts";
