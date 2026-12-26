@@ -64,11 +64,8 @@ describe(noteMarkdown, () => {
     if (!first) {
       throw new Error("No event");
     }
-    const claim: Note = {
+    const told: Note = {
       ...team,
-      id: claimId,
-      kind: "statement",
-      title: "Tickets come in through Zendesk",
       timeline: [
         {
           ...first,
@@ -89,10 +86,7 @@ describe(noteMarkdown, () => {
         },
       ],
     };
-    const text = noteMarkdown(claim, options);
-    expect(text).toContain(
-      "# Tickets come in through Zendesk\n\n*How the team works, as its people told it*\n"
-    );
+    const text = noteMarkdown(told, options);
     expect(text).toContain(
       `  - [Tickets come in through Zendesk](https://grasp.example/brain/onb-src-ops#${claimId}) (How the team works, as its people told it)`
     );

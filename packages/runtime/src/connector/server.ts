@@ -54,7 +54,7 @@ import type { SignInInput } from "./sign-in.ts";
 // pass its egress down the call stack, never into cached tools or events.
 
 /** What a tool returns: its output, and the IDs of what it read. */
-export interface ToolResult<Output> {
+interface ToolResult<Output> {
   output: Output;
   /** The provider's IDs of the resources the output came from. */
   provenance?: readonly string[];
@@ -66,7 +66,7 @@ export interface ToolResult<Output> {
 }
 
 /** What a write changed: the values before it, and after it. */
-export interface ToolChange {
+interface ToolChange {
   before: Json;
   after: Json;
 }
@@ -362,11 +362,7 @@ export const checkOneWrite = (
 };
 
 /** What an error result says of the call besides its message. */
-export type FailureKind =
-  | "failed"
-  | "notPerformed"
-  | "outcomeUnknown"
-  | "absent";
+type FailureKind = "failed" | "notPerformed" | "outcomeUnknown" | "absent";
 
 const failureMeta: Record<FailureKind, JsonObject | undefined> = {
   failed: undefined,
@@ -463,7 +459,7 @@ export interface Connector {
 }
 
 /** What a connector is, besides its tools and events. */
-export interface ConnectorBase {
+interface ConnectorBase {
   name: string;
   /** Its vendor's name, as people read it. */
   title?: string;

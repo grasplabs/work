@@ -5782,7 +5782,7 @@ describe(AppWorkspace, () => {
 
     expect({
       count: line.includes("2 unpublished changes"),
-      what: line.includes("2 pages"),
+      what: line.includes("What changed: 2 pages."),
       showing: line.includes("You’re seeing your version."),
       main,
       published,

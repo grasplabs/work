@@ -1795,6 +1795,10 @@ msgstr "{name} a été désactivée"
 msgid "{name} won’t ask this again."
 msgstr "{name} ne le demandera plus."
 
+#: src/teammates/routines.tsx
+msgid "{name} won’t do this for you any more. You can’t undo this."
+msgstr "{name} ne fera plus cela pour vous. Cette action est irréversible."
+
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
 msgstr "{name} l’écrira dès que ce sera réglé."
@@ -3126,11 +3130,6 @@ msgstr "À propos des équipes"
 #: ../research/client/site.tsx
 msgid "About the research"
 msgstr "À propos de la recherche"
-
-#. Folder of the statements about tools
-#: src/brain/brain.ts
-msgid "About tools"
-msgstr "À propos des outils"
 
 #: src/onboarding/plan-story.tsx
 msgid "About two weeks later we wrap up, once I’ve heard from almost everyone."
@@ -4814,14 +4813,6 @@ msgstr "Apparence"
 msgid "Applicant replies"
 msgstr "Réponses aux candidats"
 
-#: src/brain/brain.ts
-msgid "Application"
-msgstr "Application"
-
-#: src/brain/brain.ts
-msgid "Applications"
-msgstr "Applications"
-
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applications et systèmes des équipes"
@@ -5001,6 +4992,10 @@ msgstr "Approuvé : {title}"
 #: src/chat/global-chat.tsx
 msgid "Approved. Build it as planned."
 msgstr "Approuvé. Construis-le comme prévu."
+
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Approuvé. Vous pouvez annuler pendant {graceSeconds} secondes."
 
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
@@ -5907,10 +5902,6 @@ msgstr "Bloqué pour votre entreprise"
 msgid "Blocker"
 msgstr "Blocage"
 
-#: src/brain/brain.ts
-msgid "Blockers"
-msgstr "Blocages"
-
 #: src/apps/app-settings.tsx
 msgctxt "an app's version that new apps start from"
 msgid "Blueprint"
@@ -6346,6 +6337,7 @@ msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuv�
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/teammates/anew.tsx
+#: src/teammates/asks.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
@@ -7505,7 +7497,7 @@ msgid "Close"
 msgstr "Fermer"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Fermer"
 
@@ -9064,6 +9056,10 @@ msgstr "A refusé le partage d’un skill avec l’entreprise"
 msgid "Declined: {title}"
 msgstr "Refusé : {title}"
 
+#: src/workflows/today-lanes.tsx
+msgid "Declined. You can undo this for {graceSeconds} seconds."
+msgstr "Refusé. Vous pouvez annuler pendant {graceSeconds} secondes."
+
 #: src/frame/ui-words.tsx
 msgid "Decrease"
 msgstr "Diminuer"
@@ -9151,6 +9147,7 @@ msgid "Delete {name}?"
 msgstr "Supprimer {name} ?"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/teammates/routines.tsx
 msgid "Delete {title}?"
 msgstr "Supprimer {title} ?"
 
@@ -13548,10 +13545,6 @@ msgstr "Transmissions"
 msgid "Handover"
 msgstr "Passation"
 
-#: src/brain/brain.ts
-msgid "Handovers"
-msgstr "Passations"
-
 #: src/brain/opportunity-assessments.tsx
 msgid "Hands-on minutes people spent on this run, including corrections, review and doing the work by hand when the run fell short."
 msgstr "Minutes de travail que des personnes ont consacrées à cette exécution, corrections, vérification et travail fait à la main quand l’exécution n’a pas suffi compris."
@@ -14964,10 +14957,6 @@ msgstr "Il était trop occupé et a demandé d’attendre."
 #: src/teammates/going.tsx
 msgid "It wasn’t"
 msgstr "Pas envoyé"
-
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "Il n’est passé par aucun autre workflow aujourd’hui."
 
 #: src/workflows/test-draft.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
@@ -23193,10 +23182,6 @@ msgstr "Règle"
 msgid "Rule about"
 msgstr "Règle sur"
 
-#: src/brain/brain.ts
-msgid "Rules"
-msgstr "Règles"
-
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Rules every chat follows — tone of voice, sign-offs, and company policies."
 msgstr "Les règles que suit chaque conversation : ton, formules de fin et politiques de l’entreprise."
@@ -24297,11 +24282,6 @@ msgstr "Utilisation : pas encore observée via la connexion ou Pulse"
 #: src/brain/opportunities-page.tsx
 msgid "Seen, but not described: {seenOnly}."
 msgstr "Vu, mais pas décrit : {seenOnly}."
-
-#. Folder of the applications seen in use that no team named
-#: src/brain/brain.ts
-msgid "Seen, never mentioned"
-msgstr "Vues, jamais citées"
 
 #: src/teammates/soul-apps.tsx
 msgid "Sees when you are free or busy, and never what a meeting is about."
@@ -26074,12 +26054,7 @@ msgctxt "a Brain list's column: Known or Still waiting"
 msgid "State"
 msgstr "État"
 
-#: src/brain/brain.ts
-msgid "Statement"
-msgstr "Affirmation"
-
 #: src/brain/brain-lists.tsx
-#: src/brain/brain.ts
 msgid "Statements"
 msgstr "Affirmations"
 
@@ -30402,10 +30377,6 @@ msgstr "Heure : {label}"
 msgid "Time waster"
 msgstr "Perte de temps"
 
-#: src/brain/brain.ts
-msgid "Time wasters"
-msgstr "Pertes de temps"
-
 #: src/settings/time-zone-field.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Time zone"
@@ -31213,6 +31184,7 @@ msgid "Undo: {about}"
 msgstr "Annuler : {about}"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/today-lanes.tsx
 msgid "Undone"
 msgstr "Annulé"
 
@@ -31833,10 +31805,6 @@ msgstr "Voir l’application en ligne"
 #: src/workflows/workflow-menu.tsx
 msgid "View triggers"
 msgstr "Voir les déclencheurs"
-
-#: src/brain/sources-page.tsx
-msgid "View versions"
-msgstr "Voir les versions"
 
 #: ../research/client/results.tsx
 msgid "View your report"
@@ -32469,6 +32437,10 @@ msgstr "Qu’est-ce qui a le plus changé dans nos chiffres cette semaine, et po
 #: src/connections/connector-prompts.ts
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Qu’est-ce qui a changé cette semaine, et qu’est-ce qui attend une revue ?"
+
+#: src/drafts/share-with-team.tsx
+msgid "What changed: {changes}."
+msgstr "Modifications : {changes}."
 
 #: src/drafts/publish-popover.tsx
 msgid "What changes"
@@ -33156,11 +33128,6 @@ msgstr "Lieu"
 msgid "Where does your company’s knowledge live?"
 msgstr "Où se trouve le savoir de votre entreprise ?"
 
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Où en est-il"
-
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"
 msgstr "Où c’est allé ce mois-ci"
@@ -33488,7 +33455,6 @@ msgid "Wish"
 msgstr "Souhait"
 
 #: ../research/client/results.tsx
-#: src/brain/brain.ts
 msgid "Wishes"
 msgstr "Souhaits"
 
