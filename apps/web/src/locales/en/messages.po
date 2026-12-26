@@ -5002,6 +5002,10 @@ msgstr "Approved: {title}"
 msgid "Approved. Build it as planned."
 msgstr "Approved. Build it as planned."
 
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Approved. You can undo this for {graceSeconds} seconds."
+
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
 msgstr "Approver for new tools named"
@@ -7505,7 +7509,7 @@ msgid "Close"
 msgstr "Close"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Close"
 
@@ -9063,6 +9067,10 @@ msgstr "Declined sharing a skill with the company"
 #: src/home/home-yes-no.tsx
 msgid "Declined: {title}"
 msgstr "Declined: {title}"
+
+#: src/workflows/today-lanes.tsx
+msgid "Declined. You can undo this for {graceSeconds} seconds."
+msgstr "Declined. You can undo this for {graceSeconds} seconds."
 
 #: src/frame/ui-words.tsx
 msgid "Decrease"
@@ -14964,10 +14972,6 @@ msgstr "It was too busy and asked to wait."
 #: src/teammates/going.tsx
 msgid "It wasn’t"
 msgstr "It wasn’t"
-
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "It went through no other workflow today."
 
 #: src/workflows/test-draft.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
@@ -31213,6 +31217,7 @@ msgid "Undo: {about}"
 msgstr "Undo: {about}"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/today-lanes.tsx
 msgid "Undone"
 msgstr "Undone"
 
@@ -33155,11 +33160,6 @@ msgstr "Where"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr ""
-
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Where is it"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"

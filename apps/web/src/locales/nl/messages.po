@@ -5002,6 +5002,10 @@ msgstr "Goedgekeurd: {title}"
 msgid "Approved. Build it as planned."
 msgstr "Goedgekeurd. Bouw het zoals gepland."
 
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Goedgekeurd. Je kunt dit nog {graceSeconds} seconden ongedaan maken."
+
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
 msgstr "Goedkeurder voor nieuwe tools benoemd"
@@ -7505,7 +7509,7 @@ msgid "Close"
 msgstr "Sluiten"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Sluiten"
 
@@ -9063,6 +9067,10 @@ msgstr "Het delen van een skill met het bedrijf geweigerd"
 #: src/home/home-yes-no.tsx
 msgid "Declined: {title}"
 msgstr "Afgewezen: {title}"
+
+#: src/workflows/today-lanes.tsx
+msgid "Declined. You can undo this for {graceSeconds} seconds."
+msgstr "Afgewezen. Je kunt dit nog {graceSeconds} seconden ongedaan maken."
 
 #: src/frame/ui-words.tsx
 msgid "Decrease"
@@ -14964,10 +14972,6 @@ msgstr "Hij had het te druk en vroeg om te wachten."
 #: src/teammates/going.tsx
 msgid "It wasn’t"
 msgstr "Het is niet verstuurd"
-
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "Het ging vandaag door geen andere workflow."
 
 #: src/workflows/test-draft.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
@@ -31213,6 +31217,7 @@ msgid "Undo: {about}"
 msgstr "Ongedaan maken: {about}"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/today-lanes.tsx
 msgid "Undone"
 msgstr "Ongedaan gemaakt"
 
@@ -33155,11 +33160,6 @@ msgstr "Locatie"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "Waar staat de kennis van je organisatie?"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Waar is het"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"

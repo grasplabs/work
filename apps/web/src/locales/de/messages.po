@@ -5002,6 +5002,10 @@ msgstr "Freigegeben: {title}"
 msgid "Approved. Build it as planned."
 msgstr "Genehmigt. Bau es wie geplant."
 
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Genehmigt. Sie können das {graceSeconds} Sekunden lang rückgängig machen."
+
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
 msgstr "Freigabe für neue Tools benannt"
@@ -7505,7 +7509,7 @@ msgid "Close"
 msgstr "Schließen"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Schließen"
 
@@ -9063,6 +9067,10 @@ msgstr "Das Teilen eines Skills mit dem Unternehmen abgelehnt"
 #: src/home/home-yes-no.tsx
 msgid "Declined: {title}"
 msgstr "Abgelehnt: {title}"
+
+#: src/workflows/today-lanes.tsx
+msgid "Declined. You can undo this for {graceSeconds} seconds."
+msgstr "Abgelehnt. Sie können das {graceSeconds} Sekunden lang rückgängig machen."
 
 #: src/frame/ui-words.tsx
 msgid "Decrease"
@@ -14964,10 +14972,6 @@ msgstr "Er war zu ausgelastet und bat zu warten."
 #: src/teammates/going.tsx
 msgid "It wasn’t"
 msgstr "Wurde nicht gesendet"
-
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "Es lief heute durch keinen anderen Workflow."
 
 #: src/workflows/test-draft.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
@@ -31213,6 +31217,7 @@ msgid "Undo: {about}"
 msgstr "Rückgängig: {about}"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/today-lanes.tsx
 msgid "Undone"
 msgstr "Rückgängig gemacht"
 
@@ -33155,11 +33160,6 @@ msgstr "Ort"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "Wo liegt das Wissen Ihres Unternehmens?"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Wo ist es"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"
