@@ -90,7 +90,7 @@ import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { pipelineRead } from "./pipeline-read.ts";
-import { organizationsOf } from "./views.ts";
+import { organizationsOf, unansweredNote } from "./views.ts";
 
 /** Where the admin's MCP is served. */
 export const adminMcpPath = "/mcp";
@@ -195,9 +195,7 @@ const withUnanswered = (
     ? answer
     : {
         ...answer,
-        text: `${answer.text}\n\n${unanswered} ${
-          unanswered === 1 ? "organization" : "organizations"
-        } did not answer and ${unanswered === 1 ? "is" : "are"} not counted above.`,
+        text: `${answer.text}\n\n${unansweredNote(unanswered)}`,
       };
 
 /**

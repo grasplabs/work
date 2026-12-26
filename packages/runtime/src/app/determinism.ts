@@ -4,7 +4,6 @@ import {
   isInPlace,
   withoutPrototype,
 } from "./clock-and-randomness.ts";
-import { refusals } from "./lockdown.ts";
 import { impureMessage } from "./migration.ts";
 
 // What a migration's transform must not reach while it runs: the clock
@@ -62,9 +61,12 @@ import { impureMessage } from "./migration.ts";
 /** The intrinsics the shadowing runs on, as this module loads. */
 const { defineProperty, getOwnPropertyDescriptor } = Object;
 const { deleteProperty } = Reflect;
+const RefusalError = Error;
 
-/** A function that refuses, for what a migration can't use. */
-const unavailable = refusals(impureMessage);
+/** A function that refuses, for what a migration can't use (`what`). */
+const unavailable = (what: string) => (): never => {
+  throw new RefusalError(impureMessage(what));
+};
 const refuseClock = unavailable("the clock");
 const refuseRandomness = unavailable("randomness");
 

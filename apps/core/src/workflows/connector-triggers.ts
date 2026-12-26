@@ -752,14 +752,14 @@ export const startOnce = async (
       },
       taker.workflowId,
       { args: arrival.input, key },
-      // Read again as it is admitted: what else it needs.
-      arrival.also,
       {
-        ...arrival.noted,
-        ...(cause === undefined ? {} : { emittingRun: cause.runId }),
-      },
-      undefined,
-      arrival.files
+        requires: arrival.also,
+        noted: {
+          ...arrival.noted,
+          ...(cause === undefined ? {} : { emittingRun: cause.runId }),
+        },
+        files: arrival.files,
+      }
     );
     await unheld();
     return "started";

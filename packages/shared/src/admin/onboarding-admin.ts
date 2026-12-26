@@ -505,42 +505,6 @@ export const visionOf = (org: Org, state: OrgState): VisionReading | null => {
   return { ...read, fields, ask };
 };
 
-/** One thing said in a conversation that was written out: when, by whom, and the words. */
-export interface SaidTurn {
-  at: string;
-  speaker: string;
-  text: string;
-}
-
-/**
- * A transcript as its turns. A line that starts with a time, a name and a colon is a new turn; a
- * line without a name carries on the turn before it. Whatever shape it was written out in, no
- * word is left out.
- */
-export const turnsOf = (transcript: string): SaidTurn[] => {
-  const turns: SaidTurn[] = [];
-  for (const line of transcript.split(/\r?\n/u)) {
-    const said = line.trim();
-    if (said === "") {
-      continue;
-    }
-    const match =
-      /^(?:[[(]?(?<at>\d{1,2}:\d{2}(?::\d{2})?)[\])]?\s*[-–]?\s*)?(?:(?<speaker>[^:]{1,48}):\s+)?(?<text>.*)$/u.exec(
-        said
-      );
-    const at = match?.groups?.at ?? "";
-    const speaker = match?.groups?.speaker?.trim() ?? "";
-    const text = match?.groups?.text ?? said;
-    const last = turns.at(-1);
-    if (speaker === "" && at === "" && last) {
-      last.text = `${last.text} ${text}`;
-    } else {
-      turns.push({ at, speaker, text });
-    }
-  }
-  return turns;
-};
-
 /** Someone who works at the organization, as the staff list has them. */
 export interface Person {
   id: string;
@@ -574,16 +538,6 @@ export const timelinesOf = (org: Org): Map<string, Timeline> =>
 
 /** Where someone stands, as Grasp sees it: the company's six states; before those, no link yet; and away, for whom nothing waits. */
 export type LinkState = PersonState | "waiting" | "away";
-export const LINK_STATES: LinkState[] = [
-  "waiting",
-  "invited",
-  "opened",
-  "progress",
-  "incomplete",
-  "completed",
-  "expired",
-  "away",
-];
 
 /** One person on one day. */
 export interface PersonView {

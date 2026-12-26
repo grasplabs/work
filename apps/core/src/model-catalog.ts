@@ -18,6 +18,8 @@ import type {
   AiProviderId,
   AiProviderModel,
 } from "@grasp-os/shared/ai-providers";
+import { defaultModelEffort } from "@grasp-os/shared/models";
+import type { ModelEffort } from "@grasp-os/shared/models";
 
 // The text models the model gateway offers (models.ts): each by
 // `<provider>/<id>`, with pi's catalog entry for its limits and list
@@ -52,9 +54,8 @@ const isCatalogProvider = (value: string): value is keyof typeof providers =>
 
 /**
  * What the gateway knows of a model an OpenAI-compatible endpoint serves
- * under `name`: chat completions, and no price, so no budget admits it
- * (models.ts, `model.unpriced`). Its window and answers are assumed
- * modest; the endpoint refuses what its model can't take.
+ * under `name`: chat completions, and no price. Its window and answers are
+ * assumed modest; the endpoint refuses what its model can't take.
  */
 const compatibleModel = (name: string): Model<"openai-completions"> => ({
   id: name,
@@ -122,6 +123,20 @@ const makerOf = ({ provider, id }: ModelRef): string =>
 /** What a million tokens read and a million written cost, at list price. */
 const priceOf = ({ catalog: { cost } }: ModelRef): number =>
   cost.input + cost.output;
+
+/**
+ * The effort at which a model does its best work on something a person
+ * rests on, where its maker names another than {@link defaultModelEffort}:
+ * levels mean something else for each model. By pi's ID, OpenRouter's too.
+ */
+const carefulEfforts: ReadonlyMap<string, ModelEffort> = new Map([
+  ["claude-sonnet-5-5", "high"],
+  ["anthropic/claude-sonnet-5.5", "high"],
+]);
+
+/** The effort a call that asks for `careful` work gets of the model `id`. */
+export const carefulEffortOf = (id: string): ModelEffort =>
+  carefulEfforts.get(id) ?? defaultModelEffort;
 
 /**
  * The model a small call of core's own (a chat's title) goes to for an

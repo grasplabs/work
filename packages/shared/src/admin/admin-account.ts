@@ -16,11 +16,15 @@ import type {
  * organization's own, with what a person at Grasp changed here on top. Days are ISO dates. Pure.
  */
 
-/** The ISO day `days` after `day`. */
-export const addDays = (day: string, days: number): string => {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
+/** The ISO day `months` after `day`; a day the month does not have becomes its last. */
+export const addMonths = (day: string, months: number): string => {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const first = new Date(Date.UTC(year, month - 1 + months, 1, 12));
+  const last = new Date(
+    Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0, 12)
+  ).getUTCDate();
+  first.setUTCDate(Math.min(date, last));
+  return first.toISOString().slice(0, 10);
 };
 
 /** The month an ISO day is in: "2026-10". */
