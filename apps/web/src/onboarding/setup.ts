@@ -205,17 +205,6 @@ export const waysFrom = (
 });
 
 /**
- * What only the admin can settle, by id (the prototype's `reviewItems`):
- * letting Grasp's mail through their mail filter, so their people's links
- * don't land in spam. Core keeps none of it; the admin says when it's done.
- */
-export const reviewItems = ["mail"] as const;
-export type ReviewItemId = (typeof reviewItems)[number];
-
-export const isReviewItem = (value: unknown): value is ReviewItemId =>
-  reviewItems.some((item) => item === value);
-
-/**
  * What Grasp's AI has to call, as the AI step reads it: the providers an
  * admin can connect with their models, those connected, and whether a
  * model is ready for calls. Only the admin can make it ready, on the AI
@@ -277,41 +266,11 @@ export const afterAi = (
   return path[Math.max(asked, next)] ?? path[next];
 };
 
-/**
- * What still needs the admin: every item they haven't settled. Where
- * Grasp sends no mail (`mailSends`), there's no mail to let through.
- */
-export const openItems = (
-  settled: readonly ReviewItemId[],
-  mailSends: boolean
-): ReviewItemId[] =>
-  reviewItems.filter(
-    (item) => !settled.includes(item) && (item !== "mail" || mailSends)
-  );
-
-/** What this browser keeps of an admin's onboarding: the furthest step they reached, the message they wrote, and what they settled. */
+/** What this browser keeps of an admin's onboarding: the furthest step they reached, and the message they wrote. */
 export interface Kept {
   reached: number;
   message: string | null;
-  settled: ReviewItemId[];
 }
-
-/** What is kept once `item` is settled, or open again. The same object when nothing changed. */
-export const settledAs = (
-  kept: Kept,
-  item: ReviewItemId,
-  settled: boolean
-): Kept => {
-  if (kept.settled.includes(item) === settled) {
-    return kept;
-  }
-  return {
-    ...kept,
-    settled: settled
-      ? [...kept.settled, item]
-      : kept.settled.filter((each) => each !== item),
-  };
-};
 
 /**
  * What is kept once the admin is on step `index`: the furthest step stays

@@ -2644,8 +2644,15 @@
     {
       "idx": 377,
       "version": "6",
-      "when": 1798218095718,
-      "tag": "0377_indexes_for_the_wait_sweep",
+      "when": 1798214390969,
+      "tag": "0377_drop_unread_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 378,
+      "version": "6",
+      "when": 1798264467498,
+      "tag": "0378_indexes_for_the_wait_sweep",
       "breakpoints": true
     }
   ]

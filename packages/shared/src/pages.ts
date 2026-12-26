@@ -540,12 +540,11 @@ export interface PagesApi {
     answer: DecisionAnswerInput
   ) => Promise<DecisionConfirmation>;
   /**
-   * Answers the decision `decision` of one of the runs the App started,
-   * as the person, by the decision's own rules: only
-   * someone it is from, and never the run's starter unless it names
-   * exactly them, with the one-use confirmation the page minted once the
-   * person confirmed exactly this answer (`DecisionsApi.confirm`); the
-   * page never has it. Audited as answered on a page (`via: "page"`).
+   * Answers the decision `decision` of one of the runs the App started, as
+   * the person, by the decision's own rules: only someone it is from, and
+   * never the run's starter, with the one-use confirmation the page minted
+   * once the person confirmed exactly this answer (`DecisionsApi.confirm`);
+   * the page never has it. Audited as answered on a page (`via: "page"`).
    */
   decide: (
     app: string,
@@ -637,7 +636,6 @@ export const pageErrors = defineErrorFamily({
     "This App tried to show more data than fits on one page. Tell the person who built it.",
   "page.unreviewed": "Grasp couldn't check this page. Try again.",
   "page.revoked": "An admin turned off this version of the App.",
-  "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",
   "page.no_address":

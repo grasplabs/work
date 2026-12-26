@@ -2,13 +2,10 @@ import { z } from "zod";
 
 import {
   factTags,
-  interviewFactSchema,
   interviewLimits,
-  interviewLineSchema,
   interviewPhases,
   voiceTags,
 } from "./interview-links.ts";
-import { interviewLocaleSchema } from "./onboarding.ts";
 
 // What Stephen writes down in an interview, and the checks it goes through
 // (`checkedTurn`): a fact whose words weren't said is left out, and why.
@@ -41,43 +38,10 @@ export type InterviewPhase = (typeof interviewPhases)[number];
 export type FactTag = (typeof factTags)[number];
 export type VoiceTag = (typeof voiceTags)[number];
 
-/** The most of the conversation a turn sends the models: its last lines. */
-export const turnLinesMax = 160;
 /** The longest answer the models read; a longer one keeps its start and end (`answerOf`). */
 export const turnAnswerMax = 4000;
 /** The longest line Stephen says: what his voice takes in one go. */
 export const sayMax = 560;
-/**
- * One turn: the conversation and what just happened. Core's notes step
- * fills it from a live conversation, without the link it came on (core's
- * `TurnAsked`).
- */
-export const interviewTurnRequestSchema = z.strictObject({
-  event: z.enum(interviewEvents),
-  locale: interviewLocaleSchema,
-  /** The conversation so far, oldest first; the last line is what they just said. */
-  lines: z
-    .array(
-      interviewLineSchema.pick({
-        from: true,
-        text: true,
-        typed: true,
-        file: true,
-      })
-    )
-    .max(interviewLimits.lines),
-  facts: z
-    .array(interviewFactSchema.pick({ id: true, tag: true, text: true }))
-    .max(interviewLimits.facts),
-  phase: z.enum(interviewPhases),
-  /** Minutes since they pressed start. */
-  minutes: z.number().min(0).max(240),
-  /** With `readback`: the facts that were read back, by id. */
-  reading: z.array(interviewFactSchema.shape.id).max(60).optional(),
-  /** They agreed to the read-back before and are back to add something. */
-  adding: z.boolean().default(false),
-});
-export type InterviewTurnRequest = z.output<typeof interviewTurnRequestSchema>;
 
 /** What Stephen does next. */
 export interface StephenTurn {
@@ -215,10 +179,6 @@ export const asStephenSays = (line: string): string => {
   }
   return said.slice(0, sayMax);
 };
-
-/** What the model that writes down what was said is told last. */
-export const onlyNotes =
-  "Answer only with what you write down from what they just said: the facts, and the changes to facts from before. Your line is said separately; when they said nothing new about the work, both are empty.";
 
 /**
  * What the model that writes down what was said answers: the facts, and
@@ -392,45 +352,6 @@ export const spanOf = (
   return at === -1 ? null : [at, at + wanted.length];
 };
 
-/** A piece of someone's line: what Stephen marked, with its tag, or what he didn't. */
-export interface MarkedPiece {
-  text: string;
-  tag: FactTag | null;
-}
-
-/**
- * Someone's line in pieces, with what Stephen marked in it: each mark at
- * the words it quotes. A mark whose words aren't there is left out, and so
- * is one inside or across a mark already taken: one mark per word.
- */
-export const markedPieces = (
-  said: string,
-  marks: readonly { quote: string; tag: FactTag }[] = []
-): MarkedPiece[] => {
-  const spans = marks
-    .flatMap(({ quote, tag }) => {
-      const span = spanOf(said, quote);
-      return span === null ? [] : [{ from: span[0], to: span[1], tag }];
-    })
-    .toSorted((a, b) => a.from - b.from || b.to - a.to);
-  const pieces: MarkedPiece[] = [];
-  let at = 0;
-  for (const span of spans) {
-    if (span.from < at) {
-      continue;
-    }
-    if (span.from > at) {
-      pieces.push({ text: said.slice(at, span.from), tag: null });
-    }
-    pieces.push({ text: said.slice(span.from, span.to), tag: span.tag });
-    at = span.to;
-  }
-  if (at < said.length) {
-    pieces.push({ text: said.slice(at), tag: null });
-  }
-  return pieces;
-};
-
 const asRecord = (value: unknown): Record<string, unknown> =>
   looseObject.safeParse(value).data ?? {};
 
@@ -565,24 +486,4 @@ export const checkedTurn = (
     },
     left,
   };
-};
-
-const ending = /^[a-z0-9]{1,5}$/iu;
-const wordMarks = /[_-]+/gu;
-
-/**
- * What a shared file is called when it is spoken of: its name without the
- * ending that says what kind of file it is, and with the marks people put
- * between words read as spaces. "workflow.pdf" is "workflow". Nobody says
- * "dot pdf" out loud, so the interviewer never sees the ending.
- */
-export const fileCalled = (name: string): string => {
-  const trimmed = name.trim();
-  const dot = trimmed.lastIndexOf(".");
-  const stem =
-    dot > 0 && ending.test(trimmed.slice(dot + 1))
-      ? trimmed.slice(0, dot)
-      : trimmed;
-  const spoken = stem.replaceAll(wordMarks, " ").replaceAll(spaces, " ").trim();
-  return spoken === "" ? trimmed : spoken;
 };
