@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { HeadDesign, Look } from "@grasp-os/souls/design";
@@ -9,7 +10,6 @@ import { useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useReadAgain } from "../teammates/sync.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -73,7 +73,7 @@ const readSoul = async (
   try {
     return await session.teammates.get({ teammateId });
   } catch (error) {
-    if (refusals.has(codeOf(error) ?? "")) {
+    if (refusals.has(errorCodeOf(error) ?? "")) {
       return "refused";
     }
     throw error;

@@ -8,8 +8,10 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import { downloadText } from "../download.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { UiWords } from "../frame/ui-words.tsx";
+import { escapedLine, oneLine } from "../markdown-text.ts";
 
 // What every export in Grasp can become, by the person's choice: a
 // Markdown file, or a PDF. A PDF is made by the browser's own print dialog
@@ -81,31 +83,6 @@ export const fileNameOf = (title: string, unnamed: string): string =>
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 80) || unnamed;
 
-/** How long a download's address is kept: some browsers read the file only after the click returns. */
-const downloadKeptMs = 60_000;
-
-/** Saves `file` as `fileName` in the person's downloads. */
-export const downloadFile = (fileName: string, file: Blob): void => {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  // Let go once the browser surely has it, as FileSaver.js does.
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, downloadKeptMs);
-};
-
-/** Saves `text` as `fileName` in the person's downloads. */
-export const downloadText = (
-  fileName: string,
-  text: string,
-  type: string
-): void => {
-  downloadFile(fileName, new Blob([text], { type }));
-};
-
 /**
  * A Markdown file's frontmatter, from its first line's `---` to the next
  * line that is one. A line is anything up to a line feed: `.` would stop
@@ -126,12 +103,14 @@ const escaped = /\\(?<character>[!-/:-@[-`{-~])/gu;
 
 /**
  * `body` without a first `# heading` that only repeats `title`, its escapes
- * undone to compare (a chat's title with Markdown's characters in it is
- * written escaped); any other first line stays as written.
+ * undone to compare, or written as an export writes it (markdown-text.ts:
+ * an address in it is encoded, not escaped); any other first line stays as written.
  */
 export const withoutTitleLine = (body: string, title: string): string => {
   const [first = "", ...rest] = body.split("\n");
-  return first.trim().replaceAll(escaped, "$<character>") === `# ${title}`
+  const heading = oneLine(first);
+  return heading.replaceAll(escaped, "$<character>") ===
+    `# ${oneLine(title)}` || heading === `# ${escapedLine(title)}`
     ? rest.join("\n").trim()
     : body;
 };

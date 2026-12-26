@@ -6,25 +6,15 @@ import type {
 } from "@grasp-os/shared/ai-providers";
 import type { WebhookOutcome } from "@grasp-os/shared/app-webhooks";
 import type { OutboxedAuditEvent } from "@grasp-os/shared/audit";
-import {
-  capabilityErrors,
-  verifyCapability,
-} from "@grasp-os/shared/capability";
 import type {
-  CapabilityClaims,
   WebOpenRequest,
   WebSearchRequest,
 } from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
 import {
-  clientConnectorIdSchema,
-  confirmActionSchema,
-  connectCallSchema,
   connectErrors,
   connectionErrors,
   declineActionSchema,
-  heldOutcomeRequestSchema,
-  markTaken,
 } from "@grasp-os/shared/connect";
 import type {
   BrainDeltaResult,
@@ -39,7 +29,6 @@ import type {
   NativeOperation,
   OfferedAction,
   ConnectApi,
-  ConnectCall,
   ProposedConnectorVersion,
   ConnectionAccess,
   ConnectionOwner,
@@ -93,10 +82,7 @@ import type {
   PlacesConnection,
   PlacesRead,
 } from "@grasp-os/shared/document-places";
-import { isExpectedError } from "@grasp-os/shared/errors";
-import type { ErrorPayload } from "@grasp-os/shared/errors";
 import type { HrConnection, HrRead } from "@grasp-os/shared/hr";
-import { errorFields, log } from "@grasp-os/shared/log";
 import type {
   NpmAdvisories,
   NpmMalwareReports,
@@ -107,31 +93,27 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
-import type { ClockRegistration } from "@grasp-os/workerflow/clock";
+import type {
+  ClockRegistration,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+import { checkAiProviderKey } from "./ai-key-check.ts";
 import {
   aiProviderRoutes,
-  checkAiProviderKey,
   listAiProviderKeys,
-  modelFetch,
-  modelSocket,
   removeAiProviderKey,
   saveAiProviderKey,
   updateAiProviderKey,
-} from "./ai-providers.ts";
-import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
-import type { CallOutcome, CallRecord } from "./audit.ts";
+} from "./ai-provider-keys.ts";
+import { ackAuditEvents, takeAuditEvents } from "./audit.ts";
 import {
-  carryOut,
-  connectionFor,
-  endTakenUnknown,
-  heldOutcome,
-  requireHeldFiles,
-} from "./call.ts";
-import type { CallDone, CallProgress } from "./call.ts";
+  auditedHeldOutcome,
+  callAction,
+  confirmAction,
+} from "./audited-calls.ts";
 import { catalog, catalogTools } from "./catalog.ts";
-import { keptChange } from "./changes.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
 import { sealChatSecret, sealedChatSecret } from "./chat-secrets.ts";
@@ -147,7 +129,6 @@ import {
   connectionOwners,
   personalAccounts,
 } from "./connections.ts";
-import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
 import { connectorAccounts, removeConnector } from "./connector-removal.ts";
 import {
@@ -161,7 +142,6 @@ import {
   connectorContracts,
   nativeOperation,
 } from "./contracts.ts";
-import { requireDecision } from "./decisions.ts";
 import { readSyncContent, withholdSyncRecords } from "./declared-syncs.ts";
 import type { SyncContents } from "./declared-syncs.ts";
 import {
@@ -193,7 +173,6 @@ import {
   takeConnectorEvents,
 } from "./events.ts";
 import { hrConnections, readHr } from "./hr.ts";
-import { keptOf } from "./idempotency.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
@@ -203,6 +182,7 @@ import {
   keepToolList,
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
+import { modelFetch, modelSocket } from "./model-transport.ts";
 import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
 import {
   abandonFlow,
@@ -225,14 +205,10 @@ import {
   unknownOutcomeFor,
 } from "./outcomes.ts";
 import {
-  auditRefusedDecision,
-  callOf,
-  decidedCallOf,
   dropForBinding,
   dropForEndedRuns,
   dropForRemovedApp,
   dropStaleBinding,
-  editedBy,
   heldFor,
   declineChatActions,
   declineUnwaited,
@@ -240,16 +216,14 @@ import {
   listPendingActions,
   pendingActionFor,
   refuseConfirmation,
-  refuseEnded,
   take,
-  takeToSend,
 } from "./pending.ts";
-import type { HeldAction } from "./pending.ts";
 import { beginErasure, erasePersonal } from "./person-erasure.ts";
 import { probeBindings } from "./probe.ts";
 import { readReaderGroups } from "./reader-groups.ts";
 import { revocationsByHand } from "./revocations-by-hand.ts";
 import { findServer } from "./server-lookup.ts";
+import { signingKeys } from "./signing-keys.ts";
 import {
   listPersonalConnections,
   listSyncPlaces,
@@ -257,7 +231,6 @@ import {
   syncPlaceChoices,
 } from "./sync.ts";
 import { microsoftTenantOf } from "./tenant-discovery.ts";
-import { requireUnpaused } from "./tokens.ts";
 import {
   allowReadTools,
   blockConnectorTools,
@@ -277,123 +250,26 @@ export { ConnectorEgress } from "./egress.ts";
 // The writes of each run of a connector that can write (src/call-writes.ts).
 export { CallWrites } from "./call-writes.ts";
 
-/**
- * The keys a capability may be made with: the current, then the previous.
- *
- * Rotating the signing key: set the old one as
- * `CAPABILITY_SIGNING_KEY_PREVIOUS` on connect, then the new one as
- * `CAPABILITY_SIGNING_KEY` on connect and core (core always signs with the
- * current key), then remove the previous one. Optional, so it isn't in
- * `secrets.required`.
- */
-const signingKeys = (env: Env): string[] =>
-  [env.CAPABILITY_SIGNING_KEY, env.CAPABILITY_SIGNING_KEY_PREVIOUS].filter(
-    (key): key is string => typeof key === "string" && key !== ""
-  );
-
-/** How a call that threw ended, for the audit log. */
-const outcomeOf = (code: string | undefined): CallOutcome => {
-  switch (code) {
-    case "connect.outcome_unknown": {
-      return "unknown";
-    }
-    case "connect.action_failed":
-    case "connect.answer_too_large":
-    case "connect.server_unavailable":
-    case undefined: {
-      return "failed";
-    }
-    default: {
-      return "refused";
-    }
-  }
-};
-
-/**
- * Records a call that didn't go through. If even that fails, it is logged:
- * the caller learns why its call failed, not why its event did.
- */
-const auditFailure = async (env: Env, record: CallRecord): Promise<void> => {
-  try {
-    await auditCall(env, record);
-  } catch (error) {
-    log.error("audit.record_failed", errorFields(error));
-  }
-};
-
-/**
- * Which version of a client's connector a call ran, or would have, and
- * why it wasn't run, for its audit event (`CallRecord`). Only a client's:
- * a release's connectors change with the release, which the log has.
- */
-const versionAudited = ({
-  provider,
-  connectorVersion,
-  versionRefused,
-}: CallProgress): Pick<CallRecord, "connectorVersion" | "versionRefused"> =>
-  clientConnectorIdSchema.safeParse(provider).success
-    ? { connectorVersion, versionRefused }
-    : {};
-
-/** How a call that returned ended, for the audit log. */
-const callOutcome = ({
-  failed,
-  replayed,
-  pending,
-  reconciled,
-}: CallDone): CallOutcome => {
-  if (pending !== undefined) {
-    return "held";
-  }
-  // Recovered by finding the effect: the original's answer, not a send.
-  if (reconciled === true) {
-    return "reconciled";
-  }
-  if (replayed) {
-    return "replayed";
-  }
-  return failed ? "failed" : "ok";
-};
-
-type StatedCall = Omit<
-  ConnectCall,
-  "capability" | "input" | "attachments" | "typedAddresses"
->;
-
-/**
- * The call as the audit log states it: never its input, its files or the
- * addresses of it its person typed.
- */
-const statedOf = ({
-  input: _input,
-  attachments: _attachments,
-  typedAddresses: _typedAddresses,
-  ...stated
-}: Omit<ConnectCall, "capability">): StatedCall => stated;
-
-/** An expected error's details, such as a `retryAfterSeconds`, if any. */
-const detailsOf = (error: unknown): ErrorPayload["details"] =>
-  isExpectedError(error) ? error.details : undefined;
-
-/** `connect.outcome_unknown`, with `details`. */
-const unknownOutcome = (details?: ErrorPayload["details"]): Error =>
-  connectErrors.create("connect.outcome_unknown", details);
-
-const codeOf = (error: unknown): string | undefined =>
-  connectErrors.codeOf(error) ?? capabilityErrors.codeOf(error);
+export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
 
 /**
  * The connector layer. Every external call from agents, Apps and the
  * knowledge indexer passes through here: scoped, approved, logged.
  *
  * Only core reaches it, over its service binding; it has no route and no
- * public address. Even so it trusts no call on its own: each one carries a
- * capability core made for exactly that call, and connect checks it first.
- * Every call goes into the audit log, refused ones too.
+ * public address. Even so a call of a connector's tool (reading how a held
+ * one ended and resolving one of unknown outcome too), a model or a web
+ * search isn't trusted for that: it carries a capability or grant core
+ * signed for exactly that, checked first; a web source's icon is served
+ * only by an address core signed. The rest (connecting,
+ * disconnecting, keys, admins' settings, and what core itself reads or
+ * sends: the directory, HR, documents, syncs, chat platforms, webhooks)
+ * takes core's word that it may, for who asks where someone does, and for
+ * their role where connect checks it; who may change the organization's AI keys
+ * is core's check alone. Every tool call goes into the audit log, a refused
+ * one too.
  */
-export { Clock } from "./clock.ts";
-export { SyncIndex } from "./sync-index.ts";
-
 export default class Connect
   extends WorkerEntrypoint<Env>
   implements ConnectApi
@@ -401,7 +277,7 @@ export default class Connect
   /**
    * Connect's health, and the one model request that can't go over RPC: a
    * realtime WebSocket core's gateway decided, to the provider's own URL
-   * with its grant (`modelSocket`, src/ai-providers.ts).
+   * with its grant (`modelSocket`, src/model-transport.ts).
    */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.has(aiGrantHeader)) {
@@ -428,6 +304,13 @@ export default class Connect
     using registration = await clock(this.env).ensureRegistered();
     const { armed, tasks } = registration;
     return { armed, tasks };
+  }
+
+  /** The tasks connect's clock runs, as they stand, for core's report of the ones that fail. */
+  async clockTasks(): Promise<ClockTaskState[]> {
+    // As data, as `ensureClock` hands on its answer.
+    using tasks = await clock(this.env).tasks();
+    return tasks.map((task) => ({ ...task }));
   }
 
   /**
@@ -799,9 +682,10 @@ export default class Connect
     return await webhookPost(this.env, post);
   }
 
-  // AI providers (src/ai-providers.ts): organization and personal keys,
-  // sealed here and never answered back, and every model request core's
-  // gateway decided, sent on with the credential its grant names.
+  // AI providers: organization and personal keys, sealed here and never
+  // answered back (src/ai-provider-keys.ts), and every model request
+  // core's gateway decided, sent on with the credential its grant names
+  // (src/model-transport.ts).
 
   async checkAiProviderKey(
     scope: unknown,
@@ -814,7 +698,7 @@ export default class Connect
     scope: unknown,
     request: unknown,
     by: unknown,
-    replaces?: unknown
+    replaces: unknown
   ): Promise<AiProviderKey> {
     return await saveAiProviderKey(this.env, scope, request, by, replaces);
   }
@@ -1067,66 +951,8 @@ export default class Connect
     return await heldCall(this.env, request);
   }
 
-  /**
-   * How a held call ended, for a caller with core's capability for that
-   * call, checked as `call` checks one. Recorded as a call is, refused
-   * ones too: what it hands over as a repeat's answer (`replayed`), with
-   * what that read; still waiting as `held`; declined, or not ended well,
-   * as refused or failed with why.
-   */
   async heldOutcome(request: unknown): Promise<HeldOutcome> {
-    const parsed = heldOutcomeRequestSchema.safeParse(request);
-    if (!parsed.success) {
-      await auditFailure(this.env, {
-        outcome: "refused",
-        reason: "connect.invalid",
-      });
-      throw connectErrors.create("connect.invalid");
-    }
-    const { capability, ...call } = parsed.data;
-    let claims: CapabilityClaims | undefined;
-    let read: Awaited<ReturnType<typeof heldOutcome>>;
-    try {
-      claims = await verifyCapability(signingKeys(this.env), capability, call);
-      requireDecision(claims);
-      read = await heldOutcome(this.env, claims);
-    } catch (error) {
-      const reason = codeOf(error);
-      await auditFailure(this.env, {
-        call,
-        claims,
-        outcome: outcomeOf(reason),
-        reason: reason ?? "internal",
-      });
-      throw error;
-    }
-    const { outcome, pendingActionId } = read;
-    const ended = { call, claims, sideEffect: true, pendingActionId };
-    if (outcome.state === "done") {
-      await auditCall(this.env, {
-        ...ended,
-        outcome: "replayed",
-        replayed: true,
-        provenance: outcome.result.provenance,
-      });
-    } else if (outcome.state === "waiting" || outcome.state === "sending") {
-      await auditCall(this.env, { ...ended, outcome: "held" });
-    } else {
-      const reason =
-        outcome.state === "declined" || outcome.state === "expired"
-          ? "connect.declined"
-          : outcome.reason;
-      await auditCall(this.env, {
-        ...ended,
-        // A tool's own error is an answer, handed over as a repeat gets it.
-        outcome:
-          reason === "connect.action_failed" ? "replayed" : outcomeOf(reason),
-        reason,
-        // How it ended, read again: no send of its own.
-        replayed: true,
-      });
-    }
-    return outcome;
+    return await auditedHeldOutcome(this.env, request);
   }
 
   async dropForEndedRuns(request: unknown): Promise<void> {
@@ -1198,249 +1024,11 @@ export default class Connect
     );
   }
 
-  /**
-   * Runs a held action its person confirmed: the stored call, exactly, on
-   * the normal path, once. Only with the capability core signed for
-   * confirming this action for this person, from their session, once it
-   * checked the permission and the context again; and only while the input
-   * is the one they were shown. The fields they changed on its card
-   * (`edits`) take their place in it first (`editedBy`), so everything
-   * below checks, sends and records the input as it runs.
-   *
-   * What can still refuse it is checked before it is taken, so a refusal
-   * leaves it waiting and is recorded as refused, not confirmed: the
-   * capability, the input, and the connection (active, the person's to
-   * use, the same account). The call path checks them all
-   * again once it is taken, and those checks are the ones that count.
-   */
   async confirmAction(request: unknown): Promise<ConnectResult> {
-    const parsed = confirmActionSchema.safeParse(request);
-    if (!parsed.success) {
-      throw connectErrors.create("connect.invalid");
-    }
-    const { capability, person, id, inputHash, edits, via, attachments } =
-      parsed.data;
-    const waiting = await heldFor(this.env, person, id, "confirm", via);
-    // Its day over: declined as expired, whatever the press carries.
-    await refuseEnded(this.env, person, waiting, via);
-    let held = waiting;
-    let call = callOf(held);
-    let claims: CapabilityClaims | undefined;
-    try {
-      claims = await verifyCapability(signingKeys(this.env), capability, call);
-      requireDecision(claims, {
-        decision: { kind: "confirm", pendingActionId: held.id },
-        person,
-        call: decidedCallOf(held),
-      });
-      if (inputHash !== held.inputHash) {
-        throw connectErrors.create("connect.pending_changed");
-      }
-      const connection = await connectionFor(
-        this.env,
-        claims,
-        call.connectionId,
-        waiting
-      );
-      const manifests = manifestsFor(this.env);
-      held = await editedBy(waiting, edits, manifests, connection);
-      call = callOf(held);
-      // The files it attaches (GRA-887): only the bytes of the digests the
-      // person was shown, checked before the action is taken, so bytes
-      // that differ leave it waiting. None are kept with it.
-      await requireHeldFiles(manifests, connection, call, attachments);
-      await requireUnpaused(this.env.DB, connection.id);
-    } catch (error) {
-      await auditRefusedDecision(
-        this.env,
-        person,
-        "confirm",
-        id,
-        codeOf(error) ?? "internal",
-        waiting,
-        via
-      );
-      throw error;
-    }
-    // Taken and claimed as being sent in one write: never nowhere.
-    const taken = await takeToSend(
-      this.env,
-      person,
-      held,
-      inputHash,
-      keptOf(claims, call.input),
-      via
-    );
-    try {
-      return await this.#carryOutAudited(
-        attachments === undefined ? call : { ...call, attachments },
-        claims,
-        held,
-        taken
-      );
-    } catch (error) {
-      // Taken, and failed: said so, so core tells the action's chat. What
-      // went unexpectedly wrong is logged here; should it have left the
-      // call being sent, its outcome is unknown from now, and said so.
-      if (!isExpectedError(error)) {
-        log.error("connect.confirmed_action_failed", errorFields(error));
-      }
-      const unknown =
-        taken !== undefined &&
-        (await endTakenUnknown(this.env, claims, call, held, taken).catch(
-          (spendError: unknown) => {
-            log.error("idempotency.spend_failed", errorFields(spendError));
-            return false;
-          }
-        ));
-      throw markTaken(unknown ? unknownOutcome() : error);
-    }
+    return await confirmAction(this.env, request);
   }
 
   async call(request: unknown): Promise<ConnectResult> {
-    const parsed = connectCallSchema.safeParse(request);
-    if (!parsed.success) {
-      await auditFailure(this.env, {
-        outcome: "refused",
-        reason: "connect.invalid",
-      });
-      throw connectErrors.create("connect.invalid");
-    }
-    const { capability, ...call } = parsed.data;
-    let claims: CapabilityClaims;
-    try {
-      claims = await verifyCapability(signingKeys(this.env), capability, call);
-      // A decision's capability decides its call through `confirmAction`
-      // or `resolveOutcome`, never anything here.
-      requireDecision(claims);
-    } catch (error) {
-      const reason = codeOf(error);
-      await auditFailure(this.env, {
-        call: statedOf(call),
-        outcome: outcomeOf(reason),
-        reason: reason ?? "internal",
-      });
-      throw error;
-    }
-    if (claims.authority.mode !== "teammate") {
-      return await this.#carryOutAudited(call, claims);
-    }
-    if (
-      call.attachments !== undefined ||
-      call.stamp !== undefined ||
-      call.typedAddresses !== undefined
-    ) {
-      await auditFailure(this.env, {
-        call: statedOf(call),
-        claims,
-        outcome: "refused",
-        reason: "connect.invalid",
-      });
-      throw connectErrors.create("connect.invalid");
-    }
-    const { busyProjection } = await import("./teammate-calendar.ts");
-    const result = await this.#carryOutAudited(call, claims);
-    try {
-      return busyProjection(call.action, result);
-    } catch {
-      // The provider's answer may hold what a calendar says: never in an error.
-      throw connectErrors.create("connect.invalid");
-    }
-  }
-
-  /**
-   * Carries out a call whose capability is verified, or the held action
-   * `held` its person confirmed, and records it, refused ones too.
-   */
-  async #carryOutAudited(
-    call: Omit<ConnectCall, "capability">,
-    claims: CapabilityClaims,
-    held?: HeldAction,
-    taken?: Date
-  ): Promise<ConnectResult> {
-    const stated = statedOf(call);
-    let done: CallDone;
-    const progress: CallProgress = {};
-    try {
-      done = await carryOut(this.env, claims, call, progress, held, taken);
-    } catch (error) {
-      let reason = codeOf(error);
-      // Once the key was claimed the call may have gone out: an error that
-      // is none of connect's own answers (spending or freeing the key
-      // failed, say) leaves its outcome unknown, never a plain failure.
-      const lost = progress.claimed === true && reason === undefined;
-      if (lost) {
-        log.error("connect.call_after_claim_failed", errorFields(error));
-        reason = "connect.outcome_unknown";
-      }
-      await auditFailure(this.env, {
-        call: stated,
-        claims,
-        // A repeat refused as its earlier call ended is of a side effect.
-        sideEffect: progress.replayed === true ? true : progress.sideEffect,
-        outcome: outcomeOf(reason),
-        reason: reason ?? "internal",
-        replayed: progress.replayed,
-        recovery: progress.recovery,
-        pendingActionId: held?.id,
-        mailbox: progress.mailbox,
-        ...versionAudited(progress),
-      });
-      throw reason === "connect.outcome_unknown"
-        ? unknownOutcome(lost ? undefined : detailsOf(error))
-        : error;
-    }
-    // Nothing is returned, or stored for a repeat, that the audit log
-    // doesn't have: a side effect's answer is stored with its events. If
-    // that fails, the call happened but went unrecorded: its key is spent,
-    // and it is recorded, as far as possible, with an unknown outcome.
-    // What it changed is kept with its answer and events, its hash in them;
-    // preparing it comes after the call went out, so its failure is one of
-    // recording too.
-    const record: CallRecord = {
-      call: stated,
-      claims,
-      sideEffect: done.sideEffect,
-      outcome: callOutcome(done),
-      reason: done.failed ? "connect.action_failed" : undefined,
-      replayed: done.replayed,
-      recovery: done.recovery,
-      provenance: done.result.provenance,
-      provider: progress.provider,
-      ...versionAudited(progress),
-      pendingActionId: done.pending?.id ?? held?.id,
-      mailbox: progress.mailbox,
-    };
-    try {
-      const kept = await keptChange(this.env, claims, call, done.change);
-      await auditCall(this.env, { ...record, changeHash: kept.hash }, [
-        ...(done.commit === undefined ? [] : [done.commit]),
-        ...kept.writes,
-      ]);
-    } catch (error) {
-      log.error("audit.record_failed", errorFields(error));
-      await done.spend?.().catch((spendError: unknown) => {
-        log.error("idempotency.spend_failed", errorFields(spendError));
-      });
-      await auditFailure(this.env, {
-        ...record,
-        outcome: "unknown",
-        reason: "connect.outcome_unknown",
-      });
-      // Sent, unrecorded: as any lost answer, a native one waits for its
-      // person to resolve it.
-      throw unknownOutcome();
-    }
-    if (done.failed) {
-      throw connectErrors.create("connect.action_failed", {
-        output: done.result.output,
-      });
-    }
-    if (done.pending === undefined) {
-      return done.keep === undefined
-        ? done.result
-        : { ...done.result, keep: done.keep };
-    }
-    return { ...done.result, pending: done.pending };
+    return await callAction(this.env, request);
   }
 }

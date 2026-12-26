@@ -1,3 +1,4 @@
+import type { DecisionView } from "@grasp-os/shared/decisions";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
@@ -18,10 +19,11 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { isTransient } from "../core.ts";
+import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeText, failureText } from "../error-words.ts";
 import { useFocusLanding } from "../focus-landing.ts";
-import { formatDuration, formatSince } from "../format.ts";
+import { formatSince } from "../format.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
@@ -36,6 +38,7 @@ import type { RunWatch } from "./run-reads.ts";
 import { ResultValue } from "./run-result.tsx";
 import { runSourceLabels, runStatusLabels, runToneOf } from "./run-status.ts";
 import type { AnyRunStatus } from "./run-status.ts";
+import { durationWords } from "./runs-view.ts";
 
 // What a run of an independent workflow shows wherever it is shown (its
 // page, run-page.tsx; a test's rows): its status as a Badge, the kept
@@ -250,7 +253,10 @@ export const RunFacts = ({
   const took =
     run.endedAt === null
       ? undefined
-      : formatDuration(Date.parse(run.endedAt) - Date.parse(run.createdAt));
+      : durationWords(
+          Date.parse(run.endedAt) - Date.parse(run.createdAt),
+          i18n.locale
+        );
   return (
     <span {...stylex.props(styles.facts)}>
       <Badge dot variant={runToneOf(shown)}>
@@ -412,9 +418,36 @@ interface ShownSteps {
 }
 
 /**
- * Run `opened`, read again each time it changed until it ended; whether
- * the reader builds the workflow, and so may stop it; and the stop. For a
- * builder, what it did step by step (`trace`) is read with it and after
+ * `shown`, a decision its run no longer waits for, as core has it now: how
+ * it ended, for its card to say, read again while what it asks couldn't be
+ * checked; none once the reader may no longer see it.
+ */
+const endedDecision = async (
+  session: Session,
+  shown: DecisionView | null
+): Promise<DecisionView | null> => {
+  if (
+    shown === null ||
+    (shown.status !== "open" && shown.withheld !== "unchecked")
+  ) {
+    return shown;
+  }
+  try {
+    return await session.decisions.get(shown.id);
+  } catch (error) {
+    if (isTransient(error)) {
+      throw error;
+    }
+    return null;
+  }
+};
+
+/**
+ * Run `opened`, read again each time it changed until it ended, with the
+ * answer it waits for, where the reader may give it, which stays, saying
+ * how it ended, until the run asks for another or ends; and the stop. For its
+ * workflow's builders (`builder`), who alone may stop it or see its steps,
+ * what it did step by step (`trace`) is read with it and after
  * each read of the run, as a read of its own, one at a time: a steps read
  * that fails never fails the run's, and says why in their place
  * (`stepsFailure`). A failure that
@@ -423,10 +456,13 @@ interface ShownSteps {
  */
 export const useFollowedRun = (
   workflow: string,
-  opened: WorkflowResourceRun
+  opened: WorkflowResourceRun,
+  builder: boolean
 ) => {
   const core = useCore();
   const [run, setRun] = useState(opened);
+  // Not known until the run's first read; null where it asked nothing.
+  const [decision, setDecision] = useState<DecisionView | null>();
   const [failure, setFailure] = useState<string>();
   const [shownSteps, setShownSteps] = useState<ShownSteps>({});
   const retry = useRef<() => void>(() => {
@@ -436,9 +472,6 @@ export const useFollowedRun = (
     // Not shown.
   });
 
-  // Only its builders may stop a run, or read its steps: the reader's
-  // role, as core says it.
-  const [builder, setBuilder] = useState(false);
   useEffect(() => {
     // Not theirs to see: nothing is read.
     let stopped = !builder;
@@ -483,7 +516,6 @@ export const useFollowedRun = (
       })();
     };
     readSteps.current = readNow;
-    readNow();
     return () => {
       // Closed: a read on its way shows nothing.
       stopped = true;
@@ -496,45 +528,39 @@ export const useFollowedRun = (
   useEffect(() => {
     const watch: RunWatch = async (session, onTold) =>
       await session.workflowResources.watchRun(workflow, opened.id, onTold);
+    let shown: DecisionView | null = null;
     const following = followRunReads(
       core,
       () => new Map([[opened.id, watch]]),
-      async (session) =>
-        await session.workflowResources.run(workflow, opened.id),
-      ended,
-      (next) => {
-        setRun(next);
+      async (session) => {
+        const read = await session.workflowResources.run(workflow, opened.id);
+        if (ended(read)) {
+          return { run: read, decision: null };
+        }
+        const [asked] = await session.decisions.waiting(workflow, read.id);
+        return {
+          run: read,
+          decision: asked ?? (await endedDecision(session, shown)),
+        };
+      },
+      (read) => ended(read.run),
+      (read) => {
+        setRun(read.run);
+        shown = read.decision;
+        setDecision(read.decision);
         setFailure(undefined);
         // Read after the run, its steps are as far as it got.
         readSteps.current();
       },
-      setFailure
+      (reason) => {
+        setFailure(reason);
+        // They may be read though the run couldn't, or say why not.
+        readSteps.current();
+      }
     );
     retry.current = following.retry;
     return following.stop;
   }, [core, opened.id, workflow]);
-
-  useEffect(() => {
-    let stopped = false;
-    const readRole = async (): Promise<void> => {
-      try {
-        const read = await core.withSession(
-          async (session) => await session.workflowResources.get(workflow),
-          undefined,
-          { repeatable: true }
-        );
-        if (!stopped) {
-          setBuilder(read.role === "builder");
-        }
-      } catch {
-        // Not offered then: core would refuse the stop anyway.
-      }
-    };
-    void readRole();
-    return () => {
-      stopped = true;
-    };
-  }, [core, workflow]);
 
   const stop = async (): Promise<void> => {
     const stopped = await core.withSession(
@@ -547,6 +573,10 @@ export const useFollowedRun = (
 
   return {
     run,
+    /** The answer it waits for, or, while it goes on, waited for last; null for none, undefined until that is read. */
+    decision,
+    /** Whether it waits for that answer. */
+    waits: !ended(run) && decision?.status === "open",
     trace: shownSteps.trace,
     stepsFailure: shownSteps.failure,
     failure,

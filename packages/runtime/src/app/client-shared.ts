@@ -42,9 +42,16 @@ export const sleep = async (
   }
 };
 
-/** A refusal core answered, with its code. */
-export const refusal = (code: string, message: string): Error =>
-  Object.assign(new Error(message), { code });
+/** A refusal core answered, with its code, and its details if it has any. */
+export const refusal = (
+  code: string,
+  message: string,
+  details?: unknown
+): Error =>
+  Object.assign(
+    new Error(message),
+    details === undefined ? { code } : { code, details }
+  );
 
 /** Core's refusal in `response`, with its code; a lost answer without. */
 export const refusalIn = async (response: Response): Promise<Error> => {
@@ -57,7 +64,7 @@ export const refusalIn = async (response: Response): Promise<Error> => {
   return isPlainObject(answer) &&
     typeof answer.code === "string" &&
     typeof answer.message === "string"
-    ? refusal(answer.code, answer.message)
+    ? refusal(answer.code, answer.message, answer.details)
     : new Error(`Core answered ${response.status}.`);
 };
 

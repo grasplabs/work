@@ -1,9 +1,9 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Key, Mailbox } from "@grasp-os/shared/teammates";
 import { useState } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
-import { codeOf } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { useReadAgain } from "./sync.ts";
 
@@ -24,7 +24,7 @@ const readFrom = async (
     );
     return mailboxes.length === 0 ? "none" : mailboxes;
   } catch (error) {
-    return codeOf(error) === "home.sending_off" ? "off" : "failed";
+    return errorCodeOf(error) === "home.sending_off" ? "off" : "failed";
   }
 };
 

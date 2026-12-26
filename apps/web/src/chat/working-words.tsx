@@ -13,10 +13,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-import type { ThinkingCue } from "./thinking-cue.ts";
-
 // Only pure thinking turns: the model's own title for its thought where it
-// gives one, else words for what was asked, else plain words for thinking.
+// gives one, else plain words for thinking.
 // A step, a check or a wait says what is happening.
 
 /** What Grasp does now. */
@@ -29,8 +27,6 @@ export interface WorkingNow {
   oneLine?: boolean;
   /** The model's title for what it thinks now. */
   title?: string | undefined;
-  /** What was asked, where its words say so plainly. */
-  cue?: ThinkingCue | undefined;
 }
 
 /** How long one stands before the next comes. */
@@ -143,150 +139,6 @@ const useThinkingWords = (): readonly [string, ...string[]] => {
   ];
 };
 
-/** The words for what was asked, in the order they come: about its topic where it has one. */
-const useCueWords = (): ((
-  cue: ThinkingCue
-) => readonly [string, ...string[]]) => {
-  const { t } = useLingui();
-  return ({ intent, topic }) => {
-    const details = t({
-      message: "Reviewing the details",
-      comment:
-        "Shown while Grasp thinks about a question. A short, calm phrase.",
-    });
-    const through =
-      topic === undefined
-        ? details
-        : t({
-            message: `Thinking through ${topic}`,
-            comment:
-              "Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.",
-          });
-    switch (intent) {
-      case "compare": {
-        const differences = t({
-          message: "Weighing the differences",
-          comment: "Shown while Grasp compares things the person named.",
-        });
-        return topic === undefined
-          ? [differences, details]
-          : [
-              t({
-                message: `Comparing ${topic}`,
-                comment:
-                  "Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.",
-              }),
-              differences,
-              through,
-            ];
-      }
-      case "draft": {
-        return [
-          topic === undefined
-            ? t({
-                message: "Working on your draft",
-                comment: "Shown while Grasp writes a message for the person.",
-              })
-            : t({
-                message: `Drafting for ${topic}`,
-                comment:
-                  "Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.",
-              }),
-          t({
-            message: "Choosing the right wording",
-            comment: "Shown while Grasp writes a message for the person.",
-          }),
-          details,
-        ];
-      }
-      case "summarize": {
-        const points = t({
-          message: "Pulling out the key points",
-          comment: "Shown while Grasp summarizes something.",
-        });
-        const together = t({
-          message: "Putting the summary together",
-          comment: "Shown while Grasp summarizes something.",
-        });
-        return topic === undefined
-          ? [points, together]
-          : [
-              t({
-                message: `Reviewing ${topic}`,
-                comment:
-                  "Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.",
-              }),
-              points,
-              together,
-            ];
-      }
-      case "find": {
-        const tracking = t({
-          message: "Tracking down the details",
-          comment:
-            "Shown while Grasp looks for something the person asked for.",
-        });
-        return topic === undefined
-          ? [tracking, details]
-          : [
-              t({
-                message: `Looking up ${topic}`,
-                comment:
-                  "Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.",
-              }),
-              t({
-                message: `Checking ${topic}`,
-                comment:
-                  "Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.",
-              }),
-              tracking,
-            ];
-      }
-      case "about": {
-        return topic === undefined
-          ? [details]
-          : [
-              t({
-                message: `Looking into ${topic}`,
-                comment:
-                  "Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.",
-              }),
-              through,
-              t({
-                message: `Putting together an overview of ${topic}`,
-                comment:
-                  "Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.",
-              }),
-            ];
-      }
-      case "genericTopic": {
-        return topic === undefined
-          ? [details]
-          : [
-              t({
-                message: `Thinking about ${topic}`,
-                comment:
-                  "Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.",
-              }),
-              t({
-                message: `Working through ${topic}`,
-                comment:
-                  "Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.",
-              }),
-              t({
-                message: "Putting the answer together",
-                comment:
-                  "Shown while Grasp thinks about a question. A short, calm phrase.",
-              }),
-            ];
-      }
-      default: {
-        return intent satisfies never;
-      }
-    }
-  };
-};
-
 /** `words`, and what they took the place of on its way out, for the eye alone. */
 export const TurningWords = ({ words: word }: { words: string }) => {
   const reduced = useReducedMotion();
@@ -347,20 +199,17 @@ const Thinking = ({
 };
 
 /**
- * Show a concrete label as-is. Announce pure thinking once, as what was
- * asked where that is known: what turns, and the model's titles, are for
- * the eye alone.
+ * Show a concrete label as-is. Announce pure thinking once: what turns, and
+ * the model's titles, are for the eye alone.
  */
 export const WorkingWords = ({
   words,
   says,
   oneLine = false,
   title,
-  cue,
 }: WorkingNow) => {
-  const plain = useThinkingWords();
-  const wordsFor = useCueWords();
-  // Plain words start at another one each time Grasp goes to work.
+  const thinking = useThinkingWords();
+  // They start at another one each time Grasp goes to work.
   // oxlint-disable-next-line react/hook-use-state -- where it starts, never set again
   const [from] = useState(() => Math.floor(Date.now() / eachMs));
   if (says) {
@@ -370,15 +219,10 @@ export const WorkingWords = ({
       </span>
     );
   }
-  const asked = cue === undefined ? undefined : wordsFor(cue);
   return (
     <>
-      <Thinking
-        from={asked === undefined ? from : 0}
-        title={title}
-        words={asked ?? plain}
-      />
-      <span {...stylex.props(visuallyHidden)}>{asked?.[0] ?? words}</span>
+      <Thinking from={from} title={title} words={thinking} />
+      <span {...stylex.props(visuallyHidden)}>{words}</span>
     </>
   );
 };

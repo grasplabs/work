@@ -1,3 +1,4 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -102,6 +103,23 @@ describe("Workspace schema", () => {
     await expect(stub.chats(person)).resolves.toMatchObject([
       { id: "plans", title: "Plans" },
     ]);
+  });
+
+  it("names more chats at once than a statement binds values", async () => {
+    const { stub, person } = newWorkspace();
+    const ids = Array.from({ length: 101 }, () =>
+      chatIdSchema.parse(crypto.randomUUID())
+    );
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO chats (id, title, created_at, person_id) SELECT value, 'Plans', 1, ? FROM json_each(?)",
+        person,
+        JSON.stringify(ids)
+      );
+    });
+    await expect(stub.chatTitles(person, ids)).resolves.toStrictEqual(
+      Object.fromEntries(ids.map((id) => [id, "Plans"]))
+    );
   });
 
   it("ends the hidden chats the release before kept for a chat app's conversations, keeps their IDs and search entries from any chat in Grasp, and leaves a chat in Grasp and a deletion under way", async () => {

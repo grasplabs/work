@@ -1,5 +1,5 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { and, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -31,7 +31,7 @@ import {
 // now: class-rights.ts, tokens.ts `markDead`) gives its tokens up without
 // asking the provider at all. Either way the revoke is owed: a
 // `token_revocations` row with its own sealed copy of the tokens, written
-// with the change that gives them up, and the cron trigger revokes with it
+// with the change that gives them up, and the clock revokes with it
 // until the revoke goes through. From its threat model:
 //
 // - A valid grant left live with nothing to revoke it: whatever gives up
@@ -103,11 +103,11 @@ const underWayMs = 5 * 60 * 1000;
 export const owedForMs = 365 * 24 * 60 * 60 * 1000;
 
 /**
- * Most owed revokes one cron run tries, and how many at once: one provider
- * request each, of at most ten seconds (oauth-client.ts). Fifty a minute
- * clears a company-wide class turned on (a revoke owed per connection) of
- * a few thousand people within the hour, and keeps a run well under a
- * minute however slow the providers are.
+ * Most owed revokes one run of the clock tries, and how many at once: one
+ * provider request each, of at most ten seconds (oauth-client.ts). Fifty a
+ * minute clears a company-wide class turned on (a revoke owed per
+ * connection) of a few thousand people within the hour, and keeps a run
+ * well under a minute however slow the providers are.
  */
 const retryBatchSize = 50;
 const retriesAtOnce = 5;
@@ -570,7 +570,7 @@ const owedWhere = async (env: Env, where: SQL | undefined) =>
 
 /**
  * Tries again the owed revokes that are due, a few a run, each on its own:
- * one failing waits longer, and the rest go on. The cron trigger calls it.
+ * one failing waits longer, and the rest go on. The clock calls it.
  */
 export const retryRevocations = async (env: Env): Promise<void> => {
   const now = Date.now();
@@ -603,7 +603,7 @@ export const revokeOwedOf = async (
   const now = Date.now();
   const owed = await owedWhere(env, theirs);
   // Due or not: the erasure asks now. A revoke asked twice at once (the
-  // cron trigger's try, and this) is only revoked twice, which a provider
+  // clock's try, and this) is only revoked twice, which a provider
   // takes (RFC 7009 §2.2).
   for (const { owed: each, connection } of owed) {
     // oxlint-disable-next-line no-await-in-loop -- one provider request at a time
@@ -620,7 +620,7 @@ export const revokeOwedOf = async (
 /**
  * Seals again with the current key what owed revokes hold under the
  * previous one; one that won't open can never be revoked with, and is
- * given up, on record. The cron trigger calls it.
+ * given up, on record. The clock calls it.
  */
 export const resealOwedRevokes = async (env: Env): Promise<void> => {
   await resealOwedTokens(env, async (owed) => {

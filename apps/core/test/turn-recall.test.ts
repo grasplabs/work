@@ -94,6 +94,7 @@ import { answering, withListing, withEnv } from "./chat-env-faults.ts";
 import type { Call } from "./chat-env-faults.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
+import { consoleLines } from "./console-lines.ts";
 import { chatIn } from "./contexts.ts";
 import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
@@ -2227,30 +2228,20 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
     chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
-    const logged = [
-      vi.spyOn(console, "log"),
-      vi.spyOn(console, "warn"),
-      vi.spyOn(console, "error"),
-    ];
-    try {
-      chat.provider.analysisReplies.push({
-        status: 500,
-        errorType: "api_error",
-      });
-      await chat.ask(`What about ${secret} closes?`);
-      chat.provider.analysisReplies.push(analysed(`${secret}\u0000`));
-      await chat.ask(`And ${secret} again?`);
-      const lines = JSON.stringify(logged.map((spy) => spy.mock.calls));
-      expect({
-        secret: lines.includes(secret),
-        failed: lines.includes("chat.recall_analysis_failed"),
-        unusable: lines.includes("chat.recall_analysis_unusable"),
-      }).toStrictEqual({ secret: false, failed: true, unusable: true });
-    } finally {
-      for (const spy of logged) {
-        spy.mockRestore();
-      }
-    }
+    const written = consoleLines();
+    chat.provider.analysisReplies.push({
+      status: 500,
+      errorType: "api_error",
+    });
+    await chat.ask(`What about ${secret} closes?`);
+    chat.provider.analysisReplies.push(analysed(`${secret}\u0000`));
+    await chat.ask(`And ${secret} again?`);
+    const lines = JSON.stringify(written);
+    expect({
+      secret: lines.includes(secret),
+      failed: lines.includes("chat.recall_analysis_failed"),
+      unusable: lines.includes("chat.recall_analysis_unusable"),
+    }).toStrictEqual({ secret: false, failed: true, unusable: true });
   });
 });
 
@@ -5733,7 +5724,7 @@ const unrankedNamesake = async (teamStatus?: string) => {
 };
 
 // Memories a recall handed over, read again on every later request
-// (history-access.ts `brainMemoryRead`), as a passage is: withheld once
+// (history-access.ts), as a passage is: withheld once
 // the person may no longer read it or its writer retired it; kept when a
 // newer memory replaced it (a correction, a source's newer version
 // extracted again), as an older version of a source stays readable. From

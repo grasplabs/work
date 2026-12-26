@@ -65,6 +65,11 @@ import {
   onboardingSummaryRequestSchema,
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
+import {
+  adminDeckPath,
+  adminDeckPurpose,
+  adminDeckRequestSchema,
+} from "@grasp-os/shared/opportunity-deck";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import {
   connectVersionPath,
@@ -679,6 +684,39 @@ const answerKickoff = async (
 };
 
 /**
+ * What a client's core answers the admin's opportunity deck request with,
+ * as core does (core's src/admin-deck.ts): where its deck stands, and the
+ * deck itself only for a read, or its refusal (`adminAskedOf`).
+ */
+const answerDeck = async (
+  { core }: CoreHost,
+  live: VersionState,
+  request: Request
+): Promise<Response> => {
+  const asked = await adminAskedOf(live, request, {
+    purpose: adminDeckPurpose,
+    schema: adminDeckRequestSchema,
+  });
+  if (asked instanceof Response) {
+    return asked;
+  }
+  core.deckAsks.push(asked);
+  if (core.deck === "shut_out") {
+    return Response.json(
+      { code: "org_settings.staff_access_off" },
+      { status: 403 }
+    );
+  }
+  const deck = core.deck ?? null;
+  return Response.json({
+    making: null,
+    madeAt: deck?.at ?? null,
+    deck: asked.ask.kind === "read" ? deck : null,
+    heldBack: null,
+  });
+};
+
+/**
  * What a client's core answers a command from the admin with, as core does
  * (core's src/admin-command.ts): applied once the signature checks out,
  * with the key its live version's admin call secret gives for commands,
@@ -736,6 +774,7 @@ const signedPosts: ReadonlyMap<
   ],
   [connectVersionPath, answerConnectVersion],
   [adminKickoffPath, answerKickoff],
+  [adminDeckPath, answerDeck],
   [adminCommandPath, answerCommand],
   [aiStatusReportPath, answerAiStatus],
   [brainReportPath, answerBrainReport],
@@ -1201,6 +1240,7 @@ export const fakeCloudflareApi = (token: string) => {
       name: clientId,
       adminReaders: [],
       kickoffAsks: [],
+      deckAsks: [],
       commands: [],
       brainAsks: [],
     };

@@ -1880,7 +1880,6 @@ export class BuildApi extends RunApi {
   }
 }
 
-/** The types the `build` API returns, as the model reads them. */
 /** One build's findings, as the model reads them. */
 const diagnostics = arr(
   obj({
@@ -2025,6 +2024,7 @@ export const definitionAnswer = union([
         obj({
           table: str(),
           field: str(),
+          date: bool(),
           answer: unknown(),
           answered: bool(),
           absent: bool(),
@@ -2577,12 +2577,15 @@ export const buildFileCapabilities: readonly Capability[] = [
       // the draft still holds it as it knew it: the shared draft may hold
       // another builder's change to it, which a blind replace would lose.
       // One as the version the draft is over has it loses nothing: that
-      // version keeps it.
+      // version keeps it. Nor does one the draft deleted, which there is
+      // nothing of to read.
       const draft = await draftFilesOf(call, app);
       const paths = Object.keys(files);
       const unread = paths.filter(
         (path) =>
-          draft.changed.includes(path) && !turn.known.has(fileKey(app, path))
+          draft.changed.includes(path) &&
+          Object.hasOwn(draft.files, path) &&
+          !turn.known.has(fileKey(app, path))
       );
       if (unread.length > 0) {
         throw new Error(

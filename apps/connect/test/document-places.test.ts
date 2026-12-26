@@ -814,7 +814,20 @@ describe("a picked file", () => {
       "@microsoft.graph.downloadUrl":
         "https://acme-my.sharepoint.com/download/01LIAR",
     };
-    places.contents["01LIAR"] = "x".repeat(10 * 1024 * 1024 + 1);
+    // Its link answers a MiB at a time, for as long as it is read.
+    let served = 0;
+    places.download = () =>
+      new Response(
+        new ReadableStream({
+          pull: (body) => {
+            served += 1;
+            body.enqueue(new Uint8Array(1024 * 1024));
+            if (served === 100) {
+              body.close();
+            }
+          },
+        })
+      );
     const results = {
       folder: await codeOf(file(connectionId, "me", "01FOLDER")),
       gone: await codeOf(file(connectionId, "me", "01GONE")),
@@ -823,16 +836,47 @@ describe("a picked file", () => {
     const downloads = internet.sent.filter(
       ({ host }) => host === "acme-my.sharepoint.com"
     ).length;
+    const liar = await codeOf(file(connectionId, "me", "01LIAR"));
+    places.download = undefined;
     expect({
       ...results,
       downloads,
-      liar: await codeOf(file(connectionId, "me", "01LIAR")),
+      liar,
+      readOn: served > 15,
     }).toStrictEqual({
       folder: "place.not_a_file",
       gone: "place.no_item",
       huge: "place.too_large",
       downloads: 0,
       liar: "place.too_large",
+      readOn: false,
+    });
+  });
+
+  it("of OneDrive whose download isn't answered, or breaks off, fails as the provider's", async () => {
+    const connectionId = await connectPlaces(someone("admin"));
+    const id = "01UNANSWERED";
+    places.graphFiles[id] = {
+      ...graphFile({ id, size: 10 }),
+      "@microsoft.graph.downloadUrl": `https://acme-my.sharepoint.com/download/${id}`,
+    };
+    places.download = () => {
+      throw new TypeError("Network connection lost.");
+    };
+    const unanswered = await codeOf(file(connectionId, "me", id));
+    places.download = () =>
+      new Response(
+        new ReadableStream({
+          pull: (body) => {
+            body.error(new TypeError("Network connection lost."));
+          },
+        })
+      );
+    const cutOff = await codeOf(file(connectionId, "me", id));
+    places.download = undefined;
+    expect({ unanswered, cutOff }).toStrictEqual({
+      unanswered: "place.provider_failed",
+      cutOff: "place.provider_failed",
     });
   });
 

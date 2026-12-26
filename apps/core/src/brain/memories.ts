@@ -323,7 +323,7 @@ export const ownWordAs = async (
 };
 
 /** Whether `identifier` is one core gives a person's own card for what it stands for (`sharedEntityRefOf`, `sharedMemoryRefOf`). */
-export const isCoreRef = (identifier: Identifier): boolean =>
+const isCoreRef = (identifier: Identifier): boolean =>
   isSharedEntityRef(identifier) || sharedMemoryOfRef(identifier) !== undefined;
 
 /**

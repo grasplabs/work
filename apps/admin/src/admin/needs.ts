@@ -30,17 +30,13 @@ export interface OrgNeed {
 /** Short destinations for the narrow Inbox rail. Full instructions stay on the page. */
 const sidebarNames: Partial<Record<Need["kind"], string>> = {
   transcript: "Kickoff transcript",
-  ask: "Kickoff questions",
-  conflict: "Conflicting details",
   agreement: "Agreements due",
   quiet: "Low response",
   blocked: "Workflow conflicts",
   split: "Review scope",
   few: "Few interviews",
   short: "Below threshold",
-  ending: "Renewal due",
-  signin: "Sign-in needed",
-  budget: "Over contract limit",
+  jobs: "Jobs failing",
 };
 const setupSection: OrgSection = "setup";
 

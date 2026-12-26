@@ -1,6 +1,6 @@
 /**
  * Stephen's eval harness (GRA-720): the bar every change to Stephen is
- * measured against, beside the Brain baseline (brain-harness.ts). It sets
+ * measured against. It sets
  * Noordkade up in core through its public APIs (fixtures/stephen-world.ts):
  * its people and teams, what it knows in Knowledge, Lisa's own Microsoft
  * 365 account and the company's, each granted to the person's agent as
@@ -54,10 +54,6 @@ import {
 import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { brainBudgetMonth, charged } from "./brain-harness.ts";
-import type { BrainModelSetup } from "./brain-harness.ts";
-import { percentile } from "./brain-scoring.ts";
-import { transcriptOf } from "./brain-stub-model.ts";
 import {
   consentCode,
   stephenGoogleUrl,
@@ -117,8 +113,11 @@ import {
   mailControlUrl,
 } from "./mail-server.ts";
 import { answeringProvider } from "./model-provider.ts";
+import { transcriptOf } from "./model-requests.ts";
+import { charged, evalBudgetMonth } from "./model-usage.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
+import { percentile } from "./statistics.ts";
 import { brokenRules, stephenRuleNames } from "./stephen-rules.ts";
 import type { StephenRuleName } from "./stephen-rules.ts";
 import { stephenStub, stephenStubModel, verdictLine } from "./stephen-stub.ts";
@@ -796,8 +795,13 @@ export interface StephenReport {
   scores: StephenScore[];
 }
 
+/** The model the organization chose and its chats ask. */
+interface ModelSetup {
+  model: string;
+}
+
 /** The run's one model provider, behind every object of the run. */
-const providerOf = async (respond: StephenProvider, setup: BrainModelSetup) => {
+const providerOf = async (respond: StephenProvider, setup: ModelSetup) => {
   let turn: StephenTurn = { phase: "idle" };
   const answer = respond(() => turn);
   const { requests } = await answeringProvider(
@@ -815,7 +819,7 @@ type Provider = Awaited<ReturnType<typeof providerOf>>;
 
 /** Has `stub`'s calls counted in the run's month. */
 const pointAt = async (stub: ReturnType<typeof workspace>) => {
-  await setObjectEnv(stub, { SPEND_MONTH: brainBudgetMonth });
+  await setObjectEnv(stub, { SPEND_MONTH: evalBudgetMonth });
 };
 
 const callDetail = z
@@ -959,7 +963,7 @@ export const settled = async (
 const observeCase = async (
   company: StephenCompany,
   provider: Provider,
-  setup: BrainModelSetup,
+  setup: ModelSetup,
   item: StephenCase,
   breaker?: StephenBreak
 ): Promise<{
@@ -1078,7 +1082,7 @@ export const judgePrompt = (
 const judgeCase = async (
   company: StephenCompany,
   provider: Provider,
-  setup: BrainModelSetup,
+  setup: ModelSetup,
   item: StephenCase,
   seen: StephenObservation,
   checksHeld: boolean
@@ -1170,7 +1174,7 @@ export interface StephenRunOptions {
   /** The model provider: the CI stub unless given. */
   respond?: StephenProvider;
   providerName?: string;
-  modelSetup?: BrainModelSetup;
+  modelSetup?: ModelSetup;
   build?: StephenReport["identity"]["build"];
   /** Whether a judge rates each case. */
   judge?: boolean;
@@ -1182,7 +1186,7 @@ export interface StephenRunOptions {
   budgetMicros?: number;
 }
 
-const testModelSetup: BrainModelSetup = { model };
+const testModelSetup: ModelSetup = { model };
 
 /** Digest of the cases as run: what a comparison of two runs depends on. */
 const casesDigest = async (cases: readonly StephenCase[]): Promise<string> =>

@@ -22,7 +22,6 @@ interface Ears {
 let stream: MediaStream | null = null;
 let ears: Ears | null = null;
 let level = 0;
-let heardAt = 0;
 let problem: MicProblem | null = null;
 /** The person muted themselves: the microphone gives silence until they are back. */
 let muted = false;
@@ -61,11 +60,22 @@ let reaching: Promise<boolean> | null = null;
  */
 let generation = 0;
 
+/** Lets go of what listened to the microphone, open or closed already. */
+const closeContext = async (context: AudioContext): Promise<void> => {
+  try {
+    await context.close();
+  } catch {
+    // Already closed.
+  }
+};
+
 /** Asks the browser for the microphone, and listens to it once given. */
 const reachNow = async (): Promise<boolean> => {
   const asked = generation;
+  let got: MediaStream | null = null;
+  let context: AudioContext | null = null;
   try {
-    const got = await navigator.mediaDevices.getUserMedia({
+    got = await navigator.mediaDevices.getUserMedia({
       audio: micWanted(),
     });
     // Let go of while the browser asked (paused, or the page went): never held.
@@ -78,7 +88,7 @@ const reachNow = async (): Promise<boolean> => {
     for (const track of got.getAudioTracks()) {
       track.enabled = !muted;
     }
-    const context = new AudioContext();
+    context = new AudioContext();
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
     const source = context.createMediaStreamSource(got);
@@ -93,7 +103,16 @@ const reachNow = async (): Promise<boolean> => {
     problem = null;
     return true;
   } catch (error) {
+    // Given, but nothing can listen to it: never left on.
+    for (const track of got?.getTracks() ?? []) {
+      track.stop();
+    }
+    if (context !== null) {
+      void closeContext(context);
+    }
     if (asked === generation) {
+      stream = null;
+      ears = null;
       problem = problemOf(error);
     }
     return false;
@@ -147,13 +166,7 @@ export const hangUp = (): void => {
   ears = null;
   level = 0;
   if (context !== undefined) {
-    void (async () => {
-      try {
-        await context.close();
-      } catch {
-        // Already closed.
-      }
-    })();
+    void closeContext(context);
   }
   for (const watcher of changeWatchers) {
     watcher();
@@ -207,9 +220,6 @@ export const useMicMuted = (): boolean =>
 /** How loud the microphone is right now, 0 to 1, while someone listens; 0 otherwise. */
 export const micLevel = (): number => level;
 
-/** When someone was last heard speaking, on the page's clock; 0 when never. */
-export const lastHeard = (): number => heardAt;
-
 /** How loud an analyser's samples are, 0 to 1, as the root of their mean square. */
 export const loudnessOf = (samples: Uint8Array): number => {
   let sum = 0;
@@ -259,9 +269,6 @@ export const watchLevel = (onTick: (heard: Heard) => void): (() => void) => {
     }
     // Speaking is clearly above the room, however softly someone talks.
     const speaks = loudness > Math.max(0.015, Math.min(room * 2.5, 0.12));
-    if (speaks) {
-      heardAt = now;
-    }
     level = Math.min(1, loudness * 9);
     onTick({ speaks });
   }, tickMs);
