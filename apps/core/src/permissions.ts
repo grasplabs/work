@@ -28,11 +28,7 @@ import type {
   PermissionSubjectType,
   WorkContext,
 } from "@grasp-os/shared/permissions";
-import {
-  requireAdmin,
-  requireBuilder,
-  roleErrors,
-} from "@grasp-os/shared/roles";
+import { requireAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import {
@@ -53,12 +49,11 @@ import {
   outboxedIfChanged,
   storedEvent,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
-import { reachWidened } from "./data-policy.ts";
 import {
   apps,
   auditOutbox,
@@ -74,7 +69,9 @@ import {
   chatSession,
   workspace,
 } from "./durable-objects.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { reachWidened } from "./reach-widened.ts";
 import {
   deletedPayloadsGone,
   unusedKeptDeleted,
@@ -349,22 +346,6 @@ export type PermissionAction =
   `permission.${"requested" | "granted" | "request_denied" | "revoked"}`;
 
 /**
- * The audit entry of a change to `permission` by `actor`, with `extra`
- * detail such as who asked for it.
- */
-export const permissionEntry = (
-  actor: AuditActor,
-  action: PermissionAction,
-  permission: Permission,
-  extra: Record<string, AuditDetailValue> = {}
-): AuditEntry => ({
-  actor,
-  action,
-  target: { type: "permission", id: permission.id },
-  detail: { ...auditDetail(permission), ...extra },
-});
-
-/**
  * The audit entry of a change to `permission` by `by`: a person, or the
  * chat's agent acting for them.
  */
@@ -373,34 +354,12 @@ export const changeEntry = (
   action: PermissionAction,
   permission: Permission,
   extra: Record<string, AuditDetailValue> = {}
-): AuditEntry =>
-  permissionEntry(by.actor ?? actorOf(by), action, permission, extra);
-
-/**
- * That `by` is still an active admin of the organization, as SQL: part of
- * the very update that grants or revokes, so an admin demoted or removed
- * after their session was checked changes nothing.
- */
-export const stillAdminSql = (
-  env: Pick<Env, "SIGN_IN">,
-  by: Pick<Identity, "userId">
-): SQL => activeMember(env, by.userId, ["admin"]);
-
-/**
- * After a grant or revoke changed nothing: refuses with `role.forbidden`
- * if that was because `by` is no longer an active admin.
- */
-export const requireStillAdmin = async (
-  env: Env,
-  by: Pick<Identity, "userId">
-): Promise<void> => {
-  const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${stillAdminSql(env, by)} AS admin`
-  );
-  if (row.admin === 0) {
-    throw roleErrors.create("role.forbidden");
-  }
-};
+): AuditEntry => ({
+  actor: by.actor ?? actorOf(by),
+  action,
+  target: { type: "permission", id: permission.id },
+  detail: { ...auditDetail(permission), ...extra },
+});
 
 /**
  * Drops the held actions connect keeps that `which` names: an App's
@@ -779,13 +738,15 @@ const auditDetailSql = sql`json_patch(
 
 /**
  * The statements revoking, for `by`, every permission row `held` finds,
- * each audited as `permission.revoked`, from the rows the batch itself
- * finds, so none is revoked unaudited, whenever it landed.
+ * each audited as `permission.revoked` (with `why`, if given), from the
+ * rows the batch itself finds, so none is revoked unaudited, whenever it
+ * landed.
  */
-const revokedWhere = (
+export const revokedWhere = (
   db: DrizzleD1Database,
-  by: Acting,
-  held: SQL | undefined
+  by: { userId: string | null; actor: AuditActor },
+  held: SQL | undefined,
+  why?: string
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] => {
   const now = new Date();
   const eventId = eventIdSql(crypto.randomUUID());
@@ -793,14 +754,18 @@ const revokedWhere = (
     'id', ${eventId},
     'at', ${now.toISOString()},
     'source', 'core',
-    'actor', json(${JSON.stringify(by.actor ?? actorOf(by))}),
+    'actor', json(${JSON.stringify(by.actor)}),
     'action', 'permission.revoked',
     'target', json_object('type', 'permission', 'id', ${permissions.id}),
     'provenance', json('[]'),
-    'detail', json_set(
-      ${auditDetailSql},
-      '$.actions', ${joined(permissions.actions)},
-      '$.binding', CASE WHEN ${permissions.chatId} IS NULL THEN ${permissions.binding} END
+    -- json_patch leaves out a null of its second object: no chat, or no why.
+    'detail', json_patch(
+      json_set(
+        ${auditDetailSql},
+        '$.actions', ${joined(permissions.actions)},
+        '$.binding', CASE WHEN ${permissions.chatId} IS NULL THEN ${permissions.binding} END
+      ),
+      json_object('workspace', ${permissions.workspaceId}, 'chat', ${permissions.chatId}, 'why', ${why ?? null})
     )
   )`;
   return [
@@ -834,7 +799,7 @@ export const revokedWith = (
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] =>
   revokedWhere(
     db,
-    by,
+    { userId: by.userId, actor: by.actor ?? actorOf(by) },
     and(
       eq(permissions.subjectType, "trigger"),
       sql`${permissions.subjectId} IN (${triggers})`,
@@ -1233,8 +1198,8 @@ export const tellChat = async (
     return;
   }
   try {
-    // Again on a stub of its own should the object reset under the call: a
-    // second notice of the same decision tells the agent nothing new.
+    // Again on a stub of its own should the object reset under the call:
+    // the agent is told of a decision once, by its request.
     await callObject(async () => {
       // The page reads what waits again (`ChatSession.heldChanged`); the
       // agent hears the decision (`Workspace.connectionDecided`).
@@ -1242,7 +1207,7 @@ export const tellChat = async (
       await workspace(env, chat.workspaceId).connectionDecided(
         chat.chatId,
         permission.requestedBy,
-        { binding: permission.binding, decision }
+        { id: permission.id, binding: permission.binding, decision }
       );
     });
   } catch (error) {
@@ -1356,15 +1321,13 @@ export const grantPermission = async (
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     // More access for an App, a workflow or a trigger is more for every
-    // App that may hold its data, read as the grant lands (data-policy.ts):
-    // their open pages look again, and their data is sensitive again. An
-    // agent's reaches no App.
+    // App that may hold its data, read as the grant lands
+    // (reach-widened.ts): their open pages look again. An agent's reaches
+    // no App.
     ...reachWidened(
       db,
-      actorOf(by),
       { kind: found.subjectType, id: found.subjectId },
-      storedEvent(event.id),
-      { grantedTo: found.subjectId, permission: found.id }
+      storedEvent(event.id)
     ),
     // Who may start or follow a workflow changed: starts decided before
     // are refused (workflow-starts.ts).
@@ -1663,11 +1626,14 @@ export const grantedPermissions = async (
   authority: Authority,
   context?: WorkContext
 ): Promise<Permission[]> => {
-  await requireActivePerson(env, authority);
-  return await activePermissions(env, authority.subject, {
-    context,
-    onBehalfOf: authority.onBehalfOf,
-  });
+  const [active] = await Promise.all([
+    activePermissions(env, authority.subject, {
+      context,
+      onBehalfOf: authority.onBehalfOf,
+    }),
+    requireActivePerson(env, authority),
+  ]);
+  return active;
 };
 
 /**
@@ -1693,20 +1659,24 @@ export const authorize = async (
   permissionId: PermissionId,
   context?: WorkContext
 ): Promise<void> => {
-  await requireActivePerson(env, authority);
-  const allowing = await drizzle(env.DB)
-    .select({ id: permissions.id })
-    .from(permissions)
-    .where(
-      and(
-        allowingPermissionSql(authority.subject, object, action, {
-          context,
-          onBehalfOf: authority.onBehalfOf,
-        }),
-        eq(permissions.id, permissionId)
+  // Read together, as this runs on every call; someone who left is refused
+  // as such, whatever the permission says.
+  const [allowing] = await Promise.all([
+    drizzle(env.DB)
+      .select({ id: permissions.id })
+      .from(permissions)
+      .where(
+        and(
+          allowingPermissionSql(authority.subject, object, action, {
+            context,
+            onBehalfOf: authority.onBehalfOf,
+          }),
+          eq(permissions.id, permissionId)
+        )
       )
-    )
-    .get();
+      .get(),
+    requireActivePerson(env, authority),
+  ]);
   if (!allowing) {
     throw permissionErrors.create("permission.denied", { action });
   }

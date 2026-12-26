@@ -126,7 +126,7 @@ export const namesAppointment = (text: string) =>
 
 // Keep paths, queries and address tags intact, excluding surrounding prose
 // punctuation. Match bare domains as well as links with an explicit scheme.
-const destination =
+export const destination =
   /(?<![\p{L}\p{N}_.%+'-])(?:[a-z][\w+.-]*:\/\/|[\p{L}\p{N}_.%+'-]+@|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,})[^\s<>"\]]*/giu;
 
 const distinct = (values: string[]) => [...new Set(values)].toSorted();

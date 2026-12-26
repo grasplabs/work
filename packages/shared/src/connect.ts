@@ -4,7 +4,11 @@ import type { AgentsApi } from "./agents.ts";
 import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
-import type { HeldBinding, WebSearchRequest } from "./capability.ts";
+import type {
+  HeldBinding,
+  WebOpenRequest,
+  WebSearchRequest,
+} from "./capability.ts";
 import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
@@ -981,6 +985,7 @@ export interface InstallReturn {
   returnTo: string;
   installed: boolean | undefined;
 }
+
 /**
  * The release a deployment runs, as core's callback names it beside a
  * refusal (`connectionRelease`) to the person who started the flow: for
@@ -1141,7 +1146,7 @@ export type Disconnect = z.input<typeof disconnectSchema>;
 /**
  * How long a person has to finish an OAuth flow at the provider. Core also
  * keeps retrying a removed person's disconnect this long after the
- * removal, for a flow that was already finishing when it ran.
+ * removal, for a connection being made with a key when it ran.
  */
 export const oauthFlowLifetimeMs = 10 * 60 * 1000;
 
@@ -1290,7 +1295,7 @@ export interface OrganizationConnection {
 
 /** A connection as core lists it to people: who connected it, by name too. */
 export interface ListedConnection extends ConnectionSummary {
-  /** `connectedBy`'s name, while core knows them. */
+  /** `connectedBy`'s name, while they are a member. */
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
@@ -1298,6 +1303,11 @@ export interface ListedConnection extends ConnectionSummary {
    * kind capture keeps reads from. Disconnecting it erases what was kept.
    */
   keepsReads?: true;
+  /**
+   * A shared connection whose audience holds this person (core's
+   * connection-audiences.ts `sharedFor`), so their chats may use it.
+   */
+  inAudience?: true;
 }
 
 /**
@@ -1381,10 +1391,14 @@ export interface PersonalAccount {
   connected: boolean;
 }
 
-/** What decides read access, in a single snapshot across owner pages. */
+/**
+ * Whose a connection is, whether it takes calls and what it is to, without
+ * the classes of its tools: those take reading every tool of its connector,
+ * so ask this wherever they decide nothing.
+ */
 export type ConnectionAccess = Pick<
   ConnectionOwner,
-  "id" | "ownerUserId" | "status"
+  "id" | "ownerUserId" | "status" | "source" | "provider"
 >;
 
 /**
@@ -1449,10 +1463,11 @@ export interface ConnectionOwner {
   /**
    * For a connection to a connector: each tool's class by the rules, from
    * its server's tool list as connect last read it, by the tool's name. Core's gate reads them beside each
-   * tool's choice (tool-classes.ts). Absent for a native connection, whose
-   * classes core reads from the release.
+   * tool's choice (tool-classes.ts). Undefined for a native connection, whose
+   * classes core reads from the release: said, not left out, so a
+   * `ConnectionAccess`, which says nothing of them, is never classed by.
    */
-  toolClasses?: Record<string, Exclude<ToolClass, "never">>;
+  toolClasses: Record<string, Exclude<ToolClass, "never">> | undefined;
   /**
    * Its tools that cost the company money on each call, by name, as this
    * release's connectors declare (`ConnectionToolChoice.paid`): the
@@ -2978,7 +2993,7 @@ export interface UnknownOutcome {
   input: string | null;
   /**
    * Present when what was sent isn't shown (no `description` or `input`
-   * with it), as `PendingAction.withheld`: only "it happened", which sends
+   * with it): only "it happened", which sends
    * nothing, is taken.
    */
   withheld?: InputWithheld;
@@ -3011,7 +3026,7 @@ export type UnknownOutcomeCursor = z.infer<typeof unknownOutcomeCursorSchema>;
 
 /**
  * A call of unknown outcome as an organization's admin reads it in an
- * export of the audit log (`AuditApi.export`): whose it is, what and
+ * export of the audit log (`auditExportPath`): whose it is, what and
  * where, and when.
  * Never what was sent, nor its key (App code chooses keys), its claim or
  * its origin: only that person resolves it, and only they see its input.
@@ -3297,7 +3312,9 @@ export interface BrainSourcesHeld {
  * none); when its connection came to need connecting again
  * (`inactiveAt`, null while it doesn't), which connect counts as no
  * failed read of the source's; since when the vendor's rate limit has had it wait
- * (`limitedSince`); and when it is read next (`pollAt`).
+ * (`limitedSince`); when it is read next (`pollAt`); and when the last
+ * read began that took all the vendor had (`readAt`, null before the
+ * first), with something new in it or not.
  * Never when its daily relist was due: connect keeps that in each
  * source's own index, and one answer for every source reads none of them.
  */
@@ -3310,6 +3327,7 @@ export interface BrainSyncState {
   inactiveAt: number | null;
   limitedSince: number | null;
   pollAt: number;
+  readAt: number | null;
 }
 
 /**
@@ -3506,6 +3524,17 @@ export interface WebSearchHit {
   icon?: string;
 }
 
+/** One public web page, as text. */
+export interface WebPageText {
+  url: string;
+  host: string;
+  title: string;
+  /** The page as Markdown, from its start: all of it, or as much as connect gives of one. */
+  text: string;
+  /** How many characters the whole page has. */
+  length: number;
+}
+
 /**
  * What core reaches in connect, over the `CONNECT` service binding: the
  * npm registry among the rest (`PackageRegistryApi`), the chat platforms
@@ -3515,6 +3544,8 @@ export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
   webSearchPolicy: () => Promise<string | null>;
   webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
+  /** Opens the one page at `request.url`, never a link on it. */
+  webOpen: (request: WebOpenRequest) => Promise<WebPageText>;
   /**
    * The icon of a page a search found, by its address as core signed it
    * (`signWebIcon`). `null` where that isn't one connect may fetch, or what
@@ -3574,7 +3605,10 @@ export interface ConnectApi
    * snapshot: nothing in it is a token or a URL.
    */
   organizationConnections: () => Promise<OrganizationConnection[]>;
-  /** Owners and statuses for up to `connectionAccessMax` IDs in one read, omitting unknown IDs. */
+  /**
+   * As `connectionOwners`, without the accounts and the tools' classes, for
+   * up to `connectionAccessMax` IDs in one read.
+   */
   connectionAccess: (
     connectionIds: readonly string[]
   ) => Promise<ConnectionAccess[]>;
@@ -4066,8 +4100,8 @@ export interface ConnectApi
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
    * place an admin picked on a shared one), stops every other Brain source
-   * in the call's ID range and polls once in due order after the last
-   * range. Core names every connection and sync in that range,
+   * in the call's ID range and polls the sources due, each once, after
+   * the last range. Core names every connection and sync in that range,
    * so one it no longer names stops at this call, its pages waiting in
    * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers
@@ -4082,12 +4116,15 @@ export interface ConnectApi
    */
   syncBrainDelta: (request: BrainDeltaRequest) => Promise<BrainDeltaResult>;
   /**
-   * Where each source of the Brain's stands, every one of them in one
-   * call (`BrainSyncState`), for the staff's view of the Brain (core's
-   * brain/sync.ts `syncForStaff`): never a workflow's source, nor one of
+   * Where each source of the Brain's stands, in one call
+   * (`BrainSyncState`): of every connection, for the staff's view of the
+   * Brain (core's brain/sync.ts `syncForStaff`), or of `connections`
+   * alone, for their owner's Home. Never a workflow's source, nor one of
    * a disconnected connection.
    */
-  brainSyncStates: () => Promise<BrainSyncState[]>;
+  brainSyncStates: (
+    connections?: readonly string[]
+  ) => Promise<BrainSyncState[]>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
@@ -4317,7 +4354,6 @@ export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });
-export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 // Generated connector contracts (spec 12): what an App's connector
 // resource is bound to. A native connector's actions of one family (its

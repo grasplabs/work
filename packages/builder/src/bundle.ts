@@ -35,7 +35,6 @@
  * large is built down to its names, as any other: building whole never
  * refuses what would build otherwise.
  */
-import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -66,6 +65,7 @@ import {
   assetsPlugin,
   assetTypeOf,
   fileTypeError,
+  sha256Of,
   stylesheetClasses,
   stylesheetFileName,
 } from "./assets.ts";
@@ -245,9 +245,6 @@ interface Built {
 const kitNames = new Set(kitPeers.map(kitModuleName));
 
 const encoder = new TextEncoder();
-
-const sha256Of = (bytes: Uint8Array): string =>
-  createHash("sha256").update(bytes).digest("hex");
 
 /** The addresses of those of `named` (files of a build no module is, by their names) that `text` names. */
 const pointedAt = (

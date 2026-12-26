@@ -174,6 +174,8 @@ const parallelProjects: Project[] = [
   // A page's frame and the product page are held by the browser's own
   // sandbox and policy, so what they can't do is shown in each engine:
   // only those files, as the rest tests the product, not the browser.
+  // WebKit shows it on a Mac alone (e2e/app-frames.ts), which CI's nightly
+  // run has.
   {
     name: "firefox",
     use: { ...devices["Desktop Firefox"] },

@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
+import { fileAt } from "./git-file.ts";
 import {
   adminBindingErrors,
   adminServiceErrors,
@@ -19,6 +20,7 @@ const configs = execFileSync(
   "git",
   [
     "ls-files",
+    "-z",
     "--cached",
     "--others",
     "--exclude-standard",
@@ -28,7 +30,7 @@ const configs = execFileSync(
   ],
   { encoding: "utf-8" }
 )
-  .split("\n")
+  .split("\0")
   .filter(Boolean);
 
 const errors = configs.flatMap((file) =>
@@ -48,19 +50,8 @@ const names = [
   ...adminServiceErrors(texts),
   ...texts.flatMap(({ file, text }) => adminBindingErrors(file, text)),
 ];
-/** `file` as main has it, or undefined when main has no such file. */
-const onMain = (file: string): string | undefined => {
-  try {
-    return execFileSync("git", ["show", `origin/main:${file}`], {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return undefined;
-  }
-};
 const order = texts.flatMap(({ file, text }) => {
-  const main = onMain(file);
+  const main = fileAt("origin/main", file);
   return main === undefined ? [] : migrationOrderErrors(file, main, text);
 });
 if (order.length > 0) {

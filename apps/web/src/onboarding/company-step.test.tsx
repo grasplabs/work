@@ -55,12 +55,9 @@ const data: SetupData = {
   view,
   links: [],
   documents: [],
-  sendingDomain: "mail.example.test",
   onGo: false,
-  review: { differences: [], mapped: 0 },
   directory: null,
   suites: [],
-  places: null,
   choices: noChoices,
   signIn: ["microsoft"],
   ai: null,
@@ -167,13 +164,11 @@ const shown = async (
       go={() => {}}
       message={null}
       onMessage={() => {}}
-      onSettle={() => {}}
       onward={async () => {
         onwards += 1;
         await Promise.resolve();
       }}
       path={steps}
-      settled={[]}
       step="company"
       today="2026-11-23"
     />

@@ -41,7 +41,7 @@ export const guestRpc = [
   "pages.decide",
   "pages.renew",
   "pages.checkLink",
-  "pages.openLink",
+  "pages.openConfirmedLink",
   "pages.saveFile",
 ] as const;
 

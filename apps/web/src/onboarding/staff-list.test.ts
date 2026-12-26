@@ -15,7 +15,6 @@ import {
   exampleList,
   StaffListError,
   staffListOf,
-  withLeadsFrom,
   withSaved,
 } from "./staff-list.ts";
 
@@ -71,6 +70,34 @@ describe("a staff list as rows", () => {
     ).toStrictEqual([
       ["Name", "Note"],
       ["Tim", 'said "hi"\nthen left'],
+    ]);
+  });
+
+  it("keeps a quote amid a cell's words, and everyone after it", () => {
+    expect(
+      csvRows('Name,Team\nJan 12" Jansen,Sales\nLisa,Sales\nTim "TJ" Bos,Ops')
+    ).toStrictEqual([
+      ["Name", "Team"],
+      ['Jan 12" Jansen', "Sales"],
+      ["Lisa", "Sales"],
+      ['Tim "TJ" Bos', "Ops"],
+    ]);
+  });
+
+  it("refuses a file with a cell whose quotes never close, or close too soon, rather than leave out who comes after it", () => {
+    expect(() => csvRows('Name,Team\n"Jan,Sales\nLisa,Sales\n')).toThrow(
+      "Quote Not Closed"
+    );
+    expect(() => csvRows('Name,Team\n"TJ" Bos,Sales\nLisa,Sales\n')).toThrow(
+      "Invalid Closing Quote"
+    );
+  });
+
+  it("reads rows of any length, whichever way their lines end", () => {
+    expect(csvRows("Name,Team\rLisa\r\nTim,Ops,extra\n,,\n")).toStrictEqual([
+      ["Name", "Team"],
+      ["Lisa"],
+      ["Tim", "Ops", "extra"],
     ]);
   });
 
@@ -563,97 +590,6 @@ describe("the teams and people in a directory", () => {
     expect(() => directoryListOf(tooMany, "Other")).toThrow(
       new StaffListError("large")
     );
-  });
-});
-
-describe("the leads from the HR platform", () => {
-  it("come before the leads the roster had, while what the admin set stays: a team switched off, someone away, a lead where the platform names none", () => {
-    // From the directory: one manager for all, so its leads were guessed by job.
-    const before = directoryListOf(
-      [
-        inDirectory("daan", {
-          name: "Daan Bakker",
-          department: "Customer service",
-        }),
-        inDirectory("lisa", {
-          name: "Lisa Jansen",
-          department: "Customer service",
-          title: "Team lead",
-        }),
-        inDirectory("sofia", { name: "Sofia Garcia", department: "Finance" }),
-        inDirectory("joost", { name: "Joost Smit", department: "Finance" }),
-      ],
-      "Other"
-    );
-    const [service, finance] = before.teams;
-    // As core keeps it: under the members' teams' ids (GRA-2055).
-    const saved: Roster = {
-      teams: before.teams.map((team) =>
-        team.id === finance?.id
-          ? {
-              ...team,
-              id: membersId(team.id),
-              lead:
-                before.people.find(({ name }) => name === "Joost Smit")?.id ??
-                null,
-              off: true,
-            }
-          : { ...team, id: membersId(team.id) }
-      ),
-      people: before.people.map((person) => ({
-        ...person,
-        team: membersId(person.team),
-        away: person.name === "Lisa Jansen",
-      })),
-    };
-    // HiBob knows who reports to whom in customer service, not in finance.
-    const fromHr = directoryListOf(
-      [
-        inDirectory("1", {
-          name: "Daan Bakker",
-          email: "daan@acme.test",
-          department: "Customer service",
-        }),
-        inDirectory("2", {
-          name: "Lisa Jansen",
-          email: "lisa@acme.test",
-          department: "Customer service",
-          manager: "1",
-        }),
-        inDirectory("3", {
-          name: "Sofia Garcia",
-          email: "sofia@acme.test",
-          department: "Finance",
-        }),
-        inDirectory("4", {
-          name: "Joost Smit",
-          email: "joost@acme.test",
-          department: "Finance",
-        }),
-      ],
-      "Other"
-    );
-    const merged = withLeadsFrom(fromHr, saved);
-    const nameOf = (id: string | null) =>
-      merged.people.find((person) => person.id === id)?.name;
-    expect({
-      teams: merged.teams.map((team) => ({
-        id: team.id,
-        lead: nameOf(team.lead),
-        off: team.off,
-      })),
-      away: merged.people
-        .filter((person) => person.away)
-        .map((person) => person.name),
-      taken: rosterSchema.safeParse(merged).success,
-    }).toStrictEqual({
-      teams: [
-        { id: membersId(service?.id ?? ""), lead: "Daan Bakker", off: false },
-        { id: membersId(finance?.id ?? ""), lead: "Joost Smit", off: true },
-      ],
-      away: ["Lisa Jansen"],
-      taken: true,
-    });
   });
 });
 
