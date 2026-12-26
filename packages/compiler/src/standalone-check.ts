@@ -1,8 +1,8 @@
 /**
  * A standalone definition project's type check (`npm run typecheck`), as
  * scripts/package-definition-lib.ts writes it to `grasp/check.ts`, beside
- * `grasp/directives.ts`: this file and directives.ts, as they are. It checks
- * the App the way the platform does, so code that builds here builds on
+ * `grasp/directives.ts` and `grasp/positions.ts`: this file and those two,
+ * as they are. It checks the App the way the platform does, so code that builds here builds on
  * Grasp, and code Grasp refuses fails here.
  *
  * Each kind of code is checked on its own, with its own tsconfig, as the
@@ -55,6 +55,7 @@ import { parseSync } from "oxc-parser";
 
 import { ambientOf, directivesIn, referenceError } from "./directives.ts";
 import type { ModuleDeclaration, ParsedComment } from "./directives.ts";
+import { positionsIn } from "./positions.ts";
 
 /** A problem in an App file, or in a check's options. */
 interface Problem {
@@ -382,46 +383,19 @@ const resolvedNames = (
   return resolved;
 };
 
-/** 1-based line and column of `position` in `text`. */
-const lineAndColumn = (
-  text: string,
-  position: number
-): { line: number; column: number } => {
-  const before = text.slice(0, position).split(/\r\n?|[\n\u2028\u2029]/u);
-  return { line: before.length, column: (before.at(-1)?.length ?? 0) + 1 };
-};
-
 const problemAt = (
   file: string,
   text: string,
   position: number,
   code: string,
   message: string
-): Problem => ({ file, ...lineAndColumn(text, position), code, message });
+): Problem => ({ file, ...positionsIn(text)(position), code, message });
 
 /** A 1-based line and column. */
 interface Where {
   readonly line: number | undefined;
   readonly column: number | undefined;
 }
-
-/** What ends a line, as JavaScript counts lines. */
-const lineBreak = /\r\n?|[\n\u2028\u2029]/gu;
-
-/** Where each offset of `text` is, 1-based. */
-const placesIn = (text: string): ((offset: number) => Where) => {
-  const starts = [
-    0,
-    ...Array.from(
-      text.matchAll(lineBreak),
-      ({ index, 0: found }) => index + found.length
-    ),
-  ];
-  return (offset) => {
-    const line = starts.findLastIndex((start) => start <= offset);
-    return { line: line + 1, column: offset - (starts[line] ?? 0) + 1 };
-  };
-};
 
 /** An App file as oxc parses it: its comments and syntax tree, placed. */
 interface Parsed {
@@ -439,7 +413,7 @@ const parsedOf = (file: string, text: string): Parsed | Problem => {
   const { program, comments, errors } = parseSync(file, text, {
     sourceType: "module",
   });
-  const at = placesIn(text);
+  const at = positionsIn(text);
   // A parse's every error stops it: the platform's build fails on each.
   const [error] = errors;
   if (error !== undefined) {

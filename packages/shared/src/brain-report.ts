@@ -135,15 +135,12 @@ export type BrainErasureRequest = z.input<typeof brainErasureRequestSchema>;
  * What a lookup answers besides `erased`: `erasing` while it is recorded
  * but not done; `not_erased` when the record (the ledger for a source,
  * core's for a person) holds no erasure of it, alike whether it ever
- * existed; `skipped` when core recorded its erasure of a person from the
- * Brain as skipped, so it is not done and not tried again; `unavailable`
- * while the Brain can't read its ledger, or applies it after a restore
- * (a source's alone).
+ * existed; `unavailable` while the Brain can't read its ledger, or applies
+ * it after a restore (a source's alone).
  */
 export const brainErasureStates = [
   "erasing",
   "not_erased",
-  "skipped",
   "unavailable",
 ] as const;
 
@@ -371,7 +368,10 @@ export const brainReportSchema = z.object({
     /** Sources that keep versions but have none current, which nobody can read. */
     sourcesWithoutCurrent: count,
     /**
-     * The shared ledger's source erasures, which count one per chat deleted and one per connection disconnected, keys the shared store never held.
+     * The source erasures in the shared ledger, which count one per chat
+     * deleted and one per connection disconnected, keys the shared store
+     * never held; and, of every kind (a writer's and a person's too), those
+     * not in it yet.
      */
     source: erasureCountSchema,
     /** How many erasures there are of each reason, in all. */
@@ -429,7 +429,7 @@ export const brainReportSchema = z.object({
     oldestWaitingAt: isoTime.nullable(),
     /** Items parked in their queues. */
     parked: count,
-    /** Stores whose last tick failed a step, whose queue is paused, or whose ledger isn't read through. */
+    /** Stores whose last tick failed, or failed a step, whose queue is paused, or whose ledger isn't read through. */
     failing: count,
     /** Stores whose rebuild for the shipped model isn't done. */
     notRebuilt: count,

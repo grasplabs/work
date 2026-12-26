@@ -10,7 +10,7 @@
 //
 // The run object hands them to its host (`WorkflowRun.notify`) in order,
 // as soon as the write that added them commits, and drops them once the
-// host has taken them (run.ts). The write that adds one also sets the
+// host has taken them (delivery.ts). The write that adds one also sets the
 // run's `notify_at`, which every alarm the run object sets is brought
 // forward to: a host that failed, or a process that died before the
 // host's answer, gets the same notifications again from the alarm, after

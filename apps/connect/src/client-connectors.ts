@@ -156,8 +156,8 @@ import {
 //   (connectors.ts `takenAsSaid`).
 // - A call an auditor can't tie to the code that ran it: each call's
 //   audit event names the version that ran it, the claiming one for a
-//   repeat or a recovery, and why a version kept wasn't run (index.ts
-//   `versionAudited`).
+//   repeat or a recovery, and why a version kept wasn't run
+//   (audited-calls.ts `versionAudited`).
 
 const encoder = new TextEncoder();
 

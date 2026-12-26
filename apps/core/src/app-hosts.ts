@@ -205,7 +205,7 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 //   frame's bootstrap locks `document.cookie` (frame/bootstrap.ts), and core
 //   writes only this host's.
 
-/** What a frame's one-time code opens, kept in the App's object (app.ts). */
+/** What a frame's one-time code opens, kept in core's database (frame-codes.ts). */
 export interface FrameGrant {
   userId: string;
   sessionId: string;

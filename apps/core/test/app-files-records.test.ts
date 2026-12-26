@@ -25,6 +25,7 @@ import {
   upload,
   utf8,
 } from "./app-files.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5): an upload's finish, checked
@@ -297,9 +298,11 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const { builder, app, client, api, page } = await openedApp();
     const colleague = await colleagueOf(builder, app);
     const image = await upload(page.channel, blobOf(png(), "image/png"));
+    const name = `sick-note-${crypto.randomUUID()}.txt`;
     const text = await upload(
       page.channel,
-      blobOf(utf8("Plain words."), "text/plain")
+      blobOf(utf8("Plain words."), "text/plain"),
+      name
     );
     const note = await client.mutation(api.create, { title: "Shared" });
     await client.mutation(api.attachFile, {
@@ -323,7 +326,12 @@ describe("an App's files", { timeout: 120_000 }, () => {
         .map(({ said }) => said)
         .toSorted(),
       refused,
+      published: events.some(({ file }) => file === text),
+      named: JSON.stringify(await allEvents()).includes(name),
     }).toStrictEqual({
+      published: true,
+      // Its name is what someone typed: never in the log.
+      named: false,
       image: [
         `file.downloaded:${colleague.userId}`,
         `file.previewed:${colleague.userId}`,

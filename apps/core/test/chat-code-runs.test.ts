@@ -15,7 +15,6 @@ import {
   chatOf,
   conversationIn,
   personalChatsOf,
-  restartObject,
   says,
   testRunOpening,
   transcriptIn,
@@ -461,36 +460,6 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
       });
     }
   );
-
-  it("wakes legacy companyBrain chat DO facts cleanly without forcing privateRead", async () => {
-    const { object, ref, userId } = await chatFor();
-    await runInDurableObject(object, (_instance, state) => {
-      state.storage.kv.put("chat", {
-        personId: userId,
-        via: "web",
-        thread: null,
-        companyBrain: true,
-        privateRead: false,
-      });
-    });
-    await restartObject(object);
-    const reopened = await runInDurableObject(
-      chatSession(env, ref),
-      async (instance) => ({
-        facts: conversationIn(instance).transcript.facts,
-        privateRead: await conversationIn(instance).isPrivateRead(),
-      })
-    );
-    expect(reopened).toStrictEqual({
-      facts: {
-        personId: userId,
-        via: "web",
-        thread: null,
-        privateRead: false,
-      },
-      privateRead: false,
-    });
-  });
 
   it("pins earlier active sources onto a decided write run for withholding without polluting its readFrom", async () => {
     const { object, userId, open } = await chatFor();

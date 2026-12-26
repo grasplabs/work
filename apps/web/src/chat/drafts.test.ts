@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { keepStill } from "../souls/kept-stills.ts";
+import { withRoomFor } from "../test-storage.ts";
 import {
   draftFor,
   emptyDraft,
@@ -107,13 +109,31 @@ describe("a chat's draft", () => {
 
   it("lasts while the page does where storage is full, rather than undo what is typed", () => {
     keepDraft("ada", "chat-1", "chat", { text: "Who", mentions: [] });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("Full", "QuotaExceededError");
-    });
+    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(
+      withRoomFor(0, localStorage)
+    );
 
     keepDraft("ada", "chat-1", "chat", { text: "Who owes us?", mentions: [] });
 
     expect(draftFor("ada", "chat-1", "chat").text).toBe("Who owes us?");
+  });
+
+  it("takes the room of the pictures of Souls where storage is full, and stays after a reload", () => {
+    keepStill("ada-open-28", "data:image/png;base64,AA", true);
+    const stored = localStorage;
+    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(
+      withRoomFor(1, stored)
+    );
+
+    keepDraft("ada", "chat-1", "chat", { text: "Who owes us?", mentions: [] });
+
+    // What storage holds is all a reload finds.
+    expect(
+      Object.entries(stored).map(([key, kept]) => [
+        key,
+        String(kept).includes("Who owes us?"),
+      ])
+    ).toStrictEqual([["grasp.chat.draft.ada.chat-1", true]]);
   });
 
   it("goes with the chat a question made: what was typed meanwhile is that chat's", () => {

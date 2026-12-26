@@ -33,7 +33,7 @@ import { brainAdapter } from "./resource-brain.ts";
 import { connectorAdapter } from "./resource-connector.ts";
 import { modelAdapter, modelAnswers } from "./resource-model.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
-import type { PinnedBinding } from "./workflow-resources.ts";
+import type { PinnedBinding } from "./workflow-definition-checks.ts";
 import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
 import { outsideTypesOf } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";

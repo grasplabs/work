@@ -385,9 +385,10 @@ const fieldPart = (field: FieldOf): Part => ({ part: "field", field });
 /** A few names in one line: the first and how many more past two, nothing for none. */
 const shortList = (labels: readonly string[]): string => {
   const [first = "", ...others] = labels;
-  return others.length < 2
+  const count = others.length;
+  return count < 2
     ? formatList([...labels])
-    : plural(others.length, {
+    : plural(count, {
         one: `${first} and # more`,
         other: `${first} and # more`,
       });

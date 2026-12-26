@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 
 import type { Session } from "../core.ts";
 import { choiceFace } from "../drafts/share-access.tsx";
+import { formatNumber } from "../format.ts";
 import { roleLabel } from "../labels.ts";
 import { usePeopleApart } from "./people-apart.ts";
 
@@ -76,6 +77,19 @@ export const readPeopleAndTeams = async (
  */
 const holdsTyped = (words: readonly string[], typed: string): boolean =>
   words.join(" ").toLowerCase().includes(typed.trim().toLowerCase());
+
+/** Whether what was typed is the whole of `name`. */
+const isWhole = (name: string, typed: string): boolean =>
+  name.trim().toLowerCase() === typed.trim().toLowerCase();
+
+/**
+ * The most people the list draws: a large organization's thousands would
+ * take the page a moment, and be too many to look through. Its heading
+ * says there are more, and typing finds them: whoever's whole name is typed
+ * comes first, and all of them beside these, as a name inside many others
+ * ("Li") leaves nothing more to type.
+ */
+const drawnAtOnce = 50;
 
 /** One subject the list offers: what it picks, and the words it is found by. */
 interface Offer {
@@ -156,8 +170,22 @@ export const PeopleTeamsPicker = ({
       ({ subject, words }) =>
         !holding.has(subjectKey(subject)) && holdsTyped(words, typed)
     );
+  const found = shown(people);
+  const isNamed = ({ item }: Offer) => isWhole(item.label, typed);
+  const drawn = [
+    ...found.filter((each) => isNamed(each)),
+    ...found.filter((each) => !isNamed(each)).slice(0, drawnAtOnce),
+  ];
+  const first = formatNumber(drawn.length);
+  const total = formatNumber(found.length);
   const groups = [
-    { label: t`People`, offers: shown(people) },
+    {
+      label:
+        found.length > drawn.length
+          ? t`People, first ${first} of ${total}`
+          : t`People`,
+      offers: drawn,
+    },
     { label: t`Teams`, offers: shown(teams) },
     { label: t`Roles`, offers: shown(roles) },
   ].filter(({ offers }) => offers.length > 0);

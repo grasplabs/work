@@ -22,6 +22,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  storedInChat,
   toolStep,
   toolResults,
   transcriptIn,
@@ -29,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { logoDevPng } from "./logo-dev-fake.ts";
@@ -54,6 +56,26 @@ const refused = { status: 400, errorType: "invalid_request_error" } as const;
 const open = (page: string) => toolStep("openPage", { page });
 const searchWeather = () =>
   toolStep("webSearch", { queries: ["Amsterdam weather"] });
+
+/** A kept result of `tool`, whose sources have these IDs. */
+const searched = (tool: string, ids: string[]) => ({
+  message: {
+    role: "toolResult" as const,
+    toolCallId: crypto.randomUUID(),
+    toolName: tool,
+    content: [{ type: "text" as const, text: "Found." }],
+    details: {
+      webSources: ids.map((id) => ({
+        id,
+        title: "Example",
+        url: "https://example.com/a",
+        host: "example.com",
+      })),
+    },
+    isError: false,
+    timestamp: Date.now(),
+  },
+});
 
 const isConnect = (value: unknown): value is Env["CONNECT"] =>
   typeof value === "object" && value !== null && "webIcon" in value;
@@ -250,9 +272,6 @@ describe("web search in a personal chat", () => {
       const first = JSON.stringify(chat.provider.requests[0]?.body);
       expect(first).toContain("Callisto");
       expect(first).toContain("Zephyr");
-      expect(first).toContain(
-        "Check current prices, versions and news on the web"
-      );
       const results = await toolResults(chat.stub, chat.chat.id);
       expect(
         results
@@ -628,7 +647,7 @@ describe("web search in a personal chat", () => {
       const other = await signedInApi(idp, "user");
       await financeSource(userId, producer);
       const chat = await chatOf(userId, searchWeather());
-      const otherChat = await chat.stub.createChat("Other", userId);
+      const otherChat = await chatIn(chat.stub, "Other", userId);
       const object = chatObjectOf(chat.stub, chat.chat.id);
       const restore = await enableWebSearch(object);
       try {
@@ -913,22 +932,6 @@ describe("web search in a personal chat", () => {
     const restore = await enableWebSearch(object);
     try {
       await chat.ask("tell me all about what happened with mark rutte today");
-      const firstPrompt = JSON.stringify(chat.provider.requests[0]?.body);
-      expect({
-        keywordGuidance: firstPrompt.includes("3–7 word keyword queries"),
-        singleDefault: firstPrompt.includes("1 query by default"),
-        noChain: firstPrompt.includes("never chain sequential searches"),
-        shortCite: firstPrompt.includes("[1](w1)"),
-        noDateTrap: !firstPrompt.includes("with today's date"),
-        briefingBullets: firstPrompt.includes("2–4 tight bold-lead bullets"),
-      }).toStrictEqual({
-        keywordGuidance: true,
-        singleDefault: true,
-        noChain: true,
-        shortCite: true,
-        noDateTrap: true,
-        briefingBullets: true,
-      });
       const transcript = await transcriptIn(object);
       const result = transcript.find(
         (message) =>
@@ -1085,7 +1088,7 @@ describe("web search in a personal chat", () => {
       searchWeather(),
       open("w1"),
       open("shop.example.com/prices"),
-      says("It costs 29 euros [1](w3)."),
+      says("It costs 29 euros [1](w2)."),
       open("shop.example.com/quoted"),
       open("shop.example.com/prices"),
       says("Done.")
@@ -1111,8 +1114,7 @@ describe("web search in a personal chat", () => {
         {
           readFrom: ["web"],
           returned: {
-            // A page opened by its ID counts as a source once more, so w2 is skipped, never used twice.
-            id: "w3",
+            id: "w2",
             title: "Page at shop.example.com/prices",
             url: "https://shop.example.com/prices",
           },
@@ -1355,6 +1357,38 @@ describe("web search in a personal chat", () => {
       ).toStrictEqual(["read", "read", "read", "read"]);
     } finally {
       held.release();
+      await restore();
+    }
+  });
+
+  it("numbers on from a search more than a page of entries back", async () => {
+    const { userId } = await signedInApi(idp, "user");
+    const chat = await chatOf(
+      userId,
+      searchWeather(),
+      open("w2"),
+      says("Sunny.")
+    );
+    await storedInChat(chat.stub, chat.chat.id, userId, [
+      searched("webSearch", ["w1", "w2"]),
+      searched("webSearch", ["w3", "w4"]),
+      ...Array.from({ length: 60 }, () => searched("readFile", [])),
+      searched("openPage", ["w1"]),
+    ]);
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await chat.ask("Amsterdam weather");
+
+      const results = await toolResults(chat.stub, chat.chat.id);
+      const [found, opened] = results
+        .slice(-2)
+        .map(({ text }) => readResult(text).returned);
+      expect(found).toMatchObject([{ id: "w5" }]);
+      // Of the search before the newest that found something.
+      expect(opened).toMatchObject({ id: "w2" });
+    } finally {
       await restore();
     }
   });

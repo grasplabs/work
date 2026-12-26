@@ -10,6 +10,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -28,7 +29,7 @@ import {
 import type { ModuleGate } from "../src/page-frame.ts";
 import { refreshOf, stagedPreview } from "../src/preview-build.ts";
 import { PreviewResults } from "../src/preview-results.ts";
-import { readFileStatus } from "../src/release-in-force.ts";
+import { fileStatusOf, fileStatusRead } from "../src/release-in-force.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -112,7 +113,9 @@ const asked = async (
  */
 const inForce = ({ app }: { app: string; draft?: boolean }): ModuleGate => ({
   ask: async (from) =>
-    from === undefined ? "served" : await readFileStatus(env, app, from),
+    from === undefined
+      ? "served"
+      : fileStatusOf(await fileStatusRead(drizzle(env.DB), app, from)),
   mayDrop: async () => await Promise.resolve(true),
 });
 

@@ -21,7 +21,7 @@ Builders can add triggers before a workflow is first published, and admins can a
 
 - **Changing a trigger.** Only its owner can change it, while they still build the workflow. The address, approvals and on or off state stay the same. A trigger keeps its connection and event, or its webhook source and event type. For another one, add a new trigger, which needs its own approval.
 - **Inputs.** A published workflow's new triggers, and changes to them, are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
-- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting at the hourly limit, dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
+- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting (at the hourly limit, or because the workflow can't start a run now), dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
 
 ## Who can read a workflow's data
 
@@ -433,7 +433,7 @@ Any value passed by a step can be a JavaScript expression wrapped as `{ "$expr":
 
 - **Readable roots.** Expressions read `args`, `params`, `state`, `run` (`run.id` and `run.startedAt` in epoch milliseconds so scheduled runs compute dates deterministically without a clock), `inbox.<events>` (reply-to address for an inbound email event binding), earlier step results by step ID, `item` inside `forEach`, `error` inside `catch`, and `output` inside a step's `state` write.
 - **Allowed operations.** Expressions are strictly read-only. They cannot access prototypes (`constructor`, `prototype`, `__proto__`), use computed bracket keys like `lines[index]`, or call functions outside the allowed string, number and array methods plus `JSON.stringify(value)` and `JSON.parse(text)`.
-- **Loop and step limits.** Each `forEach` list holds up to 1,000 items. A run can visit up to 10,000 items across all loops, including nested loops. Checking a `while` condition counts as a visit even if the loop stops there, and skipping every step in the body also counts. Step retries add no visits, and replay counts each visit once. Exceeding the loop budget stops the run with `workflow.loop_limit` even inside a `try`. A separate 1,000-step limit per run stops execution with `workflow.too_many_steps`. Split larger workloads across multiple runs.
+- **Loop and step limits.** Visits count across all loops, nested ones included (see [Limits](#limits)). Checking a `while` condition counts as a visit even if the loop stops there, and skipping every step in the body also counts. Step retries add no visits, and replay counts each visit once. Exceeding the loop budget stops the run with `workflow.loop_limit` even inside a `try`. Past the step limit it stops with `workflow.too_many_steps`. Split larger workloads across multiple runs.
 
 ### Reading the Brain from a workflow
 
@@ -620,3 +620,22 @@ Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "mad
 - **Missing or denied functions.** Publishing refuses any function the App no longer offers. If a function is removed or its grant is revoked while runs exist, calling it fails that step with `workflow.app_function_unavailable` or `workflow.call_denied`.
 - **Team-scoped Brain restriction.** An App whose Brain read permission names specific teams cannot answer workflows. Both granting the workflow permission and calling the App fail with `permission.team_brain_workflow`.
 - **Draft test fixtures.** Test runs answer App calls from fixtures keyed by `<alias>/<function ID>` (or `<alias>/<function ID>/<step ID>` for one step) and never reach the live App.
+
+## Limits
+
+| Limit                                               | Maximum    |
+| --------------------------------------------------- | ---------- |
+| Input or result of one step, as JSON                | 1 MiB      |
+| Time for one attempt at a step                      | 60 seconds |
+| CPU time of one attempt                             | 30 seconds |
+| Failed attempts at one step                         | 5          |
+| Steps in one run                                    | 1,000      |
+| Items in one `forEach` list                         | 1,000      |
+| Items visited across all loops                      | 10,000     |
+| Model calls in one run                              | 100        |
+| Runs below the first run, at any depth              | 100        |
+| Levels of runs below each other, the first included | 8          |
+| Working time of one run                             | 30 minutes |
+| Age of the first run and all runs below it          | 365 days   |
+
+When a run sends an email through a Microsoft 365 or Google connection and that email triggers another run, the new run counts as below it if Grasp can match the email to the run that sent it. Any other triggered run starts with limits of its own, such as one started by a new file, by mail from a connector made from a URL, or by an email Grasp can't match. Don't rely on these limits to stop a loop. The first run and all runs below it share the limits on runs, levels and age, and age counts from the first run's start. Runs of one workflow triggered below the same first run also share one allowance of working time and one of model calls. Sleeps, event waits and decisions count toward age, not working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.

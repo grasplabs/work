@@ -1,6 +1,20 @@
 // Byte encodings core and connect both need, with nothing but Web APIs, so
 // they run the same on workerd and in the browser.
 
+/**
+ * Base64 (RFC 4648 §4) as bytes; throws on text that isn't. A loop, because
+ * `Uint8Array.from` with a callback takes some 30 times as long, a third of a
+ * second for a 4 MiB file.
+ */
+export const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let at = 0; at < binary.length; at += 1) {
+    bytes[at] = binary.codePointAt(at) ?? 0;
+  }
+  return bytes;
+};
+
 const base64UrlPattern = /^[A-Za-z0-9_-]*$/u;
 
 /** Bytes as unpadded base64url (RFC 4648 §5). */
@@ -15,8 +29,7 @@ export const fromBase64Url = (text: string): Uint8Array<ArrayBuffer> => {
   if (!base64UrlPattern.test(text)) {
     throw new TypeError("Not base64url");
   }
-  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-  return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+  return fromBase64(text.replaceAll("-", "+").replaceAll("_", "/"));
 };
 
 const encoder = new TextEncoder();

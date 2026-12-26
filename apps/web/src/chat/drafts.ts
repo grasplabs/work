@@ -1,6 +1,7 @@
 import type { ChatMake } from "@grasp-os/shared/chat";
 import { useSyncExternalStore } from "react";
 
+import { storeOverStills } from "../souls/kept-stills.ts";
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
@@ -102,6 +103,19 @@ const told = (): void => {
   }
 };
 
+/** Whether storage now holds `kept` under `key`, or nothing given null. */
+const stores = (key: string, kept: string | null): boolean => {
+  if (kept !== null) {
+    return storeOverStills(key, kept);
+  }
+  try {
+    localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const keep = (key: string, draft: Draft): void => {
   // The session ended: the page only loads again, and keeps nothing more.
   if (!writesTyped()) {
@@ -109,15 +123,9 @@ const keep = (key: string, draft: Draft): void => {
   }
   const kept = draft.text.trim() === "" ? null : JSON.stringify(draft);
   read.set(key, { kept, draft });
-  try {
-    if (kept === null) {
-      localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, kept);
-    }
-  } catch {
-    // Storage refused, or is full: the draft lasts until the page reloads,
-    // read from here while storage holds what it held.
+  if (!stores(key, kept)) {
+    // Refused, or full: the draft lasts until the page reloads, read from
+    // here while storage holds what it held.
     read.set(key, { kept: keptAt(key) ?? null, draft });
   }
   told();

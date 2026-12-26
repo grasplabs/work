@@ -273,6 +273,39 @@ describe("erasing a person's OneDrive sync", () => {
   );
 
   it(
+    "answers a disconnect's erase that fails as failed, until a run finishes it",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      await connectMicrosoft(colleague);
+      const { connectionId, box, offer } = await oneDrivePages(owner);
+      offer([fileOf("plan", `Plan ${markerOf()}`, tenant)]);
+      await run(box);
+      await owner.api.connections.disconnect(connectionId);
+      await drainAuditOutboxes(env);
+      const failed: number[] = [];
+      for (const given of [
+        interleaving(
+          { pattern: deleteItemsStatement, bound: connectionId },
+          async () => {
+            await Promise.reject(new Error("held by the test"));
+          }
+        ),
+        env,
+      ]) {
+        later(pollMs);
+        // oxlint-disable-next-line no-await-in-loop -- one run after the other
+        failed.push(await syncOn(given));
+      }
+
+      expect(failed).toStrictEqual([1, 0]);
+    }
+  );
+
+  it(
     "erases everything a connection synced once it is disconnected, its own and the shared store's",
     setUpTime,
     async () => {

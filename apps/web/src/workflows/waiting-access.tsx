@@ -198,12 +198,13 @@ const WaitsNotice = ({
     ) : null;
   }
   // One approval for each thing it uses: an AI model, a connection, who decides.
+  const approvals = waiting ?? 0;
   const needs = admin
-    ? plural(waiting ?? 0, {
+    ? plural(approvals, {
         one: "It still needs # approval, which you can give.",
         other: "It still needs # approvals, which you can give.",
       })
-    : plural(waiting ?? 0, {
+    : plural(approvals, {
         one: "It still needs # approval from an admin. Admins see it on Home.",
         other:
           "It still needs # approvals from an admin. Admins see them on Home.",

@@ -1633,6 +1633,7 @@ describe("what waits", slow, () => {
     // and dismisses the card.
     const muted = await person.api.home.muteSimilar({ itemId });
     const afterMute = await person.api.waiting.list();
+    const kept = await person.api.home.preferences();
 
     // Calling muteSimilar again on the same entry is idempotent.
     const dup = await person.api.home.muteSimilar({ itemId });
@@ -1658,15 +1659,15 @@ describe("what waits", slow, () => {
           (muted.rule.match(/”/gu) ?? []).length === 1 &&
           !/[«»‛‚„＂＇〝〞〟❝❞<>\t]/u.test(muted.rule),
         added: muted.added,
-        version: muted.version,
-        enabled: muted.preferences.enabledConnectionIds,
-        muteRules: muted.preferences.muteRules,
+        version: kept.version,
+        enabled: kept.preferences.enabledConnectionIds,
+        muteRules: kept.preferences.muteRules,
       },
       afterMute: {
         status: afterMute.itemStates[itemId]?.status,
         muteRuleCount: afterMute.brief?.muteRuleCount,
       },
-      dup: { added: dup.added, version: dup.version },
+      dup: dup.added,
       full,
       keptWhenFull: await keptFor(person.userId),
     }).toStrictEqual({
@@ -1684,9 +1685,41 @@ describe("what waits", slow, () => {
         status: "dismissed",
         muteRuleCount: 1,
       },
-      dup: { added: false, version: 1 },
+      dup: false,
       full: "home.rules_limit_reached",
       keptWhenFull: [],
+    });
+  });
+
+  it("takes one rule off the Don't show me list and leaves what was saved since", async () => {
+    const person = await signedInApi(idp, "user");
+    const saved = await person.api.home.setPreferences(
+      {
+        enabledConnectionIds: [],
+        focusRules: ["Contracts"],
+        muteRules: ["Things like “Digest”", "Things like “Lunch”"],
+      },
+      0
+    );
+    await person.api.home.removeMuteRule({ rule: "Things like “Digest”" });
+    const after = await person.api.home.preferences();
+    // Pressed again after an answer that got lost, it changes nothing.
+    await person.api.home.removeMuteRule({ rule: "Things like “Digest”" });
+
+    expect({
+      after,
+      again: await person.api.home.preferences(),
+      empty: await outcome(person.api.home.removeMuteRule({ rule: "" })),
+    }).toStrictEqual({
+      after: {
+        preferences: {
+          ...saved.preferences,
+          muteRules: ["Things like “Lunch”"],
+        },
+        version: 2,
+      },
+      again: after,
+      empty: "home.invalid_preferences",
     });
   });
 

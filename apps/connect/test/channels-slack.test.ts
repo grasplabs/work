@@ -127,6 +127,22 @@ describe("sending as the client's Slack app", () => {
     expect(slack.sent).toStrictEqual([]);
   });
 
+  it("doesn't follow a redirect, which would take the bot's token along", async () => {
+    slack.fail({
+      status: 307,
+      body: {},
+      headers: { location: "https://attacker.test/" },
+    });
+    const response = await connect().channelFetch(
+      "slack",
+      webApi("https://slack.com/api/chat.postMessage")
+    );
+    expect({
+      kind: response.headers.get(channelHeader),
+      hosts: slack.sent.map(({ host }) => host),
+    }).toStrictEqual({ kind: channelAnswer.failed, hosts: ["slack.com"] });
+  });
+
   it("refuses every send while the client's app isn't set up", async () => {
     const response = await connectWith({
       SLACK_BOT_TOKEN: undefined,

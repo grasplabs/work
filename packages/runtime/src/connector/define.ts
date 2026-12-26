@@ -1,6 +1,8 @@
 import type {
   ActionShows,
   CatalogGroup,
+  CatalogRegion,
+  CatalogTag,
   InputPath,
   ToolReach,
 } from "@grasp-os/shared/connect";
@@ -848,18 +850,30 @@ export interface CatalogDeclaration {
   /** Primary category in the Integrations filter. */
   category: CatalogGroup;
   /** Additional terms people can search for. */
-  tags?: string[];
+  tags?: CatalogTag[];
   /** Products in the suite that people can find by name. */
   products?: string[];
+  /**
+   * Where the vendor hosts the accounts its server takes, when the server
+   * takes those of one region alone; the page says so.
+   */
+  region?: CatalogRegion;
 }
 
 /** Keep the published manifest independent of the SDK's authoring names. */
 const catalogOf = (catalog: CatalogDeclaration): ConnectorCatalogInput => {
-  const { category, tags, products, ...extra } = catalog;
+  const { category, tags, products, region, ...extra } = catalog;
   if (Object.keys(extra).length > 0) {
-    throw new Error("A catalog entry takes only category, tags and products");
+    throw new Error(
+      "A catalog entry takes only category, tags, products and region"
+    );
   }
-  return { group: category, categories: tags, products };
+  return {
+    group: category,
+    categories: tags,
+    products,
+    ...(region !== undefined && { region }),
+  };
 };
 
 /** A connector of its own tools, each a route of the vendor's API. */
@@ -1461,7 +1475,7 @@ export const tool = <
 };
 
 /** A connector written on the SDK: its server, and what it declares. */
-export interface DefinedConnector extends Connector {
+interface DefinedConnector extends Connector {
   readonly declaration: RegisteredConnector;
 }
 

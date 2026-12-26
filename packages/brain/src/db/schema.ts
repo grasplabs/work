@@ -111,7 +111,13 @@ export const sourceVersions = sqliteTable(
       table.source,
       table.version
     ),
-    index("source_versions_reader_set_idx").on(table.readerSet),
+    // A set of readers' versions, newest last: what the list of sources
+    // walks a page of (listing.ts).
+    index("source_versions_reader_set_added_idx").on(
+      table.readerSet,
+      table.addedAt,
+      table.source
+    ),
     index("source_versions_file_idx").on(table.file),
   ]
 );
@@ -595,10 +601,10 @@ export const erasures = sqliteTable(
     /** Its key in the ledger (erasure.ts `ledgerKeyOf`). */
     key: text().primaryKey(),
     /**
-     * `source`, or `writer` (a writer's memories, erasure.ts
-     * `eraseWriter`). `person`: a person's erasure the shared store
-     * recorded until it refused what only one person may read (GRA-1903);
-     * nothing reads one, and none was ever released.
+     * `source`; `writer`, a writer's memories (erasure.ts `eraseWriter`);
+     * or `person`, a person's erasure in the shared store (erasure.ts
+     * `erasePersonShared`), which keeps them closed to what is added later
+     * (people.ts `isErasedPerson`).
      */
     kind: text({ enum: ["source", "person", "writer"] }).notNull(),
     /**

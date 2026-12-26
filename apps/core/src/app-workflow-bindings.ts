@@ -92,7 +92,7 @@ import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
 // - A binding removed under a start: the start's admitting statement
 //   requires the binding still active, as it requires the grant.
 // - Deleting a workflow an App relies on: an active binding whose App
-//   holds `start` on it keeps it from being deleted (workflow-resources.ts),
+//   holds `start` on it keeps it from being deleted (workflow-deletion.ts),
 //   until the App's builders publish a version that doesn't bind it. One
 //   whose App can't start it holds nothing, so no builder of some App
 //   keeps a workflow alive by binding it.

@@ -81,11 +81,12 @@ import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
 import type { AnsweredOrganization } from "./organization.tsx";
 import { useOrganization } from "./organization.tsx";
+import { nearLimit } from "./platform-spend-sums.ts";
 import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
-import { actorWords, entryWords, shownEntries } from "./setup-history.ts";
+import { actorWords, entryWords } from "./setup-history.ts";
 import {
   dayCount,
   daysBetween,
@@ -97,6 +98,7 @@ import {
 import type { Standing } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import {
+  capitalized,
   dollars,
   formatDate,
   formatDay,
@@ -165,7 +167,12 @@ const useUse = (clientId: string): Use => {
 /** AI budget used (USD) against its limit, in dollars, from the AI status its core reported. */
 const graspAiOf = (
   report: AiStatusReport | null
-): { spent: number; limit: number; reached: boolean } | null => {
+): {
+  spent: number;
+  limit: number;
+  reached: boolean;
+  chatsBlocked: boolean;
+} | null => {
   const grasp = report?.graspAi;
   if (grasp === undefined) {
     return null;
@@ -174,27 +181,20 @@ const graspAiOf = (
     spent: grasp.spentMicros / 1_000_000,
     limit: grasp.limitMicros / 1_000_000,
     reached: grasp.reached,
+    chatsBlocked: grasp.chatsBlocked !== undefined,
   };
 };
-
-/** From this share of its limit on, Grasp AI is worth a look. */
-const nearLimit = 0.8;
 
 const sum = (values: readonly number[]): number =>
   values.reduce((total, value) => total + value, 0);
 
 // ---- Next ---------------------------------------------------------------
 
-const capitalized = (words: string): string =>
-  `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-
 /** The needs that only stand while an organization isn't open yet. */
 const beforeOpening: ReadonlySet<Need["kind"]> = new Set([
   "go",
   "short",
   "transcript",
-  "ask",
-  "conflict",
   "paused",
   "lead",
   "quiet",
@@ -350,18 +350,19 @@ const GraspAiStat = ({
   }
   const share = ai.limit === 0 ? 0 : ai.spent / ai.limit;
   let variant: StatVariant = "default";
+  let change = `${Math.round(share * 100)}% of ${dollars(ai.limit)} limit`;
   if (ai.reached) {
     variant = "destructive";
-  } else if (share >= nearLimit) {
+    change = "Limit reached";
+  } else if (ai.chatsBlocked) {
+    variant = "warning";
+    change = `${change}. New chats can’t start`;
+  } else if (nearLimit(ai)) {
     variant = "warning";
   }
   return (
     <Stat
-      change={
-        ai.reached
-          ? "Limit reached"
-          : `${Math.round(share * 100)}% of ${dollars(ai.limit)} limit`
-      }
+      change={change}
       label="AI budget used (USD)"
       value={dollars(ai.spent)}
       variant={variant}
@@ -944,7 +945,7 @@ const RecentEntries = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
       </Empty>
     );
   }
-  const entries = shownEntries(read.history)
+  const entries = read.history
     .filter(({ actor, action }) => actor !== "system" || deployed.has(action))
     .slice(0, recentCount);
   if (entries.length === 0) {

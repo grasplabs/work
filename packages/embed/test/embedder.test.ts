@@ -6,6 +6,7 @@
 // part, a damaged copy refused and copied again, a model the module
 // refuses kept and refused from its copy, a caller's deadline, and calls
 // that give way to their process before each text.
+import { toHex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -145,11 +146,8 @@ const layerWord = (layer: number, which: 0 | 1 | 2 | 3): number =>
   modelWords + 4 * layer + which;
 const [kind, heads, feedForward, floatChannels] = [0, 1, 2, 3] as const;
 
-const hex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
 const named = async (bytes: Uint8Array) => ({
-  sha256: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))),
+  sha256: toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))),
   size: bytes.byteLength,
 });
 
@@ -363,7 +361,7 @@ const tooLargeEncoder = (): Uint8Array => {
 
 /** A vector's float32 bits, as hex: what "the same bits" compares. */
 const bitsOf = (vector: Float32Array): string =>
-  hex(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
+  toHex(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
 
 const dot = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
   let sum = 0;
@@ -495,7 +493,7 @@ describe("embedder", () => {
     const bits = await Promise.all(
       reference.embeddings.map(async ({ text }) => {
         const { vector } = await embedder.embed(text);
-        return hex(
+        return toHex(
           new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength)
         );
       })

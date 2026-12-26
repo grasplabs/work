@@ -1,12 +1,14 @@
+import { failingJobsLine, monthOf } from "./admin-account.ts";
 import { briefOf } from "./admin-brief.ts";
 import { ADMIN_PHASES, brainOf, healthOf, phaseOf } from "./admin-health.ts";
 import type { AdminPhase, HealthSignal } from "./admin-health.ts";
 import { askedBy, sortAsked } from "./admin-integrations.ts";
 import type { AskedApp } from "./admin-integrations.ts";
+import { tookAny, usageIn } from "./admin-usage.ts";
 import { byUrgency } from "./admin-view.ts";
 import type { AdminView } from "./admin-view.ts";
 import { listenDays } from "./onboarding-admin.ts";
-import type { KnowledgeSource, Need, Stage } from "./onboarding-admin.ts";
+import type { Need, Stage } from "./onboarding-admin.ts";
 
 /**
  * Grasp's admin as tools: what every chat about Grasp's companies can ask, whether it is the
@@ -91,7 +93,7 @@ export const ADMIN_TOOLS = [
     name: "brief",
     title: "Brief for the next call",
     description:
-      "What to take into the next conversation with a company: where it stands, what to bring up, what Grasp does not know yet, and the next steps.",
+      "What to take into the next conversation with a company: where it stands, what to bring up, and the next steps.",
     inputSchema: {
       type: "object",
       properties: { organization: ORGANIZATION },
@@ -178,17 +180,6 @@ const STAGE: Record<Stage, string> = {
   open: "Grasp opens",
 };
 
-const SOURCE: Record<KnowledgeSource, string> = {
-  vision: "the first conversation and the research",
-  directory: "who works where, from the sign-in",
-  sources: "where the documents live",
-  documents: "documents dropped in",
-  leadsKnown: "team leads named",
-  leadsHeard: "team leads interviewed",
-  everyoneHeard: "everyone else interviewed",
-  review: "workflows known",
-};
-
 const AGREEMENT: Record<Extract<Need, { kind: "agreement" }>["what"], string> =
   {
     processing: "The data processing agreement is not signed.",
@@ -209,7 +200,6 @@ const hours = (value: number) => `${Math.round(value * 10) / 10}`;
 /** So many of a thing, in the right number: "1 thing", "2 things". */
 const many = (count: number, one: string, other: string) =>
   `${count} ${count === 1 ? one : other}`;
-const percent = (share: number) => `${Math.round(share * 100)}%`;
 const given = (text: string | null | undefined): text is string =>
   text !== null && text !== undefined && text !== "";
 
@@ -218,8 +208,7 @@ const given = (text: string | null | undefined): text is string =>
  * text goes to an outside model, often beside tools that can act, so it
  * carries ids, roles and numbers only: what a company wrote (an
  * organization's, a team's, a piece of work's or an app's name) is given
- * only as a quoted field here, and a person's name, or research text, not
- * at all.
+ * only as a quoted field here, and a person's name not at all.
  */
 export interface Names {
   organizations: Map<string, { name: string; about?: string; place?: string }>;
@@ -300,6 +289,9 @@ export const needText = (
     case "overdue": {
       return `${many(need.count, "invoice is", "invoices are")} overdue in Stripe, ${money(need.amount, need.currency)} in all, the oldest due on ${need.since}.`;
     }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
+    }
     case "paused": {
       return "Grasp paused the interviews: nobody can open or finish theirs until Grasp resumes them.";
     }
@@ -307,13 +299,6 @@ export const needText = (
       return view.state.conversation === "in"
         ? "The first conversation is in, and Grasp has not read it yet."
         : "The first conversation with the sponsor is not brought in yet.";
-    }
-    case "ask": {
-      return `The first conversation left ${many(need.fields.length, "thing", "things")} open: ask the sponsor.`;
-    }
-    case "conflict": {
-      // The research's words stay in the admin: an answer says only that.
-      return "The research disagrees with the company’s own account; the admin shows where.";
     }
     case "agreement": {
       return AGREEMENT[need.what];
@@ -332,9 +317,6 @@ export const needText = (
     }
     case "few": {
       return `${many(need.works.length, "piece of work has", "pieces of work have")} too few people to ask.`;
-    }
-    case "read": {
-      return `${many(need.count, "interview waits", "interviews wait")} to be read by Grasp.`;
     }
     case "go": {
       return `Ready for Grasp’s go: ${need.percent}% is known, and it opens at ${need.threshold}%.`;
@@ -387,9 +369,17 @@ const healthText = (signal: HealthSignal, days: number): string => {
   }
 };
 
+/** What AI use cost, as far as it is known: a model without a price adds use and no cost, so it is said. */
+const costText = (spend: number, unpriced: boolean): string =>
+  `${euroCents(spend)}${unpriced ? " plus use of models without a known price" : ""}`;
+
+/** Whether some of the AI used this month has no known price. */
+const unpricedThisMonth = ({ usage, asOf }: AdminView): boolean =>
+  tookAny(usageIn(usage, monthOf(asOf)).models.other);
+
 /** One organization in a line: for lists. */
 const lineOf = (view: AdminView, names: Names): string =>
-  `- ${orgRef(names, view)}: ${PHASE[phaseOf(view)]}; ${view.knowledge.percent}% known; AI this month ${euroCents(view.usage.thisMonth.spend)}; ${view.needs.length} things need Grasp`;
+  `- ${orgRef(names, view)}: ${PHASE[phaseOf(view)]}; ${view.knowledge.percent}% known; AI this month ${costText(view.usage.thisMonth.spend, unpricedThisMonth(view))}; ${view.needs.length} things need Grasp`;
 
 /** Its shared connections by app, those that stopped marked so. */
 const connectorsText = ({ org }: AdminView): string => {
@@ -422,7 +412,7 @@ export const summaryOf = (
     `Phase: ${PHASE[phaseOf(view)]}. Step: ${STAGE[view.stage]}. Counted up to ${view.asOf}.`,
     `Known: ${view.knowledge.percent}% of what Grasp needs; it opens at ${view.knowledge.threshold}%.`,
     `Members: ${view.members.length}. Shared connectors: ${connectorsText(view)}.`,
-    `AI: ${euroCents(view.usage.thisMonth.spend)} this month, ${euroCents(view.usage.total.spend)} in all.`,
+    `AI this month: ${costText(view.usage.thisMonth.spend, unpricedThisMonth(view))}. In all: ${costText(view.usage.total.spend, tookAny(view.usage.models.other))}.`,
     hoursText(view),
     `Health: ${healthOf(view)
       .map((signal) => healthText(signal, listenDays(view.org)))
@@ -455,20 +445,6 @@ export const briefText = (
       "",
       "Bring up:",
       ...brief.bringUp.map((need) => `- ${needText(need, view, names)}`)
-    );
-  }
-  if (brief.missing.length > 0) {
-    lines.push(
-      "",
-      "What Grasp does not know yet:",
-      ...brief.missing.map(
-        (each) => `- ${SOURCE[each.source]}: ${percent(each.known)} in`
-      )
-    );
-  }
-  if (brief.questions > 0) {
-    lines.push(
-      `- ${brief.questions} questions people could not answer, for the next interviews.`
     );
   }
   if (brief.next.length > 0) {
@@ -593,6 +569,10 @@ export const adminDocument = (
     .trim();
 };
 
+/** What a tool answers when several organizations fit what was asked: their ids. */
+export const severalFit = (ids: readonly string[]): string =>
+  `More than one organization fits: ${ids.join(", ")}. Name one by its id.`;
+
 /** The organization a tool was asked about: by id, else by its name or a part of it, when only one fits. */
 export const findOrganization = (
   views: readonly AdminView[],
@@ -602,23 +582,21 @@ export const findOrganization = (
     return "Name the organization, by its id or its name.";
   }
   const wanted = asked.trim().toLowerCase();
-  const exact = views.find(
-    (view) =>
-      view.org.id.toLowerCase() === wanted ||
-      view.org.name.toLowerCase() === wanted
-  );
-  if (exact) {
-    return exact;
+  const byId = views.find((view) => view.org.id.toLowerCase() === wanted);
+  if (byId) {
+    return byId;
   }
-  const like = views.filter((view) =>
-    view.org.name.toLowerCase().includes(wanted)
-  );
+  const exact = views.filter((view) => view.org.name.toLowerCase() === wanted);
+  const like =
+    exact.length > 0
+      ? exact
+      : views.filter((view) => view.org.name.toLowerCase().includes(wanted));
   const [only] = like;
   if (like.length === 1 && only) {
     return only;
   }
   if (like.length > 1) {
-    return `More than one organization fits: ${like.map((view) => view.org.id).join(", ")}. Name one by its id.`;
+    return severalFit(like.map((view) => view.org.id));
   }
   return `No organization fits. There are: ${views.map((view) => view.org.id).join(", ")}.`;
 };
@@ -645,11 +623,11 @@ const measureOf = (view: AdminView, measure: Measure): number => {
   }
 };
 
-const SHOWN: Record<Measure, (value: number) => string> = {
-  known: (value) => `${value}%`,
-  talked: (value) => `${value}%`,
-  ai: euroCents,
-  needs: String,
+const shownOf = (view: AdminView, measure: Measure, value: number): string => {
+  if (measure === "ai") {
+    return costText(value, unpricedThisMonth(view));
+  }
+  return measure === "needs" ? String(value) : `${value}%`;
 };
 
 /** What every tool answers from: the organizations as the admin has them on their day and the apps asked for. */
@@ -718,19 +696,26 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
       return fail(`A measure is one of: ${MEASURES.join(", ")}.`);
     }
     const ranked = views
-      .map((view) => ({
-        id: orgRef(names, view),
-        value: measureOf(view, measure),
-      }))
+      .map((view) => ({ view, value: measureOf(view, measure) }))
       .toSorted((a, b) => b.value - a.value);
     return {
       text: ranked
         .map(
-          (each, index) =>
-            `${index + 1}. ${each.id}: ${SHOWN[measure](each.value)}`
+          ({ view, value }, index) =>
+            `${index + 1}. ${orgRef(names, view)}: ${shownOf(view, measure, value)}`
         )
         .join("\n"),
-      structured: { measure, ranked },
+      structured: {
+        measure,
+        ranked: ranked.map(({ view, value }) => ({
+          id: view.org.id,
+          value,
+          // The euros leave out use of models without a known price.
+          ...(measure === "ai" && unpricedThisMonth(view)
+            ? { unpriced: true }
+            : {}),
+        })),
+      },
     };
   },
   daily_digest: ({ views, today, names }) => ({

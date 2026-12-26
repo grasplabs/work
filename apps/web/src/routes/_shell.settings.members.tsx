@@ -71,7 +71,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -107,8 +107,8 @@ import { useNarrow } from "../use-narrow.ts";
 // what is shared with them, are rows of the same table with a menu of
 // their own (settings/guests.tsx). Then where the directory's daily read
 // stands, once one was tried (settings/directory-reads.tsx). The teams
-// have their own page (settings/teams.tsx). Core checks the role on every call; anyone else
-// sees why they can't. The admin's own row has no actions: core refuses
+// have their own page (settings/teams.tsx). For admins alone (settings/sections.ts), and core
+// checks the role on every call. The admin's own row has no actions: core refuses
 // removing yourself or ending your own sessions, and demoting yourself
 // (which core allows while another admin exists) is left out so nobody
 // loses this page by accident.
@@ -155,92 +155,110 @@ const styles = stylex.create({
 /** How many people a page of the table holds: the rest are a page further. */
 const pageSize = 20;
 
-/**
- * The members whose role is being changed and their list read again. A
- * row's role and its menu are cells of their own, so the menu reads it
- * here to stay off with the role.
- */
-const changingRoles = new Set<string>();
-const roleWatchers = new Set<() => void>();
+/** How a row names its person: names needn't be unique; with the email, each row's controls are. */
+const whoOf = ({ name, email }: Member): string => `${name} (${email})`;
 
-const watchRoles = (changed: () => void): (() => void) => {
-  roleWatchers.add(changed);
-  return () => {
-    roleWatchers.delete(changed);
-  };
-};
-
-const markChanging = (userId: string, changing: boolean): void => {
-  if (changing) {
-    changingRoles.add(userId);
-  } else {
-    changingRoles.delete(userId);
-  }
-  for (const changed of roleWatchers) {
-    changed();
-  }
-};
-
-/**
- * Runs `change` with `userId`'s role marked as changing. Outside
- * components, as the React Compiler can't compile `try`/`finally`.
- */
-const whileChanging = async (
-  userId: string,
-  change: () => Promise<void>
-): Promise<void> => {
-  markChanging(userId, true);
-  try {
-    await change();
-  } finally {
-    markChanging(userId, false);
-  }
-};
-
-/** A member's role and the menu of what else may be done to them. */
-const MemberActions = ({
+/** A member's role, which an admin changes here. */
+const MemberRole = ({
   member,
-  part,
-  onRemoved,
+  onChanging,
 }: {
   member: Member;
-  /** Which of the row's cells: the role chosen, or the menu of what else may be done. */
-  part: "role" | "menu";
-  /** Once they are removed: their row, and what had the focus in it, is gone. */
-  onRemoved: () => void;
+  /** As a change is sent, and once the list is read again after it. */
+  onChanging: (changing: boolean) => void;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
   const router = useRouter();
   const { busy, run } = useCoreAction();
-  const roleChanging = useSyncExternalStore(
-    watchRoles,
-    () => changingRoles.has(member.userId),
-    () => false
-  );
-  const [asking, setAsking] = useState<"promote" | "remove">();
+  const [promoting, setPromoting] = useState(false);
   const { name } = member;
-  // Names needn't be unique; with the email, each row's controls are.
-  const who = `${member.name} (${member.email})`;
-  const refresh = async (): Promise<void> => {
-    // `sync` waits for the loader; without it, the router reloads the
-    // page's data in the background and resolves at once.
-    await router.invalidate({ sync: true });
-  };
+  const who = whoOf(member);
   const setRole = async (role: Role): Promise<void> => {
+    onChanging(true);
     await run(
       async ({ members }) => {
-        await whileChanging(member.userId, async () => {
-          await changeThenRefresh(async () => {
+        await changeThenRefresh(
+          async () => {
             await members.setRole(member.userId, role);
-          }, refresh);
-        });
+          },
+          // `sync` waits for the loader; without it, the router reloads the
+          // page's data in the background and resolves at once.
+          async () => {
+            await router.invalidate({ sync: true });
+          }
+        );
       },
       // A menu's change has no place of its own: said as a toast.
       (failure) => {
         toast.error(failure);
       }
     );
+    onChanging(false);
+  };
+  return (
+    <div {...stylex.props(styles.rowEnd)}>
+      <Select
+        disabled={busy}
+        items={roleItems()}
+        onValueChange={(role) => {
+          if (role === "admin") {
+            setPromoting(true);
+          } else if (roleSchema.safeParse(role).success && role !== null) {
+            void setRole(roleSchema.parse(role));
+          }
+        }}
+        value={member.role}
+      >
+        <SelectTrigger aria-label={t`Role of ${who}`} size="sm" variant="ghost">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent />
+      </Select>
+      <AlertDialog onOpenChange={setPromoting} open={promoting}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Make ${name} an admin?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t`Admins can change anyone's role, end their sessions and remove them, other admins included.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+            <Button
+              onClick={async () => {
+                await setRole("admin");
+                setPromoting(false);
+              }}
+            >
+              {t`Make admin`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+};
+
+/** The menu of what else may be done to a member. */
+const MemberMenu = ({
+  member,
+  roleChanging,
+  onRemoved,
+}: {
+  member: Member;
+  roleChanging: boolean;
+  /** Once they are removed: their row, and what had the focus in it, is gone. */
+  onRemoved: () => void;
+}) => {
+  const { t } = useLingui();
+  const core = useCore();
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  const { name } = member;
+  const who = whoOf(member);
+  const refresh = async (): Promise<void> => {
+    // Waited for, as after a role's change.
+    await router.invalidate({ sync: true });
   };
   const signOutEverywhere = async (): Promise<void> => {
     try {
@@ -278,142 +296,78 @@ const MemberActions = ({
         throw error;
       }
     }
-    setAsking(undefined);
+    setAsking(false);
     await refresh();
     onRemoved();
   };
   return (
     <div {...stylex.props(styles.rowEnd)}>
-      {part === "role" ? (
-        <>
-          <Select
-            disabled={busy}
-            items={roleItems()}
-            onValueChange={(role) => {
-              if (role === "admin") {
-                setAsking("promote");
-              } else if (roleSchema.safeParse(role).success && role !== null) {
-                void setRole(roleSchema.parse(role));
-              }
-            }}
-            value={member.role}
-          >
-            <SelectTrigger
-              aria-label={t`Role of ${who}`}
-              size="sm"
-              variant="ghost"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent />
-          </Select>
-          <AlertDialog
-            onOpenChange={(open) => {
-              if (!open) {
-                setAsking(undefined);
-              }
-            }}
-            open={asking === "promote"}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t`Make ${name} an admin?`}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t`Admins can change anyone's role, end their sessions and remove them, other admins included.`}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel />
-                <Button
-                  errorText={t`Not changed`}
-                  onClick={async () => {
-                    await setRole("admin");
-                    setAsking(undefined);
-                  }}
-                >
-                  {t`Make admin`}
-                </Button>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
-      ) : (
-        <>
-          <DropdownMenu>
-            {/* Off while a role change is sent and the list read again, as the
+      <DropdownMenu>
+        {/* Off while a role change is sent and the list read again, as the
               role is: nothing acts on a row that is about to change. */}
-            <DropdownMenuTrigger asChild>
-              <Button
-                disabled={busy || roleChanging}
-                aria-label={t`Actions for ${who}`}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <Icon icon={EllipsisIcon} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                icon={CopyIcon}
-                onSelect={() => {
-                  void copyEmail(member.email, {
-                    copied: t`Copied`,
-                    failed: t`Copying didn't work`,
-                  });
-                }}
-              >
-                {t`Copy email`}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                errorText={t`Not signed out`}
-                icon={LogOutIcon}
-                onSelect={signOutEverywhere}
-              >
-                {t`Sign out everywhere`}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                icon={TrashIcon}
-                onSelect={() => {
-                  setAsking("remove");
-                }}
-              >
-                {t`Remove`}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <AlertDialog
-            onOpenChange={(open) => {
-              if (!open) {
-                setAsking(undefined);
-              }
-            }}
-            open={asking === "remove"}
+        <DropdownMenuTrigger asChild>
+          <Button
+            disabled={roleChanging}
+            aria-label={t`Actions for ${who}`}
+            size="icon-sm"
+            variant="ghost"
           >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t`Remove ${name}?`}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t`They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again.`}{" "}
-                  <LeftBehind userId={member.userId} />
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel />
-                <Button
-                  errorText={t`Not removed`}
-                  loadingText={t`Removing`}
-                  onClick={remove}
-                  variant="destructive"
-                >
-                  {t`Remove`}
-                </Button>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
-      )}
+            <Icon icon={EllipsisIcon} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            icon={CopyIcon}
+            onSelect={() => {
+              void copyEmail(member.email, {
+                copied: t`Copied`,
+                failed: t`Copying didn't work`,
+              });
+            }}
+          >
+            {t`Copy email`}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            errorText={t`Not signed out`}
+            icon={LogOutIcon}
+            onSelect={signOutEverywhere}
+          >
+            {t`Sign out everywhere`}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            icon={TrashIcon}
+            onSelect={() => {
+              setAsking(true);
+            }}
+          >
+            {t`Remove`}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog onOpenChange={setAsking} open={asking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Remove ${name}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t`They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again.`}{" "}
+              <LeftBehind userId={member.userId} />
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+            <Button
+              errorText={t`Not removed`}
+              loadingText={t`Removing`}
+              onClick={remove}
+              variant="destructive"
+            >
+              {t`Remove`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
@@ -561,12 +515,17 @@ const peopleColumns = ({
   words,
   me,
   narrow,
+  rolesChanging,
+  onRoleChanging,
   onRemoved,
 }: {
   words: PeopleWords;
   me: Pick<Identity, "userId" | "staff">;
   /** Below the phone's width, Since steps aside so Name and Role fit. */
   narrow: boolean;
+  /** The members whose role is being changed and their list read again: their menu is off meanwhile. */
+  rolesChanging: ReadonlySet<string>;
+  onRoleChanging: (userId: string, changing: boolean) => void;
   /** Once a member is removed, and their row with what had the focus in it. */
   onRemoved: () => void;
 }): DataTableColumn<PersonRow>[] => {
@@ -668,13 +627,15 @@ const peopleColumns = ({
         if (row.member === undefined) {
           return null;
         }
-        return row.member.userId === me.userId ? (
+        const { userId } = row.member;
+        return userId === me.userId ? (
           <OwnRole label={words.yourRole} role={row.member.role} />
         ) : (
-          <MemberActions
+          <MemberRole
             member={row.member}
-            onRemoved={onRemoved}
-            part="role"
+            onChanging={(changing) => {
+              onRoleChanging(userId, changing);
+            }}
           />
         );
       },
@@ -697,10 +658,10 @@ const peopleColumns = ({
           return null;
         }
         return (
-          <MemberActions
+          <MemberMenu
             member={row.member}
             onRemoved={onRemoved}
-            part="menu"
+            roleChanging={rolesChanging.has(row.member.userId)}
           />
         );
       },
@@ -732,6 +693,9 @@ const PeopleTable = ({
 }) => {
   const { t } = useLingui();
   const [search, setSearch] = useState("");
+  const [rolesChanging, setRolesChanging] = useState<ReadonlySet<string>>(
+    new Set()
+  );
   // Once someone is removed their row goes, with the menu that had the
   // focus: the search takes it, rather than the page's body.
   const searchId = useId();
@@ -825,6 +789,18 @@ const PeopleTable = ({
           words,
           me,
           narrow,
+          rolesChanging,
+          onRoleChanging: (userId, changing) => {
+            setRolesChanging((last) => {
+              const next = new Set(last);
+              if (changing) {
+                next.add(userId);
+              } else {
+                next.delete(userId);
+              }
+              return next;
+            });
+          },
           onRemoved: () => {
             document
               .querySelector<HTMLInputElement>(`[id="${searchId}"]`)

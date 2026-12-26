@@ -13,7 +13,7 @@ import {
 } from "./home-skills.ts";
 import { connectionIdSchema } from "./ids.ts";
 import type { ConnectionId } from "./ids.ts";
-import { oneLineText } from "./members.ts";
+import { oneLineText } from "./one-line-text.ts";
 import { runFileLimits } from "./run-file-limits.ts";
 import { syncResponses } from "./sync-limits.ts";
 import type { Card, Public, Reason } from "./teammates.ts";
@@ -724,12 +724,15 @@ export const muteSimilarSchema = z.strictObject({
   itemId: briefItemId,
 });
 
-/** What `muteSimilar` returns: the server-built rule, updated preferences, whether newly added, and dismissed state. */
+/** Takes one rule off the "Don't show me" list again, as `muteSimilar` said it. */
+export const removeMuteRuleSchema = z.strictObject({
+  rule: homePreferencesSchema.shape.muteRules.element,
+});
+
+/** What `muteSimilar` returns: the server-built rule, whether newly added, and dismissed state. */
 export interface HomeMutedSimilar {
   /** The visible rule built on core from the verified brief entry and added to `muteRules`. */
   rule: string;
-  preferences: HomePreferences;
-  version: number;
   /** False when a matching rule (case-insensitive) was already in `muteRules`. */
   added: boolean;
   /** The dismissed state recorded for the card. */
@@ -790,6 +793,13 @@ export interface HomeApi {
   muteSimilar: (
     input: z.input<typeof muteSimilarSchema>
   ) => Promise<HomeMutedSimilar>;
+  /**
+   * Takes one rule off the "Don't show me" list, whatever else was saved
+   * since it was added. A rule that is no longer there is no failure.
+   */
+  removeMuteRule: (
+    input: z.input<typeof removeMuteRuleSchema>
+  ) => Promise<void>;
   /**
    * Prepares mail cards of their brief: the reply, the options of a
    * decision, why it matters and who it would go to. One already prepared

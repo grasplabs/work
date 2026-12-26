@@ -653,7 +653,7 @@ export const applyD1Migrations = async (
 };
 
 /*
- * A placed client's scripts (src/hosting/operation.ts): in its hosting
+ * A placed client's scripts (src/hosting/operation/upload.ts): in its hosting
  * destination's Workers for Platforms dispatch namespace. The calls are the
  * ones Cloudflare documents for user Workers, under
  * `/accounts/{account_id}/workers/dispatch/namespaces/{namespace}/scripts/{script_name}`:

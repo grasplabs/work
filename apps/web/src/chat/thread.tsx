@@ -10,6 +10,7 @@ import type {
   ShownMention,
   ChatToolCall,
   ChatToolEvent,
+  DedicatedToolName,
 } from "@grasp-os/shared/chat";
 import type { ModelWait } from "@grasp-os/shared/models";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
@@ -145,10 +146,9 @@ import { soulAskedOf } from "./step-result.ts";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
-import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
-import { turnsOf, workedFor } from "./turns.ts";
-import type { Turn } from "./turns.ts";
+import { stepsOf, turnsOf, workedFor } from "./turns.ts";
+import type { Stepped, Turn } from "./turns.ts";
 import {
   citedAnswer,
   siteOf,
@@ -354,11 +354,51 @@ const queriesOf = (
   return first === undefined ? [fieldOf(input, "query")] : [first, ...others];
 };
 
+type DefinitionToolName = (typeof definitionToolNames)[number];
+
 /** The tools that change an App's definition. */
 const definitionTools: ReadonlySet<string> = new Set(definitionToolNames);
 
-/** The tools that read Grasp's docs. */
-const docsTools: ReadonlySet<string> = new Set(["searchDocs", "readDocs"]);
+/**
+ * The tools with a line and a mark of their own: one core adds needs both.
+ * A page older than its core still meets one it doesn't know.
+ */
+type LineToolName = Exclude<DedicatedToolName, DefinitionToolName>;
+
+/** What kind of step each of Grasp's tools is, for its mark. */
+const toolKinds: Readonly<Record<LineToolName, StepKind>> = {
+  readFile: "read",
+  readDocs: "read",
+  writeFile: "write",
+  editFile: "write",
+  editWorkflow: "write",
+  remember: "remember",
+  requestConnection: "connect",
+  connectionsList: "connect",
+  connectionsSearch: "connect",
+  connectionsDescribe: "connect",
+  skillsSelect: "search",
+  skillsRead: "read",
+  readAlone: "read",
+  askSoul: "tool",
+  teammateDesk: "read",
+  teammateDraft: "read",
+  teammateWrite: "write",
+  listRoutines: "read",
+  answerBefore: "read",
+  proposeRoutine: "write",
+  proposeNote: "write",
+  proposeAddMcp: "connect",
+  proposeConnectApp: "connect",
+  searchFiles: "search",
+  searchBrain: "search",
+  webSearch: "search",
+  openPage: "read",
+  searchDocs: "search",
+};
+
+const hasLine = (tool: string): tool is LineToolName =>
+  Object.hasOwn(toolKinds, tool);
 
 /** The paths of the files a call writes (`files`, by path), as far as they came. */
 const pathsOf = (input: Record<string, unknown>): string[] => {
@@ -383,17 +423,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`${plural(count, { one: "Wrote # file", other: "Wrote # files" })}`
       : t`${plural(count, { one: "Writing # file", other: "Writing # files" })}`;
   };
-  /** What a call of the docs' tools read: the docs Grasp's release ships. */
-  const docsLineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
-    if (tool === "searchDocs") {
-      const query = fieldOf(input, "query");
-      return done
-        ? t`Searched the docs for ${query}`
-        : t`Searching the docs for ${query}`;
-    }
-    const path = fieldOf(input, "path");
-    return done ? t`Read ${path} in the docs` : t`Reading ${path} in the docs`;
-  };
   /** What a search of the brain looked for. */
   const brainLineOf = (input: Record<string, unknown>, done: boolean) => {
     // The search Grasp makes before it answers names a `query`, the
@@ -416,174 +445,132 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       ? t`Searched the brain for ${query}`
       : t`Searching the brain for ${query}`;
   };
-  /** What a call of a tool for Souls or for many files did, or one of a tool with no line. */
-  const deskLineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
-    switch (tool) {
-      case "readAlone": {
-        const { files } = input;
-        const count = Array.isArray(files) ? files.length : 0;
-        // Which files hasn't come yet, as the call is still written.
-        if (count === 0) {
-          return done
-            ? t`Read files, each by itself`
-            : t`Reading files, each by itself`;
-        }
-        return done
-          ? plural(count, {
-              one: "Read # file by itself",
-              other: "Read # files, each by itself",
-            })
-          : plural(count, {
-              one: "Reading # file by itself",
-              other: "Reading # files, each by itself",
-            });
-      }
-      case "askSoul": {
-        const soul = fieldOf(input, "soul");
-        return done ? t`Asked ${soul}` : t`Asking ${soul}`;
-      }
-      case "teammateDesk": {
-        return done ? t`Checked drafts` : t`Checking drafts`;
-      }
-      case "teammateDraft": {
-        return done ? t`Read a draft` : t`Reading a draft`;
-      }
-      case "listRoutines": {
-        return done ? t`Checked routines` : t`Checking routines`;
-      }
-      case "answerBefore": {
-        return done ? t`Read the last answer` : t`Reading the last answer`;
-      }
-      case "proposeRoutine": {
-        return done ? t`Proposed a routine` : t`Proposing a routine`;
-      }
-      // A tool's own name is code: a person reads that a step was taken.
-      default: {
-        return done ? t`Took a step` : t`Taking a step`;
-      }
-    }
-  };
-  /** What a call of a tool that names nothing of its own did. */
-  const plainLineOf = (call: ChatToolCall, done: boolean): string => {
-    switch (call.tool) {
-      case "teammateWrite": {
-        return done ? t`Wrote the reply` : t`Writing the reply`;
-      }
-      case "editWorkflow": {
-        return done ? t`Edited a workflow` : t`Editing a workflow`;
-      }
-      case "remember": {
-        return done ? t`Saved to memory` : t`Saving to memory`;
-      }
-      case "proposeNote": {
-        return done ? t`Asked what to keep` : t`Asking what to keep`;
-      }
-      case "connectionsList": {
-        return done ? t`Checked connected apps` : t`Checking connected apps`;
-      }
-      case "connectionsSearch": {
-        return done ? t`Searched connected apps` : t`Searching connected apps`;
-      }
-      case "connectionsDescribe": {
-        return done ? t`Checked a connected app` : t`Checking a connected app`;
-      }
-      case "skillsRead": {
-        return done ? t`Read a skill` : t`Reading a skill`;
-      }
-      case "openPage": {
-        return done ? t`Read a web page` : t`Reading a web page`;
-      }
-      default: {
-        return deskLineOf(call, done);
-      }
-    }
-  };
-  const lineOf = (call: ChatToolCall, done: boolean): string => {
-    const { tool, input } = call;
-    const name = fieldOf(input, "name");
-    const path = fieldOf(input, "path");
-    const text = fieldOf(input, "text");
-    const binding = fieldOf(input, "binding");
-    switch (tool) {
-      case "createApp": {
-        return done ? t`Created the app ${name}` : t`Creating the app ${name}`;
-      }
-      case "readFile": {
-        return done ? t`Read ${path}` : t`Reading ${path}`;
-      }
-      case "writeFile": {
-        return wrote(input, done);
-      }
-      case "editFile": {
-        return done ? t`Edited ${path}` : t`Editing ${path}`;
-      }
-      case "searchFiles": {
-        return done
-          ? t`Searched the app's files for ${text}`
-          : t`Searching the app's files for ${text}`;
-      }
-      case "webSearch": {
-        const query = formatList(queriesOf(input));
-        return done
-          ? t`Searched the web for ${query}`
-          : t`Searching the web for ${query}`;
-      }
-      case "searchBrain": {
-        return brainLineOf(input, done);
-      }
-      case "requestConnection": {
-        return done
-          ? t`Asked to connect ${binding}`
-          : t`Asking to connect ${binding}`;
-      }
-      case "proposeAddMcp": {
-        return done
-          ? t`Prepared custom MCP ${name}`
-          : t`Preparing custom MCP ${name}`;
-      }
-      case "proposeConnectApp": {
-        const app = fieldOf(input, "app");
-        return done
-          ? t`Checked ${app} in the catalog`
-          : t`Checking ${app} in the catalog`;
-      }
-      default: {
-        return plainLineOf(call, done);
-      }
-    }
-  };
-
-  return (call, done) => {
-    if (docsTools.has(call.tool)) {
-      return docsLineOf(call, done);
-    }
-    if (!definitionTools.has(call.tool)) {
-      return lineOf(call, done);
+  /** What a `readAlone` call read: how many files. */
+  const readEach = ({ files }: Record<string, unknown>, done: boolean) => {
+    const count = Array.isArray(files) ? files.length : 0;
+    // Which files hasn't come yet, as the call is still written.
+    if (count === 0) {
+      return done
+        ? t`Read files, each by itself`
+        : t`Reading files, each by itself`;
     }
     return done
-      ? t`Changed the app's definition`
-      : t`Changing the app's definition`;
+      ? plural(count, {
+          one: "Read # file by itself",
+          other: "Read # files, each by itself",
+        })
+      : plural(count, {
+          one: "Reading # file by itself",
+          other: "Reading # files, each by itself",
+        });
+  };
+  const lines: Readonly<
+    Record<
+      LineToolName,
+      (input: Record<string, unknown>, done: boolean) => string
+    >
+  > = {
+    readFile: (input, done) => {
+      const path = fieldOf(input, "path");
+      return done ? t`Read ${path}` : t`Reading ${path}`;
+    },
+    readAlone: readEach,
+    writeFile: wrote,
+    editFile: (input, done) => {
+      const path = fieldOf(input, "path");
+      return done ? t`Edited ${path}` : t`Editing ${path}`;
+    },
+    searchFiles: (input, done) => {
+      const text = fieldOf(input, "text");
+      return done
+        ? t`Searched the app's files for ${text}`
+        : t`Searching the app's files for ${text}`;
+    },
+    editWorkflow: (_input, done) =>
+      done ? t`Edited a workflow` : t`Editing a workflow`,
+    searchBrain: brainLineOf,
+    webSearch: (input, done) => {
+      const query = formatList(queriesOf(input));
+      return done
+        ? t`Searched the web for ${query}`
+        : t`Searching the web for ${query}`;
+    },
+    openPage: (_input, done) =>
+      done ? t`Read a web page` : t`Reading a web page`,
+    searchDocs: (input, done) => {
+      const query = fieldOf(input, "query");
+      return done
+        ? t`Searched the docs for ${query}`
+        : t`Searching the docs for ${query}`;
+    },
+    readDocs: (input, done) => {
+      const path = fieldOf(input, "path");
+      return done
+        ? t`Read ${path} in the docs`
+        : t`Reading ${path} in the docs`;
+    },
+    skillsSelect: (_input, done) =>
+      done ? t`Looked for a skill` : t`Looking for a skill`,
+    skillsRead: (_input, done) => (done ? t`Read a skill` : t`Reading a skill`),
+    remember: (_input, done) =>
+      done ? t`Saved to memory` : t`Saving to memory`,
+    proposeNote: (_input, done) =>
+      done ? t`Asked what to keep` : t`Asking what to keep`,
+    connectionsList: (_input, done) =>
+      done ? t`Checked connected apps` : t`Checking connected apps`,
+    connectionsSearch: (_input, done) =>
+      done ? t`Searched connected apps` : t`Searching connected apps`,
+    connectionsDescribe: (_input, done) =>
+      done ? t`Checked a connected app` : t`Checking a connected app`,
+    requestConnection: (input, done) => {
+      const binding = fieldOf(input, "binding");
+      return done
+        ? t`Asked to connect ${binding}`
+        : t`Asking to connect ${binding}`;
+    },
+    proposeAddMcp: (input, done) => {
+      const name = fieldOf(input, "name");
+      return done
+        ? t`Prepared custom MCP ${name}`
+        : t`Preparing custom MCP ${name}`;
+    },
+    proposeConnectApp: (input, done) => {
+      const app = fieldOf(input, "app");
+      return done
+        ? t`Checked ${app} in the catalog`
+        : t`Checking ${app} in the catalog`;
+    },
+    askSoul: (input, done) => {
+      const soul = fieldOf(input, "soul");
+      return done ? t`Asked ${soul}` : t`Asking ${soul}`;
+    },
+    teammateDesk: (_input, done) =>
+      done ? t`Checked drafts` : t`Checking drafts`,
+    teammateDraft: (_input, done) =>
+      done ? t`Read a draft` : t`Reading a draft`,
+    teammateWrite: (_input, done) =>
+      done ? t`Wrote the reply` : t`Writing the reply`,
+    listRoutines: (_input, done) =>
+      done ? t`Checked routines` : t`Checking routines`,
+    answerBefore: (_input, done) =>
+      done ? t`Read the last answer` : t`Reading the last answer`,
+    proposeRoutine: (_input, done) =>
+      done ? t`Proposed a routine` : t`Proposing a routine`,
+  };
+
+  return ({ tool, input }, done) => {
+    if (hasLine(tool)) {
+      return lines[tool](input, done);
+    }
+    if (definitionTools.has(tool)) {
+      return done
+        ? t`Changed the app's definition`
+        : t`Changing the app's definition`;
+    }
+    // A tool's own name is code: a person reads that a step was taken.
+    return done ? t`Took a step` : t`Taking a step`;
   };
 };
-
-/** What a reply took steps with: its tool calls and its code, as stored or being written. */
-type Stepped = Pick<ChatPartial, "code" | "tools">;
-
-/** One step of an answer, in the order the response made it. */
-type StepOf =
-  | { kind: "tool"; call: ChatToolCall }
-  | { kind: "code"; code: ChatCode };
-
-/** A response's steps in the order it made them: the calls of its tools before each code step, then those after its last. */
-const stepsOf = (reply: Stepped): StepOf[] =>
-  [...reply.code, undefined].flatMap((code, before) => [
-    ...reply.tools
-      .filter(({ codeBefore }) =>
-        code === undefined ? codeBefore >= before : codeBefore === before
-      )
-      .map((call): StepOf => ({ kind: "tool", call })),
-    ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
-  ]);
 
 /** `call` as it went out: of a web search, not what Grasp kept back of it. */
 const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
@@ -610,36 +597,6 @@ interface StepContext {
   running: boolean;
 }
 
-/** What kind of step each of Grasp's tools is, for its mark; any other is a tool. */
-const toolKinds: Readonly<Record<string, StepKind>> = {
-  readFile: "read",
-  readDocs: "read",
-  writeFile: "write",
-  editFile: "write",
-  createApp: "write",
-  editWorkflow: "write",
-  remember: "remember",
-  requestConnection: "connect",
-  connectionsList: "connect",
-  connectionsSearch: "connect",
-  connectionsDescribe: "connect",
-  skillsRead: "read",
-  teammateDesk: "read",
-  teammateDraft: "read",
-  teammateWrite: "write",
-  listRoutines: "read",
-  answerBefore: "read",
-  proposeRoutine: "write",
-  proposeNote: "write",
-  proposeAddMcp: "connect",
-  proposeConnectApp: "connect",
-  searchFiles: "search",
-  searchBrain: "search",
-  webSearch: "search",
-  openPage: "read",
-  searchDocs: "search",
-};
-
 /**
  * How each call of the chat's code ended, as its line says it. A held call
  * (`pending`) is recorded once, as it was held, and never again as it is
@@ -657,7 +614,7 @@ const callStatusOf = (
   return outcome === "ok" ? "done" : outcome;
 };
 
-/** What kind of step each of the code's APIs is, for its mark; any other is a tool. */
+/** What kind of step each of the code's APIs is, for its mark. */
 const apiKinds: Readonly<Record<string, StepKind>> = {
   connections: "connect",
   brain: "search",
@@ -797,7 +754,9 @@ const useAnswerSteps = (): ((
               typeof step.call.input.connection === "string"
                 ? { connection: step.call.input.connection }
                 : {}),
-              kind: toolKinds[step.call.tool] ?? "tool",
+              kind: hasLine(step.call.tool)
+                ? toolKinds[step.call.tool]
+                : "tool",
               label: finished ? summary(call, true) : going,
               active: going,
               ...(step.call.tool === "webSearch"
@@ -835,9 +794,9 @@ const useAnswerSteps = (): ((
     );
 };
 
-/** What Grasp does while it works on a question, said as the line over its answer. */
+/** What Grasp does while it works on a question, said as the line over its answer: until anything of that has come, it thinks. */
 const useWorkingLabel = (): ((
-  doing: WorkState,
+  doing: WorkState | undefined,
   file: string | undefined,
   checking: boolean,
   modelWait: ModelWait | null
@@ -874,11 +833,10 @@ const useWorkingLabel = (): ((
       });
     }
     return {
-      reading: t`Reading the workspace`,
       thinking: t`Thinking`,
       writing: t`Writing`,
       working: t`Working on it`,
-    }[doing];
+    }[doing ?? "thinking"];
   };
 };
 
@@ -924,8 +882,6 @@ interface AnswerTurn {
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
   live: boolean;
-  /** What it answers, in the person's own words, while Grasp works on it. */
-  question?: string | undefined;
   /**
    * It answers a question asked again (`asksAgain`), which has no row of
    * its own: it is where the thread goes, as a question's row is.
@@ -1273,28 +1229,18 @@ const askedOver = (
  */
 const withLive = (
   { rows: said, again }: ReturnType<typeof rowsOf>,
-  messages: readonly ChatMessage[],
   partial: ChatPartial | null
 ): Row[] => {
   const rows = [...said];
   const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
-  const message = messages.findLast((each) => each.role === "user");
-  const question = message === undefined ? undefined : wordsAsked(message);
   if (!again && last?.kind === "answer") {
-    rows.splice(-1, 1, { ...last, partial, live: true, question });
+    rows.splice(-1, 1, { ...last, partial, live: true });
   } else {
     const asked = lastAsked(rows);
-    rows.push({
-      ...answerRow(
-        answerRowId(asked.id, asked.answers),
-        [],
-        partial,
-        again,
-        true
-      ),
-      question,
-    });
+    rows.push(
+      answerRow(answerRowId(asked.id, asked.answers), [], partial, again, true)
+    );
   }
   rows.push(...withdrawn);
   return rows;
@@ -1620,8 +1566,6 @@ interface AnswerContext extends StepContext {
   isNewest: boolean;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
-  /** Nothing of the answer has come yet: what was asked is all there is to say. */
-  opening: boolean;
   /** What the line over it says while Grasp works on it. */
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
@@ -2009,14 +1953,9 @@ interface WorkingOn {
   showSummary: boolean;
 }
 
-/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in its card. */
-const pureThought = (
-  doing: WorkState | undefined,
-  inBrain: boolean
-): Pick<AnswerContext, "thinkingOnly" | "opening"> => ({
-  thinkingOnly: doing === "thinking" && !inBrain,
-  opening: (doing === undefined || doing === "reading") && !inBrain,
-});
+/** Whether Grasp only thinks, or hasn't begun; not while it shows its thinking in its card. */
+const onlyThinks = (doing: WorkState | undefined, inBrain: boolean): boolean =>
+  (doing === undefined || doing === "thinking") && !inBrain;
 
 /** The sites of the pages its last reply's web searches found, each once. */
 const sitesFound = ({ replies, results }: AnswerTurn): string[] => [
@@ -2053,12 +1992,10 @@ const useReadingLine = (): ((sites: readonly string[]) => string) => {
 /**
  * What the line says while Grasp works: the step, check or wait it is at;
  * else the web pages it just found (`reading`); else the model's title for
- * its thought; else what was asked, from the first moment; else that it
- * thinks.
+ * its thought; else that it thinks.
  */
 const workingNow = (
   work: readonly AnswerWork[],
-  question: string | undefined,
   context: AnswerContext,
   reading: string | undefined
 ): WorkingNow => {
@@ -2073,15 +2010,10 @@ const workingNow = (
   if (reading !== undefined) {
     return { words: reading, says: true, oneLine: true };
   }
-  const cue =
-    context.thinkingOnly || context.opening
-      ? thinkingCueOf(question)
-      : undefined;
   return {
     words: context.workingLabel,
-    says: !context.thinkingOnly && cue === undefined,
+    says: !context.thinkingOnly,
     title: context.thinkingOnly ? latestThoughtTitle(work) : undefined,
-    cue,
   };
 };
 
@@ -2104,7 +2036,7 @@ const useWorkOf = (): ((
   const summary = useWorkSummary();
   const readingLine = useReadingLine();
   return (turn, context, steps, thinking, notes) => {
-    const { replies, partial, live, question } = turn;
+    const { replies, partial, live } = turn;
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
@@ -2168,7 +2100,6 @@ const useWorkOf = (): ((
         busy && !workWaits(work)
           ? workingNow(
               work,
-              question,
               context,
               sites.length === 0 ? undefined : readingLine(sites)
             )
@@ -2690,12 +2621,7 @@ const withLast = (
   // The first question opens the chat before its watch can say it is running.
   const answering: Row[] =
     live.running || again || rows.length === 0
-      ? [
-          {
-            ...answerRow(answerId, [], live.partial, again, true),
-            question: wordsAsked(pendingMessage(pending)),
-          },
-        ]
+      ? [answerRow(answerId, [], live.partial, again, true)]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
@@ -3082,10 +3008,6 @@ const isWithSoul = (
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
 
-/** What is said of `doing`. A mail pasted to a Soul is written on at once: nothing is read before. */
-const saidOf = (doing: WorkState | undefined, withSoul: boolean): WorkState =>
-  doing === undefined || (doing === "reading" && withSoul) ? "thinking" : doing;
-
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
   chatId,
@@ -3233,7 +3155,7 @@ export const ChatThread = ({
   const { shown, doing, step } = progressOf(said.turns, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
   const rows = answersAbove(running, pending)
-    ? withLive(said, messages, shown)
+    ? withLive(said, shown)
     : said.rows;
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
@@ -3246,12 +3168,7 @@ export const ChatThread = ({
       ? undefined
       : answerThinking.byReply.get(replies[0].id);
   const liveThinking = liveRow && thinkingOf(liveRow);
-  const fallback = workingLabelOf(
-    saidOf(doing, isWithSoul(soulId, soul)),
-    file,
-    checking,
-    modelWait
-  );
+  const fallback = workingLabelOf(doing, file, checking, modelWait);
   const thinkingStep = useThinkingStep(
     liveThinking,
     liveThinking === undefined ? [] : answerThinking.arrivals(liveThinking),
@@ -3289,7 +3206,6 @@ export const ChatThread = ({
     soulWaiting,
     replyAsked,
     thinkingOnly: false,
-    opening: false,
     workingLabel: "",
     checking: false,
     ranAfter: undefined,
@@ -3316,7 +3232,7 @@ export const ChatThread = ({
       answersLast &&
       turn.replies.includes(lastAnswer);
     return {
-      ...pureThought(doing, liveThinking !== undefined),
+      thinkingOnly: onlyThinks(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
       ranAfter: turn.live ? ranAfter : undefined,

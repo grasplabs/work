@@ -80,15 +80,17 @@ export const providerName = async (
 
 /**
  * How the catalog shows a connector of the release, as its manifest's
- * `catalog` says: its categories, the products it reaches and its group;
+ * `catalog` says: its categories, the products it reaches, its group and
+ * the one region whose accounts it takes;
  * none of them, in the default group, where it says nothing.
  */
 const shownAs = (
   shown: ConnectorManifest["catalog"]
-): Pick<CatalogEntry, "categories" | "products" | "group"> => ({
+): Pick<CatalogEntry, "categories" | "products" | "group" | "region"> => ({
   categories: shown?.categories ?? [],
   ...(shown === undefined ? {} : { products: shown.products }),
   group: shown?.group ?? "Other",
+  ...(shown?.region === undefined ? {} : { region: shown.region }),
 });
 
 /**

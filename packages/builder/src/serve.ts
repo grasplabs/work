@@ -147,19 +147,29 @@ const versionOf = (
   return hash.digest("hex");
 };
 
+/** What this builder's package.json depends on, by name. */
+const ownDependencies = (): Record<string, string> =>
+  z
+    .object({ dependencies: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(
+        readFileSync(path.join(import.meta.dirname, "../package.json"), "utf-8")
+      )
+    ).dependencies;
+
 /**
  * This builder's version: the hash of its sources (`builderSources`) and of
  * the versions of what it builds with, so it changes when what it makes
  * may, and is the same every time it starts.
  */
 export const builderVersion = (): string =>
-  versionOf(builderSources(), [
-    "rolldown",
-    "modern-tar",
-    "lightningcss",
-    "@jspm/core",
-    "@noble/hashes",
-  ]);
+  versionOf(
+    builderSources(),
+    // All but this repository's own, whose sources are read as such.
+    Object.entries(ownDependencies()).flatMap(([name, version]) =>
+      version.startsWith("workspace:") ? [] : [name]
+    )
+  );
 
 /**
  * `handle`, answering `GET /version` with `version` itself, and naming it

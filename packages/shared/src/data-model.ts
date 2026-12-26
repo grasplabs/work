@@ -135,9 +135,10 @@ export interface DefinitionPlan {
    * (`absent`) or hold null in it (`nulls`), which its type no longer
    * takes. `answer` (JSON) is the value those records take once the
    * draft gives one (`answered`): null is an answer too, for a field
-   * that takes it.
+   * that takes it. A `date`'s is a time in milliseconds.
    */
   checks: (PlanField & {
+    date: boolean;
     answer: unknown;
     answered: boolean;
     absent: boolean;

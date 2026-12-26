@@ -22,6 +22,7 @@ import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
+import { person } from "./sealed-apps.ts";
 import {
   allowedModel,
   deadlinePasses,
@@ -33,7 +34,6 @@ import {
   mailInput,
   mailOutput,
   newerEngine,
-  person,
   ranAs,
   retryingEngine,
   sealedRunOf,

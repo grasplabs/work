@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { CloudflareApiError } from "../src/cloudflare/api.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
 import { DeployError } from "../src/deploy/errors.ts";
-import { recordUnstarted } from "../src/hosting/operation.ts";
+import { recordUnstarted } from "../src/hosting/operation/failure.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
 import { provisionPlacedClient } from "../src/hosting/workflow.ts";
 import { getProvisioning } from "../src/provision/queries.ts";

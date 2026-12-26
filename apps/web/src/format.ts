@@ -60,34 +60,6 @@ export const formatDuration = (ms: number): string => {
 };
 
 /**
- * How long ago `value` was, in its largest whole unit (minutes, hours or
- * days), as the page's language writes it: `short` for a quiet mark at a
- * row's end ("5d"), `long` for a screen reader ("5 days").
- */
-export const formatAge = (
-  value: string | number | Date,
-  now: Date = new Date()
-): { short: string; long: string } => {
-  const ago = Math.max(0, now.getTime() - new Date(value).getTime());
-  let amount = Math.floor(ago / minuteMs);
-  let unit = "minute";
-  if (ago >= dayMs) {
-    amount = Math.floor(ago / dayMs);
-    unit = "day";
-  } else if (ago >= hourMs) {
-    amount = Math.floor(ago / hourMs);
-    unit = "hour";
-  }
-  const say = (unitDisplay: "narrow" | "long") =>
-    new Intl.NumberFormat(i18n.locale, {
-      style: "unit",
-      unit,
-      unitDisplay,
-    }).format(amount);
-  return { short: say("narrow"), long: say("long") };
-};
-
-/**
  * A time zone's name as the page's language says it ("Central European
  * Time"), from its IANA name; the IANA name where the browser has none.
  */
@@ -113,18 +85,20 @@ export const formatDate = (value: string | number | Date): string =>
     new Date(value)
   );
 
+/** The day a time falls on in UTC, as the page's language writes it: "3 Oct 2026". */
+export const formatUtcDay = (time: number): string =>
+  new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(time);
+
 /**
  * A calendar day kept as an ISO date ("2026-10-03"), as the page's language
  * writes it: the same day wherever the reader is, since the day carries no
  * time to shift. An empty date stays empty.
  */
 export const formatDay = (iso: string): string =>
-  iso === ""
-    ? iso
-    : new Intl.DateTimeFormat(i18n.locale, {
-        dateStyle: "medium",
-        timeZone: "UTC",
-      }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+  iso === "" ? iso : formatUtcDay(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`));
 
 /** A plain whole number with the page's language's separators: "1,234", "1.234". */
 export const formatNumber = (value: number): string =>

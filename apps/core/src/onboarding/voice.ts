@@ -22,8 +22,8 @@ import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { LinkCaller, ListeningRefusal } from "./store.ts";
-import { maxSessionSeconds } from "./transcription.ts";
+import type { LinkCaller } from "./store.ts";
+import type { ListeningRefusal } from "./usage.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
 // agent (`platformAi.agent`), as the page asks for it over core's
@@ -122,15 +122,13 @@ const hungUpStatuses = new Set(["processing"]);
 const chargedAtLeast = 60;
 
 /**
- * Seconds of conversations a link may hold a day, against its listening
- * (shared with live transcription): two whole conversations held at once,
- * as one that just ended is held whole until ElevenLabs reports how long
- * it ran, and live transcription's hold as its socket opens. What is
- * really spent is what ElevenLabs reports as each settles. The amount
- * waits on Nick (review of #2669, 6.8).
+ * Seconds of conversations a link may hold a day: two whole conversations
+ * held at once, as one that just ended is held whole until ElevenLabs
+ * reports how long it ran, and a quarter of an hour for what the ones
+ * before them ran. What is really spent is what ElevenLabs reports as each
+ * settles. The amount waits on Nick (review of #2669, 6.8).
  */
-const conversationsRoom =
-  2 * platformAi.agent.maxConversationSeconds + maxSessionSeconds;
+const conversationsRoom = 2 * platformAi.agent.maxConversationSeconds + 15 * 60;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -352,10 +350,9 @@ export const openVoice = async (
   asked: z.output<typeof voiceOpenSchema>
 ): Promise<VoiceSessionJoin> => {
   const store = onboardingStore(env);
-  // A conversation listens as live transcription does, and from the same
-  // budget a day: each one opened is charged at the longest it can run,
-  // so an interview can't open them without end.
-  const listening = await store.transcriptionOnLink(caller.account);
+  // Each one opened is charged to the day's budget at the longest it can
+  // run, so an interview can't open them without end.
+  const listening = await store.listeningOnLink(caller.account);
   if (!listening.ok) {
     throw interviewErrors.create(listening.code);
   }

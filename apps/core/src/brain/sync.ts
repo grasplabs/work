@@ -19,7 +19,7 @@ import type {
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { withinTime } from "@grasp-os/shared/deadline";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import {
   readerProofMaxAgeMs,
@@ -92,6 +92,7 @@ import {
   changeSourceReaders,
   eraseOwnGroup,
   eraseSource,
+  isBrainRestoring,
   principalMaxLength,
   sourceKeyOf,
   sourceTextProblem,
@@ -519,9 +520,6 @@ const extractable: ReadonlySet<string> = new Set(Object.values(uploadTypes));
 const isExtractable = (type: string): type is UploadMediaType =>
   extractable.has(type);
 
-const bytesOf = (base64: string): Uint8Array =>
-  Uint8Array.from(atob(base64), (character) => character.codePointAt(0) ?? 0);
-
 interface SourceText {
   text: string;
   /** UTF-16 units before adding any headers or the item's title. */
@@ -570,7 +568,7 @@ const textOf = async (
       ({ markdown: body } = await extract({
         name: item.title,
         mediaType: contentType,
-        bytes: bytesOf(content.base64),
+        bytes: fromBase64(content.base64),
       }));
     } catch (error) {
       // A transient loader or sandbox failure says nothing about the
@@ -2475,22 +2473,27 @@ const placeKeyOf = ({
   place: string;
 }): string => JSON.stringify([connectionId, feed, place]);
 
+/** How many erasures a run owed and couldn't finish, for what it answers. */
+interface FailedErasures {
+  failed: number;
+}
+
 /**
- * Erases what each dropped source added (its place no longer listed: a
- * folder deleted), as a disconnect does for a connection, each taken by
- * this run first (`takeDroppedPlace`): each key it holds or was leaving
- * erased in its store, a page of rows at a time, the rows forgotten,
- * then, once none is left, its sequence and the source itself.
- * A declared sync's place only once connect reads it no more
- * (`erasable`, `syncAtConnect`). One that fails is given up, logged and
- * tried again at the next run.
+ * Erases what each dropped source added (its place no longer listed: a folder
+ * deleted), as a disconnect does for a connection, each taken by this run
+ * first (`takeDroppedPlace`): each key it holds or was leaving erased in its
+ * store, a page of rows at a time, the rows forgotten, then, once none is
+ * left, its sequence and the source itself. A declared sync's place only once
+ * connect reads it no more (`erasable`, `syncAtConnect`). One that fails is
+ * given up, logged, counted in `owed` and tried again at the next run.
  */
 const completeDroppedPlaces = async (
   env: Env,
   db: Database,
   budget: Budget,
   leaseId: string,
-  erasable: ReadonlySet<string>
+  erasable: ReadonlySet<string>,
+  owed: FailedErasures
 ): Promise<void> => {
   spend(budget, 1);
   const dropped = await db
@@ -2520,6 +2523,7 @@ const completeDroppedPlaces = async (
       if (stoppedFor(error, "budget")) {
         throw error;
       }
+      owed.failed += isBrainRestoring(error) ? 0 : 1;
       log.warn("brain.sync.place_erasure_owed", {
         connectionId: source.connectionId,
         errorName: errorName(error),
@@ -2811,19 +2815,20 @@ const stepSyncErasure = async (
 };
 
 /**
- * Takes every erasure a disconnect owes a step on (`stepSyncErasure`),
- * oldest first, each taken by this run first (`takeErasure`), out of
- * `budget`. One that fails is given up, logged with its connection and
- * its error's name, and tried again at the next run.
+ * Takes every erasure a disconnect owes a step on (`stepSyncErasure`), oldest
+ * first, each taken by this run first (`takeErasure`), out of `budget`. One
+ * that fails is given up, logged with its connection and its error's name,
+ * counted in `owed` and tried again at the next run.
  */
 const completeSyncErasures = async (
   env: Env,
   budget: Budget,
-  leaseId: string
+  leaseId: string,
+  owed: FailedErasures
 ): Promise<void> => {
   const db = drizzle(env.DB);
   spend(budget, 1);
-  const owed = await db
+  const disconnects = await db
     .select({
       connectionId: brainSyncDisconnects.connectionId,
       requestedAt: brainSyncDisconnects.requestedAt,
@@ -2831,7 +2836,7 @@ const completeSyncErasures = async (
     .from(brainSyncDisconnects)
     .where(eq(brainSyncDisconnects.erasing, true))
     .orderBy(asc(brainSyncDisconnects.requestedAt));
-  for (const { connectionId, requestedAt } of owed) {
+  for (const { connectionId, requestedAt } of disconnects) {
     // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
     const write = await takeErasure(db, budget, connectionId, leaseId);
     if (write === undefined) {
@@ -2851,6 +2856,7 @@ const completeSyncErasures = async (
       if (stoppedFor(error, "budget")) {
         throw error;
       }
+      owed.failed += isBrainRestoring(error) ? 0 : 1;
       logErasureOwed("brain.sync.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
@@ -4352,9 +4358,12 @@ export const syncPersonalHomeDelta = async (
  * changes a person's own mail or calendar marking their Home due as it
  * commits (`marksHomeDue`). Erasures take at most half of what the run may
  * spend, so one of a large drive, many runs long, never holds up the pages,
- * which also take away what people may no longer read.
+ * which also take away what people may no longer read. Answers how many
+ * owed erasures failed, also when a budget ran out; waiting for a Brain
+ * restore isn't one.
  */
-export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
+export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
+  const owed: FailedErasures = { failed: 0 };
   const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
@@ -4372,7 +4381,7 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
     budget.left -= given - own.left;
   };
   await erasing(async (own) => {
-    await completeSyncErasures(env, own, leaseId);
+    await completeSyncErasures(env, own, leaseId, owed);
   });
   await asFarAsItGoes(async () => {
     const personal = await refreshPersonal(env, db, budget);
@@ -4386,11 +4395,13 @@ export const runSync = async (env: Env, granted?: Budget): Promise<void> => {
             db,
             own,
             leaseId,
-            atConnect.erasable
+            atConnect.erasable,
+            owed
           );
         });
       }
       await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
   });
+  return owed.failed;
 };

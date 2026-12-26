@@ -331,11 +331,11 @@ const DayField = ({
   );
 };
 
-/** An ISO day as a Date at its noon, in UTC. */
 /** This device's time zone, by its name: the one a time on this screen is read in. */
 const deviceZone = (): string =>
   new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** An ISO day as a Date at its noon, in UTC. */
 const dateOf = (day: string) => new Date(`${day}T12:00:00Z`);
 
 export const SendPlanForm = ({

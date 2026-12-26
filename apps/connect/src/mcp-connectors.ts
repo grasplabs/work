@@ -1301,7 +1301,7 @@ const reads = (toolClass: ToolClass): boolean =>
   toolClass === "read-others";
 
 /** The input properties a tool's schema names at its top. */
-const topProperties = (inputSchema: Json): string[] => [
+const topPropertyNames = (inputSchema: Json): string[] => [
   ...new Set(topNames(inputSchema)),
 ];
 
@@ -1370,7 +1370,7 @@ export const connectorAction = async <Choice>(
       name: action,
       readOnly: reads(toolClass),
       resourceField: undefined,
-      inputProperties: topProperties(listed.inputSchema),
+      inputProperties: topPropertyNames(listed.inputSchema),
       ...(isPaidConnectorTool(connection.server, action)
         ? { paid: true as const }
         : {}),
@@ -1566,7 +1566,7 @@ export const connectorActionShape = async (
     ...(isPaidConnectorTool(connection.server, action)
       ? { paid: true as const }
       : {}),
-    inputs: topProperties(listed.inputSchema),
+    inputs: topPropertyNames(listed.inputSchema),
     provider: connection.provider,
     ...(readOnly && readsMailByRules(listed.name, manifest?.title ?? "")
       ? { mail: true as const }
@@ -1655,14 +1655,12 @@ const connectorToolsNow = async (
   off: boolean
 ): Promise<ConnectorTools> => {
   const db = drizzle(env.DB);
-  // One row a name, as the list read last holds it, however many people
-  // connected: what is read grows with the connector's tools alone.
+  // One row a name, as the list read last holds it. Everyone's names are
+  // ranked, but descriptions and schemas read only for the rows shown.
   const newest = db
     .select({
+      connectionId: connectionTools.connectionId,
       name: connectionTools.name,
-      description: connectionTools.description,
-      inputSchema: connectionTools.inputSchema,
-      annotations: connectionTools.annotations,
       rank: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${connectionTools.name} ORDER BY ${connections.toolListReadAt} DESC)`.as(
         "rank"
       ),
@@ -1672,7 +1670,22 @@ const connectorToolsNow = async (
     .where(activeOf(id))
     .as("newest");
   const [rows, blockedRows, [first], [tried]] = await db.batch([
-    db.select().from(newest).where(eq(newest.rank, 1)),
+    db
+      .select({
+        name: connectionTools.name,
+        description: connectionTools.description,
+        inputSchema: connectionTools.inputSchema,
+        annotations: connectionTools.annotations,
+      })
+      .from(newest)
+      .innerJoin(
+        connectionTools,
+        and(
+          eq(connectionTools.connectionId, newest.connectionId),
+          eq(connectionTools.name, newest.name)
+        )
+      )
+      .where(eq(newest.rank, 1)),
     db
       .select({ name: connectorBlockedTools.name })
       .from(connectorBlockedTools)

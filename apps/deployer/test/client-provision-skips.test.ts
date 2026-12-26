@@ -4,10 +4,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { clientProvisions, clients } from "../src/db/schema.ts";
-import {
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
 import {
   attempt,
   cloudflare,

@@ -251,6 +251,7 @@ export const answer = {
   ],
   stephen: null,
   souls: null,
+  failingJobs: [],
   reviews: null,
   graspAi: null,
 };

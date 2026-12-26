@@ -91,7 +91,7 @@ type SharedSecret =
  * through the router's sign-in broker, which alone holds Grasp's Entra
  * and Google apps' secrets (apps/router's sign-in-broker.ts): a core that
  * still holds them from a release before loses them on its next deploy,
- * as a deploy removes every secret it doesn't give (hosting/operation.ts,
+ * as a deploy removes every secret it doesn't give (hosting/operation/upload.ts,
  * `removeStrays`). Each is named as the Worker secret it becomes.
  *
  * `APP_OAUTH_CLIENTS` holds Grasp's OAuth apps at every connector that
@@ -282,7 +282,7 @@ export interface DeployContext {
     smoke?: SmokeOptions;
     /**
      * The clients' dispatch namespace, as the router binds it: how a core
-     * placed on Workers for Platforms is reached (hosting/operation.ts).
+     * placed on Workers for Platforms is reached (hosting/operation/go-live.ts).
      */
     dispatcher?: ClientDispatcher;
     /**

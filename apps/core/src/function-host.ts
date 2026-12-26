@@ -12,8 +12,7 @@ import {
   declaredBinding,
   declaredBindings,
   defaultBinding,
-  descriptorFromText,
-  schemaFromDescriptor,
+  readValueSchema,
   schemaHash,
   valueLimits,
 } from "@grasp-os/runtime/host";
@@ -96,7 +95,12 @@ import { z } from "zod";
 import type { PeopleNotifications } from "./app-notifications.ts";
 import { answerPeople } from "./app-people.ts";
 import type { PeopleAccess } from "./app-people.ts";
-import { callMaxNested, queryMaxReruns } from "./call-limits.ts";
+import {
+  callMaxDepth,
+  callMaxNested,
+  callMaxResourceRequests,
+  queryMaxReruns,
+} from "./call-limits.ts";
 import { CallTree } from "./call-tree.ts";
 import type { RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
@@ -721,8 +725,7 @@ const compiledApps = new WeakMap<AppManifest, Compiled>();
 
 const schemaOfDescriptor = (
   descriptor: unknown
-): ValueSchema<unknown, unknown> =>
-  schemaFromDescriptor(JSON.stringify(descriptor));
+): ValueSchema<unknown, unknown> => readValueSchema(descriptor);
 
 /** The strict object of `fields`, as a descriptor. */
 const objectOf = (fields: Readonly<Record<string, unknown>>) => ({
@@ -964,6 +967,15 @@ const admittedArgs = (
   return normalized;
 };
 
+/** Whether `value`, what a schema made of `json`, is `json` itself: already in its normalized form. */
+const isNormalForm = (value: unknown, json: Json): boolean => {
+  const normalized = jsonOf(value);
+  return (
+    normalized !== undefined &&
+    canonicalJson(normalized) === canonicalJson(json)
+  );
+};
+
 /**
  * What a handler returned, if its contract allows it exactly: JSON within
  * the public function output limit (`functionResultMaxBytes`) and, where
@@ -1005,11 +1017,7 @@ const checkedReturn = (
       })
     );
   }
-  const normalized = jsonOf(result.value);
-  if (
-    normalized === undefined ||
-    canonicalJson(normalized) !== canonicalJson(json)
-  ) {
+  if (!isNormalForm(result.value, json)) {
     throw hostError(
       functionErrors.create("contract.invalid_return", {
         issues: ["The value isn't in the form its contract normalizes it to"],
@@ -1043,17 +1051,16 @@ const checkedProgress = (
     json === undefined
       ? undefined
       : compiled.streams.get(fn.path)?.["~standard"].validate(json);
-  if (result === undefined || result.issues !== undefined) {
+  if (
+    json === undefined ||
+    result === undefined ||
+    result.issues !== undefined
+  ) {
     throw functionErrors.create("contract.invalid_progress", {
       issues: issuesOf(result?.issues ?? [{ message: "The value isn't JSON" }]),
     });
   }
-  const normalized = jsonOf(result.value);
-  if (
-    json === undefined ||
-    normalized === undefined ||
-    canonicalJson(normalized) !== canonicalJson(json)
-  ) {
+  if (!isNormalForm(result.value, json)) {
     throw functionErrors.create("contract.invalid_progress", {
       issues: ["The value isn't in the form its schema normalizes it to"],
     });
@@ -1674,6 +1681,10 @@ const stagingFor = (
   };
   let refused: Error | undefined;
   const stage = async (request: unknown): Promise<unknown> => {
+    // One refused already fails the mutation: no more is validated or staged.
+    if (refused !== undefined) {
+      throw refused;
+    }
     const write = functionErrors.parse(
       "contract.invalid_write",
       writeRequestSchema,
@@ -1860,7 +1871,7 @@ const allowsBrain = (
 /**
  * Whether `args` is an AI request: the request, and the descriptor of the
  * value its answer must be, when it asks for one, which must read as one
- * (`descriptorFromText`, its bounds included).
+ * (`readValueSchema`, its bounds included).
  */
 const isAiRequest = (args: readonly Json[]): boolean => {
   const [request, output] = args;
@@ -1875,7 +1886,7 @@ const isAiRequest = (args: readonly Json[]): boolean => {
     return true;
   }
   try {
-    descriptorFromText(JSON.stringify(output));
+    readValueSchema(output);
     return true;
   } catch {
     throw functionErrors.create("contract.invalid_args");
@@ -1913,12 +1924,7 @@ const isNormalized = (
   result: Json
 ): boolean => {
   const checked = schema["~standard"].validate(result);
-  const normalized =
-    checked.issues === undefined ? jsonOf(checked.value) : undefined;
-  return (
-    normalized !== undefined &&
-    canonicalJson(normalized) === canonicalJson(result)
-  );
+  return checked.issues === undefined && isNormalForm(checked.value, result);
 };
 
 /**
@@ -2135,6 +2141,17 @@ const requireNotCancelled = (run: Run): void => {
 };
 
 /**
+ * Refuses, once `run`'s call is cancelled or past its deadline, what an
+ * action is about to send: asked again after the gate, which takes a while.
+ */
+const requireGoing = (run: Run): void => {
+  requireNotCancelled(run);
+  if (Date.now() >= run.invocation.deadline) {
+    throw hostError(functionErrors.create("function.deadline_exceeded"));
+  }
+};
+
+/**
  * Why `invocation` refuses what core bound nothing for: a permission
  * someone has to give (`permission.unavailable`), or, in an App's preview
  * of its draft, the preview's own limit (`limit`), which no setting lifts:
@@ -2165,7 +2182,9 @@ const resourceCall = async (
   run: Run,
   fn: FunctionManifest,
   request: { alias: unknown; method: unknown; args: unknown },
-  key: readonly string[]
+  key: readonly string[],
+  /** Runs the request itself as an effect under way (`runAction`). */
+  sending: <Answer>(work: () => Promise<Answer>) => Promise<Answer>
 ): Promise<Json> => {
   const { alias, method } = request;
   // Only an action reaches outside the App (its channel alone routes here,
@@ -2229,18 +2248,18 @@ const resourceCall = async (
   ) {
     throw unboundRefusal(run.invocation, "app.preview_no_sample");
   }
-  // Cancelled meanwhile: nothing is sent.
-  requireNotCancelled(run);
-  let answered: unknown;
-  try {
-    answered = await bound.call(method, args, {
-      requestId: run.invocation.requestId,
-      deadline: run.invocation.deadline,
-      idempotencyKey: key.join(":"),
-    });
-  } catch (error) {
-    throw providerFailure(error, run.invocation.requestId);
-  }
+  requireGoing(run);
+  const answered = await sending(async () => {
+    try {
+      return await bound.call(method, args, {
+        requestId: run.invocation.requestId,
+        deadline: run.invocation.deadline,
+        idempotencyKey: key.join(":"),
+      });
+    } catch (error) {
+      throw providerFailure(error, run.invocation.requestId);
+    }
+  });
   const result = jsonOf(answered);
   if (result === undefined || bytesOf(result) > resourceResultMaxBytes) {
     throw functionErrors.create("contract.invalid_permission_result");
@@ -2391,19 +2410,15 @@ const startCall = async (
   if (starts === undefined) {
     throw unboundRefusal(run.invocation);
   }
-  // Cancelled, or past its deadline, as the gate was read: nothing is
-  // started, and the start asks again just before it is admitted.
-  const requireGoing = (): void => {
-    requireNotCancelled(run);
-    if (Date.now() >= run.invocation.deadline) {
-      throw hostError(functionErrors.create("function.deadline_exceeded"));
-    }
-  };
-  requireGoing();
+  requireGoing(run);
   let handle: RunHandle;
   try {
     handle = await sending(
-      async () => await starts.start(alias, input, key.join(":"), requireGoing)
+      async () =>
+        // Asked again just before it is admitted.
+        await starts.start(alias, input, key.join(":"), () => {
+          requireGoing(run);
+        })
     );
   } catch (error) {
     throw startFailure(error, run.invocation.requestId);
@@ -2453,10 +2468,7 @@ const notifyPeopleCall = async (
   if (people === undefined) {
     throw unboundRefusal(run.invocation);
   }
-  requireNotCancelled(run);
-  if (Date.now() >= run.invocation.deadline) {
-    throw hostError(functionErrors.create("function.deadline_exceeded"));
-  }
+  requireGoing(run);
   const receipt = await sending(
     async () => await people.send(to, notification, key.join(":"))
   );
@@ -2588,12 +2600,6 @@ const scopeOf = async (
 });
 
 /**
- * How deep functions may call each other within one call: the caller's
- * own function and three nested in it.
- */
-export const callMaxDepth = 3;
-
-/**
  * What a draft's code threw in the current attempt of the function the
  * caller named (`tellerOf`): its own failure, and its nested functions'
  * by the token App code was handed for each (`forCaller`).
@@ -2652,9 +2658,6 @@ interface Run {
    */
   readonly filesAdmitted?: () => Promise<void>;
 }
-
-/** The most resource requests one call may make, at any depth. */
-export const callMaxResourceRequests = 32;
 
 /**
  * What one call, with everything nested in it, may still do: its nested
@@ -3018,7 +3021,7 @@ const letGo = async (
  * is kept (`keepEvidence`): long enough for an outboxed write, short of
  * holding the call.
  */
-export const useEvidenceWaitMs = 2000;
+const useEvidenceWaitMs = 2000;
 
 /**
  * Keeps the evidence of a use refused at the host's admission
@@ -3644,11 +3647,37 @@ const runMutation = async (
         seed: await sha256Hex(`${claimed.seed}:${nestedCalls}`),
       };
     };
-    // The workflows it starts once it commits, staged by this run alone: a
-    // run again for stale reads stages its own from nothing. A start holds
-    // its place from before it is admitted (`placed`).
+    // What it does past the store once it commits, staged by this run
+    // alone: a run again for stale reads stages its own from nothing.
     const intents: NonNullable<Commit["intents"]> = [];
     let placed = 0;
+    /**
+     * Stages an intent of `kind`, `data` what core makes of it. Its place
+     * is taken first, synchronously, so one past the bound is refused
+     * before the gate reads anything; and taken for good, the intent
+     * refused or not: what bounds the gate's reads is how often App code
+     * asks, whatever it catches. Then the one gate, as for a resource
+     * request: staged only while the caller may still act (its commit is
+     * admitted again, and it once more as it is dispatched). Last its
+     * room in the commit's bound with the writes, refused here, where the
+     * handler may catch it, never by the commit.
+     */
+    const stageIntent = async (
+      kind: NonNullable<Commit["intents"]>[number]["kind"],
+      data: () => Json | Promise<Json>
+    ): Promise<null> => {
+      if (placed >= commitMaxIntents) {
+        throw functionErrors.create("function.call_limit", {
+          maxIntents: commitMaxIntents,
+        });
+      }
+      placed += 1;
+      await admit(invocation);
+      const intent = { kind, data: await data() };
+      staging.reserve(intent);
+      intents.push(intent);
+      return null;
+    };
     const reader = new StoreReader(store, scope, staging.preview);
     const budget = runReads(run);
     const spend = () => {
@@ -3696,22 +3725,9 @@ const runMutation = async (
                 throw unboundRefusal(invocation);
               }
               const [to, notification] = peopleArgs(method, callArgs);
-              // Its place first, as a start's: the commit's bound counts
-              // it with them, refused before core reads anything.
-              if (placed >= commitMaxIntents) {
-                throw functionErrors.create("function.call_limit", {
-                  maxStarts: commitMaxIntents,
-                });
-              }
-              placed += 1;
-              await admit(invocation);
-              const intent: NonNullable<Commit["intents"]>[number] = {
-                kind: "app.notify",
-                data: people.intent(to, notification),
-              };
-              staging.reserve(intent);
-              intents.push(intent);
-              return null;
+              return await stageIntent("app.notify", () =>
+                people.intent(to, notification)
+              );
             }
             if (method === "sendEvent") {
               const asked = workflowEventSend(run, fn, {
@@ -3722,42 +3738,27 @@ const runMutation = async (
               if (eventSends === undefined) {
                 throw unboundRefusal(invocation);
               }
-              // Its place first, as a start's: the commit's bound counts
-              // both, refused before core reads anything.
-              if (placed >= commitMaxIntents) {
-                throw functionErrors.create("function.call_limit", {
-                  maxStarts: commitMaxIntents,
-                });
-              }
-              placed += 1;
-              await admit(invocation);
-              let data: Json;
-              try {
-                data = await eventSends.intent(
-                  asked.workflow,
-                  asked.event,
-                  asked.runId,
-                  asked.data
-                );
-              } catch (error) {
-                const failure = sendEventFailure(error, invocation.requestId);
-                // An event the release doesn't resolve for the workflow
-                // (another, or a stale reference's) is kept as evidence.
-                throw functionErrors.codeOf(failure) ===
-                  "permission.not_allowed"
-                  ? refusingUse(failure, {
-                      use: { kind: "workflow", name: asked.workflow },
-                      reason: "request_not_allowed",
-                    })
-                  : failure;
-              }
-              const intent: NonNullable<Commit["intents"]>[number] = {
-                kind: "workflow.send_event",
-                data,
-              };
-              staging.reserve(intent);
-              intents.push(intent);
-              return null;
+              return await stageIntent("workflow.send_event", async () => {
+                try {
+                  return await eventSends.intent(
+                    asked.workflow,
+                    asked.event,
+                    asked.runId,
+                    asked.data
+                  );
+                } catch (error) {
+                  const failure = sendEventFailure(error, invocation.requestId);
+                  // An event the release doesn't resolve for the workflow
+                  // (another, or a stale reference's) is kept as evidence.
+                  throw functionErrors.codeOf(failure) ===
+                    "permission.not_allowed"
+                    ? refusingUse(failure, {
+                        use: { kind: "workflow", name: asked.workflow },
+                        reason: "request_not_allowed",
+                      })
+                    : failure;
+                }
+              });
             }
             if (!declaresWorkflow(run, alias)) {
               // Any resource but one of the App's workflows: a mutation
@@ -3776,31 +3777,10 @@ const runMutation = async (
             if (starts === undefined) {
               throw unboundRefusal(invocation);
             }
-            // Its place first, synchronously, so a start past the bound is
-            // refused before the gate reads anything. Taken for good, the
-            // start refused or not: what bounds the gate's reads is how
-            // often App code asks, whatever it catches.
-            if (placed >= commitMaxIntents) {
-              throw functionErrors.create("function.call_limit", {
-                maxStarts: commitMaxIntents,
-              });
-            }
-            placed += 1;
-            // The one gate, as for a resource request: staged only while
-            // the caller may still act. Its commit is admitted again, and
-            // the start itself once more as it is dispatched.
-            await admit(invocation);
             // Its key is its outbox entry's ID, given as it commits.
-            const intent: NonNullable<Commit["intents"]>[number] = {
-              kind: "workflow.start",
-              data: starts.intent(start.alias, start.input),
-            };
-            // In the commit's bound with its writes, or refused here,
-            // where the handler may catch it, as an event or a send to
-            // people is, never by the commit.
-            staging.reserve(intent);
-            intents.push(intent);
-            return null;
+            return await stageIntent("workflow.start", () =>
+              starts.intent(start.alias, start.input)
+            );
           },
         },
         // A failure torn reads may have caused is a stale run too.
@@ -4053,14 +4033,12 @@ const runAction = async (
       }
       requests += 1;
       const resourceKey = await derived("resource", requests);
-      return await effect(
-        async () =>
-          await resourceCall(
-            run,
-            fn,
-            { alias, method, args: callArgs },
-            resourceKey
-          )
+      return await resourceCall(
+        run,
+        fn,
+        { alias, method, args: callArgs },
+        resourceKey,
+        effect
       );
     },
     effectsInFlight: () => inFlight > 0,

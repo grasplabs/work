@@ -24,6 +24,7 @@ import {
   ticketsReply,
   sevenTold,
   zendeskClaim,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids, PartJudge } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -50,6 +51,26 @@ import { signedInApi } from "./sign-in.ts";
 
 const idp = mockIdp();
 
+/** What `person`'s turn is told of what the team already told; undefined for nothing. */
+const toldOf = async (person: string): Promise<string | undefined> => {
+  const { known } = await turnOf(person);
+  return known
+    .split("\n\n")
+    .find((part) => part.startsWith("What the team already told"));
+};
+
+/** What `person` is asked about, and whether they hear what the team already told of it. */
+const askedAndTold = async (person: string) => {
+  const { work, known } = await turnOf(person);
+  return { work, told: known.includes("What the team already told") };
+};
+
+/** Whether `person` hears what the team already told. */
+const hearsTold = async (person: string): Promise<boolean> => {
+  const { told } = await askedAndTold(person);
+  return told;
+};
+
 /** How long one takes, as a drawing shows it: its quickest and longest; none without. */
 const rangeOf = (
   takes: { quickest: number; longest: number } | null | undefined
@@ -58,15 +79,23 @@ const rangeOf = (
     ? null
     : [takes.quickest, takes.longest];
 
-/** The tickets' newest drawing as `api` reads it in the brain, and its baseline's steps. */
-const ticketsDrawingFor = async (
-  api: { brain: { read: () => Promise<Workspace> } },
-  ids: Ids
-) => {
+/** A signed-in member's or admin's own reads of the brain. */
+interface BrainReader {
+  brain: { read: () => Promise<Workspace> };
+}
+
+/**
+ * The tickets as `api` reads them in the brain: the team's one piece of
+ * work there, as the rota, its lead's own, stays out. Found by its team.
+ */
+const ticketsFor = async (api: BrainReader, ids: Ids) => {
   const brain = await api.brain.read();
-  // The team's one piece of work in the brain: the rota, its lead's own,
-  // stays out. Found by its team.
-  const workflow = brain.workflows.find(({ teamId }) => teamId === ids.team);
+  return brain.workflows.find(({ teamId }) => teamId === ids.team);
+};
+
+/** The tickets' newest drawing as `api` reads it in the brain, and its baseline's steps. */
+const ticketsDrawingFor = async (api: BrainReader, ids: Ids) => {
+  const workflow = await ticketsFor(api, ids);
   const drawing = workflow?.drawings?.at(-1);
   return {
     baseline: workflow?.baseline.steps.map(({ text }) => text),
@@ -608,6 +637,41 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
     });
   });
 
+  it.each([
+    {
+      shown: "without the name in it, once someone is checked to have told it",
+      told: true,
+      other: "Look the customer up in Salesforce, as someone does.",
+    },
+    { shown: "not at all while nobody is", told: false, other: null },
+  ])("shows the other way of a step $shown", async (way) => {
+    const ids = await givenWith(
+      (each) =>
+        drawingReply({
+          steps: [
+            {
+              text: "Look the customer up in Zendesk.",
+              by: [each.max, each.mia],
+              other: "Look the customer up in Salesforce, as Max does.",
+              other_by: [each.mo, each.noor],
+              why: "conflict",
+            },
+          ],
+        }),
+      (text) => way.told || !text.includes("Salesforce")
+    );
+    const { api } = await signedInApi(idp, "user");
+    const tickets = await ticketsFor(api, ids);
+    const drawing = tickets?.drawings?.at(-1);
+    expect({
+      steps: drawing?.steps.map(({ text }) => text),
+      other: drawing?.differs?.other ?? null,
+    }).toStrictEqual({
+      steps: ["Look the customer up in Zendesk."],
+      other: way.other,
+    });
+  });
+
   it("keeps no part and no number nobody is checked to have told", async () => {
     const ids = await givenWith(
       (each) => ticketsReply(each),
@@ -708,15 +772,8 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
 
   it("tells the next interview about the work what the brain shows of it, once two others told how it goes: never to the lead, and never a name", async () => {
     const ids = await givenWith(fiveToldReply);
-    const store = onboardingStore(env);
-    const knownTo = async (person: string) => {
-      const context = await store.contextOf(person);
-      return (context?.known ?? "")
-        .split("\n\n")
-        .find((part) => part.startsWith("What the team already told"));
-    };
     await expect(
-      Promise.all([knownTo(ids.mia), knownTo(ids.lea)])
+      Promise.all([toldOf(ids.mia), toldOf(ids.lea)])
     ).resolves.toStrictEqual([
       [
         "What the team already told about nieuwe tickets afhandelen (how it goes, no names):",
@@ -735,10 +792,6 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
     const ids = await sevenTeam();
     await mapped(ids);
     const store = onboardingStore(env);
-    const toldTo = async (person: string) => {
-      const context = await store.contextOf(person);
-      return context?.known.includes("What the team already told") ?? false;
-    };
     await agree(ids.max, [fact("m1", "step", "Opens the ticket in Zendesk.")]);
     // Mia left only a wish: nothing of how the tickets go.
     await agree(ids.mia, [fact("i1", "wish", "Would like fewer meetings.")]);
@@ -747,16 +800,16 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
     await answering([ticketsReply(ids)], async () => await store.drawNext());
     await intake(ids, []);
     const standing = await store.standingDrawings();
-    const one = await toldTo(ids.noor);
+    const one = await hearsTold(ids.noor);
     await agree(ids.mo, [fact("o1", "step", "Opens the ticket.")]);
     await answering([ticketsReply(ids)], async () => await store.drawNext());
     await intake(ids, []);
     expect({
       stands: standing.length > 0,
       one,
-      two: await toldTo(ids.noor),
+      two: await hearsTold(ids.noor),
       // For Max only Mo told it besides him.
-      own: await toldTo(ids.max),
+      own: await hearsTold(ids.max),
     }).toStrictEqual({ stands: true, one: false, two: true, own: false });
   });
 
@@ -781,15 +834,8 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       },
     });
     const store = onboardingStore(env);
-    const contextOf = async (person: string) => {
-      const context = await store.contextOf(person);
-      return {
-        work: context?.work ?? "",
-        told: context?.known.includes("What the team already told") ?? false,
-      };
-    };
     const [max, mia, mo] = await Promise.all(
-      [ids.max, ids.mia, ids.mo].map(contextOf)
+      [ids.max, ids.mia, ids.mo].map(askedAndTold)
     );
     const asked = { max: max?.work, mia: mia?.work, mo: mo?.work };
     // Max tells the tickets; Mia and Mo, who do them too, tell the work
@@ -813,7 +859,7 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
     );
     await intake(ids, []);
     const others = await Promise.all(
-      [ids.noor, ids.pim, ids.rik, ids.sam].map(contextOf)
+      [ids.noor, ids.pim, ids.rik, ids.sam].map(askedAndTold)
     );
     const standing = await store.standingDrawings();
     expect({

@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
 
 /**
  * How long a step may take: its attempt against the fake Cloudflare API
@@ -7,14 +6,6 @@ import type { Page } from "@playwright/test";
  * each step is written, on a loaded machine.
  */
 const stepMs = 90_000;
-
-/**
- * Opens `path` once its page is hydrated: the admin renders on the
- * server first, and a click before its scripts ran sends the form natively.
- */
-const visit = async (page: Page, path: string): Promise<void> => {
-  await page.goto(path, { waitUntil: "networkidle" });
-};
 
 // Staff create an organization from its three fields: its web address
 // made from its name, how its people sign in found from its domain, and
@@ -29,7 +20,7 @@ test("staff create an organization in three fields, and watch it set itself up",
   const name = `Acme ${crypto.randomUUID().slice(0, 6)}`;
   const clientId = name.toLowerCase().replaceAll(" ", "-");
 
-  await visit(page, "/new-organization");
+  await page.goto("/new-organization");
   // Kept in the EU unless staff say otherwise, under More options.
   // Opened before the fields are filled: while they open, the review beside
   // them moves, and a press on its button that begins on it ends beside it.

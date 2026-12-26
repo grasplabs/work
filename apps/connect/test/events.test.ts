@@ -383,10 +383,8 @@ describe("connector events", () => {
     ]);
   });
 
-  it("start listening nowhere for someone whose erasure began after the sync read where to listen", async () => {
+  it("start listening nowhere for someone whose erasure began", async () => {
     const outlook = await connected();
-    // Their erasure began (person-erasure.ts marks it first) as the sync
-    // went from reading where connect listens to listening there.
     await env.DB.prepare(
       "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
     )

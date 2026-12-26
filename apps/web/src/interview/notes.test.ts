@@ -56,8 +56,7 @@ describe("the agent's notes, as the page keeps them", () => {
         ],
       },
       said,
-      ["f1"],
-      "week"
+      ["f1"]
     );
     expect(
       checkedNotes(
@@ -67,10 +66,9 @@ describe("the agent's notes, as the page keeps them", () => {
           approved: true,
         },
         [],
-        ["f1"],
-        "week"
+        ["f1"]
       ).turn
-    ).toStrictEqual({ facts: [], changes: [], phase: "week" });
+    ).toStrictEqual({ facts: [], changes: [] });
     expect({ turn, left }).toStrictEqual({
       turn: {
         facts: [
@@ -90,7 +88,6 @@ describe("the agent's notes, as the page keeps them", () => {
         changes: [
           { id: "f1", text: "You check them in Exact.", record: "Check." },
         ],
-        phase: "week",
       },
       left: [
         { why: "notSaid", tag: "number", text: "You handle 200 a week." },
@@ -107,25 +104,20 @@ describe("the agent's notes, as the page keeps them", () => {
       quote: "check the invoices in Exact",
     };
     expect(
-      checkedNotes(
-        { facts: [{ ...fact, area: null }], changes: [] },
-        said,
-        [],
-        "week"
-      ).turn.facts
+      checkedNotes({ facts: [{ ...fact, area: null }], changes: [] }, said, [])
+        .turn.facts
     ).toStrictEqual([fact]);
   });
 
   it("keeps nothing of what isn't notes at all", () => {
     expect(
       ["nothing", null, [], { facts: "all of it", changes: 2 }].map(
-        (noted) => checkedNotes(noted, said, [], "week").turn
+        (noted) => checkedNotes(noted, said, []).turn
       )
     ).toStrictEqual(
       Array.from({ length: 4 }, () => ({
         facts: [],
         changes: [],
-        phase: "week",
       }))
     );
   });

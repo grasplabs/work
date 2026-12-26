@@ -54,6 +54,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { Ref } from "react";
 
+import { formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { DirectoryPlacementSections } from "./directory-placement.tsx";
@@ -213,20 +214,32 @@ const NewTeamButton = ({
   );
 };
 
-/** How many are in a team, said under its name. */
-const useCounted = (count: number): string => {
+/**
+ * Who is in a team, said under its name: how many, or, where no dialog
+ * opens to list them, who.
+ */
+const usePeopleSaid = (
+  people: readonly { name: string }[],
+  canChange: boolean
+): string => {
   const { t } = useLingui();
-  return count === 0
-    ? t`No one yet: open it to add people`
-    : t`${plural(count, { one: "# person", other: "# people" })}`;
+  const count = people.length;
+  if (count === 0) {
+    return canChange ? t`No one yet: open it to add people` : t`No one yet`;
+  }
+  return canChange
+    ? t`${plural(count, { one: "# person", other: "# people" })}`
+    : formatList(people.map(({ name }) => name));
 };
 
 /**
  * One team: its name, which opens its dialog; how many are in it; its
  * people as a stack of faces; and a menu to rename it (in its dialog) or
- * delete it, which asks first in the list's one delete dialog.
+ * delete it, which asks first in the list's one delete dialog. For someone
+ * who can't change teams, its people by name instead.
  */
 const TeamRow = ({
+  canChange,
   team,
   members,
   nameRef,
@@ -234,6 +247,7 @@ const TeamRow = ({
   onOpen,
   onDelete,
 }: {
+  canChange: boolean;
   team: OrganizationTeam;
   members: readonly Member[];
   /** The name's button, where focus lands when a team beside it is deleted. */
@@ -251,23 +265,27 @@ const TeamRow = ({
     const member = byId.get(userId);
     return member === undefined ? [] : [{ name: member.name }];
   });
-  const counted = useCounted(people.length);
+  const said = usePeopleSaid(people, canChange);
   return (
     <Item size="xs">
       <ItemContent>
         <ItemTitle>
           {/* The name opens the team: the row holds a menu, so it can't be one link. */}
-          <button
-            onClick={onOpen}
-            ref={nameRef}
-            type="button"
-            {...stylex.props(styles.open, focusRingText)}
-          >
-            {name}
-          </button>
+          {canChange ? (
+            <button
+              onClick={onOpen}
+              ref={nameRef}
+              type="button"
+              {...stylex.props(styles.open, focusRingText)}
+            >
+              {name}
+            </button>
+          ) : (
+            name
+          )}
         </ItemTitle>
         <ItemDescription>
-          <RowNote failure={failure}>{counted}</RowNote>
+          <RowNote failure={failure}>{said}</RowNote>
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -275,30 +293,32 @@ const TeamRow = ({
           {people.length > 0 ? (
             <AvatarGroup aria-label={t`People in ${name}`} items={people} />
           ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                aria-label={t`Actions for ${name}`}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <Icon icon={EllipsisIcon} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem icon={PencilIcon} onSelect={onOpen}>
-                {t`Rename`}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                icon={TrashIcon}
-                onSelect={onDelete}
-                variant="destructive"
-              >
-                {t`Delete`}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {canChange ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  aria-label={t`Actions for ${name}`}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <Icon icon={EllipsisIcon} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem icon={PencilIcon} onSelect={onOpen}>
+                  {t`Rename`}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  icon={TrashIcon}
+                  onSelect={onDelete}
+                  variant="destructive"
+                >
+                  {t`Delete`}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </span>
       </ItemActions>
     </Item>
@@ -315,9 +335,11 @@ interface Asked {
 
 /** The organization's teams, once read: a second card under the people. */
 const TeamsList = ({
+  canChange,
   data,
   onChanged,
 }: {
+  canChange: boolean;
   data: TeamsData;
   onChanged: () => Promise<void>;
 }) => {
@@ -373,7 +395,14 @@ const TeamsList = ({
     <>
       <SettingsGroup
         actions={
-          <NewTeamButton onChanged={onChanged} ref={newTeam} teams={teams} />
+          canChange ? (
+            <NewTeamButton onChanged={onChanged} ref={newTeam} teams={teams} />
+          ) : undefined
+        }
+        description={
+          canChange
+            ? undefined
+            : t`Only the company's own admins can change teams.`
         }
         flush={teams.length > 0}
         title={t`Teams`}
@@ -384,6 +413,7 @@ const TeamsList = ({
           <ItemGroup separated aria-label={t`Teams`}>
             {teams.map((team, at) => (
               <TeamRow
+                canChange={canChange}
                 failure={
                   asked?.team.id === team.id && !asked.open
                     ? asked.failure
@@ -458,6 +488,7 @@ const TeamsList = ({
       </SettingsGroup>
       {/* Whom the directory leaves to place, and the hand pins: each only while it lists someone. */}
       <DirectoryPlacementSections
+        canChange={canChange}
         onChanged={onChanged}
         placement={data.placement}
         teams={teams}
@@ -468,18 +499,22 @@ const TeamsList = ({
 
 /**
  * The Teams tab, as its route read it (`readTeams`); `reread` has the
- * route read it again after each change, and waits for that.
+ * route read it again after each change, and waits for that. `canChange`
+ * for the company's own admins: Better Auth takes no team change from
+ * Grasp's staff, who are never members, so they see the teams as they are.
  */
 export const TeamsPanel = ({
+  canChange,
   loaded,
   reread,
 }: {
+  canChange: boolean;
   loaded: Loaded<TeamsData>;
   reread: () => Promise<void>;
 }) => {
   const { t } = useLingui();
   return loaded.state === "ready" ? (
-    <TeamsList data={loaded.data} onChanged={reread} />
+    <TeamsList canChange={canChange} data={loaded.data} onChanged={reread} />
   ) : (
     <SettingsGroup title={t`Teams`}>
       <NotLoadedState heading="h3" page={loaded} reread={reread} />

@@ -1,4 +1,5 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { AppWindowIcon } from "@grasp-os/ui/lib/icons";
@@ -12,7 +13,6 @@ import { AppManagement, AppSettings } from "../apps/app-settings.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
 import { useChatPage } from "../chat/global-chat.tsx";
-import { codeOf } from "../error-words.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
@@ -125,7 +125,7 @@ export const Route = createFileRoute("/_shell/apps/$app_/settings")({
           };
         } catch (error) {
           if (
-            codeOf(error) !== "app.unreadable" ||
+            errorCodeOf(error) !== "app.unreadable" ||
             !canBuild(identity.role) ||
             identity.guest === true
           ) {

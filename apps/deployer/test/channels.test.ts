@@ -1728,6 +1728,47 @@ describe("release channels", () => {
     });
   });
 
+  it("claims no client offboarded, given another window, or whose leave to deploy outside it was taken back, between the pass's read and its claim", async () => {
+    const release = await placedRelease("feat(core): clients changed mid-pass");
+    const waiting = await waitingClients("edge", "n-client", 4);
+    const [offboarded = "", windowed = "", taken = ""] = waiting;
+    await runOn(await waitingClients("edge", "n-client-on", 4), release);
+    await releaseToEdge(env, [release]);
+    const closed = JSON.stringify(dailyFrom(windowAhead()));
+    await db
+      .update(clients)
+      .set({ maintenanceWindow: closed, outsideWindowReleaseId: release })
+      .where(eq(clients.id, taken));
+    // Right before each of the pass's writes.
+    const racing = racingDb(async (database) => {
+      const raced = adminDatabase(database);
+      await raced.batch([
+        raced
+          .update(clients)
+          .set({ status: "offboarded" })
+          .where(eq(clients.id, offboarded)),
+        raced
+          .update(clients)
+          .set({ maintenanceWindow: closed })
+          .where(eq(clients.id, windowed)),
+        raced
+          .update(clients)
+          .set({ outsideWindowReleaseId: null })
+          .where(eq(clients.id, taken)),
+      ]);
+    });
+    await using held = holdRuns();
+    try {
+      await rolloutPass({ ...env, DB: racing });
+
+      await expect(
+        Promise.all(waiting.map(async (id) => await deploysStarted(id)))
+      ).resolves.toStrictEqual([0, 0, 0, 1]);
+    } finally {
+      held.release();
+    }
+  });
+
   it.each(["halted", "superseded", "failed on thrice"] as const)(
     "claims nothing for a rollout %s between the pass's read and its claim",
     async (what) => {

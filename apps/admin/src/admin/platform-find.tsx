@@ -16,6 +16,7 @@ import { useRef, useState } from "react";
 import { Choice } from "./choice.tsx";
 import type { ChoiceItem } from "./choice.tsx";
 import { EmptyPart } from "./page-part.tsx";
+import { matches } from "./search-words.ts";
 import { plural } from "./words.ts";
 
 /** From this many rows on, a list offers its search and filters. */
@@ -41,27 +42,6 @@ const styles = stylex.create({
     minHeight: space["8"],
   },
 });
-
-/** `words` as a search compares them: lower case, without accents. */
-const fold = (words: string): string =>
-  words
-    .normalize("NFD")
-    .replaceAll(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-
-/** Whether every word of `query` is somewhere in `texts`, ignoring case and accents. */
-export const matches = (
-  query: string,
-  texts: readonly (string | null | undefined)[]
-): boolean => {
-  const haystack = fold(
-    texts.filter((text) => text !== null && text !== undefined).join(" ")
-  );
-  return fold(query)
-    .split(/\s+/u)
-    .filter((word) => word !== "")
-    .every((word) => haystack.includes(word));
-};
 
 /** A list's search and filter as `useFind` holds them, and what they leave. */
 export interface Find<Row> {

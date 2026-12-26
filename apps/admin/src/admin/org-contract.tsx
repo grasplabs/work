@@ -12,7 +12,6 @@
  */
 import type { AgreementView } from "@grasp-os/shared/admin/admin-account";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import type { Agreed } from "@grasp-os/shared/admin/onboarding-admin";
 import { present } from "@grasp-os/shared/admin/present";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
@@ -49,27 +48,22 @@ import { AgreementsAction } from "./agreements.tsx";
 import { moneyOf, settledWords, stripeUnreadWords } from "./org-glance.ts";
 import { useOrganization } from "./organization.tsx";
 import { StripeLink } from "./stripe-link.tsx";
-import { addSecretStep, formatDate, money } from "./words.ts";
+import {
+  addSecretStep,
+  agreementWords,
+  formatDate,
+  money,
+  plural,
+} from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
   part: { display: "flex", flexDirection: "column", gap: space["6"] },
 });
 
-/** One for one, many for the rest. */
-const plural = (count: number, one: string, other: string): string =>
-  count === 1 ? one : other;
-
 /** Setup note when an outside source is not connected yet. */
 const notConnected = (name: string, secret: string): string =>
   `${name} is not connected yet. ${addSecretStep(secret)}`;
-
-/** Each agreement by name. */
-const agreementWords: Record<keyof Agreed, string> = {
-  processing: "Data processing agreement",
-  assessment: "Risk assessment",
-  council: "Works council",
-};
 
 /**
  * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/ai-model-choice.ts,
@@ -96,18 +90,11 @@ const standsOf = (
   agreement: AgreementView
 ): { line: string; mark: string; tone: BadgeVariant } => {
   const on = present(agreement.on) ? formatDate(agreement.on) : "";
-  const by = agreement.by ?? "";
   if (agreement.state === "signed") {
     const council = agreement.what === "council";
-    let line = council ? "Approved" : "In place";
-    if (on !== "" && by === "") {
-      line = council ? `Approved on ${on}` : `In place since ${on}`;
-    } else if (on !== "") {
-      line = council
-        ? `Approved on ${on}, via ${by}`
-        : `Signed on ${on} by ${by}`;
-    }
-    return { line, mark: council ? "Approved" : "In place", tone: "success" };
+    const words = council ? "Approved on" : "In place since";
+    const mark = council ? "Approved" : "In place";
+    return { line: on === "" ? mark : `${words} ${on}`, mark, tone: "success" };
   }
   if (agreement.state === "none") {
     return { line: "No works council", mark: "None", tone: "default" };
@@ -159,19 +146,14 @@ const Agreements = ({
                   mark: "Not recorded",
                   tone: "warning" as const,
                 };
-            const paper = [
-              // Said once: in the mark alone when the line says no more.
-              stands.line === stands.mark ? "" : stands.line,
-              present(agreement.version)
-                ? `Grasp standard text v${agreement.version}`
-                : "",
-              agreement.file ?? "",
-            ].filter((part) => part !== "");
             return (
               <Item key={agreement.what}>
                 <ItemContent>
                   <ItemTitle>{agreementWords[agreement.what]}</ItemTitle>
-                  <ItemDescription>{paper.join(" · ")}</ItemDescription>
+                  {/* Said once: in the mark alone when the line says no more. */}
+                  {stands.line === stands.mark ? null : (
+                    <ItemDescription>{stands.line}</ItemDescription>
+                  )}
                 </ItemContent>
                 <ItemActions>
                   <Badge dot variant={stands.tone}>

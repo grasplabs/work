@@ -6,6 +6,6 @@ export default defineConnector({
   // the other region uses its own.
   id: "toggl-track",
   name: "Toggl Track",
-  catalog: { category: "Projects and tasks" },
+  catalog: { category: "Projects and tasks", region: "EU" },
   mcp: { url: "https://app.eu.toggl.com/mcp", registration: "dcr" },
 });

@@ -18,12 +18,13 @@ import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
-import { workflowDefinition } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { workflowDefinition } from "../src/workflow-versions.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { aroundEngine, sleeping, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
 import { goneFromConnect } from "./test-env.ts";
 import {
@@ -36,7 +37,6 @@ import {
   greetStep,
   hold,
   mailingWorkflow,
-  person,
   providerAnswering,
   published,
   receiptsOf,
@@ -177,7 +177,7 @@ describe("connector calls", () => {
     });
   });
 
-  it("refuses a legacy run that froze a connector approval from another version", async () => {
+  it("refuses a call whose connector approval is of another version than its run's", async () => {
     const admin = await person("admin");
     const {
       workflow: { id },
@@ -189,8 +189,8 @@ describe("connector calls", () => {
     });
     const runId = await started(admin, id, serving);
     await sleeping(runId, "hold:task");
-    // Before version binding a receipt could reference an active approval
-    // of another version. Only the execution check can stop this call.
+    // Nothing writes such an approval, and no run starts on one: only the
+    // call's own check is left to stop it.
     await env.DB.prepare(
       "UPDATE binding_approvals SET reviewed_version = 2 WHERE id = ?"
     )

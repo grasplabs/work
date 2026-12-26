@@ -4,6 +4,7 @@ import type {
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
+import type { TokenInputValue } from "@ui-sdk/react/token-input";
 import { useSyncExternalStore } from "react";
 
 import { reportError } from "../error-reports.ts";
@@ -89,6 +90,8 @@ interface Kept {
    * tried until they read it again (`told`), then what waits goes.
    */
   toRead: boolean;
+  /** What stands in the box, not sent yet: on this page only, so it outlasts the box. */
+  draft: TokenInputValue;
 }
 
 /** How soon after a change it is kept: changes close together are kept together. */
@@ -542,6 +545,7 @@ export const holdInterview = ({
     approving: false,
     approvals: 0,
     toRead: false,
+    draft: [],
   };
   saveState = { state: "saved" };
   window.removeEventListener("pagehide", leave);
@@ -578,6 +582,16 @@ export const releaseInterview = (): void => {
   window.removeEventListener("pageshow", comeBack);
   document.removeEventListener("visibilitychange", onHidden);
   notify();
+};
+
+/** What they typed and didn't send yet, for a box drawn anew. */
+export const draftNow = (): TokenInputValue => kept?.draft ?? [];
+
+/** Holds what they are typing, for when the box goes: a pause, or his summary. */
+export const holdDraft = (draft: TokenInputValue): void => {
+  if (kept !== null) {
+    kept.draft = draft;
+  }
 };
 
 /** Moves the interview on, and keeps it shortly after. */

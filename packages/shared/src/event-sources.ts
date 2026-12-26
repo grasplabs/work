@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import type { Json } from "./json.ts";
+import { oneLineText } from "./one-line-text.ts";
 import type { PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
 
@@ -20,8 +21,7 @@ export const eventSourceNameSchema = z
   .trim()
   .min(1)
   .max(80)
-  // oxlint-disable-next-line no-control-regex -- control characters are what it refuses
-  .regex(/^[^\u0000-\u001F\u007F]*$/u, "One line");
+  .regex(oneLineText, "One line");
 
 /** A new source: its name. */
 export const eventSourceCreateSchema = z.strictObject({

@@ -62,6 +62,7 @@ const has = (rows: string[][], action: string, type: string): boolean =>
 
 /** An export's records, as far as this file reads them. */
 const exportSchema = z.object({
+  filter: z.record(z.string(), z.unknown()),
   records: z.array(z.object({ eventJson: z.string() })),
 });
 
@@ -485,7 +486,7 @@ describe("Grasp's staff as admins", () => {
       `${auditExportPath}?format=json&actorType=staff`,
       { headers: { cookie: adminSession } }
     );
-    const { records: exported } = exportSchema.parse(
+    const { filter, records: exported } = exportSchema.parse(
       JSON.parse(await exportResponse.text())
     );
     const inExport = exported.map(({ eventJson }) => {
@@ -505,7 +506,10 @@ describe("Grasp's staff as admins", () => {
         teammate: has(inExport, "teammate.draft.written", "teammate"),
         asPerson: inExport.filter(([, type]) => type === "person"),
       },
+      filter,
     }).toStrictEqual({
+      // As it was asked, not as the log runs it.
+      filter: { actorType: "staff" },
       found: { own: true, agent: true, teammate: true },
       exported: { own: true, agent: true, teammate: true, asPerson: [] },
     });

@@ -8,6 +8,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { lazyPromise } from "@grasp-os/shared/lazy";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -323,7 +324,7 @@ const euResidency = {
  * page's policy lets scripts come from nowhere else, and refuses them
  * inline.
  */
-const loadSdkOnce = async (): Promise<StartAgent> => {
+const loadSdk = async (): Promise<StartAgent> => {
   const [{ Conversation }, raw, concat] = await Promise.all([
     import("@elevenlabs/client"),
     import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
@@ -339,11 +340,8 @@ const loadSdkOnce = async (): Promise<StartAgent> => {
     });
 };
 
-let sdkLoading: Promise<StartAgent> | null = null;
-const loadAgentSdk = async (): Promise<StartAgent> => {
-  sdkLoading ??= loadSdkOnce();
-  return await sdkLoading;
-};
+/** Loaded once; a load that failed is tried again by whoever asks next. */
+const loadAgentSdk = lazyPromise(loadSdk);
 
 /** Fetches the SDK ahead, while the guide plays: the conversation then opens without waiting for its code. */
 export const warmAgent = (): void => {
@@ -352,7 +350,6 @@ export const warmAgent = (): void => {
       await loadAgentSdk();
     } catch {
       // Fetched again when the conversation opens.
-      sdkLoading = null;
     }
   })();
 };

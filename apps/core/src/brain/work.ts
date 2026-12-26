@@ -43,12 +43,16 @@ export const workBrain = async (
 };
 
 /**
- * What a person's own store tells core of itself as its tick ends
- * (brain/stores.ts): numbers and flags, from its overview, field by
+ * What a person's own store tells core of itself as its tick ends, done or
+ * `failed` (brain/stores.ts): numbers and flags, from its overview, field by
  * field. Nothing that names anything: no item's kind, key, error or
  * words, and no size, only whether it is near its limit.
  */
-const healthOf = (overview: WorkOverview, at: Date): OwnStoreHealth => {
+const healthOf = (
+  overview: WorkOverview,
+  failed: boolean,
+  at: Date
+): OwnStoreHealth => {
   let waiting = 0;
   let oldest: number | null = null;
   for (const { count, oldestAddedAt } of overview.waiting) {
@@ -62,6 +66,7 @@ const healthOf = (overview: WorkOverview, at: Date): OwnStoreHealth => {
     oldestWaitingAt: oldest === null ? null : new Date(oldest),
     parked: overview.parkedCount,
     failing:
+      failed ||
       overview.paused !== null ||
       overview.ledgerReplay !== "through" ||
       Object.values(overview.stepsFailed).some((failure) => failure !== null),
@@ -92,7 +97,7 @@ export const alarmHostOf = async (
   embedders: Embedders;
   contextTokens: number | null;
   proposalSources: (subject: string) => Promise<SourceId[]>;
-  report: (overview: WorkOverview) => Promise<void>;
+  report: (overview: WorkOverview, failed: boolean) => Promise<void>;
 }> => {
   const kind = storeKindOf(name);
   if (kind.kind !== "person") {
@@ -112,7 +117,7 @@ export const alarmHostOf = async (
     // What extraction cuts the person's own sources to, as the shared
     // store's tick does (`workBrain`).
     contextTokens: await contextTokensOf(env),
-    report: async (overview) => {
+    report: async (overview, failed) => {
       const at = new Date();
       try {
         // A store that holds nothing any more (erasures took it all) has
@@ -121,7 +126,11 @@ export const alarmHostOf = async (
         // so it keeps its row, as failing.
         await (overview.ledgerReplay === "through" && !overview.holding
           ? forgetOwnStoreHealth(env, kind.person, at)
-          : keepOwnStoreHealth(env, kind.person, healthOf(overview, at)));
+          : keepOwnStoreHealth(
+              env,
+              kind.person,
+              healthOf(overview, failed, at)
+            ));
       } catch {
         // Stale until the next tick: logged by a fixed name alone.
         log.warn("brain.own_store_health_unkept", {});

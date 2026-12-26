@@ -30,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl } from "./linear-service.ts";
@@ -124,7 +125,7 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
     via === "teams" ? await teamsConversationOf(person.userId) : undefined;
   const chat =
     teams === undefined
-      ? await stub.createChat("Questions", person.userId)
+      ? await chatIn(stub, "Questions", person.userId)
       : { id: teams.chatId };
   const provider = await fakeProvider(...replies);
   await requestGranted(idp, admin, {

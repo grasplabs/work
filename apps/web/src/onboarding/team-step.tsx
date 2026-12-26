@@ -137,12 +137,12 @@ const useTeamWords = ({
   const { t } = useLingui();
   if (fixed) {
     // As the plan's story says it (plan-story.tsx).
-    const teams = unplanned;
-    const names = formatList(teams);
+    const count = unplanned.length;
+    const names = formatList(unplanned);
     const rest =
-      teams.length === 0
+      count === 0
         ? ""
-        : ` ${plural(teams.length, {
+        : ` ${plural(count, {
             one: `${names} follows later, on a day you plan with Grasp’s team.`,
             other: `${names} follow later, on a day you plan with Grasp’s team.`,
           })}`;

@@ -75,7 +75,12 @@ const styles = stylex.create({
   rows: { display: "grid", margin: 0, padding: 0, listStyle: "none" },
   // A hairline between rows, as the people's list has, the fields' width:
   // the rows step out by Item's inline room, the line steps back in.
-  row: { position: "relative" },
+  // One out of view isn't laid out or drawn, as an organization may have thousands.
+  row: {
+    position: "relative",
+    contentVisibility: "auto",
+    containIntrinsicSize: "auto 3.5rem",
+  },
   line: {
     "::before": {
       content: "''",

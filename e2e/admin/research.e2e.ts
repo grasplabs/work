@@ -31,7 +31,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
 }) => {
   // The interviewer version to issue the link with, as staff add it.
   const version = `Stephen ${crypto.randomUUID().slice(0, 8)}`;
-  await page.goto("/research/settings", { waitUntil: "networkidle" });
+  await page.goto("/research/settings");
   // The number and its unit must fit together, including the thousands separator.
   await page
     .getByRole("button", { name: /^Keep interviews and audio for/u })
@@ -64,7 +64,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   );
 
   const persona = `Ines ${crypto.randomUUID().slice(0, 8)}`;
-  await page.goto("/research/personas", { waitUntil: "networkidle" });
+  await page.goto("/research/personas");
   await page.getByRole("button", { name: "New persona" }).click();
   const editor = page.getByRole("dialog");
   await expectUsableField(page, editor.getByLabel("Name", { exact: true }));
@@ -87,7 +87,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(createdPersona).toBeVisible();
 
   const name = `Maya ${crypto.randomUUID().slice(0, 8)}`;
-  await page.goto("/research/interviews", { waitUntil: "networkidle" });
+  await page.goto("/research/interviews");
   await page.getByRole("button", { name: "Invite by email" }).click();
   const email = page.getByRole("dialog");
   await expectUsableField(page, email.getByLabel("Email addresses"));
@@ -206,7 +206,7 @@ test("staff add an interviewer version and a persona, issue one personal link wi
   await expect(participant).toHaveCount(0);
 
   // Archived, the version keeps its record but takes no new invite.
-  await page.goto("/research/settings", { waitUntil: "networkidle" });
+  await page.goto("/research/settings");
   await page.getByRole("button", { name: `Archive ${version}` }).click();
   await confirmation.getByRole("button", { name: "Archive version" }).click();
   await expect(
@@ -220,7 +220,7 @@ test("staff find a fact in a collapsed topic and open the exact earlier revision
   page,
 }) => {
   const name = `Sofia ${crypto.randomUUID().slice(0, 8)}`;
-  await page.goto("/research/personas", { waitUntil: "networkidle" });
+  await page.goto("/research/personas");
   await page.getByRole("button", { name: "New persona" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill(name);

@@ -69,6 +69,27 @@ export const isAppPath = (address: AppAddress, pathname: string): boolean =>
   pathname === address.root || isSubPath(address, pathname);
 
 /**
+ * The full page of the App whose page in the shell `href` is, at the same
+ * route of it; undefined for any other page. For a guest, who opens Apps
+ * outside the shell alone (routes/guest.tsx) and is given the same links.
+ */
+export const fullPageOf = (href: string): string | undefined => {
+  const app = href.split(/[/?#]/u).at(2);
+  // `/apps/new` makes an App; it is none.
+  if (app === undefined || app === "" || app === "new") {
+    return undefined;
+  }
+  const root = `/apps/${app}`;
+  const shell = { root, sub: `${root}/pages` };
+  const full = `${root}/full`;
+  const path = href.slice(0, pathEnd(href));
+  // The router opens the App at `/apps/<id>/` too.
+  return path === `${root}/` || isAppPath(shell, path)
+    ? pageHref({ root: full, sub: full }, appHref(shell, href))
+    : undefined;
+};
+
+/**
  * Where in the App the page's address is now (`at`), and how the frame's
  * moves go into it (`moved`): a new history entry for a push, the current
  * one otherwise, straight into the page's history, so the App's own path,

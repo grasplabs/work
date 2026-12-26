@@ -37,6 +37,7 @@ const soulSpokesOf = async (
     },
     home: {
       readTools: [],
+      readInput: {},
       writeTools: [],
       alwaysInclude: false,
       only: true,

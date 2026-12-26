@@ -37,7 +37,11 @@ import {
   connectorApprovalsReady,
   startsPublished,
 } from "../trigger-resources.ts";
-import { isStaleRefusal, startWorkflow } from "../workflow-starts.ts";
+import {
+  isStaleRefusal,
+  refusedForNow,
+  startWorkflow,
+} from "../workflow-starts.ts";
 import type { TriggerCause } from "../workflow-starts.ts";
 import { rowsPerAlarm } from "./clock-batch.ts";
 import type { StampedRun } from "./mail-stamps.ts";
@@ -113,9 +117,15 @@ import type { StartFiles } from "./start-files.ts";
 //   giving up) are swept by the clock past `holdsKeptMs`.
 // - A held event lost silently. Permanent refusals (lost authority,
 //   invalid input, full lineage or a pause) settle the event for this
-//   trigger with a refusal audit (`workflow.event.refused`). Other
-//   failures retry until the hold expires, measured from first delivery
-//   here, never a sender's timestamp. Expired holds are audited as drops.
+//   trigger with a refusal audit (`workflow.event.refused`). A refusal
+//   that may pass (an approval withdrawn, its person at the limit on
+//   unfinished runs) holds the event and is tried again until the hold
+//   expires, measured from the first try that held it, never a sender's
+//   timestamp. An expired hold is audited as a drop, naming the last such
+//   refusal, or the hourly limit when there was none. Of the refused
+//   starts of one event held so, only the first is audited. Core's own
+//   failures, a check it can't make now (`refusedForNow`) included, hold
+//   nothing: the event is tried again for as long as it is delivered.
 // - Refusals flooding the audit log, or events all taking the hour's
 //   last place. Before trying a start, an event takes a place in the
 //   trigger's hourly room (`turnOf`, `trigger_hour_slots`) in one conditional
@@ -178,7 +188,7 @@ const refusalReasons: Readonly<Record<string, ArrivalRefusal>> = {
 
 const hourMs = 60 * 60 * 1000;
 
-/** How long an event a trigger holds back at its hourly limit waits before it is dropped. */
+/** How long an event a trigger holds back waits before it is dropped. */
 export const maxHeldMs = 24 * 60 * 60 * 1000;
 
 /** What a connector trigger's start key starts with: then its ID, `:` and the event's key. */
@@ -286,6 +296,7 @@ const settlement = (
       triggerId: taker.id,
       eventKey: arrival.same,
       heldSince: at,
+      heldFor: null,
       settled,
       settledReason,
       settledAt: at,
@@ -304,7 +315,9 @@ interface Turn {
   /** Started already: a receipt under its key. */
   admitted: boolean;
   /** Its hold or tombstone, if any. */
-  state: { heldSince: Date; settled: string | null } | undefined;
+  state:
+    | { heldSince: Date; heldFor: string | null; settled: string | null }
+    | undefined;
   /** Whether it has a place in the trigger's hourly room now. */
   placed: boolean;
 }
@@ -389,6 +402,7 @@ const turnOf = async (
     db
       .select({
         heldSince: connectorTriggerHolds.heldSince,
+        heldFor: connectorTriggerHolds.heldFor,
         settled: connectorTriggerHolds.settled,
       })
       .from(connectorTriggerHolds)
@@ -408,14 +422,20 @@ const turnOf = async (
   };
 };
 
-/** No start receipt for this connector trigger and event, as SQL. */
-const unstartedConnectorEvent = (key: SQL): SQL =>
+/**
+ * No start receipt for this trigger and event, as SQL: a connector
+ * trigger's event or an email trigger's message, whose start is keyed by
+ * the trigger's kind and ID, then the event's key (`connectorKeyPrefix`,
+ * email-addresses.ts `emailKeyPrefix`).
+ */
+const unstartedEvent = (key: SQL): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
     WHERE ${workflowStartReceipts.invokerType} = 'trigger'
       AND ${workflowStartReceipts.invokerId} = ${triggerResources.id}
       AND ${workflowStartReceipts.principalId} = ${triggerResources.principalBinding}
       AND ${workflowStartReceipts.idempotencyKey} =
-        ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${key})`;
+        ${coreStartKeyPrefix} || ${triggerResources.kind} || ':'
+          || ${triggerResources.id} || ':' || ${key})`;
 
 /** Part `path` of the event `connectorTakers` reads, as SQL. */
 const part = (path: string): SQL => sql`json_extract(asked.value, ${path})`;
@@ -497,7 +517,7 @@ export const connectorTakers = async (
             AND ${permissions.chatId} IS NULL
             AND EXISTS (SELECT 1 FROM json_each(${permissions.actions})
               WHERE value = ${part("$[5]")}))
-        AND ${unstartedConnectorEvent(part("$[4]"))}
+        AND ${unstartedEvent(part("$[4]"))}
       ORDER BY asked.key, ${triggerResources.id}`
   );
   const takers: Taker[][] = heard.map(() => []);
@@ -508,29 +528,41 @@ export const connectorTakers = async (
 };
 
 /**
- * `taker` at its hourly limit for `arrival`: held back since its first
- * such try, to be delivered again. Whether it is dropped is decided before
- * its next try (`startOnce`).
+ * `arrival` held back for `taker` since its first such try, to be delivered
+ * again: for the refusal `heldFor`, the last one kept, or at the trigger's
+ * hourly limit without one. Whether it is dropped is decided before its
+ * next try (`startOnce`).
  */
 const heldBack = async (
   env: Env,
   taker: Taker,
   arrival: Arrival,
-  held: boolean
+  heldFor?: string
 ): Promise<"retry"> => {
-  if (!held) {
-    await drizzle(env.DB)
-      .insert(connectorTriggerHolds)
-      .values({
-        triggerId: taker.id,
-        eventKey: arrival.same,
-        heldSince: new Date(),
-      })
-      .onConflictDoNothing();
-  }
-  log.warn("workflow.trigger_rate_limited", arrival.logged);
+  const held = drizzle(env.DB).insert(connectorTriggerHolds).values({
+    triggerId: taker.id,
+    eventKey: arrival.same,
+    heldSince: new Date(),
+    heldFor,
+  });
+  await (heldFor === undefined
+    ? held.onConflictDoNothing()
+    : held.onConflictDoUpdate({
+        target: [
+          connectorTriggerHolds.triggerId,
+          connectorTriggerHolds.eventKey,
+        ],
+        set: { heldFor },
+        setWhere: isNull(connectorTriggerHolds.settled),
+      }));
   return "retry";
 };
+
+/** The audit detail of dropping an event held since `heldSince` for `heldFor`. */
+const dropOf = (heldSince: Date, heldFor: string | null) => ({
+  reason: heldFor ?? "hourly_limit",
+  heldSince: heldSince.toISOString(),
+});
 
 /**
  * Settles `arrival` for `taker` for good, as `settled`: a tombstone
@@ -599,8 +631,10 @@ const isGone = async (env: Env, taker: Taker): Promise<boolean> => {
  * What became of `taker`'s start of `arrival` that threw `error`: gone
  * (refused for good, audited, or held back too long, dropped, audited:
  * settled), unavailable (the trigger disabled or deleted meanwhile), or to
- * try again (core's own failure, or a decision gone stale, such as a
- * version published as it was decided: tried again on the new one).
+ * try again: core's own failure (`refusedForNow` too), a decision gone
+ * stale (such as a version published as it was decided: tried again on the
+ * new one), or a refusal that may pass, held back for it unless it is
+ * `answered`.
  */
 const refusalOf = async (
   env: Env,
@@ -641,7 +675,9 @@ const refusalOf = async (
     }
     code = "permission.revoked";
   } else if (!refusedForGood.has(code)) {
-    return "retry";
+    return arrival.answered === true || refusedForNow(error)
+      ? "retry"
+      : await heldBack(env, taker, arrival, code);
   }
   return await settle(env, taker, arrival, "refused", { code });
 };
@@ -680,7 +716,8 @@ const causeOf = async (
  * dropped, checked before any try; paused: settled by `turnOf` with
  * the bounded audit described above; otherwise without an hourly place
  * (`turnOf`): held back, nothing audited; refused without a try
- * (`refusedAs`): settled; else tried, admitted only while `also` holds.
+ * (`refusedAs`): settled; else tried, admitted only while `also` holds,
+ * and held back when refused for what may pass, audited the first time.
  * Where its turn stands is read in one query (`turnOf`); a hold is
  * removed only where one was read.
  */
@@ -711,17 +748,19 @@ export const startOnce = async (
     state !== undefined &&
     Date.now() - state.heldSince.getTime() >= maxHeldMs
   ) {
-    return await settle(env, taker, arrival, "dropped", {
-      reason: "hourly_limit",
-      heldSince: state.heldSince.toISOString(),
-    });
+    return await settle(
+      env,
+      taker,
+      arrival,
+      "dropped",
+      dropOf(state.heldSince, state.heldFor)
+    );
   }
   if (!placed) {
-    if (arrival.answered === true) {
-      log.warn("workflow.trigger_rate_limited", arrival.logged);
-      return "retry";
-    }
-    return await heldBack(env, taker, arrival, state !== undefined);
+    log.warn("workflow.trigger_rate_limited", arrival.logged);
+    return arrival.answered === true || state !== undefined
+      ? "retry"
+      : await heldBack(env, taker, arrival);
   }
   if (arrival.refusedAs !== undefined) {
     return await settle(env, taker, arrival, "refused", {
@@ -759,6 +798,7 @@ export const startOnce = async (
           ...(cause === undefined ? {} : { emittingRun: cause.runId }),
         },
         files: arrival.files,
+        refusalAudit: typeof state?.heldFor === "string" ? "held" : "start",
       }
     );
     await unheld();
@@ -773,7 +813,8 @@ export const startOnce = async (
  * `event`, keyed by `same` (a hash of its connection and source ID), in
  * the lineage of the run whose mail it is (`stamped`), if any: what its
  * turn came to. Refusals follow the audit limits in `turnOf`. Retry when it may
- * go another time (at its hourly limit, a failure of core's), so the event
+ * go another time (at its hourly limit, refused for what may pass, a
+ * failure of core's), so the event
  * is delivered again and starts only what didn't start.
  */
 export const startConnectorTrigger = async (
@@ -895,7 +936,8 @@ const sweepBudgetMs = 5000;
 
 /**
  * A declared source loses its queued events when its last listener stops
- * (including while a published version awaits review). No delivery may
+ * (including while a published version awaits review), and a mail server
+ * may stop sending a held message again. No delivery may then
  * come back to `startOnce` to drop an expired hold. Settle those holds
  * from their keys alone, without keeping the source listening or storing
  * payloads here. Recheck the hold and receipt in each write so a start
@@ -905,14 +947,16 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
   const db = drizzle(env.DB);
   const holds = connectorTriggerHolds;
   const pending = sql`${triggerResources.id} = ${holds.triggerId}
-    AND ${triggerResources.kind} = 'connector'
+    AND ${triggerResources.kind} IN ('connector', 'email')
     AND ${triggerResources.enabled} = 1 AND ${triggerResources.deletedAt} IS NULL
-    AND ${unstartedConnectorEvent(sql`${holds.eventKey}`)}`;
+    AND ${unstartedEvent(sql`${holds.eventKey}`)}`;
   const expired = await db
     .select({
       trigger: holds.triggerId,
       key: holds.eventKey,
       since: holds.heldSince,
+      heldFor: holds.heldFor,
+      kind: triggerResources.kind,
       event: triggerResources.eventType,
     })
     .from(holds)
@@ -920,26 +964,35 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
     .where(sql`${holds.settled} IS NULL
       AND coalesce(${holds.settledAt}, ${holds.heldSince}) <= ${now.getTime() - maxHeldMs}`)
     .limit(rowsPerAlarm);
-  const [first, ...rest] = expired.flatMap(({ trigger, key, since, event }) => [
-    db
-      .update(holds)
-      .set({ settled: "dropped", settledAt: now })
-      .where(
-        and(
-          eq(holds.triggerId, trigger),
-          eq(holds.eventKey, key),
-          eq(holds.heldSince, since),
-          isNull(holds.settled),
-          sql`EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${pending})`
-        )
-      ),
-    outboxedIfChanged(db, {
-      actor: { type: "system" },
-      action: "workflow.event.dropped",
-      target: { type: "trigger", id: trigger },
-      detail: { event, reason: "hourly_limit", heldSince: since.toISOString() },
-    }),
-  ]);
+  const [first, ...rest] = expired.flatMap(
+    ({ trigger, key, since, heldFor, kind, event }) => [
+      db
+        .update(holds)
+        .set({ settled: "dropped", settledAt: now })
+        .where(
+          and(
+            eq(holds.triggerId, trigger),
+            eq(holds.eventKey, key),
+            eq(holds.heldSince, since),
+            isNull(holds.settled),
+            sql`EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${pending})`
+          )
+        ),
+      outboxedIfChanged(db, {
+        actor: { type: "system" },
+        action:
+          kind === "email"
+            ? "workflow.email.dropped"
+            : "workflow.event.dropped",
+        target: { type: "trigger", id: trigger },
+        // A message's own ID isn't kept with its hold, only its key.
+        detail: {
+          ...(kind === "email" ? {} : { event }),
+          ...dropOf(since, heldFor),
+        },
+      }),
+    ]
+  );
   if (first !== undefined) {
     await auditedBatch(env, db, [first, ...rest]);
   }
@@ -947,7 +1000,7 @@ const dropExpiredHolds = async (env: Env, now: Date): Promise<number> => {
 };
 
 /**
- * Drops expired connector holds, a page per run. Then removes holds and
+ * Drops expired holds, a page per run. Then removes holds and
  * tombstones older than {@link holdsKeptMs} and places past their hour,
  * {@link sweptPerStatement} rows of each at a time until none are left
  * or `budgetMs` has passed. The next clock run resumes where this left off.

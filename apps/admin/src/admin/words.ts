@@ -6,9 +6,10 @@
  * and nothing more: numbers, days, and names (the company's, its teams',
  * its leads' and its works'), never anything someone wrote or said.
  */
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
 import type {
-  KnowledgeSource,
+  Agreed,
   LinkState,
   Need,
   OrgView,
@@ -16,6 +17,12 @@ import type {
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
+
+import { wordsOf } from "../shared-words.ts";
 
 const months = [
   "Jan",
@@ -208,6 +215,69 @@ export const formatList = (items: string[]): string =>
 export const plural = (count: number, one: string, other: string): string =>
   count === 1 ? one : other;
 
+/** `count` and the noun for it: "1 thing", "2 things". */
+export const counted = (count: number, one: string, other: string): string =>
+  `${count} ${plural(count, one, other)}`;
+
+/** `text` with its first letter a capital, as a sentence starts. */
+export const capitalized = (text: string): string =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+/** How long ago `at` was at `now`: "just now", "5 minutes ago", "yesterday". */
+export const agoWords = (at: number, now: number): string => {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return relative.format(-minutes, "minute");
+  }
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? relative.format(-hours, "hour")
+    : relative.format(-Math.floor(hours / 24), "day");
+};
+
+/** How long until `at` from `now`: "in 20 minutes", "in 3 hours", "in 2 days". */
+export const untilWords = (at: number, now: number): string => {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000));
+  if (minutes < 60) {
+    return `in ${counted(minutes, "minute", "minutes")}`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours < 36
+    ? `in ${counted(hours, "hour", "hours")}`
+    : `in ${Math.round(hours / 24)} days`;
+};
+
+/** Today in the browser's own calendar: YYYY-MM-DD. */
+export const localToday = (): string => {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+};
+
+/** Each agreement by name. */
+export const agreementWords: Record<keyof Agreed, string> = {
+  processing: "Data processing agreement",
+  assessment: "Risk assessment",
+  council: "Works council",
+};
+
+/** What staff read when an organization's core didn't take a request, by why. */
+export const coreRefusalWords = {
+  not_deployed:
+    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
+  // Core's own, in its English (@grasp-os/shared/org-settings): one wording.
+  shut_out: wordsOf(orgSettingsErrors)(staffAccessOffCode),
+  refused: "This organization’s Grasp rejected the request.",
+  not_answered:
+    "This organization’s Grasp didn’t respond. Try again in a moment.",
+} as const;
+
 /** The steps of an onboarding. */
 export const stageWords: Record<Stage, string> = {
   conversation: "First conversation",
@@ -228,18 +298,6 @@ export const workflowWords: Record<WorkflowState, string> = {
   blocked: "Waiting for clarification",
 };
 
-/** What each source of what Grasp knows about a company is (`knowledge-words.ts`). */
-export const knowledgeWords: Record<KnowledgeSource, string> = {
-  vision: "First conversation and research",
-  directory: "Team directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Mapped workflows",
-};
-
 const agreementLines: Record<
   Extract<Need, { kind: "agreement" }>["what"],
   string
@@ -257,9 +315,7 @@ const waitsOn: Record<Settler, string> = {
 };
 
 /**
- * What needs someone at Grasp, said in a sentence. A finding the research
- * turned up is said without its words: they are free text, and the
- * overview shows only what the model counts and names.
+ * What needs someone at Grasp, said in a sentence.
  */
 export const needLine = (need: Need, view: OrgView): string => {
   switch (need.kind) {
@@ -270,13 +326,6 @@ export const needLine = (need: Need, view: OrgView): string => {
       return view.state.conversation === "in"
         ? "First conversation uploaded. Ready for Stephen to review."
         : "Upload the first conversation with the sponsor.";
-    }
-    case "ask": {
-      const count = need.fields.length;
-      return `First conversation left ${count} open ${plural(count, "question", "questions")} for the sponsor.`;
-    }
-    case "conflict": {
-      return "Two sources disagree about the organization. The organization’s own details take precedence, so follow up with its admin.";
     }
     case "agreement": {
       return agreementLines[need.what];
@@ -296,9 +345,7 @@ export const needLine = (need: Need, view: OrgView): string => {
     }
     case "few": {
       const count = need.works.length;
-      return count === 1
-        ? "1 workflow had too few interviews before links closed."
-        : `${count} workflows had too few interviews before links closed.`;
+      return `${count} ${plural(count, "workflow", "workflows")} had too few interviews before links closed.`;
     }
     case "go": {
       return `${need.percent}% known, meeting the ${need.threshold}% opening threshold. Ready for Grasp to open access.`;
@@ -306,17 +353,15 @@ export const needLine = (need: Need, view: OrgView): string => {
     case "short": {
       return `Interviews closed at ${need.percent}%, below the ${need.threshold}% threshold. Decide whether to open with gaps marked.`;
     }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
+    }
     case "overdue": {
       const amount = money(need.amount, need.currency);
       const since = formatDate(need.since);
       return need.count === 1
         ? `1 invoice overdue (${amount}), due ${since}.`
         : `${need.count} invoices overdue (${amount} total), oldest due ${since}.`;
-    }
-    case "read": {
-      return need.count === 1
-        ? "1 interview awaiting review."
-        : `${need.count} interviews awaiting review.`;
     }
     default: {
       return need satisfies never;
@@ -340,17 +385,15 @@ export const unnamedNeedsLine =
 export const needKindLines: Record<Need["kind"], string> = {
   paused: "Interviews paused",
   transcript: "First conversation awaiting upload or review",
-  ask: "Open questions from first conversation",
-  conflict: "Conflicting organization details",
   agreement: "Agreements pending",
   lead: "Lead interviews due",
   quiet: "Low-response teams closing soon",
   blocked: "Workflows with conflicting steps",
   split: "Workflows that may need splitting",
   few: "Workflows with too few interviews",
-  read: "Review interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
+  jobs: "Background jobs failing",
   overdue: "Overdue invoices",
 };
 
@@ -391,18 +434,6 @@ export const reviewProblemWords: Record<ReviewProblem, string> = {
 /** So many of so many have had their interview: "3 of 9 talked". */
 export const talkedWords = (count: number, total: number): string =>
   `${count} of ${total} talked`;
-
-/** What each source of what Grasp knows about a company is (the prototype's `knowledge-words.ts`). */
-export const knowledgeSourceWords: Record<KnowledgeSource, string> = {
-  vision: "First conversation and research",
-  directory: "Team directory from sign-in",
-  sources: "Connected document sources",
-  documents: "Uploaded documents",
-  leadsKnown: "Team leads from HR platform",
-  leadsHeard: "Team leads interviewed",
-  everyoneHeard: "Team members interviewed",
-  review: "Mapped workflows",
-};
 
 /**
  * What staff do to give the admin secret `secret` it runs without until

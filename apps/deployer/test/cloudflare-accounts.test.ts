@@ -140,6 +140,19 @@ describe("retries", () => {
     }).toStrictEqual({ sent: ["POST"], created: 0, waitsAtLeast: true });
   });
 
+  it("never takes a rate limit to last longer than an hour, whatever the answer says", async () => {
+    const account = cloudflare.addAccount();
+    const fresh = cloudflareApi({ token, retryDelayMs: 0 });
+    // Too long a number for a double: it reads as infinite.
+    cloudflare.failCall(1, { retryAfter: "9".repeat(400) });
+    await expect(getAccount(fresh, account.id)).rejects.toMatchObject({
+      status: 429,
+    });
+    const blockedUntil = fresh.usage().blockedUntil?.getTime() ?? 0;
+    expect(blockedUntil).toBeGreaterThan(Date.now() + 59 * 60_000);
+    expect(blockedUntil).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+  });
+
   it("counts a 429 that names no wait as Cloudflare's five-minute block", async () => {
     const account = cloudflare.addAccount();
     const fresh = cloudflareApi({ token, retryDelayMs: 0 });

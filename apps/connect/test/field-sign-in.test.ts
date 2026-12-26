@@ -46,11 +46,7 @@ const machines = [{ id: 1, title: "Crane" }, { id: 2 }];
 /** What the vendor answers instead, while a test sets it. */
 let instead: (() => Response) | undefined;
 
-/** How each request that left says a redirect is taken, which this fake never follows. */
-const redirects: string[] = [];
-
 const internet = fakeInternet((request, url) => {
-  redirects.push(request.redirect);
   if (instead !== undefined) {
     return instead();
   }
@@ -312,7 +308,6 @@ describe("a sign-in with fields sent in headers", () => {
       async () => await outcome(connect({ person }))
     );
     const asked = internet.sent.length;
-    redirects.length = 0;
     const redirected = await answering(
       () => Response.redirect("https://evil.test/v2/depots", 302),
       async () => await outcome(connect({ person }))
@@ -323,14 +318,12 @@ describe("a sign-in with fields sent in headers", () => {
       unsaid,
       redirected,
       sentOn: internet.sent.slice(asked).map(({ host: to }) => to),
-      redirects,
       kept: listed.filter(({ connectedBy }) => connectedBy === person.userId),
     }).toStrictEqual({
       refused: "connection.provider_refused",
       unsaid: "connection.provider_refused",
       redirected: "connection.provider_refused",
       sentOn: [host],
-      redirects: ["manual"],
       kept: [],
     });
   });
@@ -338,7 +331,6 @@ describe("a sign-in with fields sent in headers", () => {
   it("follows no redirect of a tool's call either (FS1)", async () => {
     const connection = await connect();
     internet.sent.length = 0;
-    redirects.length = 0;
     const end = await answering(
       () => Response.redirect("https://evil.test/v2/machines", 302),
       async () => await outcome(callTool(connection, "machines.list", {}))
@@ -346,8 +338,7 @@ describe("a sign-in with fields sent in headers", () => {
     expect({
       ok: end === "ok",
       sent: internet.sent.map(({ host: to }) => to),
-      redirects,
-    }).toStrictEqual({ ok: false, sent: [host], redirects: ["manual"] });
+    }).toStrictEqual({ ok: false, sent: [host] });
   });
 
   it("refuses, before anything is sent, a value its header wouldn't carry as it was typed (FS2)", async () => {

@@ -3,7 +3,6 @@
  * provisioning and offboarding, and why each was refused or stopped, as
  * the admin's pages show it (apps/deployer/src/hosting/).
  */
-import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import { z } from "zod";
 
 import type { Channel } from "./channel-ids.ts";
@@ -47,11 +46,22 @@ export type NotStarted =
  * is under way), or `gone` for one the engine doesn't have after that
  * (its retention passed, or its creation failed).
  */
-export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
+export type RunStatus =
+  | "starting"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "waitingForPause"
+  | "paused"
+  | "rollingBack"
+  | "complete"
+  | "errored"
+  | "terminated"
+  | "gone";
 
 /**
  * What a client's status and its one operation mean together, worked out
- * once (apps/deployer/src/hosting/operation.ts, `operationStateOf`): every
+ * once (apps/deployer/src/hosting/operation/state.ts, `operationStateOf`): every
  * view of it reads this, and none works it out again.
  */
 export interface OperationState {
@@ -189,7 +199,7 @@ export interface ProvisioningProgress {
   hostname: string | null;
   /**
    * Whether it's provisioned again after it was live (taken back;
-   * apps/deployer/src/hosting/operation.ts, `hasBeenLive`), not set up.
+   * apps/deployer/src/hosting/operation/state.ts, `hasBeenLive`), not set up.
    */
   returning: boolean;
   lines: ProgressLine[];

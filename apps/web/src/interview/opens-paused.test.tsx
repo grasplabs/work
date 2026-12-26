@@ -128,8 +128,12 @@ const button = (name: string): HTMLElement | undefined =>
 
 /** Presses `name`, then moves the page's clock on past the moment the conversation waits to start. */
 const press = async (name: string): Promise<void> => {
+  const found = button(name);
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    button(name)?.click();
+    found.click();
     await vi.advanceTimersByTimeAsync(1000);
   });
 };
@@ -223,7 +227,11 @@ describe("opening a spoken interview again before anything was pressed", () => {
     expect({
       continues: button("Continue") !== undefined,
       opened: conversationOpened(),
-    }).toStrictEqual({ continues: true, opened: false });
+      // Not asked their language again, they can still change it.
+      language:
+        document.querySelector('header [data-guide="language"] button') !==
+        null,
+    }).toStrictEqual({ continues: true, opened: false, language: true });
     await press("Continue");
     expect(conversationOpened()).toBeTruthy();
   });

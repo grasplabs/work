@@ -14,11 +14,11 @@ import { readingSeconds } from "../onboarding/setup.ts";
 import { inLab, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
-import type { DotSign } from "./dot-signs.ts";
 import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
 import {
   approveWhenKept,
+  holdDraft,
   keepNow,
   kindNow,
   isHeld,
@@ -98,6 +98,16 @@ export interface LoopTrouble {
   again: boolean;
 }
 
+/** What he is doing or feels, as one of a few signs. */
+type DotSign =
+  | "question"
+  | "thinking"
+  | "pen"
+  | "aha"
+  | "smile"
+  | "heart"
+  | "check";
+
 /** What Stephen is doing, and what is on screen with it. */
 export interface LoopState {
   /** Nothing yet, saying his line, waiting for their answer, or thinking about it. */
@@ -112,7 +122,7 @@ export interface LoopState {
   said: Said | null;
   /** They are talking right now. */
   talking: boolean;
-  /** The sign beside him: what he is doing, or the little he feels. */
+  /** The sign for what he is doing, or the little he feels. */
   sign: DotSign | null;
   /** The conversation can't go on: why, for the bar at the top, never as his line. */
   trouble: LoopTrouble | null;
@@ -157,7 +167,7 @@ export interface Said {
   waiting: boolean;
 }
 
-/** How long the pen shows beside him once he wrote something down. */
+/** How long the pen stays his sign once he wrote something down. */
 const penMs = 1400;
 /** The shortest a line takes on screen, however short. */
 const leastMs = 700;
@@ -317,7 +327,7 @@ export const goOn = (): void => {
   retry();
 };
 
-/** A pen beside him for a moment: he wrote something down. */
+/** The pen is his sign for a moment: he wrote something down. */
 const wroteDown = (): void => {
   set({ sign: "pen" });
   window.setTimeout(() => {
@@ -446,37 +456,42 @@ const openingFor = (
       summing: false,
     };
   }
+  // Back to one whose minutes were over: it is at its summary. Told so only once it opened
+  // (`converse`): a try that fails tells it again on the next.
+  const summing = sumUpOnJoin;
+  const timeUp = summing ? [told.timeUpNote] : [];
   if (switched === "language") {
     // The question that was open is in the language before: he says he goes on in the new one.
     return {
       line: told.languageSwitched,
-      note: [ran, told.languageNote].join("\n"),
-      summing: false,
+      note: [ran, told.languageNote, ...timeUp].join("\n"),
+      summing,
     };
   }
-  // Back to one whose minutes were over: it is at its summary, and asks nothing again. Told so
-  // only once it opened (`converse`): a try that fails tells it again on the next.
-  const summing = switched !== "type" && sumUpOnJoin;
-  const open = summing ? null : openQuestion();
+  // It asks nothing again, unless they were in the middle of answering and went on typed.
+  const open = summing && switched !== "type" ? null : openQuestion();
   const why = switched === "type" ? told.typedNote : told.backNote;
   if (open !== null) {
     // The question that was open, asked again as his first line: answered straight away, nothing lost.
     return {
       line: switched === "type" ? open : told.welcomeBackTo(open),
-      note: [ran, why, told.openQuestionNote(open), told.askedAgainNote].join(
-        "\n"
-      ),
+      note: [
+        ran,
+        why,
+        told.openQuestionNote(open),
+        told.askedAgainNote,
+        ...timeUp,
+      ].join("\n"),
       summing,
     };
   }
   return {
     line: told.welcomeBack,
-    note: [ran, why, ...(summing ? [told.timeUpNote] : [])].join("\n"),
+    note: [ran, why, ...timeUp].join("\n"),
     summing,
   };
 };
 
-/** Where the interview stands, as core is told it with each call. */
 /** Where the interview stands for a conversation opened now, as core is told it. */
 const standingAt = (told: LoopWords) => {
   const at = heldSince ?? Date.now();
@@ -492,6 +507,7 @@ const standingAt = (told: LoopWords) => {
   };
 };
 
+/** Where the interview stands, as core is told it with each call. */
 const standingOf = (told: LoopWords) => {
   if (!isHeld()) {
     return null;
@@ -785,15 +801,10 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   const { turn, left: leftOut } = checkedNotes(
     noted,
     said,
-    before.facts.filter(({ out }) => out !== true).map(({ id }) => id),
-    before.phase
+    before.facts.filter(({ out }) => out !== true).map(({ id }) => id)
   );
   update((progress) =>
-    afterTurn(
-      progress,
-      { ...turn, wants: progress.wants },
-      { answered: lastAnswer(), kind: kindNow() }
-    )
+    afterTurn(progress, turn, { answered: lastAnswer(), kind: kindNow() })
   );
   const had = new Set(before.facts.map(({ id }) => id));
   const added = progressNow().facts.filter(({ id }) => !had.has(id));
@@ -1159,7 +1170,7 @@ const left = async (): Promise<void> => {
   }
   liveSumsUp = false;
   // Told its minutes are over: the next conversation, after a drop, a pause or a switch of
-  // language, sums it up at once too.
+  // language or to typing, sums it up at once too.
   if (toldTimeUp) {
     sumUpOnJoin = true;
   }
@@ -1390,7 +1401,6 @@ const joinQuietly = async (
   return still() ? await joinQuietly(join, still, tries + 1) : joined;
 };
 
-/** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 /** What stops the page from opening the conversation again by itself; none while it isn't waiting to. */
 let stopRejoining: (() => void) | null = null;
 
@@ -1438,6 +1448,7 @@ const rejoinBySelf = (): void => {
   };
 };
 
+/** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 const notOpened = (message: string, again: boolean): void => {
   show("idle", { sign: null });
   stuck(
@@ -1465,6 +1476,7 @@ const discard = (): void => {
     return;
   }
   keepResting();
+  holdDraft([]);
   update((progress) => withoutStranger(progress, before));
   keepNow();
 };
@@ -1894,6 +1906,8 @@ const claimTab = (): void => {
 
 /** Another tab took the conversation: this one leaves it, and offers to take it back. */
 const elsewhereNow = (): void => {
+  // Nor does this one take it back by itself, after a drop just before.
+  stopRejoining?.();
   void leaveLive();
   show("idle", { line: "", said: null, sign: null });
   if (words !== null) {

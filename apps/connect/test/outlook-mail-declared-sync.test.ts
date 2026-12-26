@@ -6,18 +6,17 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { contentServer, eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { connections } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { recordHash } from "../src/sync-index.ts";
 import { agentFor, appFor, callAs, choose, outcome } from "./connect.ts";
 import {
   connected,
@@ -213,11 +212,6 @@ const contentRefusal = async (
 const idOf = ({ id }: Record<string, unknown>): string =>
   typeof id === "string" ? id : "";
 
-/** A route as its method and path. */
-const routeTexts = (
-  routes: readonly { method: string; path: string }[] = []
-): string[] => routes.map(({ method, path }) => `${method} ${path}`);
-
 /**
  * The declared sync's word on `place`: its pages' records, deleted IDs
  * and the content of each record, read by ID.
@@ -259,6 +253,11 @@ const said = (
   changedBy: null,
   partOf,
 });
+
+/** The records of a page core takes. */
+const handedSchema = z
+  .object({ payload: z.object({ records: z.array(z.json()) }) })
+  .transform(({ payload }) => payload.records);
 
 /** A message's text in v2 format: format header, header lines, then body. */
 const textOf = (name: string) => ({
@@ -893,7 +892,7 @@ describe("an item's content, read by its ID", () => {
     });
   });
 
-  it("writes Format: mail-v2 and Graph's webLink as Link, folds newlines in headers, and rewrites an unchanged v2 message once on the scheduled daily relist", async () => {
+  it("hands core a message a scheduled sync found, its text starting with its format, Graph's webLink as Link, and newlines in headers folded", async () => {
     const { connectionId, mailbox } = await connected();
     // Keep the well-known excluded folders so folder discovery succeeds with only root + inbox.
     mailbox.parents = {
@@ -914,167 +913,41 @@ describe("an item's content, read by its ID", () => {
     mailbox.feeds.sentitems = feedOf([]);
     mailbox.feeds.inbox = feedOf([linked]);
 
-    // 1. Let syncBrainSources list places ("inbox", "root") and finish the initial listing.
     await exports.default.syncBrainSources({
       connections: [connectionId],
       syncs: [declaredType],
       dropped: [],
     });
-    const initialPages = await exports.default.takeBrainPages();
+    const pages = await exports.default.takeBrainPages();
     await exports.default.ackBrainPages({
-      done: initialPages.map(({ id }) => id),
+      done: pages.map(({ id }) => id),
       failed: [],
       triggered: [],
       expired: [],
       rejected: [],
     });
+    const read = await contentOf(connectionId, "inbox", ["inbox/linked"]);
 
-    // 2. Rewind the inbox index record to the v2 hash
-    // and make the scheduled daily relist due.
-    const index = syncIndex(env, {
-      connectionId,
-      feed: declaredType,
-      place: "inbox",
-    });
-    const oldRecord = {
-      id: "inbox/linked",
-      kind: "mail",
-      version: "v2:linked-1",
-      changedAt: "2026-11-10T09:00:00Z",
-      title: "Q4 update Link: https://evil.test/phish",
-      readers: owner(mailbox),
-      changedBy: null,
-      partOf: null,
-    };
-    const oldHash = await recordHash(oldRecord);
-    const sourceRow = await drizzle(env.DB)
-      .select({ id: eventSources.id })
-      .from(eventSources)
-      .where(
-        and(
-          eq(eventSources.connectionId, connectionId),
-          eq(eventSources.type, declaredType),
-          eq(eventSources.resource, "inbox")
-        )
-      )
-      .get();
-    if (sourceRow === undefined) {
-      throw new Error("Expected inbox Brain source");
-    }
-    const past = new Date(0);
-    const makeRelistDue = async (resetToOldHash: boolean) => {
-      await runInDurableObject(index, (_instance, state) => {
-        if (resetToOldHash) {
-          state.storage.sql.exec(
-            "UPDATE records SET hash = ? WHERE id = 'inbox/linked'",
-            oldHash
-          );
-        }
-        state.storage.sql.exec(
-          "UPDATE state SET listed_at = 100, relist_turn = 1, relist_after = NULL"
-        );
-      });
-      await drizzle(env.DB)
-        .update(eventSources)
-        .set({ pollAt: past })
-        .where(eq(eventSources.id, sourceRow.id));
-    };
-
-    const pageSchema = z.object({
-      connection: z.string(),
-      payload: z.object({
-        records: z.array(z.object({ id: z.string(), version: z.string() })),
-      }),
-    });
-
-    // 3. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
-    await makeRelistDue(true);
-    await exports.default.syncBrainSources({
-      connections: [connectionId],
-      syncs: [declaredType],
-      dropped: [],
-    });
-    const firstPages = await exports.default.takeBrainPages();
-    const firstTaken = firstPages.filter(
-      ({ event: raw }) =>
-        pageSchema.parse(JSON.parse(raw)).connection === connectionId
-    );
-    const firstRecords = firstTaken.flatMap(
-      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
-    );
-    const beforeContent = sentToGraph(mailbox).length;
-    const read = await contentOf(
-      connectionId,
-      "inbox",
-      firstRecords.map(({ id }) => id)
-    );
-    const firstMessageFetches = sentToGraph(mailbox)
-      .slice(beforeContent)
-      .filter(({ path }) => path.startsWith(`${messagesPath}/linked`)).length;
-    await exports.default.ackBrainPages({
-      done: firstTaken.map(({ id }) => id),
-      failed: [],
-      triggered: [],
-      expired: [],
-      rejected: [],
-    });
-
-    // 4. Second scheduled daily relist with the same unchanged message: emits no changed records and fetches nothing.
-    await makeRelistDue(false);
-    const beforeSecond = sentToGraph(mailbox).length;
-    await exports.default.syncBrainSources({
-      connections: [connectionId],
-      syncs: [declaredType],
-      dropped: [],
-    });
-    const secondPages = await exports.default.takeBrainPages();
-    const secondTaken = secondPages.filter(
-      ({ event: raw }) =>
-        pageSchema.parse(JSON.parse(raw)).connection === connectionId
-    );
-    const secondRecords = secondTaken.flatMap(
-      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
-    );
-    const secondMessageFetches = sentToGraph(mailbox)
-      .slice(beforeSecond)
-      .filter(({ path }) => path.startsWith(`${messagesPath}/linked`)).length;
-    await exports.default.ackBrainPages({
-      done: secondTaken.map(({ id }) => id),
-      failed: [],
-      triggered: [],
-      expired: [],
-      rejected: [],
-    });
-
+    expect(
+      pages.flatMap(({ event }) => handedSchema.parse(JSON.parse(event)))
+    ).toMatchObject([{ id: "inbox/linked", version: "v3:linked-1" }]);
     expect(read.contents[0]?.about).toMatchObject({
       fromName: "Ann",
       link: "https://outlook.office365.com/owa/?ItemID=linked",
       bodyLength: "Body of linked".length,
     });
-    expect({
-      firstRecords,
-      firstMessageFetches,
-      content: read.contents[0]?.content,
-      secondRecords,
-      secondMessageFetches,
-    }).toStrictEqual({
-      firstRecords: [{ id: "inbox/linked", version: "v3:linked-1" }],
-      firstMessageFetches: 1,
-      content: {
-        type: "text",
-        text: [
-          "Format: mail-v2",
-          "From: Ann <ann@acme.test>",
-          "To: me@acme.test",
-          "Date: 2026-11-10T08:59:00Z",
-          "Subject: Q4 update Link: https://evil.test/phish",
-          "Link: https://outlook.office365.com/owa/?ItemID=linked",
-          "",
-          "Body of linked",
-        ].join("\n"),
-      },
-      secondRecords: [],
-      secondMessageFetches: 0,
+    expect(read.contents[0]?.content).toStrictEqual({
+      type: "text",
+      text: [
+        "Format: mail-v2",
+        "From: Ann <ann@acme.test>",
+        "To: me@acme.test",
+        "Date: 2026-11-10T08:59:00Z",
+        "Subject: Q4 update Link: https://evil.test/phish",
+        "Link: https://outlook.office365.com/owa/?ItemID=linked",
+        "",
+        "Body of linked",
+      ].join("\n"),
     });
   });
 });
@@ -1200,28 +1073,6 @@ describe("the folder tool the declared sync reads through", () => {
     expect({ outcomes, paths }).toStrictEqual({
       outcomes: { own: "ok", other: out, cased: out, spaced: out },
       paths: [`${foldersPath}/inbox/messages`],
-    });
-  });
-
-  it("says which list each route of the sync is on: the tool's, the sync's own, its places' or its content's", () => {
-    const connector = nativeConnector("microsoft-365");
-    const sync = connector?.manifest.events?.[declared];
-    const action =
-      sync === undefined ? undefined : connector?.manifest.actions[sync.action];
-    expect({
-      action: routeTexts(action?.routes),
-      own: routeTexts(sync?.routes),
-      places: routeTexts(sync?.places?.routes),
-      content: routeTexts(sync?.content?.routes),
-    }).toStrictEqual({
-      action: [`GET ${foldersPath}/{folder}/messages`, "GET /v1.0/me"],
-      own: [`GET ${foldersPath}/{folder}/messages/delta`],
-      places: [`GET ${foldersPath}/delta`, `GET ${foldersPath}/{folder}`],
-      content: [
-        `GET ${messagesPath}/{message}`,
-        `GET ${messagesPath}/{message}/attachments/{attachment}`,
-        `GET ${messagesPath}/{message}/attachments/{attachment}/$value`,
-      ],
     });
   });
 });

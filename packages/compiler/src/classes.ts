@@ -22,6 +22,7 @@
  * most often a component of the page's own handing its props on), and
  * the frame's CSP holds what the page does with them.
  */
+import { lazyPromise } from "@grasp-os/shared/lazy";
 import { __unstable__loadDesignSystem } from "tailwindcss";
 
 import kit from "#kit";
@@ -366,13 +367,10 @@ interface Reading {
 
 type DesignSystem = Awaited<ReturnType<typeof __unstable__loadDesignSystem>>;
 
-let designSystem: Promise<DesignSystem> | undefined;
-
 /** Tailwind's design system of the kit's theme, loaded once per isolate. */
-const kitDesignSystem = async (): Promise<DesignSystem> => {
-  designSystem ??= __unstable__loadDesignSystem(
-    kit.stylesheets[kitStylesheet] ?? "",
-    {
+const kitDesignSystem = lazyPromise(
+  async (): Promise<DesignSystem> =>
+    await __unstable__loadDesignSystem(kit.stylesheets[kitStylesheet] ?? "", {
       // oxlint-disable-next-line require-await -- Tailwind expects a promise
       loadStylesheet: async (id: string) => {
         const content = ownEntry(kit.stylesheets, id);
@@ -381,10 +379,8 @@ const kitDesignSystem = async (): Promise<DesignSystem> => {
         }
         return { path: id, base: "/", content };
       },
-    }
-  );
-  return await designSystem;
-};
+    })
+);
 
 /** Classes that mark an element for others' variants, and make no CSS. */
 const markers = /^(?:group|peer)(?:\/[\w-]+)?$/u;

@@ -53,8 +53,8 @@ import { asksOf } from "./decision-asks.ts";
 import { unchecked } from "./resource-adapter.ts";
 import { contractReader } from "./resource-connector.ts";
 import { modelAnswers } from "./resource-model.ts";
+import type { PinnedBinding } from "./workflow-definition-checks.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
-import type { PinnedBinding } from "./workflow-resources.ts";
 import { outsideTypesOf } from "./workflows/event-waits.ts";
 import { ingressOf } from "./workflows/run-inboxes.ts";
 
@@ -162,7 +162,7 @@ const pageOf = async (
   const { table, live } = liveSubjects[type];
   const declared = sdkResourceBindings;
   // The contract key the version declared, which `target_id` names too
-  // (workflow-resources.ts, `versionBindingsOf`).
+  // (workflow-versions.ts, `versionBindingsOf`).
   const contractOf = sql`coalesce(${declared.contractId}, ${declared.targetId})`;
   // Joined in this order (`CROSS JOIN`) whatever SQLite knows of the
   // tables: a database never analysed would otherwise start from every

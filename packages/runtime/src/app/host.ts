@@ -60,11 +60,13 @@ export type { ManifestTable, SchemaManifest } from "./schema-manifest.ts";
 export { readSchemaManifest } from "./schema-manifest-read.ts";
 export type { ReadManifest } from "./schema-manifest-read.ts";
 
-// What a host reads a descriptor from its JSON text with: one reader.
+// What a host reads a descriptor with, from its JSON text or from data it
+// holds: one reader.
 export {
   descriptorFromText,
   schemaFromDescriptor,
 } from "../common/descriptor-text.ts";
+export { readValueSchema } from "../common/value-read.ts";
 // A descriptor's compact form, as a workflow's JSON and an App's definition
 // hold it: its one reader and writer, and its shape as a Zod schema.
 export {

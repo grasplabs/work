@@ -33,6 +33,7 @@ import { useState } from "react";
 
 import { Choice } from "./choice.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";
+import { localToday } from "./words.ts";
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: space["5"] },
@@ -55,14 +56,6 @@ const councils = [
   { value: "none", label: "No works council" },
 ] as const;
 
-/** Today on the staff member's own calendar, as core keeps the day something was signed. */
-const today = (): string => {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
-};
-
 /** `agreements` with the data agreement in or not, signed today when it comes in, until staff say the day. */
 const withProcessing = (agreements: Agreements, on: boolean): Agreements => {
   const { processingOn: _, ...rest } = agreements;
@@ -70,7 +63,7 @@ const withProcessing = (agreements: Agreements, on: boolean): Agreements => {
     ? {
         ...rest,
         processing: true,
-        processingOn: agreements.processingOn ?? today(),
+        processingOn: agreements.processingOn ?? localToday(),
       }
     : { ...rest, processing: false };
 };
@@ -82,7 +75,7 @@ const withAssessment = (agreements: Agreements, on: boolean): Agreements => {
     ? {
         ...rest,
         assessment: true,
-        assessmentOn: agreements.assessmentOn ?? today(),
+        assessmentOn: agreements.assessmentOn ?? localToday(),
       }
     : { ...rest, assessment: false };
 };
@@ -95,7 +88,7 @@ const withCouncil = (
   const { councilOn: _, ...rest } = agreements;
   return council === "waiting"
     ? { ...rest, council }
-    : { ...rest, council, councilOn: agreements.councilOn ?? today() };
+    : { ...rest, council, councilOn: agreements.councilOn ?? localToday() };
 };
 
 type DayKey = "processingOn" | "assessmentOn" | "councilOn";
@@ -122,7 +115,7 @@ const AgreedDay = ({
 }) => (
   <DatePicker
     aria-label={label}
-    max={today()}
+    max={localToday()}
     onValueChange={(day) => {
       onChange(typeof day === "string" ? day : "");
     }}
