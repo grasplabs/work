@@ -7,11 +7,12 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
+import { loggedEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
@@ -306,6 +307,15 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
     await adminCommands().setRules(null);
     const reset = await knownOf(ids.team, booking);
     await adminCommands().countAsKnown(booking, true);
+    // Logged by itself: read without draining the store's outbox first.
+    const counting = await vi.waitFor(async () => {
+      const logged = await loggedEvents();
+      const found = logged.filter(
+        ({ action }) => action === "onboarding.work.counted"
+      );
+      expect(found).toHaveLength(1);
+      return found.map(({ detail }) => detail.work);
+    }, 10_000);
     const byHand = await knownOf(ids.team, booking);
     const {
       works: { counted },
@@ -320,6 +330,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
       counted: counted.includes(booking),
       left,
       audited: events.map(({ action, detail }) => [action, detail.people]),
+      counting,
       invalid: await outcome(
         adminCommands().setRules({ ...STARTING_ORG_RULES, people: 0 })
       ),
@@ -335,6 +346,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
         ["admin.command", undefined],
         ["onboarding.rules.set", 2],
       ],
+      counting: [booking],
       // A command the admin couldn't have made is refused whole.
       invalid: "request.forbidden",
       unknown: "onboarding.no_work",
