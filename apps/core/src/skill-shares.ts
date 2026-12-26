@@ -41,7 +41,11 @@ import {
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/membership-sql.ts";
+import {
+  activeMember,
+  erasureBegan,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import {
   addOwnSkill,
   audienceKeyOf,
@@ -56,7 +60,6 @@ import {
 } from "./brain/index.ts";
 import type { SkillAudience, SkillCardAt } from "./brain/index.ts";
 import {
-  personErasures,
   skillDecisions,
   skillDeletions,
   skillShares,
@@ -65,7 +68,8 @@ import {
   users,
 } from "./db/core/schema.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { shippedSkills } from "./shipped-skills.ts";
+import { stillAdminSql } from "./organization-admin.ts";
+import { shippedNames } from "./shipped-skills.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
 // the asker's teams (GRA-1844). Threat models on both; what could go
@@ -120,11 +124,6 @@ import { shippedSkills } from "./shipped-skills.ts";
 const nameSchema = z.string().min(1).max(64);
 const versionSchema = z.int().positive();
 
-/** The names of Grasp's skills this release ships, which a company skill replaces. */
-const shippedNames: ReadonlySet<string> = new Set(
-  shippedSkills.map(({ name }) => name)
-);
-
 /** Grasp's skills aren't the page's: none of their names is asked for. */
 const noShipped: ReadonlySet<string> = new Set();
 
@@ -140,12 +139,7 @@ const stillHere = (
   env: Pick<Env, "SIGN_IN">,
   personId: string
 ) => sql`${activeMember(env, personId)}
-  AND NOT EXISTS (SELECT 1 FROM ${personErasures}
-    WHERE ${personErasures.userId} = ${personId})`;
-
-/** That `by` is one of the organization's admins as the statement runs. */
-const deciding = (env: Pick<Env, "SIGN_IN">, by: Identity) =>
-  activeMember(env, by.userId, ["admin"]);
+  AND NOT ${erasureBegan(personId)}`;
 
 /** The company, as an audience is stored (`audienceKeyOf`). */
 const companyKey = audienceKeyOf({ kind: "company" });
@@ -1038,7 +1032,7 @@ export const approveShare = async (
         .where(
           sql`${skillShares.id} = ${shareId}
           AND ${decidable()}
-          AND ${deciding(env, by)}`
+          AND ${stillAdminSql(env, by)}`
         )
     ),
     db
@@ -1092,7 +1086,9 @@ export const declineShare = async (
         decidedAt: new Date(),
         text: null,
       })
-      .where(and(eq(skillShares.id, shareId), decidable(), deciding(env, by))),
+      .where(
+        and(eq(skillShares.id, shareId), decidable(), stillAdminSql(env, by))
+      ),
     outboxedIfChanged(db, shareEntry(actorOf(by), "declined", shareId)),
   ]);
   const decided = await shareById(env, shareId);
@@ -1145,7 +1141,7 @@ export const retireSkill = async (
           AND ${skillDecisions.name} = ${named}
           AND ${skillDecisions.seq} = ${latest}
           AND ${skillDecisions.shareId} IS NOT NULL
-          AND ${deciding(env, by)}`
+          AND ${stillAdminSql(env, by)}`
         )
     ),
     outboxedIfChanged(

@@ -1,4 +1,10 @@
 import { selectSkills } from "@grasp-os/brain/skills";
+import { ToolError } from "@grasp-os/runtime/connector";
+import { readHtml } from "@grasp-os/runtime/connector/formats";
+import type {
+  HtmlElement,
+  HtmlNode,
+} from "@grasp-os/runtime/connector/formats";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
@@ -30,13 +36,14 @@ import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { defaultTreeAdapter, parse } from "parse5";
-import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
-import { activeMember, memberMayAct } from "./auth/membership-sql.ts";
+import {
+  activeMember,
+  erasureBegan,
+  memberMayAct,
+} from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type {
   AboutAfter,
@@ -46,7 +53,7 @@ import type {
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { companyDayOf, companyMidnightsBetween } from "./company-day.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
-import { homeItemState, personErasures, users } from "./db/core/schema.ts";
+import { homeItemState, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import { homeBriefMailWindowMs, homeThreadPrefix } from "./home-brief-cache.ts";
@@ -87,12 +94,13 @@ import {
 } from "./home-mail-text.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
 import { resolveHomeSkillsForPerson } from "./home-skills-resolve.ts";
-import { buildHomeTriagePrompt, promptJsonOf } from "./home-skills.ts";
+import { buildHomeTriagePrompt } from "./home-skills.ts";
 import type { HomePrompt, HomeSkill, HomeSkills } from "./home-skills.ts";
 import { activeSmallModel, homeModelCall } from "./home-spend.ts";
 import type { HomeCaller } from "./home-spend.ts";
 import { fewAtATime, inTurns } from "./in-turns.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { promptJsonOf } from "./prompt-text.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's Home brief, refreshed when they ask ("Look again", preceded by a
@@ -895,89 +903,6 @@ const vendorFooterStart =
 /** Most characters of a raw event description read before HTML/text cleaning. */
 const descriptionInputMax = homeBriefLimits.maxDescriptionLength * 8;
 
-/** Deepest HTML nesting accepted when reading a Google Calendar description. */
-const htmlMaxDepth = 128;
-
-/** Thrown when hostile HTML exceeds the linear element or depth bound. */
-class MarkupTooComplexError extends Error {
-  constructor() {
-    super("HTML markup exceeded safe bounds");
-    this.name = "MarkupTooComplexError";
-  }
-}
-
-type HtmlParent = DefaultTreeAdapterTypes.ParentNode;
-type HtmlChild = DefaultTreeAdapterTypes.ChildNode;
-type HtmlElement = DefaultTreeAdapterTypes.Element;
-
-const attrWeight = (attrs: readonly { name: string; value: string }[]) =>
-  attrs.reduce(
-    (sum, { name, value }) => sum + 1 + name.length + value.length,
-    0
-  );
-
-/**
- * Linear-bounded parse5 tree adapter (same principle as runtime/connector/html.ts)
- * so hostile invites cannot trigger quadratic tree construction or deep stacks.
- */
-const boundedHtmlTree = (
-  html: string
-): TreeAdapter<DefaultTreeAdapterTypes.DefaultTreeAdapterMap> => {
-  const limit = html.length * 2 + 64;
-  const templates = new WeakMap<object, HtmlElement>();
-  let elements = 0;
-  const count = (delta: number): void => {
-    elements += delta;
-    if (elements > limit) {
-      throw new MarkupTooComplexError();
-    }
-  };
-  const checkDepth = (parent: HtmlParent, node: HtmlChild): void => {
-    if (!("tagName" in node)) {
-      return;
-    }
-    let depth = 1;
-    for (
-      let at: HtmlParent | null = templates.get(parent) ?? parent;
-      at !== null && "tagName" in at;
-      at = templates.get(at.parentNode ?? {}) ?? at.parentNode
-    ) {
-      depth += 1;
-      if (depth > htmlMaxDepth) {
-        throw new MarkupTooComplexError();
-      }
-    }
-  };
-  return {
-    ...defaultTreeAdapter,
-    createElement: (tagName, namespaceURI, attrs) => {
-      count(1 + attrWeight(attrs));
-      return defaultTreeAdapter.createElement(tagName, namespaceURI, attrs);
-    },
-    appendChild: (parent, node) => {
-      checkDepth(parent, node);
-      defaultTreeAdapter.appendChild(parent, node);
-    },
-    insertBefore: (parent, node, before) => {
-      count(parent.childNodes.length);
-      checkDepth(parent, node);
-      defaultTreeAdapter.insertBefore(parent, node, before);
-    },
-    insertTextBefore: (parent, text, before) => {
-      count(parent.childNodes.length);
-      defaultTreeAdapter.insertTextBefore(parent, text, before);
-    },
-    adoptAttributes: (recipient, attrs) => {
-      count(recipient.attrs.length + attrWeight(attrs));
-      defaultTreeAdapter.adoptAttributes(recipient, attrs);
-    },
-    setTemplateContent: (template, content) => {
-      templates.set(content, template);
-      defaultTreeAdapter.setTemplateContent(template, content);
-    },
-  };
-};
-
 const htmlSkippedTags = new Set([
   "script",
   "style",
@@ -1066,18 +991,20 @@ interface HtmlTextSink {
 const appendHtmlText = (sink: HtmlTextSink, chunk: string): void => {
   sink.left -= chunk.length;
   if (sink.left < 0) {
-    throw new MarkupTooComplexError();
+    throw new ToolError("This text's markup is too complex to read", {
+      code: "too_large",
+    });
   }
   sink.out.push(chunk);
 };
 
 /**
- * Walks a bounded parse5 node list into plain text with block/line breaks.
+ * Walks a bounded HTML node list into plain text with block/line breaks.
  * `asShown`: as a mail shows it, so a line broken in the markup alone is none,
  * and with where a link leads after its words, unless they say so themselves.
  */
 const collectHtmlText = (
-  nodes: readonly HtmlChild[],
+  nodes: readonly HtmlNode[],
   sink: HtmlTextSink,
   asShown: boolean
 ): void => {
@@ -1117,15 +1044,14 @@ const collectHtmlText = (
   }
 };
 
-/** Parses bounded HTML from a Google Calendar description or Gmail signature with parse5 into plain text. */
+/** Parses bounded HTML from a Google Calendar description or Gmail signature into plain text: none of markup too complex to read. */
 export const htmlToPlainText = (bounded: string, asShown = false): string => {
   try {
-    const doc = parse(bounded, { treeAdapter: boundedHtmlTree(bounded) });
     const sink: HtmlTextSink = { out: [], left: Math.max(bounded.length, 16) };
-    collectHtmlText(doc.childNodes, sink, asShown);
+    collectHtmlText(readHtml(bounded).childNodes, sink, asShown);
     return sink.out.join("");
   } catch (error) {
-    if (error instanceof MarkupTooComplexError) {
+    if (error instanceof ToolError) {
       return "";
     }
     throw error;
@@ -3641,16 +3567,11 @@ export const makeHomeBrief = async (
   };
 };
 
-/** That an erasure of `userId` is recorded, as SQL. */
-export const erasedSql = (userId: string): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${personErasures}
-    WHERE ${personErasures.userId} = ${userId})`;
-
 /** Whether `userId` may act now, and no erasure of theirs is recorded. */
 export const standing = async (env: Env, userId: string): Promise<boolean> =>
   await holds(
     env,
-    sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
+    sql`(${activeMember(env, userId)} AND NOT ${erasureBegan(userId)})`
   );
 
 /**

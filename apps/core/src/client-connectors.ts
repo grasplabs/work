@@ -23,6 +23,7 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
@@ -93,6 +94,15 @@ const entryOf = (
   action,
   target: { type: targetTypes.connector, id },
 });
+
+/** That `by` still builds, as SQL: part of the statement that writes. */
+const stillBuilds = (env: Env, by: Acting): SQL =>
+  activeMember(env, by.userId, ["admin", "builder"]);
+
+/** Refuses with `role.forbidden` unless `by` builds now, their role read again. */
+const requireStillBuilds = async (env: Env, by: Acting): Promise<void> => {
+  requireBuilder((await memberOf(env, by.userId)) ?? { role: "" });
+};
 
 const notFound = () => clientConnectorErrors.create("connector.not_found");
 
@@ -287,7 +297,7 @@ const inserted = async (
         draftErasedAt: null,
         draftEraseTriedAt: null,
       },
-      activeMember(env, by.userId, ["admin", "builder"])
+      stillBuilds(env, by)
     ).returning({ id: clientConnectors.id }),
     outboxedIfChanged(db, entryOf(by, "client_connector.created", id)),
   ]);
@@ -397,7 +407,7 @@ export const createClientConnectorFromSpec = async (
   const writer = await chat?.();
   // Read again after the generation, which may take a minute: one who no
   // longer builds, or left, creates nothing.
-  requireBuilder((await memberOf(env, by.userId)) ?? { role: "" });
+  await requireStillBuilds(env, by);
   await admit?.();
   // Its draft first, in an object no row names yet and nobody reaches but
   // through one, then its row: a write that fails leaves nothing anyone
@@ -540,6 +550,7 @@ export const writeConnectorDraft = async (
   // admission last, after every lookup, so a run that ended, was revoked
   // or whose approval was paused meanwhile writes nothing either.
   const writable = await connectorDrafted(env, by, drafted.subject.id);
+  await requireStillBuilds(env, by);
   await admit?.();
   return await writeToObject(writable, by, {
     revision,
@@ -550,7 +561,7 @@ export const writeConnectorDraft = async (
 };
 
 /**
- * Deletes connector `input` for `by`, who must build, and erases its
+ * Deletes connector `input` for `by`, while they build, and erases its
  * draft: the clock's (draft-erasures.ts) should its object fail now.
  */
 export const deleteClientConnector = async (
@@ -565,12 +576,17 @@ export const deleteClientConnector = async (
       .update(clientConnectors)
       .set({ deletedAt: new Date(), deletedBy: by.userId })
       .where(
-        and(eq(clientConnectors.id, id), isNull(clientConnectors.deletedAt))
+        and(
+          eq(clientConnectors.id, id),
+          isNull(clientConnectors.deletedAt),
+          stillBuilds(env, by)
+        )
       )
       .returning({ id: clientConnectors.id }),
     outboxedIfChanged(db, entryOf(by, "client_connector.deleted", id)),
   ]);
   if (deleted.length === 0) {
+    await requireStillBuilds(env, by);
     throw notFound();
   }
   try {

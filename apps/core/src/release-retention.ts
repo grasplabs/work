@@ -27,8 +27,8 @@ import {
   sdkReleasePins,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { withdrawUnusedApprovals } from "./packages/approvals.ts";
-import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 
 // How long a sealed release stays (spec 16.3), and how it is revoked.
