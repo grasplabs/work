@@ -67,7 +67,7 @@ export const rescanMs = cleanScanMaxAgeMs / 2;
  * Most approvals one run scans, {@link rescanConcurrency} at a time. Each
  * takes two calls of connect's and about three D1 queries, beside the
  * other quarter-hour tasks of the clock's one alarm, well inside its
- * 1,000 subrequests: 40 a run, every quarter hour, scan 480 approvals in
+ * subrequests: 40 a run, every quarter hour, scan 480 approvals in
  * force within `rescanMs`.
  */
 export const rescanBatch = 40;

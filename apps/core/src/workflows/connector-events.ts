@@ -249,7 +249,8 @@ interface Read {
   read: Delivered;
 }
 
-// Trigger starts get 300 of the alarm's 1,000 D1 queries. The cost of
+// Trigger starts get 300 of the 1,000 D1 queries one alarm may make
+// (`queriesPerInvocationMax`). The cost of
 // each turn depends on its bindings and outcome. The "a minute's delivery"
 // tests in connector-event-waits.test.ts measure those paths through D1.
 // countedWork reserves a full drain for each potential audit outbox write,
