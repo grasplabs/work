@@ -183,8 +183,11 @@ const ConfirmMove = ({
 const Promote = ({ channel }: { channel: ChannelProgress }) => {
   const router = useRouter();
   const { busy, failure, run } = useRolloutAction();
-  // The release chosen, while the question stands.
-  const [asking, setAsking] = useState<string | null>(null);
+  // The release chosen, and the one the channel was on when staff asked, while the question stands.
+  const [asking, setAsking] = useState<{
+    releaseId: string;
+    fromReleaseId: string | null;
+  } | null>(null);
   // The release staff picked, while the channel may still take it.
   const [chosen, setChosen] = useState<string | null>(null);
   if (channel.promotable.length === 0) {
@@ -193,8 +196,8 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
   const name = channelWords[channel.channel];
   const back = channel.channel === "edge";
   const stable = channel.channel === "stable";
-  // Made only from the release this page shows: one someone else moved
-  // since is refused, to be looked at again.
+  // Made only from the release staff were asked about: a channel someone
+  // else moved since is refused, to be looked at again.
   const promote = (releaseId: string, fromReleaseId: string | null) => {
     void run(
       async () =>
@@ -222,7 +225,7 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
       onSubmit={(event) => {
         event.preventDefault();
         if (release !== null) {
-          setAsking(release);
+          setAsking({ releaseId: release, fromReleaseId: channel.releaseId });
         }
       }}
     >
@@ -256,7 +259,7 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
               : {
                   action: "channel.promote",
                   channel: channel.channel,
-                  releaseId: asking,
+                  releaseId: asking.releaseId,
                 }
           }
           onClose={() => {
@@ -280,16 +283,16 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
         >
           <ConfirmMove
             action={back ? "Roll back" : "Promote"}
-            description={`${organizations(channel.following)} on ${name} will ${back ? "roll back" : "update"} to ${asking ?? ""} in stages. Pinned organizations stay on their pinned release.`}
+            description={`${organizations(channel.following)} on ${name} will ${back ? "roll back" : "update"} to ${asking?.releaseId ?? ""} in stages. Pinned organizations stay on their pinned release.`}
             onConfirm={() => {
               if (asking !== null) {
-                promote(asking, channel.releaseId);
+                promote(asking.releaseId, asking.fromReleaseId);
               }
             }}
             title={
               back
-                ? `Roll back ${name} to ${asking ?? ""}?`
-                : `Promote ${asking ?? ""} to ${name}?`
+                ? `Roll back ${name} to ${asking?.releaseId ?? ""}?`
+                : `Promote ${asking?.releaseId ?? ""} to ${name}?`
             }
           />
         </AlertDialog>

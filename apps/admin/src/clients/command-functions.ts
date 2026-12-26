@@ -7,7 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 
 import { commandInputSchema, giveCommand } from "./commands.ts";
-import type { GivenAnswer } from "./commands.ts";
+import type { CommandAnswer } from "./commands.ts";
 import { forgetSummary } from "./summary.ts";
 
 /**
@@ -17,7 +17,7 @@ import { forgetSummary } from "./summary.ts";
  */
 export const commandFn = createServerFn({ method: "POST" })
   .validator(commandInputSchema)
-  .handler(async ({ data, context }): Promise<GivenAnswer> => {
+  .handler(async ({ data, context }): Promise<CommandAnswer> => {
     try {
       return await giveCommand(env, context.staff, data);
     } finally {

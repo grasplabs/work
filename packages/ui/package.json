@@ -12,6 +12,7 @@
     "./components/markdown": "./src/components/markdown/index.ts",
     "./components/markdown/*": null,
     "./components/*.stylex": "./src/components/*.stylex.ts",
+    "./components/diff-viewer-diff": "./src/components/diff-viewer-diff.ts",
     "./components/prompt-input-voice-field": "./src/components/prompt-input-voice-field.ts",
     "./components/prompt-input-voice-motion": "./src/components/prompt-input-voice-motion.ts",
     "./components/*": "./src/components/*.tsx",

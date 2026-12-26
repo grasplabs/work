@@ -15,6 +15,7 @@ import type {
 import {
   homeMetaFrom,
   homeSkillMetaOf,
+  skillLookupOf,
   skillNeedsFrom,
   skillNeedsOf,
 } from "@grasp-os/brain/skill-needs";
@@ -27,7 +28,7 @@ import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
 import { allInOrder } from "../in-order.ts";
-import { shippedSkills } from "../shipped-skills.ts";
+import { shippedNames } from "../shipped-skills.ts";
 import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
@@ -75,11 +76,6 @@ export const releaseReader: PersonReader = {
   groups: [companyGroup],
 };
 
-/** The names of Grasp's skills this release ships: the only ones it adds. */
-const shippedNames: ReadonlySet<string> = new Set(
-  shippedSkills.map(({ name }) => name)
-);
-
 /** `text` checked as a skill named `name`: `skills.invalid` when it isn't. */
 export const skillTextOf = (name: string, text: unknown): string => {
   const checkedText = skillErrors.parse(
@@ -87,15 +83,16 @@ export const skillTextOf = (name: string, text: unknown): string => {
     instructionsTextSchema,
     text
   );
-  // Its card names it, and what it says it needs, and of itself for Home,
-  // is the format's (skill-needs.ts): a declaration that can't be read is
-  // refused here, never read later as needing nothing.
+  // Its card names it, and what it says it needs, looks things up with, and
+  // of itself for Home, is the format's (skill-needs.ts): a declaration that
+  // can't be read is refused here, never read later as needing nothing.
   const needs = skillNeedsOf(checkedText);
   const home = homeSkillMetaOf(checkedText);
   if (
     skillCardOf(checkedText)?.name !== name ||
     needs === null ||
     home === null ||
+    skillLookupOf(checkedText) === null ||
     !needs.connections.every(
       (id) => skillProviderSchema.safeParse(id).success
     ) ||

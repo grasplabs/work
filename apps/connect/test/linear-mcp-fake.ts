@@ -41,7 +41,6 @@ const codeLifetimeMs = 600_000;
 const msPerSecond = 1000;
 const defaultPageLimit = 50;
 const maxPageLimit = 250;
-const documentationPageSize = 5;
 const highestPriority = 4;
 
 /** A tool as the server lists it; tests change, remove and add them. */
@@ -195,8 +194,6 @@ export interface LinearMcpFake {
   ttlMs: number | undefined;
   /** Tools per `tools/list` page; all on one page when undefined. */
   pageSize: number | undefined;
-  /** Results as one JSON body, or as an event stream of one event. */
-  answerAs: "json" | "sse";
   accessTokenLifetimeSeconds: number;
   /**
    * Answers the next request to `/mcp` in the server's place, then is
@@ -1244,27 +1241,6 @@ const seedWorkspace = (): Workspace => {
   };
 };
 
-const documentation = [
-  {
-    title: "Issue properties",
-    url: "https://linear.app/docs/issue-properties",
-    content:
-      "Every issue has a status, a priority, an assignee, labels and an estimate.",
-  },
-  {
-    title: "Comments",
-    url: "https://linear.app/docs/comment-on-issues",
-    content:
-      "Comment on issues to discuss them; replies keep a discussion in one thread.",
-  },
-  {
-    title: "MCP server",
-    url: "https://linear.app/docs/mcp",
-    content:
-      "Linear's MCP server at https://mcp.linear.app/mcp signs in with OAuth.",
-  },
-];
-
 // What the tools run.
 
 /** A tool execution error: the result says `isError`, with this message. */
@@ -1518,86 +1494,6 @@ const issueFilters = (
   return filters;
 };
 
-const occurrences = (content: string, part: string): number =>
-  content.split(part).length - 1;
-
-/** Where `part` is in `content`, which must hold it exactly once. */
-const onlyAt = (content: string, part: string, what: string): number => {
-  const count = occurrences(content, part);
-  if (count !== 1) {
-    fail(
-      `${what} must match the current content exactly once; it matches ${count} times`
-    );
-  }
-  return content.indexOf(part);
-};
-
-/** `content` after one `patch` operation of `save_issue`. */
-const patched = (content: string, operation: unknown): string => {
-  const op: Args = isRecord(operation)
-    ? operation
-    : fail("Invalid input: a patch operation must be an object");
-  const arg = (key: string) => requiredStringArg(op, key);
-  switch (op.op) {
-    case "replace": {
-      const old = arg("old_string");
-      const replacement = arg("new_string");
-      if (op.replace_all === true) {
-        return content.includes(old)
-          ? content.replaceAll(old, () => replacement)
-          : fail("old_string doesn't match the current content");
-      }
-      const at = onlyAt(content, old, "old_string");
-      return `${content.slice(0, at)}${replacement}${content.slice(at + old.length)}`;
-    }
-    case "insert_before": {
-      const at = onlyAt(content, arg("anchor"), "anchor");
-      return `${content.slice(0, at)}${arg("text")}${content.slice(at)}`;
-    }
-    case "insert_after": {
-      const anchor = arg("anchor");
-      const at = onlyAt(content, anchor, "anchor") + anchor.length;
-      return `${content.slice(0, at)}${arg("text")}${content.slice(at)}`;
-    }
-    case "prepend": {
-      return `${arg("text")}${content}`;
-    }
-    case "append": {
-      return `${content}${arg("text")}`;
-    }
-    case "replace_range": {
-      const from = arg("from");
-      const start = onlyAt(content, from, "from");
-      const after = start + from.length;
-      const end = after + onlyAt(content.slice(after), arg("to"), "to");
-      return `${content.slice(0, start)}${arg("new_string")}${content.slice(end)}`;
-    }
-    default: {
-      return fail("Invalid input: unknown patch op");
-    }
-  }
-};
-
-/** The description after `save_issue`'s `description` or `patch`. */
-const describedAs = (current: string, args: Args): string => {
-  const description = stringArg(args, "description");
-  const { patch } = args;
-  if (patch === undefined) {
-    return description ?? current;
-  }
-  if (description !== undefined) {
-    fail("Invalid input: pass either description or patch, not both");
-  }
-  const operations: unknown[] = Array.isArray(patch)
-    ? patch
-    : fail("Invalid input: patch must be an array");
-  let content = current;
-  for (const operation of operations) {
-    content = patched(content, operation);
-  }
-  return content;
-};
-
 /** The labels after `save_issue`'s `labels`, `addLabels` and `removeLabels`. */
 const labelsAfter = (
   labelIds: string[],
@@ -1637,7 +1533,10 @@ const changed = (
   if (title !== undefined) {
     next.title = title;
   }
-  next.description = describedAs(next.description, args);
+  if (args.patch !== undefined) {
+    fail("The fake takes a whole description, not a patch");
+  }
+  next.description = stringArg(args, "description") ?? next.description;
   const priority = numberArg(args, "priority");
   if (priority !== undefined) {
     next.priority =
@@ -1868,19 +1767,6 @@ const handlers = new Map<string, Handler>([
   ],
   ["save_comment", { writes: true, run: saveComment }],
   [
-    "delete_comment",
-    {
-      writes: true,
-      run: (args, ws) => {
-        const { id } = findComment(ws, requiredStringArg(args, "id"));
-        ws.comments = ws.comments.filter(
-          (comment) => comment.id !== id && comment.parentId !== id
-        );
-        return { success: true };
-      },
-    },
-  ],
-  [
     "list_teams",
     {
       writes: false,
@@ -1899,48 +1785,6 @@ const handlers = new Map<string, Handler>([
           }));
         const { page, ...rest } = paged(teams, args);
         return { teams: page, ...rest };
-      },
-    },
-  ],
-  [
-    "get_user",
-    {
-      writes: false,
-      run: (args, ws, actor) => {
-        const user = findUser(ws, requiredStringArg(args, "query"), actor);
-        return {
-          ...user,
-          guest: false,
-          active: true,
-          teams: ws.teams.map(({ id, name, key }) => ({ id, name, key })),
-        };
-      },
-    },
-  ],
-  [
-    "search_documentation",
-    {
-      writes: false,
-      run: (args) => {
-        const words = requiredStringArg(args, "query")
-          .toLowerCase()
-          .split(/\s+/u)
-          .filter(Boolean);
-        const page = numberArg(args, "page") ?? 0;
-        if (!Number.isInteger(page) || page < 0) {
-          fail("Invalid input: page must be a whole number from 0");
-        }
-        const found = documentation.filter(({ title, content }) =>
-          words.some((word) =>
-            `${title} ${content}`.toLowerCase().includes(word)
-          )
-        );
-        const start = page * documentationPageSize;
-        return {
-          results: found.slice(start, start + documentationPageSize),
-          page,
-          hasNextPage: start + documentationPageSize < found.length,
-        };
       },
     },
   ],
@@ -2190,7 +2034,6 @@ const freshState = (): FakeState => ({
   tools: linearTools(),
   ttlMs: defaultTtlMs,
   pageSize: undefined,
-  answerAs: "json",
   accessTokenLifetimeSeconds: defaultAccessTokenLifetimeSeconds,
   next: undefined,
   down: false,
@@ -2205,6 +2048,10 @@ const freshState = (): FakeState => ({
 
 /** The longest a timer waits: a server that never answers. */
 const forever = 2_147_483_647;
+
+/** A result, as JSON. */
+const answer = (id: string | number, result: unknown): Response =>
+  Response.json({ jsonrpc: "2.0", id, result });
 
 /**
  * The fake, fresh as `reset()` leaves it, at Linear's origin or at
@@ -2543,24 +2390,6 @@ export const linearMcpFake = (
     return issued;
   };
 
-  /** A result, as JSON or as an event stream of one event. */
-  const answer = (id: string | number, result: unknown): Response => {
-    const message = { jsonrpc: "2.0", id, result };
-    if (fake.answerAs === "json") {
-      return Response.json(message);
-    }
-    return new Response(
-      `event: message\ndata: ${JSON.stringify(message)}\n\n`,
-      {
-        headers: {
-          "content-type": "text/event-stream",
-          "cache-control": "no-cache",
-          "x-accel-buffering": "no",
-        },
-      }
-    );
-  };
-
   /** Where the headers don't say what the body does (Server Validation). */
   const headerProblem = (
     request: Request,
@@ -2663,7 +2492,7 @@ export const linearMcpFake = (
       });
     }
     if (handler === undefined) {
-      return answer(id, toolError(`${name} isn't available in this workspace`));
+      return answer(id, toolError(`The fake doesn't run ${name}`));
     }
     // Linear checks a call's arguments against the tool's schema, which
     // takes no property it doesn't declare.

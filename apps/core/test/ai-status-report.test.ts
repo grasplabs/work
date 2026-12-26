@@ -68,7 +68,7 @@ const ask = async (
 /** What a line of `characters` costs at Eleven v4's $0.08 a thousand: 80 micros each. */
 const lineMicros = (characters: number): number => characters * 80;
 
-/** What GPT-4o Transcribe costs for `seconds`, at $0.60 an hour, in micros. */
+/** What Voxtral costs for `seconds`, at $0.60 an hour, in micros. */
 const heardMicros = (seconds: number): number =>
   Math.round(((seconds * 0.6) / 3600) * 1e6);
 
@@ -103,15 +103,15 @@ const said = async (month: string): Promise<number> => {
   return lineMicros(text.length);
 };
 
-/** `seconds` of a recording heard in `month`, on Grasp's key. */
+/** `seconds` heard live in `month`, on Grasp's key. */
 const heard = async (month: string, seconds: number): Promise<void> => {
   const listening = await models(inMonth(month)).listen({
-    model: "openai/gpt-4o-transcribe",
+    model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,
-    purpose: "onboarding.hear",
-    trigger: { type: "system" },
-    work: { onboarding: true },
+    purpose: "chat.dictation",
+    trigger: newPerson(),
+    work: { platform: "dictation" },
   });
   await listening.heard(seconds, "answered");
 };
@@ -315,7 +315,7 @@ describe("the organization's AI, for the admin", () => {
           },
           {
             feature: "transcription",
-            model: "openai/gpt-4o-transcribe",
+            model: "mistral/voxtral-mini-transcribe-realtime-3",
             micros: heardMicros(30),
           },
         ],
@@ -360,7 +360,7 @@ describe("the organization's AI, for the admin", () => {
     ]);
 
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 403, 403, 404,
+      401, 401, 401, 403, 403, 404,
     ]);
   });
 });

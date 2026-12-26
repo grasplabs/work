@@ -4,7 +4,7 @@
  * thing to do about it), then everything else that waits, each a way to
  * where it is settled, where it is on its way to Grasp, the few figures
  * that say how it is doing, how it ran over the last weeks, its account
- * at a glance (contract, billing, members and its company in the CRM,
+ * at a glance (billing, members and its company in the CRM,
  * each naming the system it comes from), what staff and the admin did
  * lately, and a way into each section with how that section stands in a
  * line. Counts and organization-level facts only:
@@ -17,7 +17,7 @@ import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { brainOf, healthOf } from "@grasp-os/shared/admin/admin-health";
 import { historyOf } from "@grasp-os/shared/admin/admin-view";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
+import { dateOn, listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
@@ -61,7 +61,6 @@ import {
   BuildingIcon,
   CircleCheckIcon,
   ClockIcon,
-  FileDocIcon,
   FileInvoiceIcon,
   Icon,
   UsersIcon,
@@ -76,22 +75,18 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { NextRow, WaitsOn } from "./next-row.tsx";
-import {
-  billingGlance,
-  contractGlance,
-  crmGlance,
-  membersGlance,
-} from "./org-glance.ts";
+import { billingGlance, crmGlance, membersGlance } from "./org-glance.ts";
 import type { Glance } from "./org-glance.ts";
 import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
 import type { AnsweredOrganization } from "./organization.tsx";
 import { useOrganization } from "./organization.tsx";
+import { nearLimit } from "./platform-spend-sums.ts";
 import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
-import { actorWords, entryWords, shownEntries } from "./setup-history.ts";
+import { actorWords, entryWords } from "./setup-history.ts";
 import {
   dayCount,
   daysBetween,
@@ -103,12 +98,12 @@ import {
 import type { Standing } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import {
-  contractWords,
+  capitalized,
   dollars,
+  formatDate,
   formatDay,
   needLine,
   plural,
-  stageLines,
   stageWords,
   whole,
 } from "./words.ts";
@@ -184,24 +179,16 @@ const graspAiOf = (
   };
 };
 
-/** From this share of its limit on, Grasp AI is worth a look. */
-const nearLimit = 0.8;
-
 const sum = (values: readonly number[]): number =>
   values.reduce((total, value) => total + value, 0);
 
 // ---- Next ---------------------------------------------------------------
-
-const capitalized = (words: string): string =>
-  `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
 /** The needs that only stand while an organization isn't open yet. */
 const beforeOpening: ReadonlySet<Need["kind"]> = new Set([
   "go",
   "short",
   "transcript",
-  "ask",
-  "conflict",
   "paused",
   "lead",
   "quiet",
@@ -359,7 +346,7 @@ const GraspAiStat = ({
   let variant: StatVariant = "default";
   if (ai.reached) {
     variant = "destructive";
-  } else if (share >= nearLimit) {
+  } else if (nearLimit(ai)) {
     variant = "warning";
   }
   return (
@@ -460,7 +447,7 @@ const LiveFigures = ({
   const used = useUse(organization.admin.client.id);
   const connectors = connectorCounts(organization);
   const connectorsChange =
-    connectors === null ? "Not reported" : connectorTrouble(connectors);
+    connectors === null ? "Couldn’t be read" : connectorTrouble(connectors);
   const connectorsStat = (
     <Stat
       change={connectorsChange}
@@ -894,13 +881,6 @@ const Account = () => {
       />
       <ItemGrid aria-labelledby="account" columns={2}>
         <AccountTile
-          glance={contractGlance(view)}
-          icon={FileDocIcon}
-          source="Workspace"
-          tab="contract"
-          title="Contract"
-        />
-        <AccountTile
           glance={billingGlance(admin.billing)}
           icon={FileInvoiceIcon}
           source="Stripe"
@@ -958,7 +938,7 @@ const RecentEntries = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
       </Empty>
     );
   }
-  const entries = shownEntries(read.history)
+  const entries = read.history
     .filter(({ actor, action }) => actor !== "system" || deployed.has(action))
     .slice(0, recentCount);
   if (entries.length === 0) {
@@ -1054,7 +1034,7 @@ const setupLine = (organization: AnsweredOrganization): string => {
 const connectorsLine = (organization: AnsweredOrganization): string => {
   const counts = connectorCounts(organization);
   if (counts === null) {
-    return "Not reported";
+    return "Couldn’t be read";
   }
   if (counts.all === 0) {
     return "No connectors yet";
@@ -1078,16 +1058,9 @@ const WorkflowsLine = ({ view, live }: { view: AdminView; live: boolean }) => {
   return `${signal.known} of ${signal.of} complete`;
 };
 
-/** Hours freed once workflows run, else the hours in the work that is known. */
-const hoursLine = (view: AdminView): string => {
-  const { freed, hours } = view.value;
-  if (freed > 0) {
-    return `${whole(freed)} hours a week saved`;
-  }
-  return hours > 0
-    ? `${whole(hours)} hours a week estimated`
-    : "No estimates yet";
-};
+/** The hours in the work that is known. */
+const hoursLine = ({ value: { hours } }: AdminView): string =>
+  hours > 0 ? `${whole(hours)} hours a week estimated` : "No estimates yet";
 
 /** Where the steps stand: open since its go, or the step it is at. */
 const stepsLine = (view: AdminView, live: boolean): string => {
@@ -1095,17 +1068,10 @@ const stepsLine = (view: AdminView, live: boolean): string => {
     return stageWords[view.stage];
   }
   // Open from the start: no go was ever given.
-  return view.knowledge.opened === null
+  const { opened } = view.knowledge;
+  return opened === null
     ? "Opened without onboarding"
-    : stageLines(view).open;
-};
-
-/** The contract and its members, in a line. */
-const detailsLine = (view: AdminView, members: number): string => {
-  const people = `${members} ${plural(members, "member", "members")}`;
-  return view.unknown.contract
-    ? people
-    : `${contractWords[view.contract.status]} · ${people}`;
+    : `Open since ${formatDate(dateOn(view.org, opened))}`;
 };
 
 const AiUseLine = ({ status }: { status: Promise<AiStatusReport | null> }) => {
@@ -1130,7 +1096,8 @@ const SectionLine = ({
   const live = standingOfView(view, admin.snapshot.gate.open) === "live";
   switch (section) {
     case "details": {
-      return detailsLine(view, admin.snapshot.members.length);
+      const { members } = admin.snapshot;
+      return `${members.length} ${plural(members.length, "member", "members")}`;
     }
     case "steps": {
       return stepsLine(view, live);

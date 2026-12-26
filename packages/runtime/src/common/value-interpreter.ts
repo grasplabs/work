@@ -76,6 +76,18 @@ const namesOf = (
   return names;
 };
 
+/** An enum's values, to look one up among thousands at once. */
+const enumValues = new WeakMap<object, ReadonlySet<string>>();
+
+const valuesOf = (values: readonly string[]): ReadonlySet<string> => {
+  let known = enumValues.get(values);
+  if (known === undefined) {
+    known = new Set(values);
+    enumValues.set(values, known);
+  }
+  return known;
+};
+
 const checkArray = (
   descriptor: ValueDescriptor & { kind: "array" },
   value: unknown,
@@ -289,7 +301,7 @@ const checkKind = (
     }
     case "enum": {
       return pass(
-        typeof value === "string" && descriptor.values.includes(value),
+        typeof value === "string" && valuesOf(descriptor.values).has(value),
         value,
         state,
         "value.invalid_enum"

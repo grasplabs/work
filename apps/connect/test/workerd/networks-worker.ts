@@ -1,4 +1,4 @@
-import { aiRoute } from "../../src/ai-providers.ts";
+import { aiRoute } from "../../src/ai-endpoint-route.ts";
 import { outbound } from "../../src/company-network.ts";
 
 // A stand-in connect on plain workerd, on connect's three networks

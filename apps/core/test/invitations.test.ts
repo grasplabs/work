@@ -418,8 +418,8 @@ const madeByDirectory = async (person: Record<string, unknown>) => {
     title: "",
     manager: null,
   });
-  if (userId === null) {
-    throw new Error("The directory made no member");
+  if (typeof userId !== "string") {
+    throw new TypeError("The directory made no member");
   }
   return userId;
 };

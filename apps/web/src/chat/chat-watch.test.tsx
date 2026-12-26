@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatMessage, ChatsApi, ChatUpdate } from "@grasp-os/shared/chat";
 import {
@@ -10,6 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -21,14 +20,14 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import { settled } from "../test-dom.ts";
 import { starting, startTried } from "./chat-starts.ts";
 import { isLive, readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { useMarkRead } from "./unread.ts";
 
 // The page and the dock follow one watch of a chat in the same tab.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
@@ -59,6 +58,11 @@ const LiveView = () => {
   const chat = useFollowedChat(shownChat);
   return isLive(chat) ? "live" : "not live";
 };
+
+/** Why the chat can't be followed, in words. */
+const FailureView = () => (
+  <p>{useFollowedChat(shownChat).failure ?? "no failure"}</p>
+);
 
 /** Which views show the chat now. */
 let views: string[] = [];
@@ -91,7 +95,7 @@ const showViews = async (next: string[]) => {
 };
 
 /** The views, as `component` draws them, against a core whose chats are `chats`. */
-const opened = async (chats: object, component = Page) => {
+const opened = async (chats: object, component: () => ReactNode = Page) => {
   const core = {
     withSession: async <T,>(
       run: (session: { chats: object }) => Promise<T>
@@ -215,9 +219,7 @@ describe("a chat shown twice from one watch", () => {
     });
     await showViews([]);
     // Its watch stops a moment after; the tab keeps its view.
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     await showViews(["back"]);
     await vi.waitFor(() => {
       expect(markRead.mock.calls).toStrictEqual([
@@ -265,13 +267,9 @@ describe("a chat shown twice from one watch", () => {
       expect(markRead).toHaveBeenCalledOnce();
     });
     await showViews([]);
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     await showViews(["again"]);
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
 
     expect({
       shown: document.body.textContent.includes("Answer 2"),
@@ -331,9 +329,7 @@ describe("a chat shown twice from one watch", () => {
     });
     // Left: its watch stops, and its last view is kept.
     await showViews([]);
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     await showViews(["back"]);
     await watched(3);
     const kept = await textAfter();
@@ -345,9 +341,7 @@ describe("a chat shown twice from one watch", () => {
     await textAfter(() => {
       watches[2]?.[Symbol.dispose]();
     });
-    await act(async () => {
-      await sleep(10);
-    });
+    await settled();
     const failed = await textAfter();
 
     expect({
@@ -366,6 +360,42 @@ describe("a chat shown twice from one watch", () => {
       kept: "not live",
       back: "live",
       failed: "not live",
+    });
+  });
+
+  it("is live again once core answers a chat it couldn't be reached for", async () => {
+    shownChat = crypto.randomUUID();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    onTestFinished(() => {
+      random.mockRestore();
+    });
+    const answers = Promise.withResolvers<true>();
+    let tries = 0;
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        tries += 1;
+        if (tries === 1) {
+          throw new CoreTimeoutError(timeoutMs);
+        }
+        await answers.promise;
+        onUpdate(pageUpdate([1, 2], false));
+        return await Promise.withResolvers<never>().promise;
+      },
+    };
+    views = ["first"];
+    await opened(chats, FailureView);
+    await vi.waitFor(() => {
+      expect(document.body.textContent).not.toBe("no failure");
+    });
+    await textAfter(() => {
+      answers.resolve(true);
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toBe("no failure");
     });
   });
 

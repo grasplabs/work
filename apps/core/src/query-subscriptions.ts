@@ -2,6 +2,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
@@ -90,15 +91,13 @@ import { followObject } from "./upstream.ts";
 //   pushed goes out after the refusal.
 // - A snapshot stays on screen after access is lost, because nothing
 //   commits to what it read (spec 11.4): every write that can take a role
-//   in an App away, or its data from code (its data sensitive again, its
-//   release revoked), tells the App's host once
-//   it committed (access-revocations.ts), and the host tells every
-//   connection of those people that follows the App (`#follow`), on every
-//   tab and isolate.
-//   The connection reads the session again now (`forget`), then passes
-//   each of the App's queries through the gate: a refusal ends it as
-//   above, clearing the page; roles that changed read it again. No
-//   periodic recheck. How each way this can fail is closed:
+//   in an App away, or its data from code (its release revoked), tells
+//   the App's host once it committed (access-revocations.ts), and the
+//   host tells every connection of those people that follows the App
+//   (`#follow`), on every tab and isolate. The connection reads the session
+//   again now (`forget`), then passes each of the App's queries through the
+//   gate: a refusal ends it as above, clearing the page; roles that changed
+//   read it again. No periodic recheck. How each way this can fail is closed:
 //   - An event that names someone else, arrives twice or late, or that
 //     anyone forged closes nothing: it only makes the connection look,
 //     and its own session and the database decide. Only core reaches an
@@ -173,9 +172,6 @@ import { followObject } from "./upstream.ts";
 //   results in between are dropped, and the subscription gets the latest
 //   once the page takes what it has. A result is kept only until every
 //   subscription has it: a later subscriber gets a fresh read.
-
-/** How long a read of a live query may take. */
-const evaluationMs = 30_000;
 
 /**
  * Most mutations whose answers wait for one connection's queries at once
@@ -795,10 +791,17 @@ const pushOf = (
 
 /**
  * What a result is compared by with the one pushed last: equal results
- * have equal canonical JSON, so equal digests.
+ * have equal canonical JSON, so equal digests. An error's `requestId` is
+ * left out: each read has one of its own, so with it no two were equal.
  */
 const digestOf = async (result: Result): Promise<string> =>
-  await sha256Hex(canonicalText(result));
+  await sha256Hex(
+    canonicalText(
+      result.ok
+        ? result
+        : { ok: false, error: { ...result.error, requestId: "" } }
+    )
+  );
 
 /** Whether every subscription of `evaluation` has its latest result. */
 const allHaveLatest = (evaluation: Evaluation): boolean =>
@@ -1309,7 +1312,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         app,
         build,
         request,
-        Date.now() + evaluationMs,
+        Date.now() + waitedCallWallMs,
         evaluation.refusalsKept,
         before.looked
       );

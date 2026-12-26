@@ -1,4 +1,4 @@
-import { authErrors } from "@grasp-os/shared/errors";
+import { authErrors, errorCodeOf } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { List, TeammatesApi } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
@@ -9,7 +9,6 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { isConnectionFailure } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
@@ -29,9 +28,9 @@ export interface Listed<T> extends List<T> {
  * something of the whole page is thrown on: core out of reach, the session
  * or the role changed, its teammate gone.
  */
-export const listed = async <T,>(
-  read: Promise<List<T>>
-): Promise<Listed<T>> => {
+export const listed = async <L extends List<unknown>>(
+  read: Promise<L & Pick<Listed<never>, "unread">>
+): Promise<(L & Pick<Listed<never>, "unread">) | Listed<never>> => {
   try {
     return await read;
   } catch (error) {
@@ -39,7 +38,7 @@ export const listed = async <T,>(
       isConnectionFailure(error) ||
       authErrors.codeOf(error) !== undefined ||
       roleErrors.codeOf(error) !== undefined ||
-      codeOf(error) === "teammate.not_found"
+      errorCodeOf(error) === "teammate.not_found"
     ) {
       throw error;
     }

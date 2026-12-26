@@ -22,8 +22,8 @@ import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
-import { copyIntoRun, sweepRunFiles } from "../src/workflows/run-files.ts";
-import { handFiles } from "../src/workflows/start-files.ts";
+import { sweepRunFiles } from "../src/workflows/run-files.ts";
+import { copyIntoRun, handFiles } from "../src/workflows/start-files.ts";
 import type { StartFile } from "../src/workflows/start-files.ts";
 import { definedWith, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -36,7 +36,11 @@ import { grantSharedMail } from "./mail-connection.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { outcome, refusalCode, signedInApi, unique } from "./sign-in.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
-import { idleStep, publishDefinition } from "./workflow-publishing.ts";
+import {
+  alteredVersion,
+  idleStep,
+  publishDefinition,
+} from "./workflow-publishing.ts";
 
 // A page's start handing its run a file of the App (GRA-885; the
 // threat note is on the issue): the file read as the person may read it
@@ -933,19 +937,8 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
     const readable = await reviewOf(fixture, version);
     // The workflow's live contract unreadable, as storage could leave
     // it: written once and never changed, the trigger set aside for it.
-    const trigger = await env.DB.prepare(
-      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'workflow_resource_versions_immutable_update'"
-    ).first<{ sql: string }>();
     const setContract = async (contract: string) => {
-      await env.DB.batch([
-        env.DB.prepare(
-          "DROP TRIGGER workflow_resource_versions_immutable_update"
-        ),
-        env.DB.prepare(
-          "UPDATE workflow_resource_versions SET contract = ? WHERE workflow_resource_id = ?"
-        ).bind(contract, fixture.workflow),
-        env.DB.prepare(trigger?.sql ?? ""),
-      ]);
+      await alteredVersion(fixture.workflow, "contract = ?", [contract]);
     };
     const original = await env.DB.prepare(
       "SELECT contract FROM workflow_resource_versions WHERE workflow_resource_id = ?"

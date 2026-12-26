@@ -1,13 +1,12 @@
 /**
  * Everyone in the company's platform, a tab of its Details, as the product
- * lists people: how many seats are taken and where its members stand in a
+ * lists people: how many members it has and where they stand in a
  * few figures, then each member a row (a card on a phone) with their
  * email, where they stand and their role; a row writes to them. Staff find
  * someone by name, email, title or role, and narrow the list to where
  * they stand.
  *
- * Core sends its members once they made their account, so nobody here
- * is still invited, and it doesn't say which of them is Grasp's own
+ * Core sends its members once they made their account, and it doesn't say which of them is Grasp's own
  * staff. Nor are the prototype's invitation, role change and taking
  * access away here: the admin can't do those in a company's Grasp.
  */
@@ -69,24 +68,8 @@ const roleWords: Record<MemberRole, string> = {
 };
 
 /** Where someone stands, in one line with its days. */
-const standsLine = (member: MemberView): string => {
-  const invited = formatDate(member.invited);
-  const joined = member.joined === undefined ? "" : formatDate(member.joined);
-  if (member.state === "removed") {
-    return "Access taken away";
-  }
-  if (member.state === "invited") {
-    return member.resent === null
-      ? `Invited on ${invited}`
-      : `Invited on ${invited}, and again on ${formatDate(member.resent)}`;
-  }
-  if (member.state === "ready") {
-    return `Ready since ${joined}`;
-  }
-  return member.seen === null
-    ? `In since ${joined}`
-    : `In since ${joined}, last in on ${formatDate(member.seen)}`;
-};
+const standsLine = (member: MemberView): string =>
+  `${member.state === "ready" ? "Ready" : "In"} since ${formatDate(member.joined)}`;
 
 /** A member by name, or by their email while they have none. */
 const nameOf = (member: MemberView): string =>
@@ -132,16 +115,9 @@ const countOf = (
 const standsWords: Record<MemberView["state"], string> = {
   active: "In Grasp",
   ready: "Ready for when Grasp opens",
-  invited: "Invited",
-  removed: "Access taken away",
 };
 
-const standsOrder: readonly MemberView["state"][] = [
-  "active",
-  "ready",
-  "invited",
-  "removed",
-];
+const standsOrder: readonly MemberView["state"][] = ["active", "ready"];
 
 type StandsFilter = MemberView["state"] | "all";
 
@@ -205,10 +181,10 @@ const FindMembers = ({
   </div>
 );
 
-/** An organization's Members: its seats and where its people stand, then each of them. */
+/** An organization's Members: how many there are and where they stand, then each of them. */
 export const OrgMembers = () => {
   const { view } = useOrganization();
-  const { members, seats } = view;
+  const { members } = view;
   const [query, setQuery] = useState("");
   const [stands, setStands] = useState<StandsFilter>("all");
   if (members.length === 0) {
@@ -231,26 +207,14 @@ export const OrgMembers = () => {
   );
   const narrowed = shown.length !== members.length;
   const ready = countOf(members, "ready");
-  const removed = countOf(members, "removed");
-  const notIn = [
-    ready === 0 ? "" : `${ready} ready for when Grasp opens`,
-    removed === 0 ? "" : `${removed} with access taken away`,
-  ].filter((part) => part !== "");
   return (
     <div {...stylex.props(styles.parts)}>
       <StatGroup aria-label="Its members" columns={2}>
+        <Stat label="Members" value={String(members.length)} />
         <Stat
-          // A contract not known yet gives no number of seats either.
           change={
-            view.unknown.contract
-              ? "No contract known yet"
-              : `of ${seats.of} on its contract`
+            ready === 0 ? "Everyone" : `${ready} ready for when Grasp opens`
           }
-          label="Seats taken"
-          value={String(seats.used)}
-        />
-        <Stat
-          change={notIn.length === 0 ? "Everyone" : notIn.join(", ")}
           label="In Grasp"
           value={String(countOf(members, "active"))}
         />

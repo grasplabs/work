@@ -29,9 +29,15 @@ import {
 import { z } from "zod";
 
 import { leaveInterview } from "./api.ts";
-import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import {
+  draftNow,
+  holdDraft,
+  holdInterview,
+  progressNow,
+  releaseInterview,
+} from "./kept.ts";
 import { noteFunction, notThemFunction, stopFunction } from "./live.ts";
-import { goOn, sendTyped, stopLoop } from "./loop.ts";
+import { changeSummary, goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import { coreFailing, reachFakeInterview } from "./test-interview.ts";
@@ -319,13 +325,15 @@ const ranBefore = (): number | undefined => {
 
 /** Presses the button named `name`, and lets what it starts settle. */
 const press = async (name: string): Promise<void> => {
+  const found = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (each) =>
+      each.textContent === name || each.getAttribute("aria-label") === name
+  );
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    [...document.querySelectorAll<HTMLElement>("button")]
-      .find(
-        (each) =>
-          each.textContent === name || each.getAttribute("aria-label") === name
-      )
-      ?.click();
+    found.click();
     await vi.advanceTimersByTimeAsync(1000);
   });
 };
@@ -431,6 +439,14 @@ const opened = async (
   await says("Welcome back. Ready to continue?");
 };
 
+/** Where his question on the stage is read out, and what it holds. */
+const region = () => {
+  const line = [...document.querySelectorAll('[aria-live="polite"]')].find(
+    (each) => each.querySelector("h1") !== null
+  );
+  return { line, words: line?.textContent };
+};
+
 describe("the interview page in its live conversation", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -472,6 +488,56 @@ describe("the interview page in its live conversation", () => {
     await after(1000);
     expect(sockets).toHaveLength(2);
     expect(progressNow().person).toBe("progress");
+  });
+
+  it("reads each line of his out where they type: it comes into the region that is there already", async () => {
+    await opened({ ...underWay, lines: underWay.lines.slice(0, 1) });
+    await says("What do you do first?");
+    const first = region();
+    await types("I open the invoices.");
+    await says("And what comes after that?");
+    const second = region();
+
+    expect(first.words).toContain("What do you do first?");
+    expect(second.words).toContain("And what comes after that?");
+    expect(second.line).toBe(first.line);
+  });
+
+  it("reads out his answer to each change of his summary, also when he says the same twice", async () => {
+    await opened(underWay);
+    await calls(partFunction, { part: "readback" });
+    await says(
+      "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
+    );
+    // Only what comes into the live region counts: a redraw beside it says nothing.
+    const heard: string[] = [];
+    const seen = new MutationObserver((changes) => {
+      for (const { target, addedNodes } of changes) {
+        const words = addedNodes[0]?.textContent;
+        if (
+          target instanceof HTMLElement &&
+          target.dataset.uiSdkAnnouncer === "" &&
+          words === "I changed that. Is it right now?"
+        ) {
+          heard.push(words);
+        }
+      }
+    });
+    seen.observe(document.body, { subtree: true, childList: true });
+    for (const change of ["It is in the evening.", "And I call the shop."]) {
+      act(() => {
+        changeSummary();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one change after the other
+      await types(change);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await says("I changed that. Is it right now?");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await after(5000);
+    }
+    seen.disconnect();
+
+    expect(heard).toHaveLength(2);
   });
 
   it.each(["a pause", "approval"])(
@@ -517,6 +583,7 @@ describe("the interview page in its live conversation", () => {
         joins: 3,
         notes: 3,
       });
+      holdDraft(["And on Fri"]);
       await calls(notThemFunction, {});
       // The page can leave before the goodbye. Both connections belong
       // to the stranger, but the earlier visit belongs to the recipient.
@@ -525,14 +592,16 @@ describe("the interview page in its live conversation", () => {
         { id: "f2", tag: "step", text: "", record: "", out: true },
         { id: "f3", tag: "step", text: "", record: "", out: true },
       ]);
-      const { lines } = progressNow();
-      expect(lines).toStrictEqual([
-        ...earlier.lines,
-        { from: "stephen", text: "", removed: true },
-        { from: "person", text: "", removed: true },
-        { from: "stephen", text: "", removed: true },
-        { from: "person", text: "", removed: true },
-      ]);
+      expect({ lines: progressNow().lines, draft: draftNow() }).toStrictEqual({
+        lines: [
+          ...earlier.lines,
+          { from: "stephen", text: "", removed: true },
+          { from: "person", text: "", removed: true },
+          { from: "stephen", text: "", removed: true },
+          { from: "person", text: "", removed: true },
+        ],
+        draft: [],
+      });
       await after(21_000);
       const kept = progressNow();
       expect(kept.confirmed).toBe(0);

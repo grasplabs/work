@@ -54,6 +54,10 @@ import {
   catalogContracts,
   publishCatalogContract,
 } from "./workflow-catalog.ts";
+import {
+  deleteWorkflowResource,
+  releaseWorkflowName,
+} from "./workflow-deletion.ts";
 import { editWorkflowDraft, workflowDraft } from "./workflow-editor.ts";
 import { WorkflowMembersRpc } from "./workflow-members.ts";
 import { workflowActivity, workflowFiles } from "./workflow-own.ts";
@@ -61,16 +65,12 @@ import { setWorkflowParams, workflowParams } from "./workflow-params.ts";
 import { pauseWorkflow, resumeWorkflow } from "./workflow-pause.ts";
 import {
   createWorkflowResource,
-  deleteWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
-  releaseWorkflowName,
   setWorkflowAskable,
   setWorkflowProcess,
   setWorkflowTitle,
   workflowAskable,
-  publishedDiagram,
-  workflowSource,
 } from "./workflow-resources.ts";
 import {
   liveInputsOf,
@@ -80,6 +80,7 @@ import {
 import { decidedAgain, startWorkflow } from "./workflow-starts.ts";
 import { readWorkflowState, resetWorkflowState } from "./workflow-state.ts";
 import { WorkflowTriggersRpc } from "./workflow-triggers-rpc.ts";
+import { publishedDiagram, workflowSource } from "./workflow-versions.ts";
 import {
   candidateRunFor,
   candidateRunTrace,
@@ -297,11 +298,7 @@ export class WorkflowResourcesRpc
               { type: "person", person },
               id,
               input,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
-              lastDecision
+              { lastDecision }
             )
         )
     );

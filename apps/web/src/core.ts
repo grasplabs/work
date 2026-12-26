@@ -1,4 +1,4 @@
-import { internalErrors } from "@grasp-os/shared/errors";
+import { errorCodeOf, internalErrors } from "@grasp-os/shared/errors";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { accountPickerPrompt } from "@grasp-os/shared/sign-in";
 import { t } from "@lingui/core/macro";
@@ -214,14 +214,8 @@ export const reconnectDelay = (attempt: number): number =>
  * what was on its way with its own words ("Peer closed WebSocket: 0"),
  * which are nobody's to read; everything core says carries a code.
  */
-export const isConnectionFailure = (error: unknown): boolean => {
-  const coded =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string";
-  return !coded;
-};
+export const isConnectionFailure = (error: unknown): boolean =>
+  errorCodeOf(error) === undefined;
 
 /**
  * Whether `error` may pass when core is asked again: core out of reach or

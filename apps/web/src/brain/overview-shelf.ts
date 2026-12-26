@@ -2,6 +2,7 @@ import type { Workspace } from "@grasp-os/shared/brain";
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 
+import { folded } from "../folded.ts";
 import { formatList } from "../format.ts";
 import { spacesOf } from "./brain-atlas.ts";
 import type { Atlas } from "./brain-atlas.ts";
@@ -48,16 +49,9 @@ export interface Shelf {
   oneDay: boolean;
 }
 
-/** Text as the search compares it: lower case, without accents, so "Überweisung" is found by "uberw". */
-export const fold = (text: string): string =>
-  text
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLocaleLowerCase(i18n.locale);
-
 /** Whether a page holds every word typed, anywhere in it. */
 export const pageMatches = (page: ShelfPage, query: string): boolean =>
-  fold(query)
+  folded(query)
     .split(/\s+/u)
     .filter((word) => word !== "")
     .every((word) => page.words.includes(word));
@@ -137,7 +131,7 @@ export const shelfPage = (
     lead,
     sheet,
     updated: latestOf(note.timeline.map((event) => event.date)),
-    words: fold(words),
+    words: folded(words),
   };
 };
 
@@ -187,9 +181,7 @@ export const shelvesOf = (
         each.notes.filter(isPage)
       )
     );
-  const tools = brain.notes.filter(
-    (note) => note.kind === "tool" || note.kind === "app"
-  );
+  const tools = brain.notes.filter((note) => note.kind === "tool");
   return [
     ...spaces,
     ...(tools.length === 0

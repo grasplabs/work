@@ -1,7 +1,8 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { descriptorFromText, jsonSchemaOf } from "@grasp-os/runtime/host";
+import { jsonSchemaOf, readValueSchema } from "@grasp-os/runtime/host";
 import type { JsonSchema } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
+import { log } from "@grasp-os/shared/log";
 import {
   workflowInputOfSchema,
   workflowResourceErrors,
@@ -23,12 +24,13 @@ import type { Acting } from "./auth/identity.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
 import { stateOfObject } from "./object-drafts.ts";
 import { organizationPeopleAndTeams } from "./sharing.ts";
+import { isOutdated, storedInput } from "./versions.ts";
 import { draftedAt, liveOf } from "./workflow-editor.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import {
-  requireWorkflowRole,
   versionContract,
   workflowDraftDefinition,
-} from "./workflow-resources.ts";
+} from "./workflow-versions.ts";
 
 // What a person needs to start an independent workflow by hand from its
 // page (GRA-1305): the version a start would run, and the JSON Schema its
@@ -207,9 +209,7 @@ const inputOf = async (
     workflowId: workflow.id,
     version,
     descriptor:
-      contract === undefined
-        ? null
-        : descriptorFromText(JSON.stringify(contract.args)),
+      contract === undefined ? null : readValueSchema(contract.args).descriptor,
   };
 };
 
@@ -250,7 +250,8 @@ export const liveInputsOf = async (
   );
   const rows = await drizzle(env.DB).all(sql`
     SELECT ${versions.workflowResourceId} AS workflow,
-      json_extract(${versions.contract}, '$.args') AS args
+      CASE WHEN json_valid(${versions.contract})
+        THEN ${versions.contract} -> '$.args' END AS args
     FROM json_each(${live}) AS live CROSS JOIN ${versions}
     WHERE ${versions.workflowResourceId} = live.value ->> 0
       AND ${versions.version} = live.value ->> 1`);
@@ -259,10 +260,16 @@ export const liveInputsOf = async (
       .array(z.object({ workflow: z.string(), args: z.string().nullable() }))
       .parse(rows)
       .flatMap(({ workflow, args }): [string, JsonSchema][] => {
-        const descriptor = args === null ? null : descriptorFromText(args);
-        return descriptor === null
-          ? []
-          : [[workflow, startSchemaOf(descriptor)]];
+        try {
+          return [[workflow, startSchemaOf(storedInput(args ?? ""))]];
+        } catch (error) {
+          // One workflow to publish again never hides the others.
+          if (isOutdated(error)) {
+            log.error("workflow.input_unreadable", { workflow });
+            return [];
+          }
+          throw error;
+        }
       })
   );
 };

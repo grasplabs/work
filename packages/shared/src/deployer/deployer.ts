@@ -11,7 +11,6 @@
  */
 import { z } from "zod";
 
-import type { TrailEntry } from "../admin/trail.ts";
 import { mailCapSchema } from "../mail-limits.ts";
 import type { MailLimits } from "../mail-limits.ts";
 import { releaseIdSchema } from "../release-id.ts";
@@ -124,7 +123,8 @@ export const readQuerySchemas = {
   revocation: noFields,
   alertChannels: noFields,
   readiness: noFields,
-  trail: organizationSchema,
+  /** When staff added it, as the audit log recorded it. */
+  added: organizationSchema,
   /** Its mail: its daily limit, whether it is stopped, and today's count. */
   mail: organizationSchema,
   /** Its resources on Cloudflare over a period, from Cloudflare's analytics. */
@@ -169,7 +169,8 @@ export interface ReadAnswers {
   revocation: RevocationCheck | RevocationRefusal;
   alertChannels: AlertChannelState[];
   readiness: Readiness;
-  trail: TrailEntry[];
+  /** Epoch milliseconds; null for an organization the audit log has no adding of. */
+  added: number | null;
   clientIdAvailable: { problem: string | null };
 }
 

@@ -110,8 +110,6 @@ const planOf = (snapshot: AdminSnapshot): Plan | null => {
 /** One person's link, without its code: core never sends one, for a link is a credential. */
 const linkOf = (link: AdminLink): StaffLink => ({
   person: link.person,
-  secret: "",
-  code: "",
   sent: link.sentAt,
   opened: link.openedAt,
   reminded: link.remindedAt,
@@ -163,7 +161,6 @@ const membersOf = (snapshot: AdminSnapshot): Member[] =>
     email: member.email,
     title: "",
     role: roleOf(member.role),
-    invited: member.joinedAt.slice(0, 10),
     joined: member.joinedAt.slice(0, 10),
   }));
 
@@ -228,7 +225,7 @@ const doneOf = (snapshot: AdminSnapshot, client: AdminClient): CoreDone => {
   };
 };
 
-/** What the admin keeps by hand, as JSON: how the prototype's Worker kept it (`agreementsIn`). */
+/** What the admin keeps by hand, as JSON: how the prototype's Worker kept it. */
 const graspOf = (done: CoreDone): Record<string, Json> => ({
   ...(done.agreed === undefined ? {} : { agreed: { ...done.agreed } }),
   papers: { ...done.papers },
@@ -265,7 +262,6 @@ export const staffSnapshotOf = (
       created: createdOf(snapshot, client),
       test: false,
     },
-    clientCode: "",
     client: clientOf(snapshot),
     roster:
       snapshot.roster === null
@@ -299,7 +295,6 @@ export const staffSnapshotOf = (
     ),
     works: snapshot.works.works,
     mapped: [...snapshot.mapped],
-    events: [],
     // Already as the Worker counted it: by day, then purpose, then model.
     usage: snapshot.usage.map((day) => ({ day: day.day, use: { ...day.use } })),
     now: snapshot.now,
@@ -307,11 +302,7 @@ export const staffSnapshotOf = (
     known: snapshot.gate.known,
     paused: snapshot.paused,
     reviews: snapshot.reviews,
-    unknown: {
-      contract: snapshot.contract === null,
-      // Core sends the work as it draws it, none before a lead named any.
-      works: false,
-    },
+    failingJobs: snapshot.failingJobs,
   };
 };
 
@@ -327,7 +318,11 @@ export const adminOrgOf = (
 ): { org: Org; state: OrgState } => {
   const read = orgOfSnapshot(staffSnapshotOf(snapshot, client));
   // Core says no language Stephen speaks there: the profile's stand-in is not one.
-  const org: Org = { ...read, stephen: { ...read.stephen, languages: [] } };
+  const org: Org = {
+    ...read,
+    stephen: { ...read.stephen, languages: [] },
+    connections: snapshot.integrations?.connected ?? null,
+  };
   const { works, setup } = snapshot;
   return {
     org,

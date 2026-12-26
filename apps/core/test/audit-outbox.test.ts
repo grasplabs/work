@@ -16,6 +16,7 @@ import {
 } from "../src/audit-outbox.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { loggedEvents } from "./audit-events.ts";
+import { consoleLines } from "./console-lines.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { outcome } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -858,14 +859,14 @@ describe("keeping an event outside a batch", () => {
       detail: { [sentinel]: sentinel },
     });
 
-    const logs = await errorLogsDuring(async () => {
-      await keepAuditEvent(env, drizzle(env.DB), entry);
-    });
+    const lines = consoleLines();
+    await keepAuditEvent(env, drizzle(env.DB), entry);
 
+    const text = JSON.stringify(lines);
     expect({
-      events: logs.map(({ event }) => event),
-      quoted: JSON.stringify(logs).includes("7f3a"),
-    }).toStrictEqual({ events: ["audit.lost"], quoted: false });
+      lost: text.includes('"event":"audit.lost"'),
+      quoted: text.includes("7f3a"),
+    }).toStrictEqual({ lost: true, quoted: false });
   });
 });
 

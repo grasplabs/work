@@ -1,5 +1,7 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 
+import { folded } from "../folded.ts";
+
 // What the Opportunities page shows: the active filter tab, search matching,
 // concise weekly hours (rebuilt from the demo's brain-first rounding) and the
 // opportunity open in the page's panel, read strictly from the address.
@@ -55,7 +57,7 @@ export const matchesOpportunity = (
   formLabel: string,
   query: string
 ): boolean => {
-  const needle = query.trim().toLocaleLowerCase();
+  const needle = folded(query.trim());
   if (needle === "") {
     return true;
   }
@@ -70,6 +72,6 @@ export const matchesOpportunity = (
       []),
   ];
   return fields.some(
-    (field) => field !== undefined && field.toLocaleLowerCase().includes(needle)
+    (field) => field !== undefined && folded(field).includes(needle)
   );
 };

@@ -43,6 +43,7 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { isOwnJob, useJobs } from "../teammates/jobs.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
@@ -52,29 +53,41 @@ import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
-import { useSaidBefore } from "./chat-soul.ts";
+import { canBeAsked } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
 import { boxOff, lacksModel, showsThinking } from "./composer.tsx";
+import { draftAt } from "./drafts.ts";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { MadeTalk } from "./made-talk.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
 import { isUnsent, taken, useQuestions } from "./pending-question.ts";
 import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
-import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
+import {
+  reading,
+  readingStyles,
+  speaking,
+  threadTop,
+} from "./reading.stylex.ts";
 import type { SoulAsking } from "./soul-asks.tsx";
+import { lookOf } from "./soul-line.tsx";
+import type { ThreadSoul } from "./soul-line.tsx";
+import { SoulReady } from "./soul-ready.tsx";
+import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
 import { ChatSources } from "./sources.tsx";
+import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useMarkRead } from "./unread.ts";
+import { useBoxDraft } from "./use-ask.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
+import { useStephenIn } from "./with-stephen.ts";
 
 // One chat's conversation and the box to ask in under it, as the chat
 // beside a page (chat-panel.tsx) and a chat's own page (chat-page.tsx)
@@ -98,17 +111,30 @@ const styles = stylex.create({
   greeting: {
     boxSizing: "border-box",
     flexShrink: 0,
+    minHeight: "100%",
     paddingInline: space["4"],
     // All of a long talk can be read clear of a bar over it.
     paddingBlock: `${threadTop.room} ${space["12"]}`,
   },
-  // From its end up, and there it stays as more is said.
+  // From the top down, and at its end as soon as there is more than fits.
   standing: {
     display: "flex",
     flexDirection: "column-reverse",
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+  },
+  // Level with what the Soul says.
+  openers: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["2"],
+    minWidth: 0,
+    margin: 0,
+    marginBlockStart: space["3"],
+    padding: 0,
+    paddingInlineStart: speaking.room,
+    borderWidth: 0,
   },
   centre: {
     display: "flex",
@@ -146,16 +172,20 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     color: {
       default: colors.bodyForeground,
-      ":hover:not([aria-disabled=true])": {
+      ":hover:not([aria-disabled=true]):not(:disabled)": {
         default: null,
         [media.hover]: colors.foreground,
       },
-      ":focus-visible:not([aria-disabled=true])": colors.foreground,
+      ":focus-visible:not([aria-disabled=true]):not(:disabled)":
+        colors.foreground,
     },
-    cursor: { default: "pointer", ":is([aria-disabled=true])": "default" },
+    cursor: {
+      default: "pointer",
+      ":is([aria-disabled=true], :disabled)": "default",
+    },
     opacity: {
       default: null,
-      ":is([aria-disabled=true])": size.opacityDisabled,
+      ":is([aria-disabled=true], :disabled)": size.opacityDisabled,
     },
     transitionProperty: "color",
     transitionDuration: duration.hover,
@@ -189,6 +219,9 @@ const styles = stylex.create({
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
 });
+
+/** What somebody can begin with, under a first hello: their row, and one of them. */
+export const openers = { row: styles.openers, one: styles.idea };
 
 // The log fills the canvas. Only its content and the foot below it
 // share a reading width.
@@ -299,22 +332,37 @@ const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
   return calls.some(({ state }) => state === "sending") ? "running" : "done";
 };
 
+/** The tool whose call sleeps until its person answers, by the kind it waits as. */
+const askingTools = { webSearch: "webSearch", routine: "proposeRoutine" };
+
 /**
- * The step that holds a change for the person (`ChatHeldStep`), by its
+ * The step that holds a change for the person (`ChatHeldStep`), or asks them
+ * something (`askingTools`: its last call, with no result yet), by its
  * call's ID, as the change stands in connect's record: waiting for them
  * while a call of it does, being sent while one is, else decided. The
  * card says how each call was decided.
  */
 const heldStepsOf = (
-  waits: ChatWaits | undefined
-): ReadonlyMap<string, HeldStatus> => {
-  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
-  return new Map(
-    steps === undefined || !("found" in steps)
-      ? []
-      : steps.found.map((step) => [step.step, heldStatusOf(step)])
+  waits: ChatWaits | undefined,
+  messages: ChatView["messages"]
+): ReadonlyMap<string, HeldStatus> =>
+  new Map(
+    (waits?.waiting ?? []).flatMap((each): [string, HeldStatus][] => {
+      if (each.kind === "step") {
+        return [[each.item.step, heldStatusOf(each.item)]];
+      }
+      if (each.kind !== "webSearch" && each.kind !== "routine") {
+        return [];
+      }
+      const tool = askingTools[each.kind];
+      const call = messages
+        .flatMap((message) =>
+          message.role === "assistant" ? message.tools : []
+        )
+        .findLast((made) => made.tool === tool);
+      return call === undefined ? [] : [[call.callId, "waiting"]];
+    })
   );
-};
 
 /**
  * Whether a change waits for the person's decision (`ChatHeldStep`): a
@@ -431,7 +479,8 @@ const quotesInto = (
   boxOff(composer.models, composer.model)
     ? undefined
     : (quote) => {
-        composer.onText(withQuote(quoteOf(composer.text).words, quote));
+        const { text } = draftAt(composer.draftKey);
+        composer.onText(withQuote(quoteOf(text).words, quote));
         // The box shows, over questions that wait too, then takes the cursor.
         asked();
         requestAnimationFrame(focusBox);
@@ -570,13 +619,29 @@ const useOwnAsked = (
   };
 };
 
-/** What the Soul the chat is with says before the person's first question. */
-const Hello = ({ name }: { name: string }) => (
-  <Bubble variant="tinted">
-    <BubbleContent>
-      <Trans>Hi, I’m {name}. What can I help you with?</Trans>
-    </BubbleContent>
-  </Bubble>
+/** What the Soul the chat is with says before the person's first question; its `job`, once that is known. */
+export const Hello = ({
+  soul,
+  job,
+}: {
+  soul: ThreadSoul;
+  job?: string | null | undefined;
+}) => {
+  const { name } = soul;
+  const greeting = useGreeting();
+  return (
+    <div {...stylex.props(speakerRoom)}>
+      <Speaker look={lookOf(soul)} name={name} />
+      <Bubble variant="tinted">
+        <BubbleContent>{greeting(name, job)}</BubbleContent>
+      </Bubble>
+    </div>
+  );
+};
+
+/** The same over a thread, which doesn't wait for its job. */
+const SoulHello = ({ soul }: { soul: Soul }) => (
+  <Hello job={useSoulStart(soul)?.job} soul={soul} />
 );
 
 /**
@@ -584,11 +649,20 @@ const Hello = ({ name }: { name: string }) => (
  * starts there: core has sent the chat, or it starts with what was just asked
  * here. Only a chat's first question says what it is about.
  */
-const greeterOver = (
+const greetingOver = (
   { view, empty, soul }: GlobalChat,
-  pending: PendingQuestion | undefined
-): Soul | undefined =>
-  view.loaded || empty || pending?.told.about !== undefined ? soul : undefined;
+  pending: PendingQuestion | undefined,
+  stephen: ThreadSoul | undefined
+): ReactNode => {
+  const there =
+    view.loaded || empty || pending?.told.about !== undefined
+      ? soul
+      : undefined;
+  if (there !== undefined) {
+    return <SoulHello soul={there} />;
+  }
+  return stephen === undefined ? undefined : <Hello soul={stephen} />;
+};
 
 /** What stands over the box before the chat has a thread. */
 export const Standing = ({
@@ -617,22 +691,6 @@ export const Foot = ({ children }: { children: ReactNode }) => (
     </div>
   </div>
 );
-
-/** What comes before the first question to `soul`: how it was made, for who comes from there, or that it is there. */
-const Greeting = ({
-  chatId,
-  soul,
-}: {
-  chatId: string | undefined;
-  soul: Soul;
-}) => {
-  const said = useSaidBefore(chatId);
-  return said === undefined ? (
-    <Hello name={soul.name} />
-  ) : (
-    <MadeTalk said={said} soul={soul} />
-  );
-};
 
 /**
  * What the Soul the chat is with waits for: asked in its bubble, not in the
@@ -693,6 +751,87 @@ const useSoulAsking = (
       };
 };
 
+/** What somebody can begin with who doesn't know what to say to `soul` yet: a press says it. */
+const Openers = ({
+  soul,
+  asks,
+  requests,
+  mail,
+  chat: { ask, composer },
+}: {
+  soul: Soul;
+  /** What its playbook offers itself, as it stands there. */
+  asks: readonly string[] | undefined;
+  /** What it knows best, from its own playbook; none where that names nothing. */
+  requests: readonly string[];
+  /** Whether it can show its work on the person's own mail. */
+  mail: boolean | undefined;
+  chat: GlobalChat;
+}) => {
+  const { t, i18n } = useLingui();
+  const own = isOwnJob(soul, useJobs());
+  const work = {
+    answers: t`Help me answer a customer`,
+    quotes: t`Help me write a quote`,
+    demos: t`Help me plan a demo`,
+  }[soul.starter];
+  const usual = [
+    ...(own ? [] : [work]),
+    t`What can you do for me?`,
+    t`Do something for me every day`,
+  ];
+  const offers =
+    asks ??
+    (requests.length === 0
+      ? usual
+      : [
+          ...(mail === true
+            ? [
+                t`Show me what you’d write to my last three mails that are for you`,
+              ]
+            : []),
+          ...requests.map((each) => askAbout(each, i18n.locale)),
+        ].slice(0, 2));
+  const off = composer.busy || lacksModel(composer.model);
+  return (
+    <fieldset {...stylex.props(styles.openers)}>
+      <legend {...stylex.props(visuallyHidden)}>{t`Start with`}</legend>
+      {offers.map((words) => (
+        <button
+          disabled={off}
+          key={words}
+          onClick={() => {
+            void ask(words);
+          }}
+          type="button"
+          {...stylex.props(styles.idea, focusRing)}
+        >
+          {words}
+        </button>
+      ))}
+    </fieldset>
+  );
+};
+
+/** How `soul` starts, all at once: nothing until what it is for is known. */
+const SoulOpening = ({ soul, chat }: { soul: Soul; chat: GlobalChat }) => {
+  const start = useSoulStart(soul);
+  return start === undefined ? null : (
+    <>
+      <Hello job={start.job} soul={soul} />
+      {canBeAsked(soul) ? (
+        <Openers
+          asks={start.asks}
+          chat={chat}
+          mail={start.mail}
+          requests={start.requests}
+          soul={soul}
+        />
+      ) : null}
+    </>
+  );
+};
+
 /** A chat nothing is asked in yet. */
 const NothingAsked = ({
   chat,
@@ -700,13 +839,14 @@ const NothingAsked = ({
 }: {
   chat: GlobalChat;
   compact: boolean;
-}) => (
-  <Standing compact={compact}>
-    {chat.soul === undefined ? null : (
-      <Greeting chatId={chat.chatId} soul={chat.soul} />
-    )}
-  </Standing>
-);
+}) => {
+  const { soul } = chat;
+  return (
+    <Standing compact={compact}>
+      {soul === undefined ? null : <SoulOpening chat={chat} soul={soul} />}
+    </Standing>
+  );
+};
 
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
@@ -750,6 +890,7 @@ export const ChatConversation = ({
   const older = useOlder(chatId);
   const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
   const asking = useSoulAsking(chat, pending, focusBox, seen);
+  const stephen = useStephenIn(chatId);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -782,7 +923,6 @@ export const ChatConversation = ({
     return <NothingAsked chat={chat} compact={compact} />;
   }
   const ended = chat.summary?.make?.kind === "agent";
-  const greeter = greeterOver(chat, pending);
   const lastQuestion = ended
     ? undefined
     : view.messages.findLast((message) => message.role === "user");
@@ -829,7 +969,7 @@ export const ChatConversation = ({
     <Suspense fallback={<Loading compact={compact} />}>
       <Thread
         chatId={chatId}
-        soul={soul}
+        soul={soul ?? stephen}
         soulId={soulId}
         compact={compact}
         loaded={view.loaded || failure !== undefined || asked !== undefined}
@@ -848,18 +988,16 @@ export const ChatConversation = ({
         checking={view.checking}
         modelWait={view.waiting}
         running={view.running}
+        ranAfter={view.ranAfter}
         sources={
           <ChatSources names={sourceNames} sources={view.provenance.sources} />
         }
         sourceNames={sourceNames}
-        held={heldStepsOf(view.waits)}
+        held={heldStepsOf(view.waits, view.messages)}
         changeWaits={changeWaitsIn(view.waits)}
-        greeting={
-          greeter === undefined ? undefined : (
-            <Greeting chatId={chatId} soul={greeter} />
-          )
-        }
+        greeting={greetingOver(chat, pending, stephen)}
         tools={view.tools}
+        reading={view.reading}
       >
         {turnFailureOf(chat, stopped, retry)}
       </Thread>
@@ -932,35 +1070,52 @@ interface FooterProps {
   inColumn?: boolean;
 }
 
-/**
- * What the empty box says: what it starts with, and what it says now. The
- * name of a Soul the chat is with may come from core a moment later, when
- * the person may be typing, so it never starts the box afresh.
- */
+/** What the box is called, and what it says while it is empty. */
 const usePlaceholder = ({
   words,
   view,
   soul,
+  chatId,
 }: GlobalChat): {
   /** What the box is called. */
   label: string;
-  startsWith: string;
   placeholder: string;
 } => {
   const { t } = useLingui();
+  const stephen = useStephenIn(chatId);
   // Under a plan that waits for the person, the box is where to change it.
   if (pendingCard(view.messages, view.running) !== undefined) {
     const change = t`Change something about the plan`;
-    return { label: words.title, startsWith: change, placeholder: change };
+    return { label: words.title, placeholder: change };
   }
-  const { placeholder: startsWith } = words;
-  if (soul === undefined) {
-    return { label: words.title, startsWith, placeholder: startsWith };
+  const who = soul ?? stephen;
+  if (who === undefined) {
+    return { label: words.title, placeholder: words.placeholder };
   }
-  const { name } = soul;
+  const { name } = who;
   const placeholder = t`Message ${name}…`;
-  return { label: placeholder, startsWith, placeholder };
+  return { label: placeholder, placeholder };
 };
+
+/** Whether the chat's last model call failed, so the person can switch to another model. */
+const modelFailed = ({ view }: GlobalChat): boolean => {
+  if (view.stopped?.code.startsWith("model.") === true) {
+    return true;
+  }
+  const last = view.messages.findLast(
+    (message) => message.role === "assistant"
+  );
+  return last?.end === "failed" && last.failure !== undefined;
+};
+
+/** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
+const withoutModels = (
+  chat: GlobalChat,
+  unavailable: boolean
+): { onModel?: undefined } =>
+  chat.soulId === undefined || unavailable || modelFailed(chat)
+    ? {}
+    : { onModel: undefined };
 
 const ActiveFooter = ({
   chat,
@@ -970,17 +1125,9 @@ const ActiveFooter = ({
   scope: { bound, viewing },
 }: FooterProps & { scope: ChatScope }) => {
   const { t } = useLingui();
-  const {
-    builds,
-    chatId,
-    composer,
-    view,
-    asking,
-    ask,
-    modelsUnavailable,
-    retry,
-    box,
-  } = chat;
+  const { builds, chatId, view, asking, ask, modelsUnavailable, retry, box } =
+    chat;
+  const composer = useBoxDraft(chat.composer);
   // Only an untouched idea in this box can be replaced by another.
   const [picked, setPicked] = useState<{ box: number; text: string }>();
   const canPick =
@@ -994,7 +1141,7 @@ const ActiveFooter = ({
     composer.models === undefined,
     composer.busy
   );
-  const { label, startsWith, placeholder } = usePlaceholder(chat);
+  const { label, placeholder } = usePlaceholder(chat);
   const answer = answerUnderWay(view);
   // When the running turn began: its question's time.
   const turnSince = view.running
@@ -1030,6 +1177,7 @@ const ActiveFooter = ({
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
+      <SoulReady running={view.running} soulId={chat.soulId} />
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
           loading={composer.models === undefined}
@@ -1062,14 +1210,15 @@ const ActiveFooter = ({
         style={styles.box}
         label={label}
         onAnswer={async (text) => await ask(text)}
-        // The box's editor takes its placeholder and its words as it
-        // starts: other words to start with, or another chat's draft (whose
-        // mentions may differ in the same words), starts it afresh; the
-        // chat a question made from this draft keeps it, and its cursor.
-        key={`${box} ${startsWith}`}
+        // The box's editor takes its words as it starts, so another chat's
+        // draft (whose mentions may differ in the same words) starts it
+        // afresh; the chat a question made from this draft keeps it, and
+        // its cursor.
+        key={box}
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
+        {...withoutModels(chat, modelsUnavailable !== undefined)}
       />
     </div>
   );

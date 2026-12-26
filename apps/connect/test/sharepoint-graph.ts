@@ -396,7 +396,11 @@ const driveCall = (library: Library, rest: string, url: URL): Response => {
       return accessDenied();
     }
     return selectsOnly(url, driveProperties)
-      ? Response.json({ id: library.id, driveType: library.driveType })
+      ? Response.json({
+          // Drive IDs compare without case: Graph may answer another one.
+          id: library.id.toUpperCase(),
+          driveType: library.driveType,
+        })
       : invalid();
   }
   if (rest === "/root/delta") {

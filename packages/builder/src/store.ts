@@ -242,7 +242,7 @@ const forEachConcurrently = async <T>(
 
 /**
  * `response`'s body written to `file` as it comes, its SHA-512 (base64)
- * taken on the way, each part told to `took` first, which throws to stop
+ * taken on the way, each part told to `onChunk` first, which throws to stop
  * it there (the download then cancelled); undefined where it ended short
  * of, or past, the length it stated (the way it came, now). The gateway's
  * package store states it in `x-length`, as a body it streams reaches the
@@ -491,7 +491,7 @@ export const createStore = (
     /**
      * The version downloaded once to `tarball`: its SHA-512 (base64) and
      * its bytes, counted as they come with every download of the build
-     * (`held.downloaded`). Past `downloadBytes`, cancelled at once, too
+     * (`totals.downloaded`). Past `downloadBytes`, cancelled at once, too
      * large for now: bytes that don't match the integrity aren't the
      * package's size, and are never fetched again. A download that
      * doesn't match is let go of from the count.

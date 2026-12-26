@@ -1,9 +1,4 @@
-import {
-  hearAnswerSchema,
-  hearSecondsMax,
-  interviewHearPath,
-} from "@grasp-os/shared/interview-hear";
-import type { HearFields } from "@grasp-os/shared/interview-hear";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import {
   interviewLeaveMaxBytes,
   interviewLeavePath,
@@ -34,7 +29,7 @@ import type { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { withTimeout } from "../core.ts";
-import { codeOf, failureText } from "../error-words.ts";
+import { failureText } from "../error-words.ts";
 
 // The interview's page talks to core over the tab's connection, as every
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
@@ -158,7 +153,7 @@ const interviewOn = async (
 };
 
 /**
- * What a line said, or heard, in the interview carries for core to know
+ * What a line said in the interview carries for core to know
  * it is (`interviewCallSchema`); none outside one.
  */
 export const interviewCall = (): InterviewCall | null =>
@@ -183,7 +178,7 @@ const busyCodes: ReadonlySet<string> = new Set([
  * code; a call without one never reached it, or no answer came.
  */
 const refusalOf = (error: unknown): Refused => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   if (code === undefined) {
     return {
       refused: true,
@@ -380,44 +375,4 @@ export const farewell = (leaving: InterviewLeave): void => {
       overConnection();
     }
   })();
-};
-
-/** How long a recording may take to be written down. */
-const hearTimeoutMs = 20_000;
-
-/**
- * A stretch they said, written down from its recording, when it couldn't
- * be as they said it: what was heard, or why not. The recording is sent
- * once and kept nowhere.
- */
-export const hearRecording = async ({
-  audio,
-  ...fields
-}: Omit<HearFields, "seconds"> & {
-  seconds: number;
-  audio: Blob;
-}): Promise<{ heard: string } | { reason: "failed" | "limited" }> => {
-  const form = new FormData();
-  form.set("locale", fields.locale);
-  form.set(
-    "seconds",
-    String(Math.min(hearSecondsMax, Math.max(0, fields.seconds)))
-  );
-  form.set("audio", audio, "stretch");
-  try {
-    const response = await fetch(interviewHearPath, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(hearTimeoutMs),
-    });
-    if (!response.ok) {
-      return { reason: response.status === 429 ? "limited" : "failed" };
-    }
-    const parsed = hearAnswerSchema.safeParse(await response.json());
-    return parsed.success
-      ? { heard: parsed.data.heard.trim() }
-      : { reason: "failed" };
-  } catch {
-    return { reason: "failed" };
-  }
 };

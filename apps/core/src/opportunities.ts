@@ -43,8 +43,10 @@ import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { StandingDrawing } from "./onboarding/store.ts";
-import { companyAdmin, workflowFeedback } from "./opportunity-feedback.ts";
+import { workflowFeedback } from "./opportunity-feedback.ts";
+import { companyAdmin } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
+import { promptJsonOf } from "./prompt-text.ts";
 import { withClassesOff } from "./tool-classes.ts";
 
 // Opportunities (GRA-1750): the Brain notices a team's routines (GRA-1749),
@@ -145,13 +147,17 @@ const rangeOf = (
 const weekly = (value: number, per: "week" | "month") =>
   per === "week" ? value : value / weeksPerMonth;
 
+/** Whether `count` a week, at `minutes` each when known, is one person's working week at most. */
+const fitsAWeek = (count: number, minutes: number | null): boolean =>
+  (count * (minutes ?? 0)) / minutesPerHour <= weekHoursMost;
+
 /**
  * How many come in a week for the whole team, as much as can be told: a lead's (or anyone's)
  * count for the whole team first. Without one, each person's own count: the middle of them times
  * how many do it (`doers`, never fewer than gave a count), the range from the quietest person to
  * the busiest, hours from each person's count times their own time. Anyone whose own figure comes
- * to more than a working week is left out. One person's count is enough, said as such
- * (`countFrom`). None when nobody gave a count.
+ * to more than a working week is left out, and without anyone's left there is no size. One
+ * person's count is enough, said as such (`countFrom`). None when nobody gave a count.
  */
 const sizedOf = (
   { volumes }: WorkflowVersionRecord,
@@ -169,19 +175,18 @@ const sizedOf = (
       countFrom: null,
     };
   }
-  const fits = own.filter(
-    (count) =>
-      (count.weekly * (count.minutes ?? minutes ?? 0)) / minutesPerHour <=
-      weekHoursMost
-  );
-  const mine = volumes.find(({ of }) => of === "me");
-  if (fits.length === 0) {
-    // Counts drawn before they were kept per person: the drawing's own middle of them, its
-    // middle quiet and middle busy week.
+  if (own.length === 0) {
+    // No counts per person, as after the work was drawn anew: the drawing's own middle of
+    // them, its middle quiet and middle busy week.
+    const mine = volumes.find(({ of }) => of === "me");
     if (mine === undefined || doers === null) {
       return null;
     }
-    const cases = weekly(middleOf(mine.low, mine.high) * doers, mine.per);
+    const each = weekly(middleOf(mine.low, mine.high), mine.per);
+    if (!fitsAWeek(each, minutes)) {
+      return null;
+    }
+    const cases = each * doers;
     return {
       cases,
       range: rangeOf(
@@ -192,6 +197,12 @@ const sizedOf = (
       hours: minutes === null ? null : (cases * minutes) / minutesPerHour,
       countFrom: null,
     };
+  }
+  const fits = own.filter((count) =>
+    fitsAWeek(count.weekly, count.minutes ?? minutes)
+  );
+  if (fits.length === 0) {
+    return null;
   }
   const many = Math.max(doers ?? 0, fits.length);
   const counts = fits.map(({ weekly: count }) => count);
@@ -343,7 +354,7 @@ const propose = async (
     work: { platform: "opportunities" },
     effort: "medium",
     system: proposeSystem,
-    input: `<data>\n${JSON.stringify({ routine: text, apps: listed })}\n</data>`,
+    input: `<data>\n${promptJsonOf({ routine: text, apps: listed })}\n</data>`,
     schema: answerSchema,
   });
   const held = heldOf(
@@ -1013,8 +1024,53 @@ const decisionsOf = async (
   };
 };
 
+/**
+ * What the opportunities are read for: the whole page (`list`), one of
+ * its cards an admin acts on (`card`: the same ones, of which only what
+ * `ActedOn` names is right), the one worth showing elsewhere
+ * (`highlight`), or whether any waits (`pending`).
+ */
+type Mode = "list" | "card" | "highlight" | "pending";
+
+/** What acting on a card needs of it: what it is, and its figures. */
+type ActedOn = Pick<
+  Opportunity,
+  | "casesPerWeek"
+  | "casesRange"
+  | "drawingSource"
+  | "evidence"
+  | "hoursPerWeek"
+  | "routine"
+>;
+
+/** Connections left unread: nothing acted on (`ActedOn`) comes from them. */
+const connectionsUnread: Awaited<ReturnType<typeof connectedSystemsOf>> = {
+  active: new Set(),
+  fit: () => null,
+  descriptions: [],
+};
+
 const systemsNeeded = (unmatched: readonly Seen[]) =>
   new Set(unmatched.flatMap(({ systems }) => systems.map(({ id }) => id)));
+
+/** What `mode` reads of connections before any card is made: undefined for one that decides later whether to. */
+const connectionsRead = async (
+  env: Env,
+  admin: Identity,
+  mode: Mode,
+  catalog: readonly CatalogEntry[],
+  unmatched: readonly Seen[]
+) => {
+  if (mode === "list") {
+    return await connectedSystemsOf(
+      env,
+      admin,
+      catalog,
+      systemsNeeded(unmatched)
+    );
+  }
+  return mode === "card" ? connectionsUnread : undefined;
+};
 
 // Pending only needs one suggestion. Decide described cards first, then
 // check tools for the remaining visible paths. Read decisions again after
@@ -1025,11 +1081,11 @@ const matchUnpaired = async (
   catalog: readonly CatalogEntry[],
   unmatched: readonly Seen[],
   cards: Omit<Opportunity, "dismissed">[],
-  mode: "list" | "highlight" | "pending",
+  mode: Mode,
   listed: Awaited<ReturnType<typeof connectedSystemsOf>> | undefined
 ) => {
   const before =
-    mode !== "list" && unmatched.length > 0
+    (mode === "highlight" || mode === "pending") && unmatched.length > 0
       ? await decisionsOf(env, admin, cards)
       : undefined;
   if (mode === "pending" && before && cards.some(before.pending)) {
@@ -1062,11 +1118,7 @@ const matchUnpaired = async (
 
 // Discovery must never requeue model calls. Use the same live ranking,
 // evidence, dismissal and adoption records as the full page.
-const opportunitiesOf = async (
-  env: Env,
-  admin: Identity,
-  mode: "list" | "pending" | "highlight"
-) => {
+const opportunitiesOf = async (env: Env, admin: Identity, mode: Mode) => {
   const full = mode === "list";
   const store = onboardingStore(env);
   const [drawings, doers, own] = await Promise.all([
@@ -1075,7 +1127,7 @@ const opportunitiesOf = async (
     mode === "pending" ? {} : store.ownCountsOfWorkflows(),
   ]);
   const proposals = await proposalsOf(env);
-  // Discovery excludes all covered proposals and needs no display names.
+  // Only the page names the App a proposal would change.
   const listed = full ? await listApps(env, admin) : [];
   const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
   const { seen, catalog, memberTeams } = await activityOf(env, full);
@@ -1102,9 +1154,7 @@ const opportunitiesOf = async (
   const unmatched = seen.filter((one) => !paired.has(one));
   const cards: Omit<Opportunity, "dismissed">[] = [];
   // The full page also needs setup details for every described routine.
-  const connected = full
-    ? await connectedSystemsOf(env, admin, catalog, systemsNeeded(unmatched))
-    : undefined;
+  const connected = await connectionsRead(env, admin, mode, catalog, unmatched);
   for (const description of described) {
     const { drawing } = description;
     const key = keyOf(drawing.workflow, drawing.source);
@@ -1204,6 +1254,28 @@ export const listOpportunities = async (
   return cards;
 };
 
+/**
+ * The card an admin acts on, its evidence and figures worked out again:
+ * `brain.opportunity_changed` when there is none any more, or never was.
+ * Reads no Apps, connections or tools, and asks for no proposal.
+ */
+export const opportunityToActOn = async (
+  env: Env,
+  admin: Identity,
+  { routine, evidence }: OpportunityReference
+): Promise<ActedOn> => {
+  requireAdmin(admin);
+  await requireListAccess(env, admin);
+  const { cards } = await opportunitiesOf(env, admin, "card");
+  const card = cards.find(
+    (each) => each.routine === routine && each.evidence === evidence
+  );
+  if (card === undefined) {
+    throw brainErrors.create("brain.opportunity_changed");
+  }
+  return card;
+};
+
 // Prefer the workload estimate. Interviews and activity can share a system
 // even when the observed steps differ from the ones the team described.
 const firstHighlight = (
@@ -1274,14 +1346,7 @@ export const dismissOpportunity = async (
 ): Promise<OpportunityDecision> => {
   const allowed = companyAdmin(admin);
   // A made-up evidence key must never penalize a real routine as history.
-  const listed = await listOpportunities(env, admin);
-  if (
-    !listed.some(
-      (card) => card.routine === routine && card.evidence === evidence
-    )
-  ) {
-    throw brainErrors.create("brain.opportunity_changed");
-  }
+  await opportunityToActOn(env, admin, { routine, evidence });
   const db = drizzle(env.DB);
   const decision = {
     id: crypto.randomUUID(),

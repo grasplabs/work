@@ -253,6 +253,31 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("writes a file again that the draft deleted, with nothing of it to read first", async () => {
+    const again = { "AGENTS.md": "# Again\n" };
+    const { builder, existing, chat } = await setUp((app) => [
+      toolStep("writeFile", { app, files: again }),
+      says("Written."),
+    ]);
+    const { revision } = await draftOf(env, existing);
+    await saveDraft(
+      env,
+      appIdSchema.parse(existing),
+      revision,
+      { changes: { "AGENTS.md": null } },
+      await agentWriting(builder, crypto.randomUUID())
+    );
+
+    await chat.ask("Write the App's notes again");
+
+    const [written] = await toolResults(chat.stub, chat.chat.id);
+    const { changes } = await draftOf(env, existing);
+    expect({
+      written: [written?.tool, written?.isError],
+      draft: changes,
+    }).toStrictEqual({ written: ["writeFile", false], draft: again });
+  });
+
   it("edits a file only as it last read it, never over another builder's change since, and again once it read that", async () => {
     const edit = { oldText: "# Theirs", newText: "# Mine" };
     const { builder, existing, chat } = await setUp((app) => [

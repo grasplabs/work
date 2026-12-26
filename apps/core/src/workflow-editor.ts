@@ -22,13 +22,13 @@ import { stateOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
-import {
-  definitionProblems,
-  requireWorkflowRole,
-  workflowDraftDefinition,
-} from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import { applyStepEdit } from "./workflow-steps.ts";
 import type { StepEdit } from "./workflow-steps.ts";
+import {
+  definitionProblems,
+  workflowDraftDefinition,
+} from "./workflow-versions.ts";
 import { drawnFor } from "./workflows/step-apps.ts";
 
 // A workflow's draft as its editor and its builders' agents write it

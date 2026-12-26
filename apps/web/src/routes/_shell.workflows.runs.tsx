@@ -24,7 +24,7 @@ import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, useLastData } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -67,28 +67,6 @@ const styles = stylex.create({
 
 /** The value of the status that filters nothing. */
 const all = "all";
-
-/**
- * What `promise` settles to, once it has; what it settled to before
- * while a newer one is on its way, so a refresh never empties the page.
- */
-const useSettled = <T,>(promise: Promise<T>): T | undefined => {
-  const [settled, setSettled] = useState<T>();
-  useEffect(() => {
-    let current = true;
-    const settle = async (): Promise<void> => {
-      const value = await promise;
-      if (current) {
-        setSettled(value);
-      }
-    };
-    void settle();
-    return () => {
-      current = false;
-    };
-  }, [promise]);
-  return settled;
-};
 
 /**
  * Reads the runs `filter` lets through. Not async: the loader hands on
@@ -406,11 +384,9 @@ const useTitle = (): string => {
 
 const WorkflowRuns = () => {
   const page = Route.useLoaderData();
-  const activity = useSettled(page.activity);
+  const activity = useLastData(page.activity) ?? undefined;
   const summary =
-    activity?.state === "ready" && activity.data !== null ? (
-      <RunsSummary activity={activity.data} />
-    ) : undefined;
+    activity === undefined ? undefined : <RunsSummary activity={activity} />;
   const { t } = useLingui();
   const title = useTitle();
   return (

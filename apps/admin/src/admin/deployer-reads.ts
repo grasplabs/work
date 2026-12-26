@@ -9,11 +9,13 @@
 import { readQuerySchemas } from "@grasp-os/shared/deployer";
 import { changeSchema } from "@grasp-os/shared/deployer/change";
 import { organizationSchema } from "@grasp-os/shared/deployer/client-id";
+import { historyLimit } from "@grasp-os/shared/deployer/organizations";
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 
 import { defaultLiveOptions, gridLive } from "../clients/org-live.ts";
 import type { LiveStatus } from "../clients/org-live.ts";
+import { adminDatabase, ownHistory } from "../db/act.ts";
 import { pipelineRead } from "./pipeline-read.ts";
 
 /** Every client, as the deployer recorded it. */
@@ -40,16 +42,26 @@ export const fetchClientLive = createServerFn({ method: "GET" })
     return live[data.clientId] ?? null;
   });
 
-/** Client `clientId`'s Setup, as the deployer has it. */
+/**
+ * Client `clientId`'s Setup, as the deployer has it, its history with
+ * what staff changed in the admin's own records too.
+ */
 export const fetchClientSetup = createServerFn({ method: "GET" })
   .validator(organizationSchema)
-  .handler(
-    async ({ data, context }) =>
-      await pipelineRead(env, context.accessToken, {
-        kind: "setup",
-        clientId: data.clientId,
-      })
-  );
+  .handler(async ({ data: { clientId }, context }) => {
+    const [setup, own] = await Promise.all([
+      pipelineRead(env, context.accessToken, { kind: "setup", clientId }),
+      ownHistory(adminDatabase(env.ADMIN_DB), clientId),
+    ]);
+    return setup === null
+      ? null
+      : {
+          ...setup,
+          history: [...setup.history, ...own]
+            .toSorted((one, other) => other.at.getTime() - one.at.getTime())
+            .slice(0, historyLimit),
+        };
+  });
 
 /** Client `clientId`'s mail: its daily limit, whether it is stopped, today's count. */
 export const fetchClientMail = createServerFn({ method: "GET" })
@@ -181,13 +193,13 @@ export const fetchReadiness = createServerFn({ method: "GET" }).handler(
     await pipelineRead(env, context.accessToken, { kind: "readiness" })
 );
 
-/** Client `clientId`'s trail, for its log. */
-export const fetchOrganizationTrail = createServerFn({ method: "GET" })
+/** When staff added client `clientId`, for its log. */
+export const fetchOrganizationAdded = createServerFn({ method: "GET" })
   .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
-        kind: "trail",
+        kind: "added",
         clientId: data.clientId,
       })
   );

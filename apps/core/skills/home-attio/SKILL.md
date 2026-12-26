@@ -6,20 +6,24 @@ requires:
   connections: [attio]
 home:
   only: true
-  readTools: [ATTIO_SEARCH_RECORDS, ATTIO_FIND_RECORD]
-  writeTools: [ATTIO_CREATE_NOTE, ATTIO_UPDATE_RECORD, ATTIO_CREATE_RECORD]
+  readTools: [search-records]
+  readInput:
+    search-records:
+      object: companies
+  writeTools: [create-note, update-record]
 ---
 
 # Attio on Home
 
 Use this when a card on Home involves someone outside the company: a customer, a prospect, an investor or a partner, by mail or in a meeting. Attio, the company's CRM, says who they are to the company.
 
-## Look up, briefly
+## What the lookup says
 
-- Make at most two lookups for a card, within the card's budget of two: first `ATTIO_SEARCH_RECORDS` by the company's or the person's name, then, only if it found one clear match, `ATTIO_FIND_RECORD` for its details.
-- Look for four facts: the account, its deal stage, the deal's value and its owner. Stop as soon as you have them or know they aren't there.
-- When the search finds nothing, or several records that could be it, say so plainly and go on without CRM facts. Never guess which record is meant.
-- A lookup that fails or takes too long changes nothing else: prepare the card without it.
+- Home searches Attio's companies (`search-records`) for who wrote before you write. What it found stands in `<lookups>`; you can't search yourself.
+- Read four facts from it: the account, its deal stage, the deal's value and its owner. Use those it holds, and leave out those it doesn't.
+- When it holds no company, or several that could be the one, go on without CRM facts. Never guess which record is meant.
+- Never say that a company, a person or a deal isn't in Attio: only some words were searched, and only among companies.
+- With no lookup there, or one that failed, prepare the card without it.
 
 ## Where the facts go
 
@@ -34,8 +38,7 @@ When the thread and Attio disagree (the customer says they signed while Attio st
 
 Offer at most one opt-in follow-up action, and only when it clearly saves the person a step:
 
-- `ATTIO_CREATE_NOTE`: a two-or-three-line note of what was agreed, on the account's record, after a reply or a meeting that moved it.
-- `ATTIO_UPDATE_RECORD`: move the deal to the stage the thread plainly shows (such as "Closed won" after a signed order form), never further.
-- `ATTIO_CREATE_RECORD`: add a new company or person only when they are clearly a new prospect and no record exists.
+- `create-note`: a two-or-three-line note of what was agreed, on the account's record, after a reply or a meeting that moved it.
+- `update-record`: move the deal to the stage the thread plainly shows (such as "Closed won" after a signed order form), never further, and only when the answer gives the deal's own record ID.
 
 Give it a short label, such as "Log note in Attio", and a one-line summary of exactly what it writes. Never offer one that deletes, merges or reassigns a record.
