@@ -371,7 +371,10 @@ export const brainReportSchema = z.object({
     /** Sources that keep versions but have none current, which nobody can read. */
     sourcesWithoutCurrent: count,
     /**
-     * The shared ledger's source erasures, which count one per chat deleted and one per connection disconnected, keys the shared store never held.
+     * The source erasures in the shared ledger, which count one per chat
+     * deleted and one per connection disconnected, keys the shared store
+     * never held; and, of every kind (a writer's and a person's too), those
+     * not in it yet.
      */
     source: erasureCountSchema,
     /** How many erasures there are of each reason, in all. */

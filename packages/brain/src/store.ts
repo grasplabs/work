@@ -2857,6 +2857,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       erasures: {
         source: { written: 0, unwritten: 0 },
         writer: { written: 0, unwritten: 0 },
+        person: { written: 0, unwritten: 0 },
         byReason: { deleted: 0, retention: 0, person_erased: 0, withdrawn: 0 },
       },
       recall: recallOverviewOf(this.#recallCounts),
