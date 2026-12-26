@@ -150,6 +150,9 @@ export const resumed = (progress: InterviewProgress): InterviewProgress => {
     : progress;
 };
 
+/** `text` as long as core keeps a line: a save with a longer one is refused, for good. */
+const lineOf = (text: string): string => text.slice(0, interviewLimits.line);
+
 /** One more line in the conversation, as long as the interview holds more. */
 export const withLine = (
   progress: InterviewProgress,
@@ -157,7 +160,10 @@ export const withLine = (
 ): InterviewProgress =>
   progress.lines.length >= interviewLimits.lines
     ? progress
-    : { ...progress, lines: [...progress.lines, line] };
+    : {
+        ...progress,
+        lines: [...progress.lines, { ...line, text: lineOf(line.text) }],
+      };
 
 /**
  * A line heard in a live session (live.ts): the agent hears an answer in
@@ -366,10 +372,11 @@ export const withLineText = (
       return line;
     }
     const { marks, ...rest } = line;
+    const now = { ...rest, text: lineOf(text) };
     const kept = (marks ?? []).filter(
-      ({ quote }) => spanOf(text, quote) !== null
+      ({ quote }) => spanOf(now.text, quote) !== null
     );
-    return kept.length > 0 ? { ...rest, text, marks: kept } : { ...rest, text };
+    return kept.length > 0 ? { ...now, marks: kept } : now;
   }),
 });
 

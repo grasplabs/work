@@ -329,6 +329,7 @@ const LineEditor = ({
         <textarea
           aria-label={t`Your message`}
           autoFocus
+          maxLength={interviewLimits.line}
           onBlur={save}
           onChange={(event) => {
             setWords(event.target.value);
