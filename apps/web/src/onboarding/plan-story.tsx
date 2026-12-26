@@ -258,13 +258,13 @@ const useParts = (data: SetupData): Part[] => {
   // The leads by name while there are a few of them, else how many.
   const named =
     rounds.leads.length === rounds.leadCount && rounds.leadCount <= 3;
+  const { leadCount, others, total } = rounds;
   const who = named
     ? formatList(rounds.leads)
-    : plural(rounds.leadCount, {
+    : plural(leadCount, {
         one: "your team lead",
         other: "the # team leads",
       });
-  const { leadCount, others, total } = rounds;
   // Told as it is: leads first only when there's a team after them, the team only when there is one.
   let first = t`${when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes.`;
   let everyone: string | null =
@@ -295,14 +295,15 @@ const useParts = (data: SetupData): Part[] => {
   // Teams the admin held back, said with the day they go.
   const later = rounds.held.map(({ teams, at: then }) => {
     const names = formatList(teams);
+    const count = teams.length;
     if (then === null) {
-      return plural(teams.length, {
+      return plural(count, {
         one: `${names} follows later, on a day you plan with Grasp’s team.`,
         other: `${names} follow later, on a day you plan with Grasp’s team.`,
       });
     }
     const on = localDay.format(new Date(then));
-    return plural(teams.length, {
+    return plural(count, {
       one: `${names} follows on ${on}.`,
       other: `${names} follow on ${on}.`,
     });
