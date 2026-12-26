@@ -455,21 +455,25 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
         sizes.map(() => 1)
       );
     });
-    // The first look once the reads are done lets a push through; access
-    // goes right after it, before any push's own look.
+    // The first look once the reads are done lets a push through; the App
+    // is unshared with them right after it, before any push's own look.
     looking.afterNextLook(async () => {
-      await revokedUntold(opened);
+      await env.DB.prepare(
+        "DELETE FROM app_members WHERE app_id = ? AND member_id = ?"
+      )
+        .bind(opened.app, guest.who.userId)
+        .run();
     });
     for (const held of reads) {
       held.release();
     }
     await eventually(() => {
       expect(followed.map((pushes) => titlesOf(pushes.at(-1)))).toStrictEqual(
-        sizes.map(() => "page.revoked")
+        sizes.map(() => "app.not_found")
       );
     });
     expect(followed.map((pushes) => pushes.map(titlesOf))).toStrictEqual(
-      sizes.map(() => [[], "page.revoked"])
+      sizes.map(() => [[], "app.not_found"])
     );
   });
 
