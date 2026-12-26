@@ -93,7 +93,7 @@ import { runSourceInUse } from "./run-sources.ts";
 //   from anyone): recalled into its person's chats, a third party's words
 //   would read as the company's own, where the Brain's own copy of a
 //   connection's data is keyed to that connection and named as outside
-//   data (code-mode.ts `describeRun`).
+//   data (run-result.ts `describeRun`).
 //
 // - A turn of a person's own chat (`chat:<person>/<chat>/<answer>`), in
 //   their own store alone, in its chat's group (brain/origins.ts):

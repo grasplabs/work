@@ -963,7 +963,7 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   );
 };
 
-/** A result as the model reads it, by field (code-mode.ts `describeRun`). */
+/** A result as the model reads it, by field (run-result.ts `describeRun`). */
 const resultSchema = z.strictObject({
   readFrom: z.array(z.string()).optional(),
   returned: z.unknown().optional(),

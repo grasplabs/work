@@ -129,7 +129,6 @@ import type {
 import type { ChatState } from "./chat-updates.ts";
 import { ChatWorkRecord } from "./chat-work.ts";
 import { codeRuntime } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox } from "./db/chat/schema.ts";
@@ -150,6 +149,7 @@ import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
 import { privateReadEntry } from "./private-reads.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
 import { soulsOf } from "./teammate-access.ts";
 import { recordTurn } from "./turn-records.ts";

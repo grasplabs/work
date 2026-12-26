@@ -18,8 +18,9 @@ import type { Capability, CapabilityCall, Know } from "./agent-capabilities.ts";
 import { runRefusal } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
-import { describeRun, describeText, resultLimits } from "./code-mode.ts";
+import { resultLimits } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
+import { describeRun, describeText } from "./run-result.ts";
 
 // The chat's capabilities as pi tools (GRA-1470), one per capability
 // (agent-capabilities.ts), offered to whom it says (`callers`): a script
@@ -116,7 +117,7 @@ export const callAs = async (
   }
   const { status: ended, readFrom } = end;
   // Text it read nothing from outside for, a file's lines, as itself; the
-  // rest as one JSON object (code-mode.ts has the rule).
+  // rest as one JSON object (run-result.ts has the rule).
   const text =
     ended === "completed" && readFrom.length === 0 && typeof value === "string"
       ? describeText(value)

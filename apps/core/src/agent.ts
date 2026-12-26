@@ -44,11 +44,11 @@ import type { CodeRunOpening } from "./chat-code-runs.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { Question } from "./chat-turn.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { scriptCall } from "./codemode/sandbox-host.ts";
 import { viewingNoteStart } from "./prompt-cache.ts";
 import { quotedPromptText } from "./prompt-text.ts";
+import type { OutsideRead } from "./run-result.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,

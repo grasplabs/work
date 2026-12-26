@@ -9,8 +9,8 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
-import { describeRun } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
+import { describeRun } from "./run-result.ts";
 
 // A script's run (pi's code mode, agent.ts `codeParts`): one run per code
 // tool call, opened before pi starts the script and closed with its

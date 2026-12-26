@@ -101,7 +101,7 @@ const byId = (ids: readonly string[]): string[] =>
   ids.toSorted((one, other) => one.localeCompare(other));
 
 /**
- * What an App's answer is noted with as outside data (code-mode.ts
+ * What an App's answer is noted with as outside data (run-result.ts
  * `describeRun`), each once: the connections the call read (`read`:
  * through connect, then what the Brain kept of one, which its Brain
  * reads handed it) first, then every other its sources name, and what
@@ -334,7 +334,7 @@ export class AppsApi extends RunApi {
             // What the App holds of each connection it may have read
             // (in its store too, from earlier calls), or that its Brain
             // reads handed it, is a third party's words: the run's
-            // result names each as outside data (code-mode.ts
+            // result names each as outside data (run-result.ts
             // `describeRun`), and what it may hold from a source the
             // platform can't place too, naming none.
             await noteOutsideText(
