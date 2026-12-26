@@ -59,11 +59,6 @@ const pages = ["/", "/apps/some-app", "/index.html"];
 const eachPage = async () =>
   await Promise.all(pages.map(async (path) => await routed(path)));
 
-const interviewWith = async (setting: string) =>
-  policyOf(
-    await routedIn({ ...env, PLATFORM_AI_USUAL_HOSTS: setting }, "/interviews")
-  ).get("connect-src");
-
 /** The static files as a build has them: a script under /assets/, and index.html for any other path. */
 const builtAssets: Fetcher = {
   fetch: async (input, init) => {
@@ -138,7 +133,7 @@ describe("security headers on the frontend", () => {
     }
   });
 
-  it("lets the interview page alone reach its voice conversation, at ElevenLabs's EU residency hosts alone", async () => {
+  it("lets the interview page alone reach its voice conversation, at ElevenLabs's usual hosts", async () => {
     const interview = await Promise.all(
       [
         "/interviews",
@@ -162,40 +157,6 @@ describe("security headers on the frontend", () => {
     }).toStrictEqual({
       interview: interview.map(() => ["'self'", ...usualVoice]),
       elsewhere: elsewhere.map(() => ["'self'"]),
-    });
-  });
-
-  it("lets the interview page alone reach ElevenLabs's usual hosts, whatever the deployment's setting", async () => {
-    // Pages whose policy no setting changes.
-    const others = [...pages, "/interview"];
-    const othersWith = async (setting: string) =>
-      await Promise.all(
-        others.map(async (path) => {
-          const response = await routedIn(
-            { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
-            path
-          );
-          return response.headers.get("content-security-policy");
-        })
-      );
-    const unset = await othersWith("");
-    expect({
-      interview: await Promise.all([
-        interviewWith(""),
-        interviewWith("elevenlabs"),
-        interviewWith("openai"),
-      ]),
-      others: await Promise.all([
-        othersWith("elevenlabs"),
-        othersWith("openai"),
-      ]),
-    }).toStrictEqual({
-      interview: [
-        ["'self'", ...usualVoice],
-        ["'self'", ...usualVoice],
-        ["'self'", ...usualVoice],
-      ],
-      others: [unset, unset],
     });
   });
 

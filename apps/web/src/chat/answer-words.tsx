@@ -58,6 +58,7 @@ export const LeavingLink = ({
   if (address === undefined) {
     return <span>{children}</span>;
   }
+  const mail = address.href.startsWith("mailto:");
   return (
     <>
       <Link asChild>
@@ -75,10 +76,18 @@ export const LeavingLink = ({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              <Trans>Open external link?</Trans>
+              {mail ? (
+                <Trans>Write an email?</Trans>
+              ) : (
+                <Trans>Open external link?</Trans>
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              <Trans>You’re about to visit an external website.</Trans>
+              {mail ? (
+                <Trans>This opens your mail app.</Trans>
+              ) : (
+                <Trans>You’re about to visit an external website.</Trans>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <Text size="sm" wrap="anywhere">
@@ -94,7 +103,7 @@ export const LeavingLink = ({
                 window.open(address.href, "_blank", "noopener,noreferrer");
               }}
             >
-              <Trans>Open link</Trans>
+              {mail ? <Trans>Open mail app</Trans> : <Trans>Open link</Trans>}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

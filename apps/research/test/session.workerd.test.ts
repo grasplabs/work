@@ -1,3 +1,4 @@
+import { mailError } from "@grasp-os/mail/sender";
 import { randomToken } from "@grasp-os/shared/encoding";
 import {
   agentVersionInput,
@@ -1090,7 +1091,7 @@ describe("Grasp Research sessions", () => {
       expected: settings,
       settings: {
         ...settings,
-        dailyLimit: 2,
+        dailyLimit: 4,
         publicRegistration: true,
         versions: [invite.version],
       },
@@ -1206,6 +1207,48 @@ describe("Grasp Research sessions", () => {
       const second = fromMessage(messages[1]);
       await success(await post(second, "session", { token: second.token }));
       await refused(await post(first, "session", { token: first.token }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the delivered link usable when the mail service refuses a resend", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const messages: string[] = [];
+      await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          RESEARCH_MAIL: {
+            send: ({ text }: { text: string }) => {
+              messages.push(text);
+              if (messages.length > 1) {
+                throw mailError("E_DAILY_LIMIT_EXCEEDED", "Today's are sent");
+              }
+              return { messageId: "accepted" };
+            },
+          },
+        });
+      });
+      await manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      });
+      const first = fromMessage(messages[0]);
+      vi.setSystemTime(Date.now() + 900_000);
+      await expect(
+        manage({ action: "resend", id: first.id })
+      ).resolves.toStrictEqual({
+        type: "error",
+        message:
+          "The new email was not sent. The previous link still works. This attempt counts toward the daily limit. Wait 15 minutes before trying again.",
+      });
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id: first.id, delivery: "sent", status: "invited" }],
+      });
+      await success(await post(first, "session", { token: first.token }));
     } finally {
       vi.useRealTimers();
     }

@@ -2,10 +2,10 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { describe, expect, test } from "vite-plus/test";
 
+import { contractFingerprint } from "../src/app/codegen-contracts.ts";
 import { defineSchema } from "../src/app/define-schema.ts";
 import { defineTable } from "../src/app/define-table.ts";
 import {
-  contractFingerprint,
   declaredWorkflows,
   generateModules,
   inspectApp,

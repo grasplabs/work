@@ -38,7 +38,7 @@ import type { Acting } from "./auth/identity.ts";
 import { workflowCatalogContracts } from "./db/core/schema.ts";
 import { inList, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { stillAdminSql } from "./permissions.ts";
+import { stillAdminSql } from "./organization-admin.ts";
 import { emailReplyContract, emailReplyData } from "./release-contracts.ts";
 import {
   envelopedSchema,

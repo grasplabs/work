@@ -742,7 +742,7 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("stops revoked IDs in gaps and at the end before polling every range in due order", async () => {
+  it("stops revoked IDs in gaps and at the end before polling every range", async () => {
     const first = await connected("personal");
     const second = await connected("personal", owner, otherKey);
     const [left, right] = first < second ? [first, second] : [second, first];
@@ -780,13 +780,14 @@ describe("the Brain's sources", () => {
       idsOn(after, left).length,
       idsOn(after, right).length,
     ]).toStrictEqual([1, 1]);
+    // Both connections' sources are polled at once, in no order.
     expect(
-      sent
-        .filter(({ path }) => path.startsWith("/v1/notes"))
-        .map(({ headers }) => headers[samplePlacesHeader])
-    ).toStrictEqual(
-      right === second ? [otherKey, "a-key"] : ["a-key", otherKey]
-    );
+      new Set(
+        sent
+          .filter(({ path }) => path.startsWith("/v1/notes"))
+          .map(({ headers }) => headers[samplePlacesHeader])
+      )
+    ).toStrictEqual(new Set(["a-key", otherKey]));
   });
 
   it("skips a failed stop from the first range even when its source is due again", async () => {

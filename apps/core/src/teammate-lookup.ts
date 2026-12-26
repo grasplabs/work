@@ -15,8 +15,9 @@ import type { Acting } from "./auth/identity.ts";
 import { normalizedEmail } from "./erased-people.ts";
 import { allInOrder } from "./in-order.ts";
 import { mayAllRead } from "./teammate-access.ts";
-import { onlyLooksUp, requireWorkflowRole } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
+import { onlyLooksUp } from "./workflow-versions.ts";
 import {
   resourceRunFor,
   runOf,

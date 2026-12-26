@@ -76,6 +76,22 @@ export const mailboxNamed =
 /** A drive: a OneDrive's or a SharePoint document library's ID, `b!...`. */
 export const drive = v.string().min(3).max(256).segment();
 
+/**
+ * Whether Graph's `driveId` names the drive `inDrive`, whatever its case:
+ * Graph's own pages write one ID in more than one.
+ */
+export const isSameDrive = (
+  driveId: string | null | undefined,
+  inDrive: string
+): boolean => driveId?.toLowerCase() === inDrive.toLowerCase();
+
+/**
+ * An OData string literal of `text`: in single quotes, each one in it
+ * doubled (OData's ABNF, `SQUOTE-in-string`).
+ */
+export const odataString = (text: string): string =>
+  `'${text.replaceAll("'", "''")}'`;
+
 /** How many items a page holds: Graph's `$top`. */
 export const top = v.number().integer().min(1).max(50).optional();
 
@@ -92,16 +108,21 @@ export const graphPage = <Item extends Parameters<typeof v.array>[0]>(
   });
 
 /**
- * The query parameters that carry Graph's position in a collection. A
- * next page is asked for on the tool's own route, with the tool's own
- * query and only these taken from Graph's `@odata.nextLink`: the link is
- * never followed as a URL.
+ * The names of the query parameters that carry Graph's position in a
+ * collection: `$skip` and `$skiptoken`, or as some collections write it,
+ * `skipToken`. A next page is asked for on the tool's own route, with the
+ * tool's own query and only these taken from Graph's `@odata.nextLink`:
+ * the link is never followed as a URL.
  */
-const positionParameters = ["$skip", "$skiptoken"];
+const positionParameter = /^\$?skip(?:token)?$/iu;
+
+/** The parameters of `query` that carry a position, as they are named. */
+const positionIn = (query: URLSearchParams): [string, string][] =>
+  [...query].filter(([name]) => positionParameter.test(name));
 
 /**
  * A page's `next` for Graph's `@odata.nextLink`, or null at the end: only
- * its position (`$skip`, `$skiptoken`).
+ * its position (`positionParameter`).
  */
 export const nextOf = (nextLink: string | undefined): string | null => {
   if (nextLink === undefined) {
@@ -113,17 +134,11 @@ export const nextOf = (nextLink: string | undefined): string | null => {
   } catch {
     throw new Error("Microsoft 365's next page link isn't a URL");
   }
-  const position = new URLSearchParams();
-  for (const name of positionParameters) {
-    const value = link.searchParams.get(name);
-    if (value !== null) {
-      position.set(name, value);
-    }
-  }
-  if (link.hostname !== graphHost || position.size === 0) {
+  const position = positionIn(link.searchParams);
+  if (link.hostname !== graphHost || position.length === 0) {
     throw new Error("Microsoft 365's next page link has no position");
   }
-  return position.toString();
+  return new URLSearchParams(position).toString();
 };
 
 /**
@@ -194,20 +209,13 @@ export const positionOf = (
   if (at === undefined) {
     return {};
   }
-  const given = new URLSearchParams(at);
-  const position: Record<string, string> = {};
-  for (const name of positionParameters) {
-    const value = given.get(name);
-    if (value !== null) {
-      position[name] = value;
-    }
-  }
-  if (Object.keys(position).length === 0) {
+  const position = positionIn(new URLSearchParams(at));
+  if (position.length === 0) {
     throw new ToolError("That isn't a page this tool handed out", {
       code: "invalid",
     });
   }
-  return position;
+  return Object.fromEntries(position);
 };
 
 /** Who the token is for, by every name Graph knows them by. */

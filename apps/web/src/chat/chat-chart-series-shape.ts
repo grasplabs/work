@@ -26,7 +26,7 @@ const barMost = { "grouped-bar": 18, "stacked-bar": 30 } as const;
 const barGap = 3;
 
 /** A quiet line across the plot, and the value it stands for. */
-export interface GridLine {
+interface GridLine {
   y: number;
   text: string;
 }

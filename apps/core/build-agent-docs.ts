@@ -12,10 +12,7 @@ import path from "node:path";
 import { agentGuides } from "../docs/agent-guides.ts";
 
 /** The module core imports as `#agent-docs`. */
-export const agentDocsModule = path.join(
-  import.meta.dirname,
-  "dist/agent-docs.js"
-);
+const agentDocsModule = path.join(import.meta.dirname, "dist/agent-docs.js");
 
 /**
  * Writes the guides into `out`, leaving an unchanged module as it is, so

@@ -10,7 +10,7 @@ import { revokedWith } from "./permissions.ts";
  * The statements deleting, for `by`, the triggers `which` finds (a
  * condition on `trigger_resources`): the one way a trigger goes, alone
  * (trigger-resources.ts `deleteTriggerResource`) or with the workflow it
- * starts (workflow-resources.ts `deleteWorkflowResource`). Each live one
+ * starts (workflow-deletion.ts `deleteWorkflowResource`). Each live one
  * starts nothing more and gives up its address, for mail to it to bounce
  * (email-addresses.ts); the Clock's schedule run reads only live triggers
  * (workflows/schedule-triggers.ts), and a deleted one counts against

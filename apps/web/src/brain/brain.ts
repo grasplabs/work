@@ -60,8 +60,6 @@ export type NoteKind =
   | "channel"
   | "team"
   | "tool"
-  | "app"
-  | "statement"
   | "candidate"
   | "gap"
   | "source";
@@ -72,7 +70,6 @@ export type Group =
   | "vision"
   | "teams"
   | "tools"
-  | "statements"
   | "candidates"
   | "gaps"
   | "sources";
@@ -133,7 +130,7 @@ export interface Note {
   kind: NoteKind;
   title: string;
   /**
-   * Folders from the vault root down, as English ids, e.g. ["2 Inventory", "Statements", "Blockers"].
+   * Folders from the vault root down, as English ids, e.g. ["2 Inventory", "Tools", "Mentioned"].
    * `folderName` gives each its name in the reader's language.
    */
   path: string[];
@@ -186,8 +183,6 @@ export const kindLabel: Record<NoteKind, MessageDescriptor> = {
   }),
   team: msg`Team`,
   tool: msg`Tool`,
-  app: msg`Application`,
-  statement: msg`Statement`,
   candidate: msg({
     message: "Piece of work",
     context: "a kind of note in the brain: work worth turning into a workflow",
@@ -206,8 +201,6 @@ export const groupOf: Record<NoteKind, Group> = {
   channel: "sources",
   team: "teams",
   tool: "tools",
-  app: "tools",
-  statement: "statements",
   candidate: "candidates",
   gap: "gaps",
   source: "sources",
@@ -219,7 +212,6 @@ export const groupLabel: Record<Group, MessageDescriptor> = {
   vision: msg`Vision`,
   teams: msg`Teams`,
   tools: msg`Tools`,
-  statements: msg`Statements`,
   candidates: msg({
     message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
@@ -383,20 +375,6 @@ const folderLabel: Record<string, MessageDescriptor> = {
     message: "Mentioned",
     context: "folder of the tools named in interviews",
   }),
-  "Seen, never mentioned": msg({
-    message: "Seen, never mentioned",
-    comment: "Folder of the applications seen in use that no team named",
-  }),
-  Statements: msg`Statements`,
-  Blockers: msg`Blockers`,
-  "Time sinks": msg`Time wasters`,
-  Handovers: msg`Handovers`,
-  "About tools": msg({
-    message: "About tools",
-    comment: "Folder of the statements about tools",
-  }),
-  Rules: msg`Rules`,
-  Wishes: msg`Wishes`,
   Candidates: msg({
     message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
@@ -459,6 +437,17 @@ const special = /[.*+?^${}()|[\]\\]/gu;
 const escape = (text: string): string =>
   text.replaceAll(special, String.raw`\$&`);
 
+/**
+ * Finds any of `names` as whole words, ignoring case. A word is letters and
+ * digits of any alphabet, which `\b` doesn't know: "Qualité" ends in one,
+ * and "C++" doesn't.
+ */
+const wholeWords = (names: string[], flags = "iu"): RegExp =>
+  new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:${names.map((name) => escape(name)).join("|")})(?![\p{L}\p{N}])`,
+    flags
+  );
+
 /** Whether a tool has AI, as the team said it. */
 const aiText = (ai: AiKind | undefined): string => {
   if (!ai) {
@@ -510,13 +499,17 @@ const howTheBrainWorks = (company: string): string[] => [
   t`Vision holds the board’s goals, Teams how each team works, Pieces of work the time-consuming work that could be automated, Tools the apps in use, Questions what is still unknown, and Sources every conversation and document, word for word.`,
 ];
 
-/** What the brain holds: "5 teams, 40 statements, 6 workflows". */
+/** What the brain holds: "5 teams, 40 statements and 6 pieces of work", as the language joins them. */
 const inTheBrain = (
   teams: number,
   statements: number,
   candidates: number
 ): string =>
-  t`${plural(teams, { one: "# team", other: "# teams" })}, ${plural(statements, { one: "# statement", other: "# statements" })}, ${plural(candidates, { one: "# piece of work", other: "# pieces of work" })}`;
+  formatList([
+    plural(teams, { one: "# team", other: "# teams" }),
+    plural(statements, { one: "# statement", other: "# statements" }),
+    plural(candidates, { one: "# piece of work", other: "# pieces of work" }),
+  ]);
 
 /** "4 of 5 invited teams". */
 const interviewedOf = (done: number, invited: number): string => {
@@ -590,7 +583,6 @@ const linkedTitle: [NoteKind, MessageDescriptor][] = [
     }),
   ],
   ["tool", msg`Tools`],
-  ["app", msg`Applications`],
   [
     "gap",
     msg({
@@ -786,13 +778,7 @@ const everyStep = (steps: Step[]): Step[] =>
  * a step in "Gmail" doesn't use Mail.
  */
 const workflowsUsing = (ws: Workspace, names: string[]): Workflow[] => {
-  const wanted = names.map(
-    (name) =>
-      new RegExp(
-        String.raw`(?<![\p{L}\p{N}])${escape(name)}(?![\p{L}\p{N}])`,
-        "iu"
-      )
-  );
+  const wanted = names.map((name) => wholeWords([name]));
   const uses = (step: Step) =>
     (step.tool ?? "")
       .split(",")
@@ -1066,6 +1052,8 @@ interface Context {
   workflowById: Map<string, Workflow>;
   brainSources: Source[];
   drafts: Draft[];
+  /** Every draft by its id, once all are made. */
+  draftById: Map<string, Draft>;
   boardQuestions: BoardQuestion[];
   boardAnswers: BoardAnswer[];
 }
@@ -1091,9 +1079,7 @@ const titleIn = (cx: Context, sourceId: string): string =>
 /** Notes by id, each with the title it has: a draft's, else the team's name. */
 const refsIn = (cx: Context, ids: string[]): NoteRef[] =>
   ids.map((id) => ({
-    label:
-      cx.drafts.find((draft) => draft.id === id)?.title ??
-      teamNameIn(cx.ws, id),
+    label: cx.draftById.get(id)?.title ?? teamNameIn(cx.ws, id),
     to: id,
   }));
 
@@ -1909,7 +1895,7 @@ const gapPoints = (cx: Context, gap: Gap): NotePoint[] =>
               statement: id,
             }
           : {
-              label: cx.drafts.find((entry) => entry.id === id)?.title ?? id,
+              label: cx.draftById.get(id)?.title ?? id,
               to: id,
             };
       })
@@ -1946,9 +1932,7 @@ const isAbout = (
     case "company":
     case "vision":
     case "goal":
-    case "channel":
-    case "app":
-    case "statement": {
+    case "channel": {
       return false;
     }
     default: {
@@ -1984,7 +1968,6 @@ const finished = (
   { sourceIds, workflowIds, terms, ...note }: Draft
 ): Note => {
   const { ws } = cx;
-  const draft = (id: string) => cx.drafts.find((entry) => entry.id === id);
   const back = backlinks.get(note.id) ?? [];
   const neighbours = unique([...note.links, ...back]);
   const linked: NoteLinks[] = [
@@ -1997,8 +1980,8 @@ const finished = (
     ...linkedTitle.map(([kind, title]) => ({
       title: i18n._(title),
       refs: neighbours
-        .filter((id) => draft(id)?.kind === kind)
-        .map((id) => ({ label: draft(id)?.title ?? id, to: id })),
+        .filter((id) => cx.draftById.get(id)?.kind === kind)
+        .map((id) => ({ label: cx.draftById.get(id)?.title ?? id, to: id })),
     })),
     {
       title: t({
@@ -2013,7 +1996,7 @@ const finished = (
   ].filter((group) => group.refs.length > 0);
   const names = unique(
     terms.map((term) => term.toLowerCase()).filter((term) => term.length > 2)
-  ).map((term) => new RegExp(String.raw`\b${escape(term)}\b`, "iu"));
+  ).map((term) => wholeWords([term]));
   const statementIds = ws.statements
     .filter((statement) => isAbout(ws, note, statement))
     .toSorted((a, b) => whenHeard(cx, a).localeCompare(whenHeard(cx, b)))
@@ -2079,6 +2062,7 @@ export const buildBrain = (read: Workspace): Brain => {
     ),
     brainSources,
     drafts: [],
+    draftById: new Map(),
     boardQuestions,
     boardAnswers: boardQuestions.flatMap(({ question, answers }) =>
       changes(answers).map((change) => ({ question, ...change }))
@@ -2098,21 +2082,23 @@ export const buildBrain = (read: Workspace): Brain => {
     ...ws.gaps.map((gap) => gapDraft(cx, gap)),
     ...sourceDrafts(cx)
   );
+  for (const draft of drafts) {
+    cx.draftById.set(draft.id, draft);
+  }
 
   // Points that name other notes, now that every note exists.
-  const byId = (id: string) => drafts.find((entry) => entry.id === id);
-  const vision = byId(VISION);
+  const vision = cx.draftById.get(VISION);
   if (vision) {
     vision.points = visionPoints(cx);
   }
   for (const team of ws.teams) {
-    const draft = byId(team.id);
+    const draft = cx.draftById.get(team.id);
     if (draft) {
       draft.points = teamPoints(cx, team);
     }
   }
   for (const gap of ws.gaps) {
-    const draft = byId(gap.id);
+    const draft = cx.draftById.get(gap.id);
     if (draft) {
       draft.points = gapPoints(cx, gap);
     }
@@ -2231,8 +2217,8 @@ export const mentionParts = (
   const byTitle = new Map(
     named.map((note) => [note.title.toLowerCase(), note.id])
   );
-  const pattern = new RegExp(
-    String.raw`\b(${named.map((note) => escape(note.title)).join("|")})\b`,
+  const pattern = wholeWords(
+    named.map((note) => note.title),
     "giu"
   );
   const parts: MentionPart[] = [];

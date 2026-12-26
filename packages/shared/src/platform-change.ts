@@ -28,9 +28,10 @@ export const platformChangeSchema = z.object({
 export type PlatformChange = z.infer<typeof platformChangeSchema>;
 
 /**
- * The header carrying the signature of what the admin sends core:
+ * The header carrying the signature of what the admin or the deployer sends core:
  * lowercase hex HMAC-SHA256 of the request body, with a key `hkdfHmacKey`
- * derives from core's auth secret for each request's own purpose (core's
- * src/console-signed.ts).
+ * derives for each request's own purpose, from the client's admin call
+ * secret for the admin and from core's auth secret for the deployer
+ * (core's src/console-signed.ts).
  */
 export const platformUpdateSignatureHeader = "x-grasp-console-signature";

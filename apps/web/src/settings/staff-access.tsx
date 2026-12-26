@@ -3,10 +3,11 @@ import { Button } from "@grasp-os/ui/components/button";
 import { FieldGroup } from "@grasp-os/ui/components/field";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
-import { useCoreAction } from "../use-core-action.ts";
+import { useSavedSwitch } from "../use-saved-switch.ts";
 import { SettingRow, SettingsGroup } from "./section.tsx";
+import { useAgentChange } from "./use-agent-change.ts";
 
 // Settings › Workspace › Grasp support access, for the company's admins:
 // whether Grasp's staff may sign in (core's staff-access.ts), on until an
@@ -25,8 +26,14 @@ export const StaffAccessSection = ({
   editable: boolean;
 }) => {
   const { t } = useLingui();
-  const router = useRouter();
-  const { busy, failure, run } = useCoreAction();
+  const { busy, failure, change } = useAgentChange();
+  const allowed = useSavedSwitch(
+    access.on,
+    async (on) =>
+      await change(
+        async (session) => await session.orgSettings.updateStaffAccess({ on })
+      )
+  );
   if (!access.offered) {
     return null;
   }
@@ -47,22 +54,17 @@ export const StaffAccessSection = ({
         <SettingRow
           error={failure}
           help={
-            access.on
+            allowed.checked
               ? undefined
               : t`Off — Grasp's team cannot sign in, and any active support sessions are signed out immediately.`
           }
           label={t`Allow support access`}
         >
           <Switch
+            {...allowed}
             aria-label={t`Allow support access`}
-            checked={access.on}
-            disabled={!editable || busy}
-            onCheckedChange={(on) => {
-              void run(async (session) => {
-                await session.orgSettings.updateStaffAccess({ on });
-                await router.invalidate({ sync: true });
-              });
-            }}
+            disabled={!editable}
+            readOnly={busy}
           />
         </SettingRow>
       </FieldGroup>

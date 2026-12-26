@@ -68,6 +68,7 @@ import {
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   anonymous,
@@ -415,7 +416,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
             .exec("SELECT person FROM interviews WHERE person = ?", ids.lea)
             .toArray().length
       ),
-      backs: await store.sentFor(ids.lea),
+      backs: await sentFor(ids.lea),
       kept: await keptIn(key, lea),
     }).toStrictEqual({
       interview: 0,
@@ -480,7 +481,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
   // What this proves: core's erasure finds an interview by the account
   // that holds its link now, never through a Brain copy still owed under
   // that account (`personOfAccount`). The guard on closing the link itself
-  // (`#closeAndDeleteHeldBy`) is proved by person-erasure.test.ts, "leaves
+  // is proved by person-erasure.test.ts, "leaves
   // the interview of whoever holds the link when the list's address was
   // corrected to theirs after it opened".
   it("go with core's erasure of the wrong recipient who opened a link, finding by the account only the link it holds now, so the right person's interview after staff's new start stays", async () => {

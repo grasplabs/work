@@ -1042,6 +1042,80 @@ describe("deciding packages", () => {
     });
   });
 
+  it("shows a request on the card of every chat that asked for it at the same moment", async () => {
+    const name = await published();
+    const { builder, app } = await appOfBuilder();
+    const chatIds = Array.from({ length: 5 }, () =>
+      chatIdSchema.parse(crypto.randomUUID())
+    );
+    const request = await asked(builder, app, { [name]: "1" });
+
+    await Promise.all(
+      chatIds.map(
+        async (chatId) =>
+          await asked(agentFor(builder, chatId), app, { [name]: "1" })
+      )
+    );
+    const shown = await Promise.all(
+      chatIds.map(
+        async (chatId) =>
+          await chatPackageRequests(env, {
+            workspaceId: personalWorkspaceId(builder.userId),
+            chatId,
+          })
+      )
+    );
+
+    expect(shown.map((cards) => cards.map(({ id }) => id))).toStrictEqual(
+      chatIds.map(() => [request.id])
+    );
+  });
+
+  it("approves nothing for a graph revoked for another App while it was checked for malware", async () => {
+    const name = await published();
+    const other = await approvedPackage(name);
+    const { builder, app } = await appOfBuilder();
+    const request = await asked(builder, app, { [name]: "1" });
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, key): unknown =>
+        key === "npmAdvisories"
+          ? async (
+              ...args: Parameters<typeof target.npmAdvisories>
+            ): Promise<NpmAdvisories> => {
+              await env.DB.prepare(
+                "UPDATE dependency_requests SET status = 'revoked', ended_at = ? WHERE id = ?"
+              )
+                .bind(Date.now(), other.request.id)
+                .run();
+              const advisories: NpmAdvisories = await target.npmAdvisories(
+                ...args
+              );
+              return advisories;
+            }
+          : Reflect.get(target, key),
+    });
+    const decide = async (from: Env) =>
+      await outcome(
+        decideDependency(from, builder, request.id, {
+          approved: true,
+          graphHash: request.graphHash,
+        })
+      );
+
+    expect({
+      sameGraph: request.graphHash === other.request.graphHash,
+      during: await decide({ ...env, CONNECT: connect }),
+      still: await pendingOf(builder, app),
+      // Checked anew, after the revocation.
+      after: await decide(env),
+    }).toStrictEqual({
+      sameGraph: true,
+      during: "dependency.stale",
+      still: request.id,
+      after: "ok",
+    });
+  });
+
   it("takes a decision only from a builder of the request's own app", async () => {
     const name = await published();
     const { builder, app } = await appOfBuilder();
@@ -2712,6 +2786,49 @@ describe("rescanning approved packages", () => {
       one: null,
       other: null,
       told: [{ name, advisory: "MAL-2026-40006" }],
+    });
+  });
+
+  it("revokes a graph reported as malware also for an App approved with it as it is revoked for the others", async () => {
+    const name = await published();
+    const { builder, app, request } = await approvedPackage(name);
+    await reportToOsv(name, "1.0.0", "MAL-2026-40011");
+    // Another App's approval lands just before each batch, so also between
+    // the one that revokes the graph and the read of whom it is approved for.
+    const late: string[] = [];
+    const db = new Proxy(env.DB, {
+      get: (target, key): unknown => {
+        if (key === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            if ((await approvedOf(builder, app)) !== null) {
+              late.push(...(await copiesOf(request.id, 1, Date.now())));
+            }
+            return await target.batch(statements);
+          };
+        }
+        const member: unknown = Reflect.get(target, key);
+        return typeof member === "function" ? member.bind(target) : member;
+      },
+    });
+    const at = rescanDue();
+
+    for (let run = 0; run < 20; run += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after another
+      await rescanPackages({ ...env, DB: db }, at);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      if ((await approvedOf(builder, app)) === null) {
+        break;
+      }
+    }
+    const left = await env.DB.prepare(
+      "SELECT count(*) AS n FROM dependency_requests WHERE graph_hash = ? AND status IN ('approved', 'retired')"
+    )
+      .bind(request.graphHash)
+      .first<{ n: number }>();
+
+    expect({ landed: late.length > 0, inForce: left?.n }).toStrictEqual({
+      landed: true,
+      inForce: 0,
     });
   });
 

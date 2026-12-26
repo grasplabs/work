@@ -68,13 +68,13 @@
 
 import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import {
   blobSize,
   blobsOf,
   checkBlob,
   checksOf,
   manifestKey,
-  mapConcurrently,
   proofKey,
   MAX_BLOBS_PER_RELEASE,
   MAX_MANIFEST_BYTES,

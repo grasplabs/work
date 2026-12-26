@@ -2164,7 +2164,7 @@ interface FileTransport {
 
   download: (resource: string, file: string) => Promise<void>;
 
-  delete: (resource: string, file: string, idempotencyKey?: string, signal?: AbortSignal) => Promise<void>;
+  delete: (resource: string, file: string, idempotencyKey?: string) => Promise<void>;
 }
 
 interface DownloadOptions {
@@ -2553,6 +2553,8 @@ export declare const paginationResultValidator: <Item extends AnySchema>(item: I
   splitCursor?: string | undefined;
 }>;
 
+type IsComparable<Value> = [NonNullable<Value>] extends [never] ? false : [NonNullable<Value>] extends [string] ? true : [NonNullable<Value>] extends [number] ? true : [NonNullable<Value>] extends [boolean] ? true : false;
+
 type IndexableManagedField = "_createdAt" | "_updatedAt";
 
 type RowRole = "builder" | "user";
@@ -2601,9 +2603,7 @@ interface IndexDefinition {
   readonly fields: readonly string[];
 }
 
-type IsScalar<Value> = [NonNullable<Value>] extends [never] ? false : [NonNullable<Value>] extends [string] ? true : [NonNullable<Value>] extends [number] ? true : [NonNullable<Value>] extends [boolean] ? true : false;
-
-type IndexField<Fields extends ValueShape> = IndexableManagedField | { [Key in keyof Fields & string]: IsScalar<Infer<Fields[Key]>> extends true ? Key : never; }[keyof Fields & string];
+type IndexField<Fields extends ValueShape> = IndexableManagedField | { [Key in keyof Fields & string]: IsComparable<Infer<Fields[Key]>> extends true ? Key : never; }[keyof Fields & string];
 
 type SearchField<Fields extends ValueShape> = { [Key in keyof Fields & string]: [NonNullable<Infer<Fields[Key]>>] extends [never] ? never : [NonNullable<Infer<Fields[Key]>>] extends [string] ? Key : never; }[keyof Fields & string];
 
@@ -2815,6 +2815,7 @@ declare const signatures: Signatures<{
   readonly forget: boolean;
 }>;
 type BrainSignatures = typeof signatures;
+
 type BrainOperation = keyof BrainSignatures;
 type Immutable<Data> = { readonly [Key in keyof Data]: Immutable<Data[Key]>; };
 type BrainInput<Name extends BrainOperation> = Immutable<Parameters<BrainSignatures[Name]["input"]["parse"]>[0]>;

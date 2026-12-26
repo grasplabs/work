@@ -24,13 +24,13 @@ import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { importedManifest } from "../deploy/release.ts";
 import { InventoryError } from "../hosting/inventory.ts";
+import { runClientProvision } from "../hosting/operation.ts";
+import { recordUnstarted } from "../hosting/operation/failure.ts";
+import { startClientRelease } from "../hosting/operation/start.ts";
 import {
   ProvisionOperationError,
   provisionOf,
-  recordUnstarted,
-  runClientProvision,
-  startClientRelease,
-} from "../hosting/operation.ts";
+} from "../hosting/operation/state.ts";
 import { oneRelease, targetClient } from "../rollout/targets.ts";
 import {
   claimRun,
@@ -112,8 +112,8 @@ export const applySettings = async (
     );
   }
   // Refused here, where staff read it, rather than in the run: a release
-  // that can't parse the config it would be sent (src/hosting/operation.ts
-  // refuses it again, as every operation does).
+  // that can't parse the config it would be sent
+  // (src/hosting/operation/start.ts refuses it again, as every operation does).
   const manifest = await importedManifest(db, env.RELEASES, running);
   const reads = manifest?.coreConfigShape;
   if (reads !== undefined && reads < coreConfigShape) {

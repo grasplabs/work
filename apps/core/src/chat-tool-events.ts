@@ -4,7 +4,7 @@ import { identifierSchema } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
 // A call of a chat's code as the chat shows it (`ChatToolEvent`): what the
-// APIs of agent-apis.ts hand the Workspace object as each call ends
+// APIs of agent-apis.ts hand the chat's object as each call ends
 // (`recordToolCall` in agent-scope.ts), and what it keeps of one. The same
 // words as the call's audit event: its method, its target, identifiers and
 // counts, how it ended. Never what the call read or was given.

@@ -349,6 +349,16 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   await settled();
 };
 
+/** The Team access switch. */
+const offerSwitch = () =>
+  document.querySelector('[data-slot="app-offer"] [role="switch"]');
+
+/** Whether Team access is on, and held while it saves. */
+const offerStands = () => ({
+  on: offerSwitch()?.getAttribute("aria-checked"),
+  held: offerSwitch()?.matches("[aria-readonly=true]:not(:disabled)"),
+});
+
 const box = () => document.querySelector<HTMLElement>('[role="textbox"]');
 
 const openReport = async () => {
@@ -835,7 +845,7 @@ describe("a connected app's page", () => {
       view: "overview",
     });
     const usedBy = document.querySelector('[aria-label="Used by"]');
-    const row = usedBy?.querySelector("button");
+    const row = usedBy?.querySelector("a");
     const name = row === null || row === undefined ? "" : wordsOf(row);
     await press(row);
 
@@ -1304,6 +1314,26 @@ describe("a connected app's page", () => {
       said: "Team accessLet your team use HubSpot with their own accounts. When this is off, no one can use it in chats, Apps or workflows.",
       hidden: "false",
       offers: [["connector", "hubspot", false]],
+    });
+  });
+
+  it("turns Team access at once, takes no second press while it saves, and turns it back when it is refused", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    await shown(connection, { answered: answer.promise });
+
+    await press(offerSwitch());
+    await press(offerSwitch());
+    const saving = offerStands();
+    await act(async () => {
+      answer.reject(new Error("Could not change Team access."));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ offers, saving, refused: offerStands() }).toStrictEqual({
+      offers: [["connector", "hubspot", false]],
+      saving: { on: "false", held: true },
+      refused: { on: "true", held: false },
     });
   });
 

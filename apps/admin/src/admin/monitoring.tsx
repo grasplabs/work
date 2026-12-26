@@ -85,6 +85,7 @@ import {
 import type { CostEstimate, Resource } from "./cloudflare-prices.ts";
 import { EmptyPart, PagePart } from "./page-part.tsx";
 import {
+  capitalized,
   byteSize,
   dollars,
   duration,
@@ -194,7 +195,7 @@ const kindWords = (kind: string): string => {
     return "Other";
   }
   const words = kind.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, " ").toLowerCase();
-  return `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
+  return capitalized(words);
 };
 
 /**
@@ -219,7 +220,7 @@ const kindNames = (
 /** A database's or a bucket's name in the release, in words: `grasp-os-audit-archive` as "Audit archive". */
 const storeWords = (name: string): string => {
   const words = name.replace(/^grasp-os-/u, "").replaceAll("-", " ");
-  return `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
+  return capitalized(words);
 };
 
 const timeFormat = (options: Intl.DateTimeFormatOptions) =>

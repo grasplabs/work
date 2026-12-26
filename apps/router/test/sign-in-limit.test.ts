@@ -165,7 +165,7 @@ describe("sign-in rate limit", () => {
     expect(response.status).toBe(200);
   });
 
-  it("counts with the rate limiter binding it's deployed with", async () => {
+  it("has its rate limiter bound as it's deployed", async () => {
     const response = await exports.default.fetch(
       "https://acme.limit.test/api/auth/get-session",
       { headers: { "cf-connecting-ip": "192.0.2.5" } }
@@ -438,7 +438,7 @@ describe("interview, voice and connection rate limits", () => {
     expect(others).toStrictEqual([200, 200, 200, 200, 200, 200]);
   });
 
-  it("counts with the rate limiter bindings it's deployed with", async () => {
+  it("has its rate limiters bound as it's deployed", async () => {
     const responses = await Promise.all(
       ["/api/interviews/leave", "/api/speech", "/rpc"].map(
         async (path) =>
@@ -540,7 +540,7 @@ describe("chat platform rate limit", () => {
     expect(others).toStrictEqual([200, 200, 200, 200]);
   });
 
-  it("counts with the rate limiter binding it's deployed with", async () => {
+  it("has its rate limiter bound as it's deployed", async () => {
     const response = await exports.default.fetch(
       "https://acme.channels.test/api/channels/teams",
       { method: "POST", headers: { "cf-connecting-ip": "192.0.2.34" } }

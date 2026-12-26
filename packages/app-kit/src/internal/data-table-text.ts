@@ -29,9 +29,9 @@ export interface DataTableText {
   readonly no: string;
   /** A file a cell holds. */
   readonly file: string;
-  /** An inline edit of a number that isn't one. */
+  /** A number typed into a cell or a form's field that isn't one. */
   readonly notANumber: string;
-  /** An inline edit of a day or a moment that isn't one. */
+  /** A day or a moment typed into a cell or a form's field that isn't one. */
   readonly notADate: string;
   /** An inline edit left empty where a value is needed. */
   readonly required: string;

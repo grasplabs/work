@@ -384,7 +384,7 @@ export const setTeamsBot = async (
 };
 
 /**
- * Calls `method` of the gateway's `MailControl` through the admin's
+ * Calls `method` of the gateway's `MailControl` through the deployer's
  * binding to it (wrangler.jsonc), whose types name it only as a Service,
  * and reads what it answers.
  */

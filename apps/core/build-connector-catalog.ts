@@ -82,7 +82,7 @@ export const catalogOf = (
  * its manifest declares it (`toolClassOf`). Two connectors of one provider
  * declaring the same tool would leave its class ambiguous: refused.
  */
-export const toolClassesOf = (
+const toolClassesOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, ToolClass>> => {
   const classes = new Map<string, Map<string, ToolClass>>();
@@ -106,14 +106,14 @@ export const toolClassesOf = (
 };
 
 /** What a tool that answers one item answers: its content, or a file's. */
-export type ItemRead = "item" | "file";
+type ItemRead = "item" | "file";
 
 /**
  * Each native tool that answers one item's content (`answersItem`), by its
  * connector's provider, then its name: `file` when that content is a
  * file's (`answersFile`), read as text only when asked.
  */
-export const itemReadsOf = (
+const itemReadsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, ItemRead>> => {
   const reads = new Map<string, Map<string, ItemRead>>();
@@ -137,7 +137,7 @@ export const itemReadsOf = (
  * types as connect names them (`<connector>/<event>`). A provider with
  * none is in none.
  */
-export const brainSyncsOf = (
+const brainSyncsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Set<string>> => {
   const syncs = new Map<string, Set<string>>();
@@ -156,7 +156,7 @@ export const brainSyncsOf = (
 };
 
 /** A native mail tool, as core holds it to the mail rules. */
-export interface MailTool {
+interface MailTool {
   readonly mailbox: string | null;
   readonly recipients: readonly string[];
 }
@@ -167,7 +167,7 @@ export interface MailTool {
  * property its mailbox is in (its resource), and the input properties
  * holding the addresses it mails, none for one that mails no one.
  */
-export const mailToolsOf = (
+const mailToolsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, MailTool>> => {
   const mailTools = new Map<string, Map<string, MailTool>>();
@@ -198,7 +198,7 @@ export const mailToolsOf = (
  * (connections.ts `tenantOf`). A provider whose sign-in isn't pinned is in
  * none.
  */
-export const tenantsOf = (
+const tenantsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, string> =>
   new Map(

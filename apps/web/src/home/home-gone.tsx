@@ -26,7 +26,7 @@ const styles = stylex.create({
  * Whether what Home's address names is gone, until the person moves on
  * from it: with one of their own acts, or to something else.
  */
-export const useGone = ({
+export const useGoneItem = ({
   chosen,
   cards,
   show,

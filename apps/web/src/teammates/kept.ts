@@ -43,7 +43,8 @@ export const ofTeammate = (teammateId: string, what: string): string =>
 
 /**
  * Forgets what was kept of a teammate's, as it is deleted; given `to`,
- * only what was written to that address, as its data is removed.
+ * only what was written to that address (trimmed, in lower case), as its
+ * data is removed.
  */
 export const forget = (
   core: CoreConnection,
@@ -51,9 +52,13 @@ export const forget = (
   to?: string
 ): void => {
   for (const [name, value] of words.of(core)) {
+    // An address as it was typed, where `to` is as core has it.
     const about =
-      typeof value === "object" && value !== null && "to" in value
-        ? value.to
+      typeof value === "object" &&
+      value !== null &&
+      "to" in value &&
+      typeof value.to === "string"
+        ? value.to.trim().toLowerCase()
         : undefined;
     if (
       name.startsWith(ofTeammate(teammateId, "")) &&

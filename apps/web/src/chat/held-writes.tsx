@@ -18,7 +18,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { Session } from "../core.ts";
 import { formatDateTime } from "../format.ts";
 
 // A change the agent asked for in an outside system (sending, booking,
@@ -352,19 +351,6 @@ export const useShown = ({
     },
   };
 };
-
-/** The person's yes to a held write, as core takes it: for exactly the input they were shown. */
-export const confirmHeld =
-  (action: PendingAction) =>
-  async (session: Session): Promise<unknown> =>
-    await session.pendingActions.confirm(action.id, action.inputHash);
-
-/** The person's no to a held write. */
-export const declineHeld =
-  (action: PendingAction) =>
-  async (session: Session): Promise<void> => {
-    await session.pendingActions.decline(action.id);
-  };
 
 /**
  * Where a held write would act and when it was asked for, and everything

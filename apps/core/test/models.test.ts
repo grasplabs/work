@@ -17,6 +17,7 @@ import { modelFailureOf, models } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { countingEnv, fakeProviderFor } from "./model-provider.ts";
@@ -824,12 +825,12 @@ describe("model gateway", { timeout: 30_000 }, () => {
     }
   );
 
-  it("reads a rate limit's wait from retry-after when retry-after-ms is blank, held to core's most", async () => {
+  it("reads a rate limit's wait from retry-after when retry-after-ms is blank, a decimal too, held to core's most", async () => {
     const { providerEnv } = await withProvider(
       Array.from({ length: 3 }, () => ({
         status: 429,
         errorType: "rate_limit_error",
-        headers: { "retry-after-ms": " ", "retry-after": "61" },
+        headers: { "retry-after-ms": " ", "retry-after": "60.5" },
       })),
       { models: [mistral] }
     );
@@ -1479,41 +1480,35 @@ describe("model gateway for agents", () => {
       ],
       { models: [mistral] }
     );
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {
-      // Kept for the test to read.
+    const lines = consoleLines();
+    const agent = await models(providerEnv).agent({
+      model: mistral,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
     });
-    try {
-      const agent = await models(providerEnv).agent({
-        model: mistral,
-        purpose: "chat.turn",
-        trigger: newPerson(),
-        work: work(),
-      });
-      const failed = await agent.stream(agent.model, withTool(prompt)).result();
+    const failed = await agent.stream(agent.model, withTool(prompt)).result();
 
-      const logged = warn.mock.calls
-        .map(([fields]: unknown[]) => fields)
-        .find(
-          (fields) =>
-            z.object({ event: z.literal("model.failed") }).safeParse(fields)
-              .success
-        );
-      expect({ answer: failed.errorMessage, logged }).toMatchObject({
-        answer: "The model call failed (400 invalid_request_error).",
-        logged: {
-          status: 400,
-          providerErrorType: "invalid_request_error",
-          providerErrorCode: "invalid_value",
-        },
-      });
-      const text = JSON.stringify(logged);
-      expect({
-        prompt: text.includes(prompt),
-        key: text.includes(key),
-      }).toStrictEqual({ prompt: false, key: false });
-    } finally {
-      warn.mockRestore();
-    }
+    const logged = lines
+      .flat()
+      .find(
+        (fields) =>
+          z.object({ event: z.literal("model.failed") }).safeParse(fields)
+            .success
+      );
+    expect({ answer: failed.errorMessage, logged }).toMatchObject({
+      answer: "The model call failed (400 invalid_request_error).",
+      logged: {
+        status: 400,
+        providerErrorType: "invalid_request_error",
+        providerErrorCode: "invalid_value",
+      },
+    });
+    const text = JSON.stringify(lines);
+    expect({
+      prompt: text.includes(prompt),
+      key: text.includes(key),
+    }).toStrictEqual({ prompt: false, key: false });
   });
 
   it("refuses a model the organization didn't choose before the loop sends anything", async () => {

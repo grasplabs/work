@@ -10,6 +10,7 @@ import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
@@ -27,7 +28,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { buildGeneratedWorkflow, withinBuildWait } from "./builds.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
-import { keepRecent } from "./keep-recent.ts";
+import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   artifactKey,
   generationsOf,
@@ -35,7 +36,7 @@ import {
   storeArtifacts,
   verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
-import { readEachAtOnce } from "./server-packages.ts";
+import { readsAtOnce } from "./server-packages.ts";
 import { readContract, readWorkflowVersion } from "./versions.ts";
 import type { WorkflowVersionRead } from "./versions.ts";
 import { buildOf, requireSeal } from "./workflow-manifests.ts";
@@ -488,7 +489,7 @@ const verifiedBuild = async (
   );
   // As a package load reads its files: a failure stops the rest.
   const texts = new Map<string, string>();
-  await readEachAtOnce(build.artifacts, async (entry) => {
+  await mapConcurrently(build.artifacts, readsAtOnce, async (entry) => {
     const text = await artifactText(env, generations, entry);
     if (text === undefined) {
       throw corrupt(id, version, entry.path);
@@ -565,7 +566,7 @@ const loadSealedBuild = async (
     throw corrupt(id, version, "manifest");
   }
   requireSeal(row.sealId);
-  const kept = verified.get(hash);
+  const kept = readRecent(verified, hash);
   if (kept !== undefined) {
     return kept;
   }
@@ -597,7 +598,7 @@ export const loadRunVersion = async (
   const contract = await readContract(row);
   return {
     build:
-      verified.get(manifest) ??
+      readRecent(verified, manifest) ??
       (await loadArtifacts(env, workflow, version, manifest, build)),
     output: JSON.stringify(contract.returns),
   };

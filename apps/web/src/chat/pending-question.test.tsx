@@ -10,6 +10,8 @@ import {
 } from "vite-plus/test";
 
 import { forgetTyped } from "../core-connection.ts";
+import { keepStill } from "../souls/kept-stills.ts";
+import { withRoomFor } from "../test-storage.ts";
 import { forgetChat } from "./active-chat.ts";
 import { startOf, startRefused } from "./chat-starts.ts";
 import {
@@ -190,37 +192,18 @@ describe("a question core didn't take", () => {
     ]);
   });
 
-  it("restores legacy unsent questions saved with start.companyBrain and strips the retired field", () => {
-    const start = {
-      key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a",
-      title: "Legacy",
-    };
-    const question: PendingQuestion = {
-      ...pending,
-      chatId: "chat-legacy",
-      start,
-    };
-    askQuestion(question);
-    settleQuestion(question, refusal);
-    const key = localStorage.key(0);
-    if (key === null) {
-      throw new Error("Expected stored unsent question");
-    }
-    const raw = localStorage.getItem(key) ?? "";
-    localStorage.setItem(
-      key,
-      raw.replace(`"title":"Legacy"`, `"title":"Legacy","companyBrain":true`)
-    );
+  it("takes the room of the pictures of Souls where storage is full, and comes back after a reload", () => {
+    keepStill("ada-open-28", "data:image/png;base64,AA", true);
+    const full = vi
+      .spyOn(globalThis, "localStorage", "get")
+      .mockReturnValue(withRoomFor(1, localStorage));
+    askQuestion(pending);
+    settleQuestion(pending, refusal);
+    full.mockRestore();
 
     reloaded("ada");
 
-    expect({
-      questions: questionsIn("chat-legacy"),
-      start: startOf("chat-legacy"),
-    }).toStrictEqual({
-      questions: [{ ...question, owner: "", state: refusal }],
-      start,
-    });
+    expect(questionsIn("chat-1")).toMatchObject([{ text: "Yes" }]);
   });
 
   it("that carried files comes back as its words alone, to be taken back but not sent again without them", () => {

@@ -2,7 +2,12 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
 import { appErrorDetailsBytes } from "./apps.ts";
-import { hasNodeModules, quietModules } from "./quiet-isolate.ts";
+import {
+  freeName,
+  hasNodeModules,
+  quietContextSource,
+  quietModules,
+} from "./quiet-isolate.ts";
 import { plainDataBounds } from "./value-bounds.ts";
 
 // What an isolate core or connect loads itself may print (GRA-910,
@@ -176,19 +181,6 @@ const envelopeKey = "\u0000grasp:answer";
 
 /** The wrapper module's name: a main module none of the isolate's has. */
 const entryModule = "grasp-sandbox-entry.js";
-
-/** A module name none of `modules` has, from `name`. */
-const freeModuleName = (
-  modules: Readonly<Record<string, unknown>>,
-  name: string
-): string => {
-  const stem = name.replace(/\.js$/u, "");
-  let candidate = name;
-  for (let count = 1; Object.hasOwn(modules, candidate); count += 1) {
-    candidate = `${stem}-${count}.js`;
-  }
-  return candidate;
-};
 
 /** What an export is wrapped as: an entrypoint, or a Durable Object's class. */
 type ExportKind = "entrypoint" | "durableObject";
@@ -587,45 +579,7 @@ const call = (key, method, self, args) =>
 // What a call of a method that couldn't even be read answers: its throw.
 const thrownCall = (key, error) =>
   key === "fetch" ? async () => thrownResponse(error) : async () => thrownAnswer(error);
-const swallowed = () => undefined;
-// What a \`blockConcurrencyWhile\` callback's throw becomes: the object
-// still breaks, but workerd logs this, never the code's own message.
-const blockedError = new Error("A blockConcurrencyWhile callback threw.");
-const blocked = () => {
-  throw blockedError;
-};
-// Its value crosses back boxed: a record with no prototype has no \`then\`
-// for the runtime to read as it settles the callback's promise.
-const unboxed = (box) => box.value;
-const blockedWhile = (block, target) => (callback) =>
-  apply(then, apply(block, target, [
-    async () => {
-      try {
-        return recordOf(["value", await apply(callback, undefined, [])]);
-      } catch {
-        return blocked();
-      }
-    },
-  ]), [unboxed]);
-const quietContext = (ctx) => {
-  if (ctx === null || typeof ctx !== "object") {
-    return ctx;
-  }
-  return new Proxy(ctx, recordOf([
-    "get",
-    (target, property) => {
-      const value = get(target, property, target);
-      if (property === "waitUntil" && typeof value === "function") {
-        return (promise) => apply(value, target, [apply(then, resolve(promise), [undefined, swallowed])]);
-      }
-      if (property === "blockConcurrencyWhile" && typeof value === "function") {
-        return blockedWhile(value, target);
-      }
-      return typeof value === "function" ? apply(bind, value, [target]) : value;
-    },
-  ]));
-};
-// A Durable Object's constructor is handed the quiet context too, so a
+${quietContextSource}// A Durable Object's constructor is handed the quiet context too, so a
 // constructor that keeps it never hands the runtime's own \`waitUntil\` what
 // workerd reports by accident. \`DurableObject\`'s own constructor takes the
 // real state alone, so \`RealStateBase\` stands between the App's class and
@@ -1002,8 +956,8 @@ const quietCode = <Code extends QuietableCode>(
     // Its `node:timers` caught too, where it has them.
     { nodejsCompat: nodejsCompatOf(code) }
   );
-  const builtins = freeModuleName(modules, builtinsModule);
-  const entry = freeModuleName({ ...modules, [builtins]: "" }, entryModule);
+  const builtins = freeName(modules, builtinsModule);
+  const entry = freeName({ ...modules, [builtins]: "" }, entryModule);
   return {
     ...code,
     mainModule: entry,

@@ -104,6 +104,7 @@ import type {
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain/rpc.ts";
+import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,
   guardedStream,
@@ -152,6 +153,7 @@ import {
   shownIn,
   shownOf,
   stoppedKind,
+  turnKinds,
   unansweredKind,
   wentOnIn,
 } from "./chat-shown.ts";
@@ -159,7 +161,7 @@ import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import { proposeNoteTool } from "./chat-teammate-notes.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
-import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
+import { answeredAtIn, asksPerson, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -2406,28 +2408,6 @@ export class ChatHarness {
     if (question === undefined) {
       return undefined;
     }
-    const entries: EntryRecord[] = [];
-    let cursor: Cursor | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- page after page
-      const page = await this.#conversation.entries(
-        {
-          order: "ascending",
-          minEntryId: question,
-          ...(upTo === undefined ? {} : { maxEntryId: upTo }),
-        },
-        100,
-        cursor,
-        context
-      );
-      // A continue's own begin after the entry it was claimed after.
-      entries.push(
-        ...page.items.filter(
-          ({ id }) => continues === undefined || id !== question
-        )
-      );
-      cursor = page.next;
-    } while (cursor !== undefined);
     const tools = new Map<string, { calls: number; ms: number }>();
     const facts: TurnFacts = {
       tools: {},
@@ -2436,7 +2416,17 @@ export class ChatHarness {
       compacted: false,
       queued: 0,
     };
-    for (const [index, entry] of entries.entries()) {
+    // The turn's newest entry of `turnKinds` so far, until the next says
+    // whether it was cut off: a long turn's entries, its tools' output among them, are
+    // never all held at once.
+    let last: EntryRecord | undefined;
+    const count = (entry: EntryRecord) => {
+      if (turnKinds.has(entry.kind)) {
+        if (last !== undefined && cutAttempt(last, [entry], false) === true) {
+          facts.retries += 1;
+        }
+        last = entry;
+      }
       const [message] = entry.model ?? [];
       if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
         const tool = tools.get(message.toolName) ?? { calls: 0, ms: 0 };
@@ -2450,16 +2440,35 @@ export class ChatHarness {
         // response stopped (`cancelledMessage`).
         facts.stopReason = "aborted";
       } else if (AssistantEntry.is(entry) && message?.role === "assistant") {
-        if (cutAttempt(entry, entries.slice(index + 1), false) === true) {
-          facts.retries += 1;
-        }
         facts.stopReason = message.stopReason;
+      } else if (
+        entry.kind === questionKind &&
+        questionDataOf(entry.data).queued === true
+      ) {
+        facts.queued += 1;
       }
-    }
-    facts.queued = entries.filter(
-      ({ kind, data }) =>
-        kind === questionKind && questionDataOf(data).queued === true
-    ).length;
+    };
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- page after page
+      const page = await this.#conversation.entries(
+        {
+          order: "ascending",
+          minEntryId: question,
+          ...(upTo === undefined ? {} : { maxEntryId: upTo }),
+        },
+        100,
+        cursor,
+        context
+      );
+      for (const entry of page.items) {
+        // A continue's own begin after the entry it was claimed after.
+        if (continues === undefined || entry.id !== question) {
+          count(entry);
+        }
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
     return { ...facts, tools: Object.fromEntries(tools) };
   }
 
@@ -4748,7 +4757,7 @@ export class ChatHarness {
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
         // each of which shows a notice of every memory with its Undo
-        // (agent-remember.ts; channels/remembered.ts). What they said there
+        // (agent-remember.ts; channels/undo.ts). What they said there
         // is the only word of theirs it may keep. Never a chat others share,
         // nor a question a routine asked while they are away.
         ...(request.personal && scope.unattended !== true
@@ -4806,12 +4815,27 @@ export class ChatHarness {
   /**
    * Only placed questions count, including queued ones. A user role alone
    * can be a host note or a summary. Even for a question only the first
-   * part is theirs: files, connection notes and recall follow it.
+   * part is theirs: files, connection notes and recall follow it. Of that,
+   * nothing they quote (`unquoted`), and none of what others wrote with
+   * them: an answer to the agent's own questions (`asksPerson`), or a
+   * routine's task they didn't type whole, whose `typed` holds only words
+   * to find addresses by (routines.ts `typedInTask`). Of the last three,
+   * whatever is left of them: never an older one in place of one left out,
+   * which may correct it.
    */
   async #recentQuestions() {
-    const limit = 3;
+    let left = 3;
     const messages: string[] = [];
     let latest: EntryId | undefined;
+    // A question, until what came before it says whether it only answers.
+    let asked: { id: EntryId; words: string } | undefined;
+    const take = () => {
+      if (asked !== undefined && asked.words !== "") {
+        latest ??= asked.id;
+        messages.unshift(asked.words);
+      }
+      asked = undefined;
+    };
     let cursor: Cursor | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- newest first, until three questions
@@ -4823,20 +4847,31 @@ export class ChatHarness {
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        if (
+        if (message?.role === "assistant") {
+          if (asksPerson(message)) {
+            asked = undefined;
+          }
+          take();
+        } else if (
           kind === questionKind &&
           message?.role === "user" &&
           !isCardAnswer(questionDataOf(data).key)
         ) {
-          latest ??= id;
-          messages.unshift(questionText(message));
-          if (messages.length === limit) {
-            break;
+          take();
+          if (left > 0) {
+            left -= 1;
+            const text = questionText(message);
+            const { typed = text } = questionDataOf(data);
+            asked = { id, words: typed === text ? unquoted(text).trim() : "" };
           }
+        }
+        if (left === 0 && asked === undefined) {
+          break;
         }
       }
       cursor = page.next;
-    } while (cursor !== undefined && messages.length < limit);
+    } while (cursor !== undefined && (left > 0 || asked !== undefined));
+    take();
     return {
       messages,
       answering:

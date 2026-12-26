@@ -28,6 +28,7 @@ import {
   graspClientOf,
   holdsServer,
   manifestOf,
+  needsEnteredClient,
   networkAddressOf,
   storedManifest,
 } from "./connector-providers.ts";
@@ -79,15 +80,17 @@ export const providerName = async (
 
 /**
  * How the catalog shows a connector of the release, as its manifest's
- * `catalog` says: its categories, the products it reaches and its group;
+ * `catalog` says: its categories, the products it reaches, its group and
+ * the one region whose accounts it takes;
  * none of them, in the default group, where it says nothing.
  */
 const shownAs = (
   shown: ConnectorManifest["catalog"]
-): Pick<CatalogEntry, "categories" | "products" | "group"> => ({
+): Pick<CatalogEntry, "categories" | "products" | "group" | "region"> => ({
   categories: shown?.categories ?? [],
   ...(shown === undefined ? {} : { products: shown.products }),
   group: shown?.group ?? "Other",
+  ...(shown?.region === undefined ? {} : { region: shown.region }),
 });
 
 /**
@@ -290,10 +293,7 @@ const connectorEntries = async (
       // One that signs in with Grasp's app asks only where the deployment
       // has none, or its row keeps the company's client.
       ...(isBuiltIn &&
-        (mcp.registration === "client" ||
-          (mcp.registration === "grasp" &&
-            (grasp === undefined ||
-              row?.registration === "preregistered"))) && {
+        needsEnteredClient(mcp, row, grasp) && {
           companyClient: entered ? ("entered" as const) : ("needed" as const),
         }),
       ...(signInHost === undefined ? {} : { signInHost }),

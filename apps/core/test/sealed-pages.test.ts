@@ -668,6 +668,44 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1, staged: 0 });
   });
 
+  it("looks up whose address a frame's is for its document and its entry, for none of the files it loads, and again for one once that moment is past", async () => {
+    const { builder, app } = await releasedWithParts(6);
+    let lookups = 0;
+    const prepare = env.DB.prepare.bind(env.DB);
+    Reflect.set(env.DB, "prepare", (query: string) => {
+      lookups += Number(query.includes('from "app_addresses"'));
+      return prepare(query);
+    });
+    onTestFinished(() => {
+      Reflect.set(env.DB, "prepare", prepare);
+    });
+    const opened = await builder.api.pages.open(app);
+    // Naming its address takes a read of its own, before any ask.
+    const atOpen = lookups;
+    const loaded = await loadFrame(opened);
+    const packages = Object.keys(loaded?.packages ?? {});
+    const statuses = async (some: readonly string[]) =>
+      await Promise.all(
+        some.map(async (file) => {
+          const response = await fromFrame(file, loaded?.cookie ?? "");
+          await response.body?.cancel();
+          return response.status;
+        })
+      );
+    // Each served, not refused: a refusal would take no lookup either.
+    const kept = await statuses(packages);
+    const loading = lookups - atOpen;
+    pastModuleChecks();
+    const later = await statuses(packages.slice(0, 1));
+
+    expect({
+      files: packages.length > 6,
+      served: [...new Set([...kept, ...later])],
+      loading,
+      later: lookups - atOpen - loading,
+    }).toStrictEqual({ files: true, served: [200], loading: 3, later: 1 });
+  });
+
   it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, and names the one it has at the next open", async () => {
     const { builder, app } = await releasedWithParts(1);
     const frame = await loadFrame(await builder.api.pages.open(app));

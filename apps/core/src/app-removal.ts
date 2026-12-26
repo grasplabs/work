@@ -31,8 +31,8 @@ import {
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { appHost } from "./durable-objects.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { withdrawApprovals } from "./packages/approvals.ts";
-import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { inventoriedDeleted } from "./store-deletion.ts";
 import {
   stopsUnsettled,

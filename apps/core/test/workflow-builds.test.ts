@@ -11,11 +11,8 @@ import type { Acting } from "../src/auth/identity.ts";
 import { sweepReleases } from "../src/release-retention.ts";
 import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
 import { loadRunVersion, loadWorkflowBuild } from "../src/workflow-builds.ts";
-import {
-  createWorkflowResource,
-  versionContract,
-  workflowSource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { versionContract, workflowSource } from "../src/workflow-versions.ts";
 import { lostAnswerDb, racingDb } from "./apps.ts";
 import { recordedQueries } from "./query-plans.ts";
 import { artifactKey } from "./sealed-apps.ts";
@@ -718,11 +715,11 @@ describe("JSON workflow builds", () => {
     );
     const named = await sealedArtifacts(workflow.id, 1);
     expect({
-      failed: failure.code === "ok",
+      failed: failure.code,
       saved,
       ...(await referencesOf(workflow.id, since)),
     }).toStrictEqual({
-      failed: false,
+      failed: "Error: The bucket is unavailable",
       saved: "ok",
       reserved: [...new Set(named.map(({ sha256 }) => sha256))].toSorted(),
       stray: 0,

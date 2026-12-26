@@ -28,7 +28,7 @@ import { runFileTypeShown } from "./workflows/office-files.ts";
 // own (files/extract.ts). Never Workers AI's conversion: a chat file
 // is the person's own, and Workers AI isn't pinned to the EU, so its
 // content never leaves the deployment's own Workers. Text files are read
-// as UTF-8, here. Only the text is kept (workspace.ts): no original.
+// as UTF-8, here. Only the text is kept (chat-file-store.ts): no original.
 //
 // A picture (a pasted screenshot) is the one file kept whole, for the
 // model to see and the page to show again (`chatFilePath`). How that can
@@ -39,9 +39,10 @@ import { runFileTypeShown } from "./workflows/office-files.ts";
 //   a file by its name, which no picture's extension is.
 // - A picture large enough to hurt: refused past 5 MB, or past 8000 pixels
 //   a side, what the model providers take of one image.
-// - Someone else reading it: it is kept with the chat, in its person's own
-//   Workspace, which only they reach, and goes with the chat and with
-//   them (workspace.ts).
+// - Someone else reading it: it is kept in the deployment's own bucket, under
+//   its chat's name (chat-file-store.ts), which only core reads,
+//   once the chat's own object said it is its person's, and goes with the
+//   chat and with them.
 
 /** Most text a chat file keeps, in bytes of UTF-8: what the extractor gives. */
 export const chatFileTextMaxBytes = 1024 * 1024;

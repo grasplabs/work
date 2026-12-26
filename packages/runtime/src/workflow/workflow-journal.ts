@@ -393,7 +393,7 @@ export const journaledCtx = (
       // ask never extends it, and no answer counts after it.
       const { decision, deadline } = await engine.do(
         task,
-        { input: { from } },
+        {},
         async () =>
           await engine.openDecision({
             step: task,
@@ -402,7 +402,7 @@ export const journaledCtx = (
             timeout,
           })
       );
-      await engine.do(`${task}#ask`, { input: { from } }, async () => {
+      await engine.do(`${task}#ask`, {}, async () => {
         await engine.askDecision(decision);
       });
       const askedAt = await engine.do(

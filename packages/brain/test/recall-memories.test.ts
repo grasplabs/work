@@ -30,6 +30,7 @@ import {
   unique,
   word,
 } from "./entity-helpers.ts";
+import { drawsOf } from "./seeded-draws.ts";
 
 /** A recall as `reader`, with the largest budget. */
 const recallAs = async (
@@ -2164,15 +2165,6 @@ describe("recall through memories, the walk's rule", () => {
     ]);
   });
 });
-
-/** A seeded generator: the same draws for the same seed. */
-const drawsOf = (seed: number) => {
-  let state = seed;
-  return (bound: number): number => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state % bound;
-  };
-};
 
 /** A memory of a scenario, as the plain walk below reads it. */
 interface Planned {

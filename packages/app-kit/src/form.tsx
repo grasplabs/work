@@ -54,12 +54,28 @@ import type {
 } from "@grasp-os/runtime/react";
 import type { DeepKeys, DeepValue } from "@tanstack/react-form";
 import { PaperclipIcon, XIcon } from "lucide-react";
-import { useId, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type * as React from "react";
 
+import { dataTableTexts } from "./internal/data-table-text.ts";
+import {
+  dayOf,
+  dayText,
+  lastInput,
+  momentOf,
+  momentText,
+} from "./internal/date-input.ts";
 import { pageText } from "./internal/language.ts";
 import type { Texts } from "./internal/language.ts";
 import { QueryBoundary } from "./internal/query-boundary.tsx";
+import { idOf } from "./internal/record-id.ts";
 
 // The fields and parts of a form the SDK's `useForm` made (spec 10.2.2):
 // one semantic form, a field for every kind of value (text, a choice or
@@ -136,21 +152,30 @@ const Form = ({
   />
 );
 
-/** What a field shows of its error: the field's own check, or the server's. */
+/** What a field shows of its error: what its input or the server said of it, or its own check. */
 const errorOf = (
-  meta: { readonly errors: readonly unknown[]; readonly isBlurred: boolean },
+  meta: {
+    readonly errors: readonly unknown[];
+    readonly errorMap: { readonly onChange?: unknown };
+    readonly isBlurred: boolean;
+    readonly isDirty: boolean;
+  },
   status: FormStatus,
   name: string
 ): string | undefined => {
+  if (Object.hasOwn(status.fieldIssues, name)) {
+    return status.fieldIssues[name];
+  }
   if (meta.isBlurred || status.attempted) {
-    const [first] = meta.errors;
+    // One check runs on every change, blur and submit, so of a field that
+    // was edited the last change's says all, where a blur's or a submit's
+    // may be of a value since corrected.
+    const first = meta.isDirty ? meta.errorMap.onChange : meta.errors[0];
     if (typeof first === "string" && first !== "") {
       return first;
     }
   }
-  return Object.hasOwn(status.fieldIssues, name)
-    ? status.fieldIssues[name]
-    : undefined;
+  return undefined;
 };
 
 /**
@@ -272,6 +297,7 @@ const fieldTexts: Texts<FieldText> = {
 
 /** What a field's control gets from the field around it. */
 interface Control {
+  binding: ReturnType<typeof bindingOf>;
   id: string;
   name: string;
   value: unknown;
@@ -371,7 +397,8 @@ const FieldShell = <Values,>({
   const id = useId();
   const descriptionId = `${id}-description`;
   const errorId = `${id}-error`;
-  const descriptor = bindingOf(form).fieldDescriptor(name);
+  const binding = bindingOf(form);
+  const descriptor = binding.fieldDescriptor(name);
   const { locked } = status;
   return (
     // SAFETY: a field's name is one of the form's keys (FieldNameOf).
@@ -381,6 +408,7 @@ const FieldShell = <Values,>({
         const error = errorOf(field.state.meta, status, name);
         const invalid = error !== undefined;
         const control: Control = {
+          binding,
           id,
           name,
           value: field.state.value,
@@ -691,60 +719,100 @@ const MultiSelectField = <Values,>({
   />
 );
 
-/** A number's text as an input shows it. */
-const numberText = (value: unknown): string => {
-  if (typeof value === "number") {
-    return String(value);
-  }
-  return typeof value === "string" ? value : "";
-};
-
 /**
- * What the person typed, as a number field holds it: a number, the
- * cleared value, or the text itself, which the validator refuses as the
- * wrong type rather than it being lost.
+ * An input of a kind the browser reads itself, a number or a date: the
+ * form asks it whether it could, as the person leaves it and submits.
  */
-const parsedNumber = (text: string, empty: null | undefined): unknown => {
-  if (text.trim() === "") {
-    return empty;
-  }
-  const number = Number(text);
-  return Number.isFinite(number) ? number : text;
-};
-
-/** A number input that keeps what the person types ("1.") while it is a number already. */
-const NumberInput = ({
+const TypedInput = ({
   control,
+  refusal,
+  onText,
   ...props
-}: ControlProps<"input"> & { control: Control }): React.JSX.Element => {
-  const [typed, setTyped] = useState(() => numberText(control.value));
-  // The field's value changed elsewhere (a reset, a record arrived): shown as it is.
-  const shown =
-    Object.is(parsedNumber(typed, control.empty), control.value) ||
-    (typed.trim() === "" &&
-      (control.value === null || control.value === undefined))
-      ? typed
-      : numberText(control.value);
-  const { descriptor } = control;
-  const integer = descriptor?.kind === "number" && descriptor.integer;
+}: ControlProps<"input"> & {
+  control: Control;
+  /** What the field says while the input shows something it can't read. */
+  refusal: string;
+  /** Takes what the input reads, empty when it is or can't be read. */
+  onText: (text: string) => void;
+  type: "number" | "date" | "datetime-local";
+  value: string;
+}): React.JSX.Element => {
+  const element = useRef<HTMLInputElement>(null);
+  useImperativeHandle<HTMLInputElement | null, HTMLInputElement | null>(
+    props.ref,
+    () => element.current,
+    []
+  );
+  const { binding, name } = control;
+  useEffect(() => {
+    const unreadable = (): boolean =>
+      element.current?.validity.badInput === true;
+    return binding.holdInput({
+      name,
+      refusal,
+      unreadable,
+      clear: () => {
+        if (element.current !== null && unreadable()) {
+          element.current.value = "";
+        }
+      },
+    });
+  }, [binding, name, refusal]);
   return (
     <Input
-      inputMode={integer ? "numeric" : "decimal"}
-      max={descriptor?.kind === "number" ? descriptor.max : undefined}
-      min={descriptor?.kind === "number" ? descriptor.min : undefined}
-      step={integer ? 1 : "any"}
       {...props}
       aria-describedby={control.describedBy}
       aria-invalid={control.invalid}
       aria-required={control.required}
       disabled={control.disabled || props.disabled}
       id={control.id}
-      name={control.name}
-      onBlur={control.handleBlur}
-      onChange={(event) => {
-        setTyped(event.target.value);
-        control.handleChange(parsedNumber(event.target.value, control.empty));
+      name={name}
+      onBlur={() => {
+        control.handleBlur();
+        binding.readInputs();
       }}
+      onChange={(event) => {
+        onText(event.target.value);
+      }}
+      ref={element}
+    />
+  );
+};
+
+/** A number's text as an input shows it. */
+const numberText = (value: unknown): string =>
+  typeof value === "number" ? String(value) : "";
+
+/** A number input that keeps what the person types ("1.") while it is a number already. */
+const NumberInput = ({
+  control,
+  ...props
+}: ControlProps<"input"> & { control: Control }): React.JSX.Element => {
+  // What the person typed, and the value the field took of it.
+  const [typed, setTyped] = useState({
+    text: numberText(control.value),
+    value: control.value,
+  });
+  // The field's value changed elsewhere (a reset, a record arrived): shown as it is.
+  const shown = Object.is(typed.value, control.value)
+    ? typed.text
+    : numberText(control.value);
+  const { descriptor } = control;
+  const integer = descriptor?.kind === "number" && descriptor.integer;
+  return (
+    <TypedInput
+      inputMode={integer ? "numeric" : "decimal"}
+      max={descriptor?.kind === "number" ? descriptor.max : undefined}
+      min={descriptor?.kind === "number" ? descriptor.min : undefined}
+      step={integer ? 1 : "any"}
+      {...props}
+      control={control}
+      onText={(text) => {
+        const value = text === "" ? control.empty : Number(text);
+        setTyped({ text, value });
+        control.handleChange(value);
+      }}
+      refusal={pageText(dataTableTexts).notANumber}
       type="number"
       value={shown}
     />
@@ -769,24 +837,6 @@ const NumberField = <Values,>({
   />
 );
 
-/** Pads a part of a date to two digits. */
-const twoDigits = (part: number): string => String(part).padStart(2, "0");
-
-/** A moment's calendar day in UTC, as a date input shows it: `2026-11-03`. */
-const dayText = (value: unknown): string =>
-  typeof value === "number" && Number.isFinite(value)
-    ? new Date(value).toISOString().slice(0, "yyyy-mm-dd".length)
-    : "";
-
-/** A moment in the person's own time zone, as a date-and-time input shows it. */
-const localText = (value: unknown): string => {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return "";
-  }
-  const date = new Date(value);
-  return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}T${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
-};
-
 /**
  * A field of `form` that holds a day (`v.timestamp()`): the moment that
  * day starts in UTC, so it is the same day wherever it is read.
@@ -805,21 +855,14 @@ const DateField = <Values,>({
     label={label}
     name={name}
     render={(control) => (
-      <Input
+      <TypedInput
+        max={lastInput.day}
         {...props}
-        aria-describedby={control.describedBy}
-        aria-invalid={control.invalid}
-        aria-required={control.required}
-        disabled={control.disabled || props.disabled}
-        id={control.id}
-        name={control.name}
-        onBlur={control.handleBlur}
-        onChange={(event) => {
-          const { value } = event.target;
-          control.handleChange(
-            value === "" ? control.empty : Date.parse(`${value}T00:00:00Z`)
-          );
+        control={control}
+        onText={(text) => {
+          control.handleChange(text === "" ? control.empty : dayOf(text));
         }}
+        refusal={pageText(dataTableTexts).notADate}
         type="date"
         value={dayText(control.value)}
       />
@@ -845,24 +888,16 @@ const DateTimeField = <Values,>({
     label={label}
     name={name}
     render={(control) => (
-      <Input
+      <TypedInput
+        max={lastInput.moment}
         {...props}
-        aria-describedby={control.describedBy}
-        aria-invalid={control.invalid}
-        aria-required={control.required}
-        disabled={control.disabled || props.disabled}
-        id={control.id}
-        name={control.name}
-        onBlur={control.handleBlur}
-        onChange={(event) => {
-          const { value } = event.target;
-          // Read in the person's time zone: no `Z`.
-          control.handleChange(
-            value === "" ? control.empty : new Date(value).getTime()
-          );
+        control={control}
+        onText={(text) => {
+          control.handleChange(text === "" ? control.empty : momentOf(text));
         }}
+        refusal={pageText(dataTableTexts).notADate}
         type="datetime-local"
-        value={localText(control.value)}
+        value={momentText(control.value)}
       />
     )}
   />
@@ -960,15 +995,6 @@ const recordsOf = (answer: unknown): readonly unknown[] => {
   }
   return [];
 };
-
-/** A record's `_id`, if it has one. */
-const idOf = (record: unknown): string | undefined =>
-  typeof record === "object" &&
-  record !== null &&
-  "_id" in record &&
-  typeof record._id === "string"
-    ? record._id
-    : undefined;
 
 /**
  * Marks the record a relation field stands in for the one its value names
@@ -1495,6 +1521,52 @@ const UncertainSubmission = ({
   );
 };
 
+/** What `FormError` says itself, in the page's language unless the page says otherwise. */
+interface FormErrorText {
+  readonly savedButFailed: string;
+  readonly discardLabel: string;
+  readonly keepLabel: string;
+  readonly confirmDiscard: string;
+}
+
+const formErrorTexts: Texts<FormErrorText> = {
+  en: {
+    savedButFailed: "Saved, but what should happen next failed:",
+    discardLabel: "Discard",
+    keepLabel: "Keep it",
+    confirmDiscard:
+      "Whether it went through stays unknown. Discard it and edit again?",
+  },
+  de: {
+    savedButFailed: "Gespeichert, aber der nächste Schritt ist fehlgeschlagen:",
+    discardLabel: "Verwerfen",
+    keepLabel: "Behalten",
+    confirmDiscard:
+      "Ob es angekommen ist, bleibt unklar. Verwerfen und erneut bearbeiten?",
+  },
+  nl: {
+    savedButFailed: "Opgeslagen, maar de volgende stap is mislukt:",
+    discardLabel: "Weggooien",
+    keepLabel: "Bewaren",
+    confirmDiscard:
+      "Het blijft onbekend of het is gelukt. Weggooien en opnieuw bewerken?",
+  },
+  es: {
+    savedButFailed: "Guardado, pero el siguiente paso ha fallado:",
+    discardLabel: "Descartar",
+    keepLabel: "Conservar",
+    confirmDiscard:
+      "No se sabrá si se ha completado. ¿Descartarlo y volver a editar?",
+  },
+  fr: {
+    savedButFailed: "Enregistré, mais l’étape suivante a échoué :",
+    discardLabel: "Abandonner",
+    keepLabel: "Conserver",
+    confirmDiscard:
+      "Impossible de savoir si l’envoi a abouti. L’abandonner et modifier à nouveau ?",
+  },
+};
+
 /**
  * What `form`'s last submission came to, when there is something to say:
  * why it failed or was refused (a stale save's `data.conflict` among them), that its outcome
@@ -1504,10 +1576,10 @@ const UncertainSubmission = ({
  */
 const FormError = ({
   form,
-  savedButFailed = "Saved, but what should happen next failed:",
-  discardLabel = "Discard",
-  keepLabel = "Keep it",
-  confirmDiscard = "Whether it went through stays unknown. Discard it and edit again?",
+  savedButFailed,
+  discardLabel,
+  keepLabel,
+  confirmDiscard,
   className,
 }: {
   form: AnyForm;
@@ -1522,15 +1594,16 @@ const FormError = ({
   className?: string;
 }): React.JSX.Element | null => {
   const status = useFormStatus(form);
+  const text = pageText(formErrorTexts);
   if (status.failure !== undefined && status.phase === "uncertain") {
     return (
       <UncertainSubmission
         className={className}
         code={status.failure.code}
-        confirmDiscard={confirmDiscard}
-        discardLabel={discardLabel}
+        confirmDiscard={confirmDiscard ?? text.confirmDiscard}
+        discardLabel={discardLabel ?? text.discardLabel}
         form={form}
-        keepLabel={keepLabel}
+        keepLabel={keepLabel ?? text.keepLabel}
         message={status.failure.message}
       />
     );
@@ -1550,7 +1623,7 @@ const FormError = ({
     return (
       <Alert className={className} variant="destructive">
         <AlertDescription>
-          {savedButFailed} {status.applicationError}
+          {savedButFailed ?? text.savedButFailed} {status.applicationError}
         </AlertDescription>
       </Alert>
     );

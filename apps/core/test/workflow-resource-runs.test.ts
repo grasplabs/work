@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { generatedModule } from "../src/workflow-builds.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
-import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { runRetentionDays } from "../src/workflows/engine.ts";
 import {
   sweepRunDetails,

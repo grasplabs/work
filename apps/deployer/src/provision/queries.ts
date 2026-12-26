@@ -10,11 +10,8 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import {
-  operationStateOf,
-  provisionOf,
-  targetRefusalOf,
-} from "../hosting/operation.ts";
+import { targetRefusalOf } from "../hosting/operation/start.ts";
+import { operationStateOf, provisionOf } from "../hosting/operation/state.ts";
 import { clientHostingOf } from "../hosting/organization.ts";
 import { stageDestinationOf } from "../hosting/placement.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";

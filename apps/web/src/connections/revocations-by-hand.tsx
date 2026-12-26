@@ -11,7 +11,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Await } from "@tanstack/react-router";
 import { Fragment } from "react";
 
@@ -92,7 +92,9 @@ const Standing = ({ toDo }: { toDo: RevocationToDo }) => {
     const tries = toDo.attempts;
     return (
       <Badge variant="warning">
-        <Trans>Still trying · {tries} tries</Trans>
+        <Trans>
+          Still trying · <Plural one="# try" other="# tries" value={tries} />
+        </Trans>
       </Badge>
     );
   }

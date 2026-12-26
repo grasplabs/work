@@ -1953,22 +1953,41 @@ describe("chats", () => {
     }).toStrictEqual({ waited: true, now: null, answer: "Here it is." });
   });
 
-  it("are listed, and followed, by index: never a whole table or a sort", async () => {
+  it("are listed by index: never a whole table or a sort", async () => {
     const ann = await person();
-    const plans = await runInDurableObject(objectOf(ann), (_instance, state) =>
-      [
-        "SELECT id, title, last_at FROM chats WHERE person_id = 'p' ORDER BY last_at DESC LIMIT 200",
-      ].map((query) =>
-        state.storage.sql
-          .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`)
-          .toArray()
-          .map(({ detail }) => detail)
-      )
+    await startedChat(ann, "Listed");
+    // What the list itself asks its object's database, and how SQLite plans it.
+    const plans = await runInDurableObject(
+      objectOf(ann),
+      (instance, { storage: { sql } }) => {
+        const asked = vi.spyOn(sql, "exec");
+        const listed = instance.chats(ann.userId);
+        const queries = asked.mock.calls.filter(([query]) =>
+          query.startsWith("select")
+        );
+        asked.mockRestore();
+        return {
+          listed: listed.length,
+          steps: queries.map(([query, ...values]: [string, ...unknown[]]) =>
+            sql
+              .exec<{ detail: string }>(
+                `EXPLAIN QUERY PLAN ${query}`,
+                ...values
+              )
+              .toArray()
+              .map(({ detail }) => detail)
+          ),
+        };
+      }
     );
-    for (const plan of plans) {
-      expect(plan.some((step) => fullScan.test(step))).toBeFalsy();
-      expect(plan.some((step) => step.includes("TEMP B-TREE"))).toBeFalsy();
-    }
+
+    expect({
+      listed: plans.listed,
+      asked: plans.steps.length > 0,
+      slow: plans.steps
+        .flat()
+        .filter((step) => fullScan.test(step) || step.includes("TEMP B-TREE")),
+    }).toStrictEqual({ listed: 1, asked: true, slow: [] });
   });
 
   it("are each person's own object's: one person's watches and restarts leave another's chats be", async () => {

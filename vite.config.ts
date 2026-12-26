@@ -329,8 +329,8 @@ export default defineConfig({
       {
         // Seen once per person, so they may take longer to delight: the
         // onboarding, the interview and setup. How a Soul first arrives is
-        // seen once per Soul in a window, and how it goes up into its chat
-        // once per Soul.
+        // seen once per Soul in a window, and how it is made and goes up into
+        // its chat once per Soul.
         files: [
           "apps/web/src/onboarding/**",
           "apps/web/src/interview/**",
@@ -338,6 +338,7 @@ export default defineConfig({
           "apps/web/src/routes/interview*",
           "apps/web/src/routes/setup*",
           "apps/web/src/frame/onboarding-frame.tsx",
+          "apps/web/src/teammates/creator.tsx",
           "apps/web/src/teammates/go-up.ts",
           "apps/web/src/teammates/soul-arrival.tsx",
         ],
@@ -454,8 +455,9 @@ export default defineConfig({
         },
       },
       {
-        // Connect reaches the runtime through its connector entry and that
-        // entry's reader of mail addresses alone, which carry no React,
+        // Connect reaches the runtime through its connector entry, that
+        // entry's reader of mail addresses and, for its build and tests,
+        // its recorded vendor answers alone, which carry no React,
         // TanStack or App code (scripts/check-runtime-boundary.ts), and
         // nothing of the SDK, which is App code's. Its sample connectors
         // are connectors.
@@ -475,12 +477,13 @@ export default defineConfig({
                     "@grasp-os/runtime",
                     "@grasp-os/runtime/**",
                     "!@grasp-os/runtime/connector",
+                    "!@grasp-os/runtime/connector/fixtures",
                     "!@grasp-os/runtime/connector/mail-addresses",
                     "@grasp-os/sdk",
                     "@grasp-os/sdk/**",
                   ],
                   message:
-                    "Connect imports @grasp-os/runtime/connector and @grasp-os/runtime/connector/mail-addresses of the runtime, and nothing of the SDK.",
+                    "Connect imports @grasp-os/runtime/connector and its entries fixtures and mail-addresses of the runtime, and nothing of the SDK.",
                 },
               ],
             },

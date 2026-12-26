@@ -43,10 +43,10 @@ import { resultsOf } from "../workflows/resource-runs.ts";
 import type { RunRow } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
 import { readAnythingOf } from "../workflows/run-evidence.ts";
+import { erasuresBegun } from "./erasure-begun.ts";
 import type { HandOverProducer, TakenHandOver } from "./handover-notes.ts";
 import {
   endedHandOver,
-  erasuresBegun,
   handOverProducers,
   openNotings,
   pendingHandOvers,
@@ -180,6 +180,8 @@ const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
 };
 
 // Only a completed transfer for the requester can supply a private bookmark.
+// The status is unary-plussed off its index, which would otherwise read every
+// completed run of the company to find the ones asked for by ID.
 const bookmarkCondition = (person: string | undefined) => {
   const runs = workflowResourceRuns;
   return person === undefined
@@ -187,7 +189,7 @@ const bookmarkCondition = (person: string | undefined) => {
     : and(
         eq(runs.principalId, person),
         eq(workflowStartReceipts.principalId, person),
-        eq(runs.status, "completed"),
+        sql`+${runs.status} = 'completed'`,
         sql`${runs.endedAt} IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM ${brainHandOvers}
           WHERE ${brainHandOvers.producer} = 'run' AND ${brainHandOvers.sourceId} = ${runs.id}

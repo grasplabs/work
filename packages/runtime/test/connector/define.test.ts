@@ -2529,16 +2529,18 @@ describe("a connector's definition", () => {
       domain: "stock.com",
       catalog: {
         category: "CRM",
-        tags: ["Inventory"],
+        tags: ["Order management"],
         products: ["Acme Stock"],
+        region: "EU",
       },
     });
     expect(branded.manifest).toStrictEqual({
       ...stock.manifest,
       catalog: {
         group: "CRM",
-        categories: ["Inventory"],
+        categories: ["Order management"],
         products: ["Acme Stock"],
+        region: "EU",
       },
     });
     await expect(rpc(branded, declarationMethod, {})).resolves.toMatchObject({
@@ -2564,7 +2566,7 @@ describe("a connector's definition", () => {
   it("refuses unexpected catalog fields even on a value supplied by reference", () => {
     const catalog = { category: "CRM" as const, typo: ["Inventory"] };
     expect(() => defineConnector({ ...stock.declaration, catalog })).toThrow(
-      "category, tags and products"
+      "category, tags, products and region"
     );
   });
 

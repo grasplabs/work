@@ -87,6 +87,7 @@ import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { EmptySoul } from "../souls/empty-soul.tsx";
+import { useDrawn } from "../use-drawn.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
 // title, with the apps people asked for (an icon button that opens them,
@@ -137,7 +138,6 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  mark: { display: "block", height: "1px" },
   // The room #2503's Empty kept round its words for the faint cards it
   // drew behind them (its `shape`), which Damsko's Empty doesn't draw
   // (registry gap of 24 Nov 2026): a band's 32px and the words' 20px.
@@ -267,39 +267,11 @@ const Drawn = ({
   integrations: readonly Integration[];
   label: string;
 }) => {
-  const [drawn, setDrawn] = useState(step);
-  // The end of what is drawn: once it is near the page, well before it
-  // shows, more is drawn. It is a new mark after every step, so it is
-  // looked at again. Measured against the part of the page that scrolls,
-  // which is not the window.
-  const watch = (mark: HTMLSpanElement | null): (() => void) | undefined => {
-    if (mark === null) {
-      return undefined;
-    }
-    const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting === true) {
-          setDrawn((count) => count + step);
-        }
-      },
-      { root: mark.closest("[data-scroller]"), rootMargin: "800px" }
-    );
-    watcher.observe(mark);
-    return () => {
-      watcher.disconnect();
-    };
-  };
+  const { drawn, mark } = useDrawn(integrations.length, step);
   return (
     <>
       <Rows integrations={integrations.slice(0, drawn)} label={label} />
-      {integrations.length > drawn ? (
-        <span
-          aria-hidden="true"
-          key={drawn}
-          ref={watch}
-          {...stylex.props(styles.mark)}
-        />
-      ) : null}
+      {mark}
     </>
   );
 };
@@ -597,20 +569,14 @@ const inKind = (
   integration: Integration
 ): boolean => group === undefined || integration.group === group;
 
-/**
- * What the page shows for a kind or a search: the apps nobody connected
- * that it keeps, and how many apps show in all, the connected ones too.
- */
-const shownOf = (
-  first: IntegrationSections
-): { others: Integration[]; shown: number } => {
-  const connected =
-    first.lapsed.length + first.connected.length + first.unused.length;
-  return {
-    others: first.others,
-    shown: connected + first.others.length,
-  };
-};
+/** How many apps the page shows for a kind or a search, the connected ones too. */
+const countOf = ({
+  lapsed,
+  connected,
+  unused,
+  others,
+}: IntegrationSections): number =>
+  lapsed.length + connected.length + unused.length + others.length;
 
 /** The crumbs to the page: Connectors, then the kind of app it shows, if one. */
 const crumbsOf = (integrations: string, kind: string | undefined) =>
@@ -620,7 +586,8 @@ const crumbsOf = (integrations: string, kind: string | undefined) =>
 
 /** What the overview, a kind or a search shows: what is connected, recommended, and the rest. */
 const Lists = ({
-  integrations,
+  narrowed,
+  first,
   identity,
   group,
   q,
@@ -629,7 +596,10 @@ const Lists = ({
   uses,
   nothing,
 }: {
-  integrations: readonly Integration[];
+  /** The apps of the kind and the pill chosen, before any search. */
+  narrowed: readonly Integration[];
+  /** Their sections, until it is known which workflows use what. */
+  first: IntegrationSections;
   identity: Identity;
   group: CatalogGroup | undefined;
   q: string | undefined;
@@ -638,11 +608,7 @@ const Lists = ({
   uses: Promise<Loaded<ConnectionWorkflows[]>>;
   nothing: ReactNode;
 }) => {
-  const narrowed = integrations.filter(
-    (integration) => showing(show, integration) && inKind(group, integration)
-  );
-  const first = sectionsOf(narrowed, { show: "all" }, q);
-  const { others } = shownOf(first);
+  const { others } = first;
   const recommendedKeys = new Set(
     recommended.map(({ integration }) => integration.key)
   );
@@ -756,15 +722,12 @@ const Integrations = () => {
   const narrowedTo = group === undefined ? show : undefined;
   // Before it is known which workflows use what: the sections as they
   // stand then; the count of what shows doesn't change after.
-  const first = sectionsOf(
-    integrations.filter(
-      (integration) =>
-        showing(narrowedTo, integration) && inKind(group, integration)
-    ),
-    { show: "all" },
-    q
+  const narrowed = integrations.filter(
+    (integration) =>
+      showing(narrowedTo, integration) && inKind(group, integration)
   );
-  const { shown } = shownOf(first);
+  const first = sectionsOf(narrowed, { show: "all" }, q);
+  const shown = countOf(first);
   const [requesting, setRequesting] = useState(false);
   const navigate = useNavigate({ from: "/connectors/" });
   // The overview itself: no kind chosen and nothing searched.
@@ -781,9 +744,10 @@ const Integrations = () => {
   const loaded = catalog.state === "ready" && connections.state === "ready";
   const lists = (
     <Lists
+      first={first}
       group={group}
       identity={identity}
-      integrations={integrations}
+      narrowed={narrowed}
       nothing={
         loaded && shown === 0 ? (
           <NothingShown

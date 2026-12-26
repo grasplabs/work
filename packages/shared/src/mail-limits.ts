@@ -3,9 +3,9 @@ import { z } from "zod";
 // How much mail one hosted organization may send, and whether it may send
 // at all: kept by the gateway, per organization (apps/gateway's
 // src/mail-quota.ts), set by Grasp's staff from the admin. The contract
-// between the two: the admin reaches the gateway's `MailControl`
-// entrypoint through a service binding of its own, and shares no code with
-// it but this.
+// between the two: the deployer, which the admin asks, reaches the
+// gateway's `MailControl` entrypoint through a service binding only it
+// has, and shares no code with it but this.
 
 /** The most a daily limit may be set to. */
 export const mailCapMax = 100_000;
@@ -24,7 +24,7 @@ export const mailLimitsSchema = z.strictObject({
 });
 export type MailLimits = z.infer<typeof mailLimitsSchema>;
 
-/** The gateway's `MailControl` entrypoint, as the admin calls it. */
+/** The gateway's `MailControl` entrypoint, as the deployer calls it. */
 export interface MailControl {
   /** `organization`'s mail as it stands. */
   limitsOf: (organization: string) => Promise<MailLimits>;

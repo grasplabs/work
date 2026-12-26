@@ -1,9 +1,8 @@
 import { isPlainObject } from "@grasp-os/shared/json";
 import { storeNamePattern } from "@grasp-os/shared/store-limits";
 
-import { hasExactly, isOverBytes, refuser } from "../common/declaration.ts";
-import { SchemaDefinitionError } from "../common/schema-error.ts";
-import type { SchemaDefinitionCode } from "../common/schema-error.ts";
+import { hasExactly, isOverBytes } from "../common/declaration.ts";
+import { refuse } from "../common/schema-error.ts";
 import { managedFields, schemaLimits } from "../common/schema-limits.ts";
 import { descriptorVersion } from "../common/value-descriptor.ts";
 import { readDescriptor } from "../common/value-read.ts";
@@ -19,10 +18,6 @@ import {
 } from "./schema-manifest.ts";
 import type { SchemaManifest } from "./schema-manifest.ts";
 import type { AnyTable, SchemaDefinition } from "./schema-types.ts";
-
-const refuse: (code: SchemaDefinitionCode, message: string) => never = refuser(
-  SchemaDefinitionError
-);
 
 /**
  * A name a manifest gave, as a message may quote it: only once it is a

@@ -14,7 +14,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { TokenInputController } from "@ui-sdk/react/token-input";
@@ -86,6 +86,9 @@ const mentionKinds = [
   "person",
   "connector",
 ] as const satisfies readonly PickKind[];
+
+/** The rows drawn of one section: typing finds the rest. */
+const drawnRows = 50;
 
 type Tab = "all" | (typeof mentionKinds)[number];
 
@@ -403,7 +406,10 @@ const matches = (item: Mentionable, query: string): boolean => {
 
 interface Section {
   label: string;
+  /** The first of them, which are drawn. */
   items: Mentionable[];
+  /** How many come after those. */
+  more: number;
 }
 
 /** The rows the panel shows, in sections: skills by whose they are, the rest by kind. */
@@ -425,7 +431,11 @@ const useSections = () => {
       ...Map.groupBy(items, (item) =>
         item.skill === undefined ? kinds[item.kind].label : sourceOf(item.skill)
       ),
-    ].map(([label, each]) => ({ label, items: each }));
+    ].map(([label, each]) => ({
+      label,
+      items: each.slice(0, drawnRows),
+      more: Math.max(0, each.length - drawnRows),
+    }));
   };
 };
 
@@ -590,7 +600,10 @@ export const MentionPanel = ({
   const tabKinds = tab === "all" ? mentionKinds : [tab];
   const shownKinds = skills ? skillKinds : tabKinds;
   const sections = sectionsOf(shownKinds, lists, shown.query);
-  const count = sections.reduce((sum, { items }) => sum + items.length, 0);
+  const count = sections.reduce(
+    (sum, { items, more }) => sum + items.length + more,
+    0
+  );
   const loading = shownKinds.some((kind) => lists[kind]?.state === "loading");
   const failed = shownKinds.filter((kind) => lists[kind]?.state === "failed");
   const empty = nothing({ loading, query: shown.query, skills });
@@ -602,6 +615,9 @@ export const MentionPanel = ({
   const heard = [
     ...(failed.length > 0 ? [unread] : []),
     ...(count > 0 ? [found] : []),
+    ...(sections.some(({ more }) => more > 0)
+      ? [t`Type to find the ones not shown.`]
+      : []),
   ].join(" ");
   const spoken = t`mention`;
 
@@ -809,7 +825,7 @@ export const MentionPanel = ({
               }
             </TriggerMenuEmpty>
             <TriggerMenuList {...stylex.props(styles.list)}>
-              {sections.map(({ label, items }) => (
+              {sections.map(({ label, items, more }) => (
                 <TriggerMenuGroup key={label}>
                   {/* Under a tab of its own, its kind is said already. */}
                   {skills || tab === "all" ? (
@@ -831,6 +847,18 @@ export const MentionPanel = ({
                       }
                     />
                   ))}
+                  {/* Not a row, so no part of the list to a screen reader: the status says it. */}
+                  {more > 0 ? (
+                    <div aria-hidden="true" {...stylex.props(styles.said)}>
+                      <Text as="span" color="muted" size="sm">
+                        <Plural
+                          one="And # more. Type to find it."
+                          other="And # more. Type to find them."
+                          value={more}
+                        />
+                      </Text>
+                    </div>
+                  ) : null}
                 </TriggerMenuGroup>
               ))}
             </TriggerMenuList>

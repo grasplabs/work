@@ -85,6 +85,12 @@ export const showsStale = (settled: Settled, isAction: boolean): boolean =>
 export const uncertainScope = (reference: ReadReference, key: string): string =>
   canonicalJson([reference.name, key]);
 
+/** The refusals of an action that come only once something ran under its key. */
+const ranUnderKeyCodes: ReadonlySet<string> = new Set([
+  "function.access_changed",
+  "submission.expired",
+]);
+
 /**
  * The code of the refusal `settled` is, if it withholds the outcome of
  * what may have run: one `hidesOutcome` names, after a lost answer
@@ -93,12 +99,6 @@ export const uncertainScope = (reference: ReadReference, key: string): string =>
  * (its receipt, or its tombstone once the receipt expired): a form that
  * stays uncertain past the receipt still keeps its key.
  */
-const ranUnderKeyCodes: ReadonlySet<string> = new Set([
-  "function.access_changed",
-  "submission.expired",
-]);
-
-/** The code `settled` withholds an outcome with, if it does (see above). */
 const withheldCode = (
   settled: Settled,
   lost: boolean,

@@ -7,11 +7,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  assetContentKey,
-  mapConcurrently,
-  sha256OfBytes,
-} from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
+import { assetContentKey, sha256OfBytes } from "@grasp-os/shared/release";
 import { z } from "zod";
 
 /**

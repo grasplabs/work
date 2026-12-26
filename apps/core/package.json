@@ -49,13 +49,13 @@
     "@grasp-os/chat": "workspace:*",
     "@grasp-os/compiler": "workspace:*",
     "@grasp-os/embed": "workspace:*",
+    "@grasp-os/mail": "workspace:*",
     "@grasp-os/runtime": "workspace:*",
     "@grasp-os/sdk": "workspace:*",
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/workerflow": "workspace:*",
     "@grasp-os/workflow-schema": "workspace:*",
     "@jridgewell/trace-mapping": "catalog:",
-    "@modelcontextprotocol/sdk": "catalog:",
     "@orama/orama": "catalog:",
     "better-auth": "catalog:",
     "capnweb": "catalog:",
@@ -70,7 +70,6 @@
     "semver": "catalog:",
     "unpdf": "catalog:",
     "webvtt-parser": "catalog:",
-    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

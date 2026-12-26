@@ -1,8 +1,10 @@
+import { fromBase64, toBase64 } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
 import type { ToolErrorCode } from "./server.ts";
 
-// A connector's recorded vendor answers (its fixtures): what its tools sent
+// `@grasp-os/runtime/connector/fixtures`, for connect's build and tests:
+// a connector's recorded vendor answers (its fixtures), what its tools sent
 // and what the vendor answered, recorded on a real connection through
 // connect's egress, and replayed with the vendor faked. They live beside
 // the connector's entry as `fixtures.json`; connect's build replays each
@@ -190,11 +192,7 @@ const formEncoded = (text: string): string =>
   new URLSearchParams({ text }).toString().slice("text=".length);
 
 const base64Of = (text: string): string =>
-  btoa(
-    Array.from(new TextEncoder().encode(text), (byte) =>
-      String.fromCodePoint(byte)
-    ).join("")
-  );
+  toBase64(new TextEncoder().encode(text));
 
 /**
  * What `token` decodes to as base64 or base64url, from each of the four
@@ -209,11 +207,7 @@ const decodingsOf = (token: string): string[] => {
     const whole =
       tail === 1 ? from.slice(0, -1) : from + "=".repeat((4 - tail) % 4);
     try {
-      return [
-        new TextDecoder().decode(
-          Uint8Array.from(atob(whole), (char) => char.codePointAt(0) ?? 0)
-        ),
-      ];
+      return [new TextDecoder().decode(fromBase64(whole))];
     } catch {
       return [];
     }

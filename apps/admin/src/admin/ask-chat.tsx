@@ -179,8 +179,8 @@ const startersFor = (name: string | undefined): string[] => [
 const placeholder = "Ask about an organization or compare several";
 
 /**
- * The most characters a question may have: what Ask Grasp takes of one
- * turn (src/admin/ask.ts, `maxTurnChars`, server-side). A longer one
+ * The most characters a question may have: what Ask Grasp takes
+ * (src/admin/ask.ts, `maxQuestionChars`, server-side). A longer one
  * would be refused, and stay in the conversation.
  */
 const maxQuestionChars = 8000;

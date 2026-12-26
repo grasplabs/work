@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { usualHostProviders } from "@grasp-os/shared/ai-providers";
 import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import {
   frontendDirectives,
@@ -69,13 +68,6 @@ const preamble = createHash("sha256")
   .digest("base64");
 
 /**
- * The providers core behind this dev server sends to their usual host:
- * `PLATFORM_AI_USUAL_HOSTS` from the environment `vp run dev` starts with,
- * which core's `dev:start` passes on to core (apps/core/package.json).
- */
-const usualHosts = usualHostProviders(process.env.PLATFORM_AI_USUAL_HOSTS);
-
-/**
  * The Apps' addresses core gives the frames it opens behind this dev
  * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
  * `apps.localhost`, at core's own port.
@@ -84,7 +76,7 @@ const devApps = appsFrameSource("http://*.apps.localhost:8787");
 
 const devPolicy = (origin: string, pathname: string): string => {
   const production = isInterviewPagePath(pathname)
-    ? interviewDirectives(origin, usualHosts)
+    ? interviewDirectives(origin)
     : frontendDirectives(origin, devApps);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({

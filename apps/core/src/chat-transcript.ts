@@ -52,12 +52,6 @@ export const chatFactsSchema = z.strictObject({
   privateRead: z.boolean(),
 });
 
-// Legacy chat DOs created under PR #4081 persisted `companyBrain: true`;
-// accept and strip it on read so wakeup preserves `privateRead`, while never
-// writing it again.
-const storedChatFactsSchema = chatFactsSchema.extend({
-  companyBrain: z.boolean().optional(),
-});
 export type ChatFacts = z.infer<typeof chatFactsSchema> & {
   via: ChatChannel;
 };
@@ -398,9 +392,11 @@ const foldAnswer = (
 };
 
 /** Whether an answer of the agent's asks its person something back, which ended its turn. */
-const asksPerson = (
+export const asksPerson = (
   message: Extract<Shown["shown"]["message"], { role: "assistant" }>
 ): boolean =>
+  // Cut off by the model's limit, its calls never ran.
+  message.stopReason !== "length" &&
   message.content.some(
     (part) => part.type === "toolCall" && part.name === "askQuestions"
   );
@@ -505,12 +501,7 @@ export class ChatTranscript {
 
   /** What the chat is; `undefined` before its person's object said (`keepFacts`). */
   get facts(): ChatFacts | undefined {
-    const kept = storedChatFactsSchema.safeParse(this.#kv.get(factsKey));
-    if (!kept.success) {
-      return undefined;
-    }
-    const { companyBrain: _legacy, ...facts } = kept.data;
-    return facts;
+    return chatFactsSchema.safeParse(this.#kv.get(factsKey)).data;
   }
 
   /**
@@ -623,16 +614,16 @@ export class ChatTranscript {
    * the chat shows now: what was folded before, and what it shows since.
    */
   async #folded(): Promise<Folded> {
-    // Read first, then folded in with no await: pi's entries up to what
-    // was folded never change, so two reads at once fold the same in, and
-    // no read waits on another (one may be part of pi's open, which the
-    // other would wait on).
-    const read = await this.between(this.#fold.through);
-    for (const each of read) {
+    // Folded in as each page is read, so a long chat is never held whole.
+    // pi's entries up to what was folded never change, so of two reads at
+    // once each folds in what the other hasn't, and neither waits on the
+    // other (one may be part of pi's open, which the other would wait on).
+    await this.#each("ascending", { after: this.#fold.through }, (each) => {
       if (each.id > this.#fold.through) {
         fold(this.#fold, each);
       }
-    }
+      return true;
+    });
     return this.#fold;
   }
 
@@ -1177,21 +1168,29 @@ export class ChatTranscript {
     return question === "" ? undefined : question;
   }
 
-  /** The last question before message `before` (of all, without it), but a card's answer. */
+  /**
+   * The last question before message `before` (of all, without it), but a
+   * card's answer. Of one that answers the agent's own questions
+   * (`asksPerson`), nothing counts as typed, also once it is asked again.
+   */
   async #askedBefore(before?: number): Promise<ShownMessage | undefined> {
     let asked: ShownMessage | undefined;
+    let toAgent = false;
     await this.#each(
       "descending",
       before === undefined ? {} : { before },
       ({ shown }) => {
-        if (shown.message.role !== "user" || isCardAnswer(shown.key)) {
+        const { message } = shown;
+        const isQuestion = message.role === "user" && !isCardAnswer(shown.key);
+        if (asked === undefined) {
+          asked = isQuestion ? shown : undefined;
           return true;
         }
-        asked = shown;
-        return false;
+        toAgent = message.role === "assistant" && asksPerson(message);
+        return message.role !== "assistant" && !isQuestion;
       }
     );
-    return asked;
+    return asked === undefined || !toAgent ? asked : { ...asked, typed: "" };
   }
 
   /** Whether message `id` is an answer of the chat's. */

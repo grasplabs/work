@@ -82,7 +82,6 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await zone.click();
   await page.getByRole("option", { name: /^Amsterdam/u }).click();
   await expect(zone).toHaveValue(/^Amsterdam/u);
-  await expect(card).toContainText("European Union");
 
   // A member reads the workspace by its address, and changes nothing.
   const other = await newContext();

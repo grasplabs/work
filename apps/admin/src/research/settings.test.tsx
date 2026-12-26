@@ -334,7 +334,7 @@ describe("Research settings", () => {
       scope: page
         .main()
         .includes(
-          "Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC."
+          "Shared across public sign-ups, staff email invitations, and resends. Public sign-ups use at most half, rounded up. Resets at midnight UTC."
         ),
       status: goal("Public sign-ups").includes(
         "Shared limit of 75 emails a day (resets at midnight UTC)."
@@ -697,7 +697,7 @@ describe("Research settings", () => {
     });
   });
 
-  it("picks an ElevenLabs agent with Combobox across paginated duplicates without a stepper", async () => {
+  it("picks an ElevenLabs agent with Combobox across paginated duplicates", async () => {
     const inspected: string[] = [];
     const { page } = await openSettings({
       extra: (command) => {
@@ -748,7 +748,6 @@ describe("Research settings", () => {
     expect({
       hasNativeSelect:
         document.querySelector('[role="dialog"] select') !== null,
-      hasStepper: page.text().includes("Choose agent"),
       labels,
       inspected,
       verified: page.text().includes("ElevenLabs privacy verified"),
@@ -759,7 +758,6 @@ describe("Research settings", () => {
         ),
     }).toStrictEqual({
       hasNativeSelect: false,
-      hasStepper: false,
       labels: ["Internal (agent_first)", "Internal (agent_second)"],
       inspected: ["agent_second"],
       verified: true,

@@ -348,9 +348,10 @@ export const admitRunEvent = async (
     throw error;
   }
   const data = acceptedEventData(descriptor, event.data);
-  // A run its lineage's age has passed can take no more steps: an event
-  // it would never take isn't accepted. An independent run is its
-  // lineage's root.
+  // A run past its age can take no more steps: an event it would never
+  // take isn't accepted. By its own start: one a trigger started late in a
+  // lineage may take an event its next step is then refused for, by the
+  // lineage's age (`workflow.lineage_limit`).
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
   }

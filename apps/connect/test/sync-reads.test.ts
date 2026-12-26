@@ -4606,7 +4606,7 @@ describe("a sync connect reads where a listener names it", () => {
     expect(results).toStrictEqual([{ mail: 1 }]);
   });
 
-  it("reads mail due behind as many syncs as a sync reads, with room for a read but less than many pages", async () => {
+  it("reads mail due behind many syncs, with room for a read but less than many pages", async () => {
     const mail = await mailConnected();
     const pages = await Promise.all(
       Array.from({ length: 25 }, async () => await connected())

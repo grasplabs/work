@@ -15,15 +15,13 @@ Each published workflow version requires its own admin approval for every connec
 
 A run uses only an approval granted for its own version. Publishing a new version keeps matching approvals for older active runs in place. Under **What it may use**, an admin can revoke each version's approval separately, and runs using that approval fail at their next connector call.
 
-When upgrading an existing workflow to version-specific approvals, check the version listed for each connector binding. If the workflow previously reused an older version's approval, approve the published version before starting new runs. Existing runs relying on another version's approval fail at their next connector call, while approving the current version lets new runs start.
-
 ## Set up and change triggers
 
 Builders can add triggers before a workflow is first published, and admins can approve them. Until then nothing starts: mail to an email trigger's address bounces, connected apps are not listened to, and a schedule's first run is the first one due after publishing.
 
 - **Changing a trigger.** Only its owner can change it, while they still build the workflow. The address, approvals and on or off state stay the same. A trigger keeps its connection and event, or its webhook source and event type. For another one, add a new trigger, which needs its own approval.
 - **Inputs.** A published workflow's new triggers, and changes to them, are checked against the live version, never the draft. Publishing a version that needs a new input stops triggers that do not fill it until their owner changes them.
-- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting at the hourly limit, dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
+- **Recent emails.** People who build the workflow can see what became of an email trigger's latest 10 messages from the last seven days: started a run, waiting (at the hourly limit, or because the workflow can't start a run now), dropped after waiting a day, or refused and why. The list never shows the sender or content. Bounced mail is not recorded.
 
 ## Who can read a workflow's data
 
@@ -310,13 +308,132 @@ export default defineWorkflow({
 });
 ```
 
+### A whole definition
+
+This workflow reads a list of messages, has the model pick out what each asks for, asks a person about large amounts and mails the answer, trying again when the mail service is busy. Every deployment has the contracts `grasp/model-step` and `grasp/approval`. The mail contract stands in for one of your own catalog: a connector action's contract has a key that changes with its content.
+
+```json
+{
+  "$schema": "https://joingrasp.app/schemas/workflow.v1.json",
+  "args": {
+    "kind": "object",
+    "fields": {
+      "messages": {
+        "kind": "array",
+        "item": {
+          "kind": "object",
+          "fields": {
+            "from": { "kind": "string", "email": true },
+            "text": { "kind": "string" }
+          }
+        }
+      }
+    }
+  },
+  "params": {
+    "limit": {
+      "label": "Ask a person above",
+      "type": { "kind": "number", "default": 500 },
+      "sensitive": false
+    }
+  },
+  "bindings": {
+    "model": { "contract": "grasp/model-step" },
+    "connectors": {
+      "mail": { "contract": "connector/mail/mail.send.0123456789abcdef" }
+    },
+    "decisions": { "review": { "contract": "grasp/approval" } }
+  },
+  "steps": [
+    {
+      "id": "requests",
+      "type": "forEach",
+      "items": { "$expr": "args.messages" },
+      "do": [
+        {
+          "id": "request",
+          "type": "generate",
+          "instructions": "Read the refund this message asks for.",
+          "input": { "text": { "$expr": "item.text" } },
+          "returns": {
+            "kind": "object",
+            "fields": {
+              "reason": { "kind": "string" },
+              "amount": { "kind": "number" }
+            }
+          }
+        },
+        {
+          "id": "approval",
+          "type": "decide",
+          "if": { "$expr": "request.amount > params.limit" },
+          "decision": "review",
+          "recipients": ["role:admin"],
+          "prompt": "Approve this refund?",
+          "input": {
+            "reason": { "$expr": "request.reason" },
+            "amount": { "$expr": "request.amount" }
+          },
+          "timeout": "3 days"
+        },
+        {
+          "id": "answer",
+          "type": "try",
+          "try": [
+            {
+              "id": "send",
+              "type": "call",
+              "connection": "mail",
+              "action": "mail.send",
+              "args": {
+                "to": { "$expr": "item.from" },
+                "subject": "Your refund",
+                "text": {
+                  "$expr": "approval === null || (!approval.timedOut && approval.approved) ? 'It is on its way.' : 'We will come back to you.'"
+                }
+              }
+            }
+          ],
+          "catch": {
+            "code": "connect.rate_limited",
+            "retry": {
+              "attempts": 3,
+              "delay": "1 minute",
+              "backoff": "exponential"
+            },
+            "do": [
+              {
+                "id": "unsent",
+                "type": "raise",
+                "error": {
+                  "code": "refund.unsent",
+                  "message": "The mail service stayed busy."
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **`generate`** asks the workflow's model for a value of the shape `returns`. It needs `bindings.model`.
+- **`decide`** asks 1 to 16 `recipients`, each `person:<user ID>`, `team:<team ID>` or `role:admin`, `role:builder` or `role:user`, and the first answer decides. Its result is `{ timedOut: false, approved, by, payload }`, or `{ timedOut: true }` once `timeout` passes, which is never an approval. The person a run acts for can't answer its decision.
+- **`forEach`** runs `do` for each item in order, with `item` in scope. Only later steps for the same item can read a step inside it. An optional `while` stops the loop once it no longer holds.
+- **`try`** runs its steps, and `catch` takes a failure with the error code `code`, or any failure if it names none, while its `when` holds. `retry` makes the call that failed again, up to `attempts` times in all (1 to 5), with a `constant`, `linear` or `exponential` backoff. `do` lists the steps to run once the attempts are over, with `error` in scope. Without it the run goes on past the failure. At most one `try` with a `retry` can stand around a step.
+- **`wait`** takes `for`, such as `"3 days"`, or `until`, an expression in epoch milliseconds.
+- **`if`** takes `condition`, `then` and an optional `else`.
+- **`raise`** takes `error`, with a `code` in a namespace of the workflow's own, such as `invoice.rejected`, a `message` and optional `details`.
+
 ### Expressions and execution limits
 
 Any value passed by a step can be a JavaScript expression wrapped as `{ "$expr": "invoice.total > params.limit" }`.
 
 - **Readable roots.** Expressions read `args`, `params`, `state`, `run` (`run.id` and `run.startedAt` in epoch milliseconds so scheduled runs compute dates deterministically without a clock), `inbox.<events>` (reply-to address for an inbound email event binding), earlier step results by step ID, `item` inside `forEach`, `error` inside `catch`, and `output` inside a step's `state` write.
 - **Allowed operations.** Expressions are strictly read-only. They cannot access prototypes (`constructor`, `prototype`, `__proto__`), use computed bracket keys like `lines[index]`, or call functions outside the allowed string, number and array methods plus `JSON.stringify(value)` and `JSON.parse(text)`.
-- **Loop and step limits.** Each `forEach` list holds up to 1,000 items. A run can visit up to 10,000 items across all loops, including nested loops. Checking a `while` condition counts as a visit even if the loop stops there, and skipping every step in the body also counts. Step retries add no visits, and replay counts each visit once. Exceeding the loop budget stops the run with `workflow.loop_limit` even inside a `try`. A separate 1,000-step limit per run stops execution with `workflow.too_many_steps`. Split larger workloads across multiple runs.
+- **Loop and step limits.** Visits count across all loops, nested ones included (see [Limits](#limits)). Checking a `while` condition counts as a visit even if the loop stops there, and skipping every step in the body also counts. Step retries add no visits, and replay counts each visit once. Exceeding the loop budget stops the run with `workflow.loop_limit` even inside a `try`. Past the step limit it stops with `workflow.too_many_steps`. Split larger workloads across multiple runs.
 
 ### Reading the Brain from a workflow
 
@@ -503,3 +620,22 @@ Grasp generates `ctx.apps.notes.notes.create({ title: args.title }, { step: "mad
 - **Missing or denied functions.** Publishing refuses any function the App no longer offers. If a function is removed or its grant is revoked while runs exist, calling it fails that step with `workflow.app_function_unavailable` or `workflow.call_denied`.
 - **Team-scoped Brain restriction.** An App whose Brain read permission names specific teams cannot answer workflows. Both granting the workflow permission and calling the App fail with `permission.team_brain_workflow`.
 - **Draft test fixtures.** Test runs answer App calls from fixtures keyed by `<alias>/<function ID>` (or `<alias>/<function ID>/<step ID>` for one step) and never reach the live App.
+
+## Limits
+
+| Limit                                               | Maximum    |
+| --------------------------------------------------- | ---------- |
+| Input or result of one step, as JSON                | 1 MiB      |
+| Time for one attempt at a step                      | 60 seconds |
+| CPU time of one attempt                             | 30 seconds |
+| Failed attempts at one step                         | 5          |
+| Steps in one run                                    | 1,000      |
+| Items in one `forEach` list                         | 1,000      |
+| Items visited across all loops                      | 10,000     |
+| Model calls in one run                              | 100        |
+| Runs below the first run, at any depth              | 100        |
+| Levels of runs below each other, the first included | 8          |
+| Working time of one run                             | 30 minutes |
+| Age of the first run and all runs below it          | 365 days   |
+
+When a run sends an email through a Microsoft 365 or Google connection and that email triggers another run, the new run counts as below it if Grasp can match the email to the run that sent it. Any other triggered run starts with limits of its own, such as one started by a new file, by mail from a connector made from a URL, or by an email Grasp can't match. Don't rely on these limits to stop a loop. The first run and all runs below it share the limits on runs, levels and age, and age counts from the first run's start. Runs of one workflow triggered below the same first run also share one allowance of working time and one of model calls. Sleeps, event waits and decisions count toward age, not working time. A step that calls an App's function is also held to [that function's limits](/guides/server-functions#limits). Keep large content in run files and pass their references between steps.

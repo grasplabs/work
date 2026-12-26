@@ -8,11 +8,7 @@ import { todosAt } from "../../src/admin/admin-todo.ts";
 import { MODEL_NAMES, PRICES, valueOf } from "../../src/admin/admin-usage.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
 import type { InterviewFact } from "../../src/admin/interview-turn.ts";
-import {
-  logOf,
-  personLog,
-  stephenOf,
-} from "../../src/admin/onboarding-admin-record.ts";
+import { logOf, stephenOf } from "../../src/admin/onboarding-admin-record.ts";
 import { meteredOf, orgOfSnapshot } from "../../src/admin/org-adapter.ts";
 import { NEW_CLIENT, NOTHING_SAID } from "../../src/admin/org-record.ts";
 import type {
@@ -51,7 +47,6 @@ const link = (
 ) => ({
   person: id,
   secret: "s",
-  code: `rivierdal.${id}`,
   sent,
   opened: sent,
   reminded: null,
@@ -158,7 +153,6 @@ const snapshot: StaffSnapshot = {
     created: "2026-10-01T08:00:00Z",
     test: true,
   },
-  clientCode: "rivierdal.client",
   client: { ...NEW_CLIENT, directory: "list", reached: 7 },
   roster: {
     teams: [
@@ -213,7 +207,6 @@ const snapshot: StaffSnapshot = {
     },
   ],
   mapped: ["t-service"],
-  events: [],
   usage: [
     {
       day: "2026-10-05",
@@ -248,6 +241,7 @@ const snapshot: StaffSnapshot = {
     },
   ],
   now: "2026-10-06T12:00:00Z",
+  known: 0,
 };
 
 /** One call's count that heard `seconds`, as core counts transcription. */
@@ -329,19 +323,15 @@ describe("a real organization as the admin reads it", () => {
       talked: todosAt(seen, "leads").find(
         (todo) => todo.kind === "leadTalked" && todo.person === "mark"
       )?.done,
-      leadsHeard: seen.knowledge.sources.find(
-        (each) => each.source === "leadsHeard"
-      )?.known,
     }).toStrictEqual({
       out: 0,
       heard: null,
       stage: "now",
       talked: false,
-      leadsHeard: 0.5,
     });
   });
 
-  it("logs a reminder that went by itself, and one sent by hand once", () => {
+  it("logs a reminder on the day it went", () => {
     const reminded = orgOfSnapshot({
       ...snapshot,
       links: snapshot.links.map((each) =>
@@ -350,25 +340,22 @@ describe("a real organization as the admin reads it", () => {
           : each
       ),
     });
-    const reminders = (byHand: boolean) =>
-      logItemsOf(
-        adminViewOf(
-          reminded,
-          byHand ? { ...reminded.seed, reminded: { tim: 1 } } : reminded.seed,
-          "2026-10-06"
-        ),
-        byHand
-          ? [{ what: "reminded", count: 1, at: Date.parse(snapshot.now) }]
-          : []
-      ).flatMap((item) => {
-        if (item.source.from === "company") {
-          return item.source.event.kind === "reminded" ? [item.actor] : [];
-        }
-        return item.source.from === "hand" ? [item.actor] : [];
-      });
-    expect([reminders(false), reminders(true)]).toStrictEqual([
-      ["itself"],
-      ["grasp"],
+    const items = logItemsOf(
+      adminViewOf(reminded, reminded.seed, "2026-10-06"),
+      null
+    );
+
+    expect(
+      items
+        .filter((item) => item.event.kind === "reminded")
+        .map(({ on, at, actor, event }) => ({ on, at, actor, event }))
+    ).toStrictEqual([
+      {
+        on: "2026-10-06",
+        at: null,
+        actor: "itself",
+        event: { kind: "reminded", on: "2026-10-06", count: 1 },
+      },
     ]);
   });
 
@@ -482,7 +469,7 @@ describe("a real organization as the admin reads it", () => {
       },
     });
     const seen = adminViewOf(elsewhere, elsewhere.seed, "2026-10-06");
-    const tickets = valueOf(seen, "2026-10-06").works.find(
+    const tickets = valueOf(seen).works.find(
       (each) => each.evidence.work.id === "w-tickets"
     );
     expect({
@@ -506,9 +493,8 @@ describe("a real organization as the admin reads it", () => {
     });
     const seen = adminViewOf(counted, counted.seed, "2026-10-06");
     return (
-      valueOf(seen, "2026-10-06").works.find(
-        (each) => each.evidence.work.id === "w-tickets"
-      )?.hours ?? null
+      valueOf(seen).works.find((each) => each.evidence.work.id === "w-tickets")
+        ?.hours ?? null
     );
   };
 
@@ -629,8 +615,6 @@ describe("a real organization as the admin reads it", () => {
       day: seen.day,
       closed: seen.closed,
       mark: seen.people.find((each) => each.person.id === "mark")?.state,
-      expired: personLog(seen, "mark").find((each) => each.what === "expired")
-        ?.day,
       on: logOf(seen).find((each) => each.kind === "closed")?.on,
       // AI use is counted up to the day it closed, not a week past it.
       asOf: seen.asOf,
@@ -639,7 +623,6 @@ describe("a real organization as the admin reads it", () => {
       day: 7,
       closed: true,
       mark: "expired",
-      expired: 7,
       on: "2026-10-12",
       asOf: "2026-10-12",
     });
@@ -681,7 +664,7 @@ describe("a real organization as the admin reads it", () => {
     // conversation after that: whatever he read, the Worker counted.
     const read = adminViewOf(
       org,
-      { ...org.seed, conversation: "read", research: "done" },
+      { ...org.seed, conversation: "read" },
       "2026-10-06"
     );
     expect(read.usage.matrix.reading.opus.tokensIn).toBe(

@@ -429,14 +429,6 @@ export class ChatSession extends ConversationObject {
   /** Flushes in a row that failed. */
   #flushesFailed = 0;
 
-  /**
-   * The messages that read otherwise since this object started (an
-   * erasure withheld them, or a result shown withheld is readable again),
-   * each by the count it last changed at (`#replacedSeq`): each follower
-   * is sent those it has, as they read as it goes, and keeps the count it
-   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
-   * misses one another's flush sent; one message is in it once.
-   */
   /** What waits as followers are sent it (`#waitsNow`), each part as read, and failed reads in a row. */
   readonly #waits: {
     parts: readonly WaitsPart[];
@@ -452,7 +444,16 @@ export class ChatSession extends ConversationObject {
     })),
   };
 
+  /**
+   * The messages that read otherwise since this object started (an
+   * erasure withheld them, or a result shown withheld is readable again),
+   * each by the count it last changed at (`#replacedSeq`): each follower
+   * is sent those it has, as they read as it goes, and keeps the count it
+   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
+   * misses one another's flush sent; one message is in it once.
+   */
   readonly #replaced = new Map<number, number>();
+
   #cardsThrough: number | undefined;
   #cards = new Map<number, string>();
   #warned = false;
@@ -1008,9 +1009,8 @@ export class ChatSession extends ConversationObject {
    * `about`, else nothing in particular. One that came to make something
    * (`listed.make`) and has no subject is settled as Build it makes it
    * (`AgentConversation.partMade`); but for a Soul, which its chat is
-   * never about: it makes one, and doesn't become it. A chat with questions from before
-   * chats were bound is about nothing: what it wrote says nothing of what
-   * it is about. A question about something else is refused
+   * never about: it makes one, and doesn't become it. One that has made
+   * something, with nothing settled, is about nothing. A question about something else is refused
    * (`agent.chat_about_other`).
    */
   async #bind(

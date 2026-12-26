@@ -21,7 +21,7 @@
  * three, so a machine that slows down slows all, and the median of `runs`
  * stands. A local figure, not Cloudflare's: the admin logs Cloudflare's
  * own for every upload (`deploy.startup_time`,
- * apps/deployer/src/hosting/operation.ts).
+ * apps/deployer/src/hosting/operation/upload.ts).
  *
  * Usage: vp run release:startup <release dir> (the `--out` of release:build)
  */
@@ -40,15 +40,13 @@ import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what core measured once its modules compiled as first
- * imported (0.23 to 0.26 on an M5 Pro, December 2026, against 1.83 when
- * workerd compiled every module it was given, and 3.33 when the main
- * module imported all of core), with wide room until CI's runners have
- * shown their own figure, which the earlier ratio put above a laptop's and
- * loading the release's 470 files on a virtual runner may skew more: to be
- * tightened then. A change that makes core start much slower still fails
- * in the merge queue (release-checks in ci.yml). The job's log prints both
- * figures every run. Change it here, saying why in the pull request.
+ * Worker's: CI's runners measure 0.70 to 0.81 (December 2026), and a
+ * tenth more is room for their spread. An M5 Pro measures 0.23 to 0.26,
+ * against 1.83 when workerd compiled every module it was given, and 3.33
+ * when the main module imported all of core. A change that makes core
+ * start much slower fails in the merge queue (release-checks in ci.yml).
+ * The job's log prints both figures every run. Change it here, saying why
+ * in the pull request.
  */
 export const startupBudget = 0.9;
 

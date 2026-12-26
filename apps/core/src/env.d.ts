@@ -202,7 +202,7 @@ interface __BaseEnv_Env {
    * the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
-  /** Tests only: a shorter bound on one build of a save (src/save-builds.ts). */
+  /** Tests only: a shorter bound on one build of an App's code (src/builds.ts). */
   BUILD_WAIT_MS?: string;
   /**
    * Tests only: a shorter bound on one load of a release, before it is

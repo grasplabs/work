@@ -24,7 +24,7 @@ import { isWriteMethod, ToolError } from "./server.ts";
 // on that.
 
 /** The HTTP methods a route may have. */
-export type RouteMethod = (typeof httpMethods)[number];
+type RouteMethod = (typeof httpMethods)[number];
 
 /** A route as a tool declares it: `"GET /v1/stock/{sku}"`. */
 export type RouteText = `${RouteMethod} ${string}`;
@@ -70,7 +70,7 @@ export interface ApiRequest<Returns extends AnySchema | undefined> {
 }
 
 /** An answer, as the request's `returns` types it. */
-export type ApiAnswer<Returns extends AnySchema | undefined> =
+type ApiAnswer<Returns extends AnySchema | undefined> =
   Returns extends AnySchema ? Infer<Returns> : unknown;
 
 interface Send {

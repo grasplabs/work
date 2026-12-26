@@ -22,6 +22,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+export { auditOutbox } from "../object-outbox.ts";
+
 export const chats = sqliteTable(
   "chats",
   {
@@ -175,18 +177,6 @@ export const keptEventPayloads = sqliteTable(
   },
   (table) => [index("kept_event_payloads_expires").on(table.expiresAt)]
 );
-
-/**
- * Audit events of changes to this object's chats (made, renamed, deleted,
- * started to fix a failed run), each stored in the same transaction as its
- * change, until the object has
- * delivered it to the audit log (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * The keys the person's page gave what it asked for once (`ChatsApi.create`,

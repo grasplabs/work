@@ -1557,7 +1557,7 @@ const restrictedCandidate = `    (rows.row IN (SELECT row FROM restricted) OR
 
 /**
  * What a statement returns of each candidate it judged instead of the
- * memory itself, so the store orders and cuts them (`cutMemories`):
+ * memory itself, so the store orders and cuts them:
  * `rows` as `memoriesSql`'s `outer` gives them, and what the way scores
  * them by besides.
  */

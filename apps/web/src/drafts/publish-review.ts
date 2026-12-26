@@ -9,7 +9,7 @@ import { publishFixQuestion } from "../apps/fix-with-grasp.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import type { Session } from "../core.ts";
 import { useCore } from "../use-core.ts";
-import { publishFailureText, settled } from "./publish-errors.ts";
+import { askCore, publishFailureText } from "./publish-errors.ts";
 import type { Unsaved } from "./unsaved-note.tsx";
 import { hasChanges } from "./use-draft.ts";
 
@@ -130,7 +130,7 @@ const useReview = (
     const asked = asks.current;
     const load = async (): Promise<void> => {
       // Not within a page read's few seconds: an App's check builds it.
-      const found = await settled(
+      const found = await askCore(
         core,
         async (session) => await readReview(session, { kind, id })
       );

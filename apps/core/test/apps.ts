@@ -12,7 +12,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { vi } from "vite-plus/test";
+import { onTestFinished, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { draftOf } from "../src/app-drafted.ts";
@@ -37,6 +37,7 @@ import {
   writtenFiles,
 } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -262,19 +263,10 @@ export const standInLive = async (app: string): Promise<void> => {
   // Past the trigger that wants a release its publish tested
   // (`apps_current_published`), which a stand-in has none of, made again
   // as it was.
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'apps_current_published'"
-  ).first<{ sql: string }>();
-  if (trigger === null) {
-    throw new Error("No trigger apps_current_published");
-  }
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER apps_current_published"),
-    env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(
-      app
-    ),
-    env.DB.prepare(trigger.sql),
-  ]);
+  await aroundTrigger(
+    "apps_current_published",
+    env.DB.prepare("UPDATE apps SET current_version = 1 WHERE id = ?").bind(app)
+  );
 };
 
 /**
@@ -406,7 +398,8 @@ export const revokedUntold = async (id: string): Promise<void> => {
 /**
  * Core's database, with `first` run just before each of the first `times`
  * batches after a statement that `writes` matches was prepared lands:
- * another writer getting there first.
+ * another writer getting there first. The test fails when it ran fewer
+ * times (never, for one without a limit): the race it names didn't happen.
  */
 export const racingDb = (
   first: () => Promise<unknown>,
@@ -416,6 +409,13 @@ export const racingDb = (
   const real = env.DB;
   let writing = false;
   let raced = 0;
+  onTestFinished(() => {
+    if (raced < (Number.isFinite(times) ? times : 1)) {
+      throw new Error(
+        `The race before ${String(writes)} ran ${raced} times, not ${times}`
+      );
+    }
+  });
   return {
     prepare: (query) => {
       writing ||= writes.test(query);

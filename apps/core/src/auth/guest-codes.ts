@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -13,7 +14,6 @@ import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
 import { mailFlowOf, sendMail } from "../mail.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
 import { guestNow } from "./membership-sql.ts";
 
 // A guest (roles.ts `guestRole`) signs in with a code mailed to them,

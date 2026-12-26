@@ -15,7 +15,7 @@ import {
   companyToolClassSchema,
 } from "./company-tool-classes.ts";
 import type { CompanyToolClass } from "./company-tool-classes.ts";
-import type { CatalogGroup } from "./connect-names.ts";
+import type { CatalogGroup, CatalogRegion } from "./connect-names.ts";
 import { attachmentBytesSchema } from "./connector-attachments.ts";
 import type { AttachmentEntry } from "./connector-attachments.ts";
 import { directoryProviderSchema } from "./directory.ts";
@@ -25,6 +25,7 @@ import type { CodedError } from "./errors.ts";
 import { heldEditsSchema, inputPathSchema } from "./held-edits.ts";
 import { hrProviderSchema } from "./hr.ts";
 import {
+  sha256Schema,
   chatIdSchema,
   connectionIdSchema,
   identifierMaxLength,
@@ -44,8 +45,12 @@ export {
   companyToolClassSchema,
 } from "./company-tool-classes.ts";
 export type { CompanyToolClass } from "./company-tool-classes.ts";
-export { catalogGroups } from "./connect-names.ts";
-export type { CatalogGroup } from "./connect-names.ts";
+export { catalogGroups, catalogRegions } from "./connect-names.ts";
+export type {
+  CatalogGroup,
+  CatalogRegion,
+  CatalogTag,
+} from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
@@ -821,7 +826,7 @@ const connectorVersionRefSchema = z.strictObject({
  * since, is not approved.
  */
 export const approveConnectorVersionSchema = connectorVersionRefSchema.extend({
-  codeSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  codeSha256: sha256Schema,
 });
 export type ApproveConnectorVersion = z.input<
   typeof approveConnectorVersionSchema
@@ -985,6 +990,7 @@ export interface InstallReturn {
   returnTo: string;
   installed: boolean | undefined;
 }
+
 /**
  * The release a deployment runs, as core's callback names it beside a
  * refusal (`connectionRelease`) to the person who started the flow: for
@@ -1145,7 +1151,7 @@ export type Disconnect = z.input<typeof disconnectSchema>;
 /**
  * How long a person has to finish an OAuth flow at the provider. Core also
  * keeps retrying a removed person's disconnect this long after the
- * removal, for a flow that was already finishing when it ran.
+ * removal, for a connection being made with a key when it ran.
  */
 export const oauthFlowLifetimeMs = 10 * 60 * 1000;
 
@@ -1294,7 +1300,7 @@ export interface OrganizationConnection {
 
 /** A connection as core lists it to people: who connected it, by name too. */
 export interface ListedConnection extends ConnectionSummary {
-  /** `connectedBy`'s name, while core knows them. */
+  /** `connectedBy`'s name, while they are a member. */
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
@@ -1960,6 +1966,8 @@ export interface CatalogEntry {
   products?: string[];
   /** Which of Grasp's kinds of app it is: `Other` where it says none. */
   group: CatalogGroup;
+  /** The one region of its vendor whose accounts it takes; none where it takes any. */
+  region?: CatalogRegion;
   /** Whose sign-in app connecting it takes ({@link CatalogAuth}). */
   auth: CatalogAuth;
   /**
@@ -2712,14 +2720,12 @@ export interface PendingAction {
   binding: HeldBinding | "unreadable" | null;
 }
 
-const inputHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /** Runs a held action its person confirmed, with core's capability for it. */
 export const confirmActionSchema = z.strictObject({
   capability: z.unknown(),
   person: connectionPersonSchema,
   id: z.uuid(),
-  inputHash: inputHashSchema,
+  inputHash: sha256Schema,
   /**
    * The fields the person changed on its card in their own chat, put in the
    * input `inputHash` names as it is taken: what runs is what they saw.
@@ -2992,7 +2998,7 @@ export interface UnknownOutcome {
   input: string | null;
   /**
    * Present when what was sent isn't shown (no `description` or `input`
-   * with it), as `PendingAction.withheld`: only "it happened", which sends
+   * with it): only "it happened", which sends
    * nothing, is taken.
    */
   withheld?: InputWithheld;
@@ -3025,7 +3031,7 @@ export type UnknownOutcomeCursor = z.infer<typeof unknownOutcomeCursorSchema>;
 
 /**
  * A call of unknown outcome as an organization's admin reads it in an
- * export of the audit log (`AuditApi.export`): whose it is, what and
+ * export of the audit log (`auditExportPath`): whose it is, what and
  * where, and when.
  * Never what was sent, nor its key (App code chooses keys), its claim or
  * its origin: only that person resolves it, and only they see its input.
@@ -4099,8 +4105,8 @@ export interface ConnectApi
    * `connections` for the Brain, and only there: starts a source of each
    * where connect's rules let it (a sync of the whole connection, or a
    * place an admin picked on a shared one), stops every other Brain source
-   * in the call's ID range and polls once in due order after the last
-   * range. Core names every connection and sync in that range,
+   * in the call's ID range and polls the sources due, each once, after
+   * the last range. Core names every connection and sync in that range,
    * so one it no longer names stops at this call, its pages waiting in
    * the outbox with it, as each place core names
    * as dropped does. Never a workflow's source, nor its events. Answers
@@ -4353,7 +4359,6 @@ export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });
-export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 // Generated connector contracts (spec 12): what an App's connector
 // resource is bound to. A native connector's actions of one family (its

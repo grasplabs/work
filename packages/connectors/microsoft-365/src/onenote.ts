@@ -2,7 +2,7 @@ import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import { graphId, graphPage, next, nextOf, positionOf, top } from "./graph.ts";
-import { htmlText } from "./text.ts";
+import { escapeHtml, htmlLines, htmlText } from "./text.ts";
 
 // OneNote, the signed-in person's own: every route is under `/me`, so a
 // call reaches no one else's notebooks. A notebook they share with others,
@@ -85,21 +85,12 @@ const ownSection = async (api: Api, section: string): Promise<void> => {
 /** The most of a page's HTML read, in bytes. */
 const maxPageBytes = 2 * 1024 * 1024;
 
-/** Text as HTML takes it: no markup of its own. */
-const escaped = (text: string): string =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
-const lineBreak = /\r\n|\r|\n/u;
-
 /** A page's HTML as OneNote takes it: its title, and a paragraph per line. */
 const pageHtml = (title: string, text: string): string =>
-  `<!DOCTYPE html><html><head><title>${escaped(title)}</title></head><body>${text
-    .split(lineBreak)
-    .map((line) => `<p>${escaped(line)}</p>`)
+  `<!DOCTYPE html><html><head><title>${escapeHtml(title)}</title></head><body>${htmlLines(
+    text
+  )
+    .map((line) => `<p>${line}</p>`)
     .join("")}</body></html>`;
 
 /**

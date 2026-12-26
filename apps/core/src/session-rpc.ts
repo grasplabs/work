@@ -55,7 +55,6 @@ export const sessionAreaNames = [
   "notifications",
   "heldStarts",
   "onboarding",
-  "onboardingGate",
   "chats",
   "apps",
   "brain",
@@ -143,10 +142,6 @@ export const sessionAreas = (
     onboarding: once(ended, async () => {
       const { OnboardingRpc } = await import("./onboarding/rpc.ts");
       return new OnboardingRpc(env, check);
-    }),
-    onboardingGate: once(ended, async () => {
-      const { OnboardingGateRpc } = await import("./onboarding/gate-rpc.ts");
-      return new OnboardingGateRpc(env, check);
     }),
     chats: once(ended, async () => {
       const { ChatsRpc } = await import("./chats-rpc.ts");
@@ -378,7 +373,6 @@ export class SessionRpc
   declare readonly notifications: RpcPromise<SessionArea<"notifications">>;
   declare readonly heldStarts: RpcPromise<SessionArea<"heldStarts">>;
   declare readonly onboarding: RpcPromise<SessionArea<"onboarding">>;
-  declare readonly onboardingGate: RpcPromise<SessionArea<"onboardingGate">>;
   declare readonly chats: RpcPromise<SessionArea<"chats">>;
   declare readonly apps: RpcPromise<SessionArea<"apps">>;
   declare readonly brain: RpcPromise<SessionArea<"brain">>;
@@ -498,15 +492,6 @@ export class SessionRpc
     await withPerson(this.#check, async (person) => {
       const { setOwnBackdrop } = await import("./own-backdrop.ts");
       await setOwnBackdrop(this.#env, person, backdrop);
-    });
-  }
-
-  async dictationSetUp(): Promise<boolean> {
-    // Everyone signed in, whatever their role, as everyone may dictate.
-    // Not a guest: no chat is theirs to dictate into.
-    return await withPerson(this.#check, async () => {
-      const { dictationSetUp } = await import("./transcription.ts");
-      return await dictationSetUp(this.#env);
     });
   }
 }

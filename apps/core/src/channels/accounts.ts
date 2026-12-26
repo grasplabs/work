@@ -13,7 +13,6 @@ import type {
   ChannelLinkOutcome,
   ChannelLinkPreview,
   ChannelLinkRefusal,
-  ChannelReach,
   ChannelUnlinked,
 } from "@grasp-os/shared/channel-accounts";
 import { randomToken, sha256Hex, toHex } from "@grasp-os/shared/encoding";
@@ -36,7 +35,6 @@ import { normalizedEmail } from "../erased-people.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
-import { stephenReachFor } from "./where.ts";
 
 // A person's accounts on chat platforms whose messages carry no Entra
 // object id (Slack), linked to their Grasp person,
@@ -275,13 +273,6 @@ export class ChannelAccountsRpc
           await personOf(this.#env, person),
           actorOf(person)
         )
-    );
-  }
-
-  async reach(): Promise<ChannelReach[]> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) => await stephenReachFor(this.#env, userId)
     );
   }
 

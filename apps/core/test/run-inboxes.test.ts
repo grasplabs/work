@@ -259,9 +259,6 @@ const inboxRead = async (
     step,
     (controls) => sealedRun(env, run, memoryOfTest())(controls),
     {
-      stepFailed: () => {
-        // The run's end says what failed.
-      },
       leaseOf: (key, attempt) => {
         const lease = leaseOf(key, attempt);
         return lease === undefined ? undefined : { ...lease, generation: 1000 };

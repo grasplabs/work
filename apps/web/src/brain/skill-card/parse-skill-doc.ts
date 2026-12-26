@@ -2,6 +2,8 @@ import { parseMarkdown } from "@grasp-os/ui/components/markdown";
 import type { MarkdownRoot } from "@grasp-os/ui/components/markdown";
 import { Document, parseDocument } from "yaml";
 
+import { plainWordsOf } from "../../chat/markdown-words.ts";
+
 // A skill's `SKILL.md`, as the skills page reads and writes it: its YAML
 // frontmatter (read by a YAML parser, never by hand, as core reads it:
 // brain's skills.ts) and its instructions, Markdown, after it. The page
@@ -119,33 +121,12 @@ export interface SkillMiniature {
 
 type Node = MarkdownRoot["children"][number];
 
-/** The words of a node of the syntax tree, its marks dropped, on one line. */
-const wordsOf = (node: unknown): string => {
-  if (typeof node !== "object" || node === null) {
-    return "";
-  }
-  if ("value" in node && typeof node.value === "string") {
-    return node.value;
-  }
-  if ("children" in node && Array.isArray(node.children)) {
-    return node.children.map(wordsOf).join(" ");
-  }
-  return "";
-};
-
-/** `words` on one line, its runs of white space one space. */
-const oneLine = (words: string): string =>
-  words
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll(/ (?<mark>[,.;:!?])/gu, "$<mark>")
-    .trim();
-
 /** The lines a block of the instructions gives the miniature: a list's items, a paragraph's words. */
 const linesOf = (node: Node): MiniatureLine[] => {
   if (node.type === "list") {
     return node.children.map((item) => ({
       kind: "bullet",
-      text: oneLine(wordsOf(item)),
+      text: plainWordsOf(item),
     }));
   }
   if (
@@ -153,7 +134,7 @@ const linesOf = (node: Node): MiniatureLine[] => {
     node.type === "heading" ||
     node.type === "blockquote"
   ) {
-    return [{ kind: "prose", text: oneLine(wordsOf(node)) }];
+    return [{ kind: "prose", text: plainWordsOf(node) }];
   }
   // Code, tables, rules: nothing a miniature can show legibly.
   return [];
@@ -168,7 +149,7 @@ export const miniatureOf = (body: string, count = 4): SkillMiniature => {
   const blocks = parseMarkdown(body).children;
   const [first] = blocks;
   const heading =
-    first?.type === "heading" ? oneLine(wordsOf(first)) || null : null;
+    first?.type === "heading" ? plainWordsOf(first) || null : null;
   const rest = heading === null ? blocks : blocks.slice(1);
   const lines = rest
     .flatMap(linesOf)

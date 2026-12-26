@@ -20,7 +20,6 @@ import {
   platformMistralKey,
   platformElevenLabsKey,
   directoryClient,
-  documentsClient,
   googleConnectClient,
   googleDirectoryClient,
   platformOpenAiKey,
@@ -107,7 +106,7 @@ export const pageTests = [
   "test/decisions.test.ts",
   "test/decision-confirmations.test.ts",
   "test/decision-deadlines.test.ts",
-  "test/saved-builds.test.ts",
+  "test/draft-check-builds.test.ts",
   "test/app-gate.test.ts",
   "test/workflow-overview.test.ts",
   "test/email-trigger-messages.test.ts",
@@ -248,7 +247,7 @@ export const coreProject = (
               "better-auth/adapters/drizzle",
               "@better-auth/sso",
               "jose",
-              "yaml",
+              "@grasp-os/brain > yaml",
               "@earendil-works/pi-schema",
               "@earendil-works/pi-schema/formats",
               "@orama/orama",
@@ -416,8 +415,6 @@ export const coreProject = (
                 TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),
                 MICROSOFT_DIRECTORY_CLIENT_ID: directoryClient.id,
                 MICROSOFT_DIRECTORY_CLIENT_SECRET: directoryClient.secret,
-                MICROSOFT_DOCUMENTS_CLIENT_ID: documentsClient.id,
-                MICROSOFT_DOCUMENTS_CLIENT_SECRET: documentsClient.secret,
                 // The suites' connectors declare their sign-ins, so their
                 // clients are their entries here: Microsoft 365's, which
                 // Entra there knows, and Google Workspace's, which the

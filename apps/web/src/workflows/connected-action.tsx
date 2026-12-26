@@ -17,7 +17,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
-import { formatList } from "../format.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import {
   actionFieldsOf,
@@ -32,7 +31,12 @@ import {
 import type { ActionField } from "./action-fields.ts";
 import { AppFunctionAccess } from "./app-function-access.tsx";
 import { humanized } from "./canvas/step-words.ts";
-import { AddButton, FieldParts, RemoveButton } from "./field-parts.tsx";
+import {
+  AddButton,
+  FieldParts,
+  Missing,
+  RemoveButton,
+} from "./field-parts.tsx";
 import { DataPicker, InsertData } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { NumberBox } from "./number-box.tsx";
@@ -223,7 +227,8 @@ const FilesField = ({ field, value, files, locked, onValue }: ControlProps) => {
     <FieldParts description={field.about} label={field.label}>
       {items.map((item, index) => {
         const file = fileOf(files, item);
-        const name = file?.label ?? t`File ${index + 1}`;
+        const position = index + 1;
+        const name = file?.label ?? t`File ${position}`;
         return (
           <div key={index} {...stylex.props(styles.row)}>
             <DataButton
@@ -363,17 +368,6 @@ const Control = (props: ControlProps) => {
 
 /** What a field is known by among the others. */
 const keyOf = ({ path }: ActionField): string => path.join("/");
-
-/** What a step can't do without and isn't given yet, by name. */
-export const Missing = ({ labels }: { labels: readonly string[] }) => {
-  const { t } = useLingui();
-  const names = formatList([...labels]);
-  return labels.length === 0 ? null : (
-    <Text color="muted" size="sm">
-      {t`Still needed before it can run: ${names}.`}
-    </Text>
-  );
-};
 
 const Fields = ({
   fields,

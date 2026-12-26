@@ -178,7 +178,13 @@ export const brainStaffReport = async (
       replay: overview.ledgerReplay,
       erasing: overview.erasing,
       sourcesWithoutCurrent: overview.sourcesWithoutCurrent,
-      source: overview.erasures.source,
+      source: {
+        written: overview.erasures.source.written,
+        unwritten:
+          overview.erasures.source.unwritten +
+          overview.erasures.writer.unwritten +
+          overview.erasures.person.unwritten,
+      },
       byReason: overview.erasures.byReason,
     },
     stepsFailed: stepsFailedOf(overview.stepsFailed),

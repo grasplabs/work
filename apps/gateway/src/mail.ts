@@ -1,6 +1,6 @@
 import { cloudflareTransport } from "@grasp-os/mail/cloudflare";
+import { mailErrorCode, mailInternalError } from "@grasp-os/mail/codes";
 import { mailError, mailOf } from "@grasp-os/mail/sender";
-import { clientIdPattern } from "@grasp-os/shared/client-secrets";
 import { log } from "@grasp-os/shared/log";
 import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
 import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
@@ -8,6 +8,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { quotaOf } from "./mail-quota.ts";
 import type { QuotaEnv } from "./mail-quota.ts";
+import { organizationOf } from "./organization.ts";
 
 // The gateway's mail (@grasp-os/mail): every hosted organization's core
 // sends its mail through its `EMAIL` binding, which the deployer binds to
@@ -40,31 +41,6 @@ interface MailEnv extends QuotaEnv {
   MAIL_LIMIT: RateLimit;
 }
 
-/** The organization a binding's props name, or undefined for none. */
-const organizationOf = (props: unknown): string | undefined => {
-  const organization: unknown =
-    typeof props === "object" && props !== null
-      ? Reflect.get(props, "organization")
-      : undefined;
-  return typeof organization === "string" && clientIdPattern.test(organization)
-    ? organization
-    : undefined;
-};
-
-/** Email Sending's code for its own failure, which core tries again. */
-const internalError = "E_INTERNAL_SERVER_ERROR";
-
-/** The `E_…` code of what a send threw; Email Sending's own failure for none. */
-const codeOf = (error: unknown): string => {
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" && /^E_[A-Z_]+$/u.test(code)
-    ? code
-    : internalError;
-};
-
 export class Mail extends WorkerEntrypoint<MailEnv> {
   /** Sends one of the organization's mails, as `send_email`'s `send` does. */
   async send(message: unknown): Promise<EmailSendResult> {
@@ -78,7 +54,7 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
     const stage = stageNamed(this.env.STAGE);
     if (stage === undefined) {
       log.error("gateway.mail_no_stage", { organization });
-      throw mailError(internalError, "The gateway has no stage");
+      throw mailError(mailInternalError, "The gateway has no stage");
     }
     try {
       const mail = mailOf(message, platformMailSender(stage));
@@ -115,7 +91,7 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
       // Answered in one shape whatever threw it: a fresh error with the
       // code as its own property, which crosses the binding back to core.
       // A daily limit's refusal says the limit, for the company's admin.
-      const code = codeOf(error);
+      const code = mailErrorCode(error) ?? mailInternalError;
       const limit: unknown =
         typeof error === "object" && error !== null
           ? Reflect.get(error, "limit")

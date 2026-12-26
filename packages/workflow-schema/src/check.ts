@@ -9,7 +9,7 @@ import {
   appErrorProblemOf,
   CompactDescriptorError,
   descriptorFromCompact,
-  schemaFromDescriptor,
+  readValueSchema,
 } from "@grasp-os/runtime/host";
 import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -832,9 +832,7 @@ const compiledSchema = (
   pointer: string
 ): ValueSchema<unknown, unknown> | undefined => {
   try {
-    return schemaFromDescriptor(
-      JSON.stringify(descriptorFromCompact(descriptor))
-    );
+    return readValueSchema(descriptorFromCompact(descriptor));
   } catch (error) {
     if (!(error instanceof CompactDescriptorError)) {
       throw error;
@@ -1263,7 +1261,7 @@ const unfitPartOf = (
       ? descriptor.fields
       : undefined;
   if (fields === undefined && isLiteral(value)) {
-    const schema = schemaFromDescriptor(JSON.stringify(descriptor));
+    const schema = readValueSchema(descriptor);
     return unfitOf(schema, value, path);
   }
   const unknown =

@@ -108,12 +108,19 @@ const refusingOwn = <T extends Rpc.DurableObjectBranded | undefined>(
   });
 
 /**
- * Durable Objects keep their data in the EU. workerd doesn't implement
- * jurisdictions (tests, local dev) and on-prem has no Cloudflare jurisdiction,
- * so those pass `DURABLE_OBJECT_JURISDICTION=none` with `--var` or as a
- * binding; it is never set in wrangler.jsonc. Unset or any other value means
- * the EU, so a deployment can't leave it by mistake.
- *
+ * Whether this deployment keeps its data in the EU. Its databases and
+ * buckets are created in the same jurisdiction as its Durable Objects
+ * (the deployer's hosting/), so this one binding says it for all of them:
+ * `DURABLE_OBJECT_JURISDICTION=none` where staff chose none, and where
+ * there is none to choose, on workerd (tests, local dev, on-prem). It is
+ * never set in wrangler.jsonc. Unset or any other value means the EU, so a
+ * deployment can't leave it by mistake.
+ */
+export const keepsDataInEu = (
+  env: Pick<Env, "DURABLE_OBJECT_JURISDICTION">
+): boolean => env.DURABLE_OBJECT_JURISDICTION !== "none";
+
+/**
  * The namespace to get an object from, in the EU unless turned off. In
  * an object's env, it refuses a stub of that object (`refusingOwn`).
  */
@@ -121,10 +128,7 @@ export const inJurisdiction = <T extends Rpc.DurableObjectBranded | undefined>(
   env: Pick<Env, "DURABLE_OBJECT_JURISDICTION">,
   namespace: DurableObjectNamespace<T>
 ): DurableObjectNamespace<T> => {
-  const found =
-    env.DURABLE_OBJECT_JURISDICTION === "none"
-      ? namespace
-      : namespace.jurisdiction("eu");
+  const found = keepsDataInEu(env) ? namespace.jurisdiction("eu") : namespace;
   const own = ownOf(env);
   return own === undefined ? found : refusingOwn(found, own.id);
 };

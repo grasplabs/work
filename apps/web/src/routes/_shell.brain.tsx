@@ -12,6 +12,7 @@ import { BrainPending } from "../brain/brain-pending.tsx";
 import { brainStyles } from "../brain/brain-styles.ts";
 import { buildBrain, folderName, folderTree } from "../brain/brain.ts";
 import type { Folder, Note } from "../brain/brain.ts";
+import { ForgetProvider } from "../brain/forget.tsx";
 import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
 import { readBrain } from "../brain/read-brain.ts";
@@ -26,7 +27,7 @@ import type { Loaded } from "../load-from-core.tsx";
 // navigation on the left; on the right its overview, a space's page, or
 // one note. The workspace is read once on the
 // way in and built into the brain here, in the person's language:
-// switching language reads it again (main.tsx), and so does anything that
+// switching language reads it again (app-routes.tsx), and so does anything that
 // invalidates the router.
 
 /** The onboarding steps the brain's folders are grouped under, by their ids in `Note.path`. */
@@ -216,5 +217,9 @@ export const Route = createFileRoute("/_shell/brain")({
   // Every page of the brain waits for this read on the way in: the
   // skeleton is the page the address names, keeping the same top room.
   pendingComponent: BrainPending,
-  component: BrainLayout,
+  component: () => (
+    <ForgetProvider>
+      <BrainLayout />
+    </ForgetProvider>
+  ),
 });

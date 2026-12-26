@@ -14,11 +14,11 @@ import { act } from "../src/db/act.ts";
 import { clientRuns, clients, clientWorkers } from "../src/db/schema.ts";
 import { deployContext } from "../src/deploy/context.ts";
 import { placeClient } from "../src/hosting/inventory.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
 import {
-  runClientProvision,
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
 import {
   ensureStageDestination,
   stageDestinationId,

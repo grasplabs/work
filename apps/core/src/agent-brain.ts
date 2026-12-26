@@ -340,7 +340,7 @@ export class BrainAgentApi extends RunApi {
    * each names its conversation by its pool, never its own id
    * (brain/conversations.ts): the code may hand what it read to an App
    * others read, and nothing bounds where. Only the admin's brain page
-   * names each conversation (`brain.openGaps`). A guest or a member reads
+   * names each conversation (`brain.read`). A guest or a member reads
    * as themself.
    */
   async gaps(): Promise<AgentGap[]> {

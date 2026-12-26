@@ -11,6 +11,7 @@ import {
   gridRow,
   openAdmin,
   settle,
+  summaryOf,
   until,
 } from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
@@ -989,6 +990,71 @@ describe("an organization's Setup", () => {
       counts: whileOver.includes("Over the last 24 hours."),
       calm: calm.main().includes("above threshold."),
     }).toStrictEqual({ whileOver: true, counts: true, calm: false });
+  });
+});
+
+describe("an organization's background jobs", () => {
+  it("need a look in its Setup, each by name, while its core says they don't do their work", async () => {
+    const answered = answeredAdmin({ client: acme });
+    const open = async (
+      failingJobs: typeof answered.snapshot.failingJobs
+    ): Promise<string> => {
+      const opened = await openSetup(setupOf(), undefined, {
+        fetchClientAdmin: {
+          ...answered,
+          snapshot: { ...answered.snapshot, failingJobs },
+        },
+      });
+      return opened.main();
+    };
+    const failing = await open([{ name: "members.erasures", failures: 7 }]);
+    const working = await open([]);
+
+    const line =
+      "A background job isn’t doing its work: members.erasures (7 failures in a row).";
+    expect({
+      failing: [failing.includes(line), failing.includes("Needs attention")],
+      working: [working.includes(line), working.includes("Healthy")],
+    }).toStrictEqual({ failing: [true, true], working: [false, true] });
+  });
+
+  it("need a look from its summary alone, never named, while its core refuses Grasp's staff the rest", async () => {
+    const summary = summaryOf(answeredAdmin({ client: acme }), [
+      { kind: "jobs", count: 1 },
+    ]);
+    const { main } = await openSetup(setupOf(), undefined, {
+      fetchClientSummaries: [summary],
+      fetchClientAdmin: {
+        client: acme,
+        state: "unreachable",
+        error: "refused",
+      },
+    });
+
+    expect([
+      main().includes("Background jobs aren’t doing their work."),
+      main().includes("Needs attention"),
+    ]).toStrictEqual([true, true]);
+  });
+
+  it("never keep its Setup waiting for the summaries, which ask every organization's core", async () => {
+    const never = Promise.withResolvers<never>();
+    const { main } = await openAdmin(
+      "/organizations/acme/setup",
+      {
+        fetchClientGrid: [acme],
+        fetchClientSummaries: async () => await never.promise,
+        fetchClientAdmin: answeredAdmin({ client: acme }),
+        fetchClientSetup: setupOf(),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+      },
+      { rest: false }
+    );
+    await until(() => main().includes("Deployment status"));
+
+    expect(main()).toContain("Healthy");
   });
 });
 
