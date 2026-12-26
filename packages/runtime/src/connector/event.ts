@@ -833,8 +833,7 @@ const builtEvent = <Payload extends AnySchema, Args extends ValueShape>(
 
 /**
  * Builds `declaration` when first read in a connector's isolate, as a
- * tool is: a poll builds only the event or sync it polls (define.ts,
- * `serveDeclared`).
+ * tool is: a poll builds only the event or sync it polls (define.ts).
  */
 const servedOnce =
   (build: (name: string, connector: EventConnector) => ServedEvent) =>

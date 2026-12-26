@@ -29,6 +29,7 @@ import {
   homePreferencesVersionSchema,
   keptHomePreferencesVersionSchema,
   noHomePreferences,
+  briefItemIdPattern,
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
@@ -53,10 +54,7 @@ import type {
 } from "@grasp-os/shared/routines";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import {
-  briefItemIdPattern,
-  teammateChatNewsMs,
-} from "@grasp-os/shared/waiting";
+import { teammateChatNewsMs } from "@grasp-os/shared/waiting";
 import type { TeammateChatNews } from "@grasp-os/shared/waiting";
 import {
   and,
@@ -1070,7 +1068,7 @@ export class Workspace extends CoreObject {
    * otherwise: `deleted` once the chat is gone or someone else's, or the
    * message isn't one of its answers; `no_text` for a turn with no words
    * of theirs before its answer (files alone). Only a turn of a chat
-   * whose turns go to the Brain was noted (`handsTurnsOver`), and what
+   * whose turns go to the Brain was noted, and what
    * decides that never changes.
    */
   async turnForBrain(
@@ -3137,7 +3135,7 @@ export class Workspace extends CoreObject {
     personId: string,
     rule: unknown,
     shown: unknown
-  ): { preferences: HomePreferences; version: number; added: boolean } {
+  ): { version: number; added: boolean } {
     this.#ownPersonal(personId);
     const parsedRule =
       homePreferencesSchema.shape.muteRules.element.safeParse(rule);
@@ -3153,11 +3151,7 @@ export class Workspace extends CoreObject {
       if (
         kept.preferences.muteRules.some((each) => each.toLowerCase() === lower)
       ) {
-        return {
-          preferences: kept.preferences,
-          version: kept.version,
-          added: false,
-        };
+        return { version: kept.version, added: false };
       }
       if (
         kept.preferences.muteRules.length >=
@@ -3202,7 +3196,32 @@ export class Workspace extends CoreObject {
       if (written === undefined) {
         throw homePreferencesErrors.create("home.preferences_changed");
       }
-      return { preferences: next, version: written.version, added: true };
+      return { version: written.version, added: true };
+    });
+  }
+
+  /**
+   * Takes `rule` off `personId`'s "Don't show me" list, in one transaction
+   * on the list as it is now, so a rule added or a choice saved since stays.
+   * A rule that isn't on it changes nothing.
+   */
+  removeHomeMuteRule(personId: string, rule: string): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      const { preferences, version } = this.#keptHomePreferences();
+      const muteRules = preferences.muteRules.filter((each) => each !== rule);
+      if (muteRules.length === preferences.muteRules.length) {
+        return;
+      }
+      this.#db
+        .update(homePreferences)
+        .set({
+          muteRules: JSON.stringify(muteRules),
+          version: version + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(homePreferences.id, 1))
+        .run();
     });
   }
 

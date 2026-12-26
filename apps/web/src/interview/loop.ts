@@ -19,6 +19,7 @@ import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
 import {
   approveWhenKept,
+  holdDraft,
   keepNow,
   kindNow,
   isHeld,
@@ -446,32 +447,38 @@ const openingFor = (
       summing: false,
     };
   }
+  // Back to one whose minutes were over: it is at its summary. Told so only once it opened
+  // (`converse`): a try that fails tells it again on the next.
+  const summing = sumUpOnJoin;
+  const timeUp = summing ? [told.timeUpNote] : [];
   if (switched === "language") {
     // The question that was open is in the language before: he says he goes on in the new one.
     return {
       line: told.languageSwitched,
-      note: [ran, told.languageNote].join("\n"),
-      summing: false,
+      note: [ran, told.languageNote, ...timeUp].join("\n"),
+      summing,
     };
   }
-  // Back to one whose minutes were over: it is at its summary, and asks nothing again. Told so
-  // only once it opened (`converse`): a try that fails tells it again on the next.
-  const summing = switched !== "type" && sumUpOnJoin;
-  const open = summing ? null : openQuestion();
+  // It asks nothing again, unless they were in the middle of answering and went on typed.
+  const open = summing && switched !== "type" ? null : openQuestion();
   const why = switched === "type" ? told.typedNote : told.backNote;
   if (open !== null) {
     // The question that was open, asked again as his first line: answered straight away, nothing lost.
     return {
       line: switched === "type" ? open : told.welcomeBackTo(open),
-      note: [ran, why, told.openQuestionNote(open), told.askedAgainNote].join(
-        "\n"
-      ),
+      note: [
+        ran,
+        why,
+        told.openQuestionNote(open),
+        told.askedAgainNote,
+        ...timeUp,
+      ].join("\n"),
       summing,
     };
   }
   return {
     line: told.welcomeBack,
-    note: [ran, why, ...(summing ? [told.timeUpNote] : [])].join("\n"),
+    note: [ran, why, ...timeUp].join("\n"),
     summing,
   };
 };
@@ -1159,7 +1166,7 @@ const left = async (): Promise<void> => {
   }
   liveSumsUp = false;
   // Told its minutes are over: the next conversation, after a drop, a pause or a switch of
-  // language, sums it up at once too.
+  // language or to typing, sums it up at once too.
   if (toldTimeUp) {
     sumUpOnJoin = true;
   }
@@ -1465,6 +1472,7 @@ const discard = (): void => {
     return;
   }
   keepResting();
+  holdDraft([]);
   update((progress) => withoutStranger(progress, before));
   keepNow();
 };
@@ -1523,6 +1531,8 @@ const handlersFor = (
         setNotThem(true);
       }
     },
+    // From the moment he begins it, but not while they say what to change in it.
+    reading: () => mine() && state.summary !== null && !summaryChanging,
     typeInstead: () => {
       if (mine()) {
         further.typeFromNow();

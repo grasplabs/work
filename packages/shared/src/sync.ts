@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 import {
   isSyncCursor,
   isSyncPlace,
@@ -209,7 +210,7 @@ export const syncChoicesSchema = z.strictObject({
 
 /** What core asks connect for: the places of one connection's sync. */
 export const syncPlacesRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   feed: syncFeedSchema,
   /** Where the listing goes on, from the last read's answer; null from the start. */
   cursor: syncCursorSchema.nullable(),
@@ -224,7 +225,7 @@ export type SyncPlacesRequest = z.input<typeof syncPlacesRequestSchema>;
  * `syncPageLimits.requests`).
  */
 export const syncContentRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   /** The sync, as connect names a declared one: `<connector>/<sync>`. */
   type: z.string().min(1).max(256),
   /** The place it reads, its read action's resource; empty for a sync of none. */
@@ -289,7 +290,7 @@ export const syncPicksSchema = z
  */
 export const syncPlaceChoicesRequestSchema = z.strictObject({
   person: connectionPersonSchema,
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   feed: syncFeedSchema.optional(),
   cursor: syncCursorSchema.nullable(),
 });
@@ -297,7 +298,7 @@ export const syncPlaceChoicesRequestSchema = z.strictObject({
 /** What core asks connect for: the admin `person` picks a sync's places. */
 export const pickSyncPlacesSchema = z.strictObject({
   person: connectionPersonSchema,
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   feed: syncFeedSchema,
   /**
    * The picks the admin's page started from (`SyncPlaceChoices.picks`):
@@ -390,5 +391,5 @@ export interface PersonalConnectionPage {
 
 /** What core asks for: the page of personal connections after `after`'s. */
 export const personalConnectionsRequestSchema = z.strictObject({
-  after: z.string().min(1).max(128).nullable(),
+  after: connectionIdSchema.nullable(),
 });

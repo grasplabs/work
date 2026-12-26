@@ -1,11 +1,12 @@
 /** Reading a client's settings and history, as its page shows them. */
+import { historyLimit } from "@grasp-os/shared/deployer/organizations";
 import type {
   HistoryEntry,
   TeamsBot,
 } from "@grasp-os/shared/deployer/organizations";
 import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
 import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents, clients } from "../db/schema.ts";
@@ -63,13 +64,10 @@ export const clientSettings = async (
   };
 };
 
-/** How many of a client's latest admin actions its page shows. */
-export const historyLimit = 50;
-
 /**
  * Client `clientId`'s latest admin actions, newest first: staff's
- * changes, and its provisioning and deploys, as the audit log
- * recorded them.
+ * changes, and its provisioning and deploys, as the audit log recorded
+ * them, without how far each step was.
  */
 export const clientHistory = async (
   db: AdminDatabase,
@@ -85,7 +83,12 @@ export const clientHistory = async (
       detail: auditEvents.detail,
     })
     .from(auditEvents)
-    .where(eq(auditEvents.clientId, clientId))
+    .where(
+      and(
+        eq(auditEvents.clientId, clientId),
+        ne(auditEvents.action, "provision.progress")
+      )
+    )
     // Events of one millisecond in the order they were written.
     .orderBy(desc(auditEvents.at), desc(sql`rowid`))
     .limit(historyLimit);
