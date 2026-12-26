@@ -81,8 +81,8 @@ import type { AgentScope } from "./assistant/scope.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, held-starts.ts). Its reads aren't, marked or not:
-//   one goes only to the connection's vendor, who already sees what it
+//   (connect's call.ts, core's chat/held/starts.ts). Its reads aren't, marked
+//   or not: one goes only to the connection's vendor, who already sees what it
 //   answers, unless its input names a web address the person didn't
 //   type, which is held in every chat (connect's call.ts `visitsOf`).
 // - A query of an App (`tools.appsCall`, a query) runs at once: what it is

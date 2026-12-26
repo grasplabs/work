@@ -3820,8 +3820,8 @@ export class AgentConversation {
   }
 
   /**
-   * The chat's agent read what became of write `held`, or won't (
-   * chat/harness.ts `#heard`): its step shows as decided until the next
+   * The chat's agent read what became of write `held`, or won't
+   * (chat/harness.ts `#heard`): its step shows as decided until the next
    * question (`decidedKey`).
    */
   heard({ turnId, step, id }: PendingWriteRow): void {

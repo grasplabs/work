@@ -8,7 +8,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { optionsRefused } from "../src/chat/assistant/agent.ts";
 import { apisFor } from "../src/chat/assistant/apis.ts";
-import { callableBy } from "../src/chat/assistant/capabilities.ts";
 import { codeLimits } from "../src/chat/assistant/code-mode.ts";
 import { scriptCallOf } from "../src/chat/assistant/tools.ts";
 import { forgettingSettledCalls } from "../src/chat/held/settled-calls.ts";
@@ -141,18 +140,33 @@ describe("a chat's script", () => {
 
     expect(readResult(result?.text).returned).toStrictEqual(
       // A person's own chat in Grasp, in a turn that builds nothing.
-      apisFor({
-        shared: false,
-        builds: false,
-
-        channel: false,
-      })
-        .flatMap(({ capabilities }) =>
-          capabilities
-            .filter((each) => callableBy(each, "code"))
-            .map(({ name }) => name)
-        )
-        .toSorted()
+      [
+        "appsCall",
+        "appsFiles",
+        "appsList",
+        "appsVersions",
+        "brainFindEntities",
+        "brainGaps",
+        "brainGetEntity",
+        "brainRecall",
+        "brainWhoKnows",
+        "chatFiles",
+        "chatInfo",
+        "chatReadFile",
+        "connectionsAvailable",
+        "connectionsCall",
+        "connectionsDescribe",
+        "connectionsList",
+        "connectionsSearch",
+        "requestConnection",
+        "skillsRead",
+        "skillsSelect",
+        "workflowsAskable",
+        "workflowsIndependent",
+        "workflowsIndependentRuns",
+        "workflowsOffer",
+        "workflowsStart",
+      ]
     );
   });
 
