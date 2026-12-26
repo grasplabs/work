@@ -2,10 +2,8 @@ import { brainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { BrainShare } from "@grasp-os/shared/brain-memories";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -14,13 +12,13 @@ import {
   startBrainExport,
   workBrain,
 } from "../src/brain/index.ts";
-import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInApi } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 
 // Erasing a member who shared memories (GRA-1815, with GRA-1747's erasure
 // of the shared store): each copy is in her own word (her the speaker),
@@ -34,24 +32,6 @@ import { signedInApi } from "./sign-in.ts";
 const idp = mockIdp();
 
 type Signed = Awaited<ReturnType<typeof signedInApi>>;
-
-/** A team of `members`, as an admin makes one. */
-const teamOf = async (...members: string[]): Promise<string> => {
-  const id = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db
-    .insert(teams)
-    .values({ id, name: `Team ${id}`, organizationId, createdAt: new Date() });
-  await db.insert(teamMembers).values(
-    members.map((userId) => ({
-      id: crypto.randomUUID(),
-      teamId: id,
-      userId,
-      createdAt: new Date(),
-    }))
-  );
-  return id;
-};
 
 /** A word of letters only, as recall finds one. */
 const word = (): string =>
@@ -152,7 +132,7 @@ describe("erasing a member who shared memories", { timeout: 180_000 }, () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const team = await teamOf(anna.userId, ben.userId, cas.userId);
+    const team = await newTeam(anna.userId, ben.userId, cas.userId);
     const toTeam = await sharedBy(anna, `Teamco ${word()}`, { team });
     const toAll = await sharedBy(anna, `Allco ${word()}`, "company");
     const copies = [toTeam, toAll];

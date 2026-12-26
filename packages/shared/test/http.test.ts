@@ -90,6 +90,28 @@ describe("reading a body", () => {
     });
   });
 
+  it("keeps the bytes of a chunk, never the larger buffer it is a view of", async () => {
+    // One buffer for every chunk: a view kept of it holds the last byte.
+    const buffer = new Uint8Array(4096);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          sent += 1;
+          buffer[0] = sent;
+          controller.enqueue(buffer.subarray(0, 1));
+          if (sent === 3) {
+            controller.close();
+          }
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    await expect(
+      outcomeOf(readAtMost(stream, 3, deadlineMs))
+    ).resolves.toStrictEqual([1, 2, 3]);
+  });
+
   it("refuses a body that stops arriving once its deadline passes, and cancels it", async () => {
     const { stream, seen } = stalled();
     expect({

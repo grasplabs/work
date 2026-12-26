@@ -525,7 +525,7 @@ const narrowed = (nodes: TreeNode[], query: string): TreeNode[] =>
 /** The branches above every match: they open while the filter stands. */
 const opened = (nodes: TreeNode[], query: string): string[] =>
   nodes.flatMap((node) => {
-    if (!node.children || holds(node.label, query)) {
+    if (!node.children) {
       return [];
     }
     const below = opened(node.children, query);

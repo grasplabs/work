@@ -145,10 +145,9 @@ import { soulAskedOf } from "./step-result.ts";
 import { TalkBubble, TalkContext, TalkTime, useTalk } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { TaskSteps } from "./task-steps.tsx";
-import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
-import { turnsOf, workedFor } from "./turns.ts";
-import type { Turn } from "./turns.ts";
+import { stepsOf, turnsOf, workedFor } from "./turns.ts";
+import type { Stepped, Turn } from "./turns.ts";
 import {
   citedAnswer,
   siteOf,
@@ -566,25 +565,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
   };
 };
 
-/** What a reply took steps with: its tool calls and its code, as stored or being written. */
-type Stepped = Pick<ChatPartial, "code" | "tools">;
-
-/** One step of an answer, in the order the response made it. */
-type StepOf =
-  | { kind: "tool"; call: ChatToolCall }
-  | { kind: "code"; code: ChatCode };
-
-/** A response's steps in the order it made them: the calls of its tools before each code step, then those after its last. */
-const stepsOf = (reply: Stepped): StepOf[] =>
-  [...reply.code, undefined].flatMap((code, before) => [
-    ...reply.tools
-      .filter(({ codeBefore }) =>
-        code === undefined ? codeBefore >= before : codeBefore === before
-      )
-      .map((call): StepOf => ({ kind: "tool", call })),
-    ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
-  ]);
-
 /** `call` as it went out: of a web search, not what Grasp kept back of it. */
 const sentOf = (call: ChatToolCall, result: Result | undefined): ChatToolCall =>
   result?.webQueries === undefined
@@ -835,9 +815,9 @@ const useAnswerSteps = (): ((
     );
 };
 
-/** What Grasp does while it works on a question, said as the line over its answer. */
+/** What Grasp does while it works on a question, said as the line over its answer: until anything of that has come, it thinks. */
 const useWorkingLabel = (): ((
-  doing: WorkState,
+  doing: WorkState | undefined,
   file: string | undefined,
   checking: boolean,
   modelWait: ModelWait | null
@@ -852,7 +832,7 @@ const useWorkingLabel = (): ((
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const time = formatDuration(modelWait.seconds * 1000, "narrow");
+      const time = formatDuration(modelWait.seconds * 1000);
       return t({
         message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
@@ -874,11 +854,10 @@ const useWorkingLabel = (): ((
       });
     }
     return {
-      reading: t`Reading the workspace`,
       thinking: t`Thinking`,
       writing: t`Writing`,
       working: t`Working on it`,
-    }[doing];
+    }[doing ?? "thinking"];
   };
 };
 
@@ -924,8 +903,6 @@ interface AnswerTurn {
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
   live: boolean;
-  /** What it answers, in the person's own words, while Grasp works on it. */
-  question?: string | undefined;
   /**
    * It answers a question asked again (`asksAgain`), which has no row of
    * its own: it is where the thread goes, as a question's row is.
@@ -1273,28 +1250,18 @@ const askedOver = (
  */
 const withLive = (
   { rows: said, again }: ReturnType<typeof rowsOf>,
-  messages: readonly ChatMessage[],
   partial: ChatPartial | null
 ): Row[] => {
   const rows = [...said];
   const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
-  const message = messages.findLast((each) => each.role === "user");
-  const question = message === undefined ? undefined : wordsAsked(message);
   if (!again && last?.kind === "answer") {
-    rows.splice(-1, 1, { ...last, partial, live: true, question });
+    rows.splice(-1, 1, { ...last, partial, live: true });
   } else {
     const asked = lastAsked(rows);
-    rows.push({
-      ...answerRow(
-        answerRowId(asked.id, asked.answers),
-        [],
-        partial,
-        again,
-        true
-      ),
-      question,
-    });
+    rows.push(
+      answerRow(answerRowId(asked.id, asked.answers), [], partial, again, true)
+    );
   }
   rows.push(...withdrawn);
   return rows;
@@ -1620,8 +1587,6 @@ interface AnswerContext extends StepContext {
   isNewest: boolean;
   /** Only pure thought rotates through placeholder words. */
   thinkingOnly: boolean;
-  /** Nothing of the answer has come yet: what was asked is all there is to say. */
-  opening: boolean;
   /** What the line over it says while Grasp works on it. */
   workingLabel: string;
   /** Grasp checks the drafts it wrote, past its answer. */
@@ -1974,7 +1939,7 @@ const workTime = (durationMs: number) => {
     seconds % 60,
   ]
     .filter((amount) => amount > 0)
-    .map((amount) => formatDuration(amount * 1000, "narrow"))
+    .map((amount) => formatDuration(amount * 1000))
     .join(" ");
 };
 
@@ -1996,10 +1961,7 @@ const useWorkSummary = () => {
     }
     const time = worked
       ? workTime(durationMs)
-      : formatDuration(
-          Math.max(1, Math.round(durationMs / 1000)) * 1000,
-          "narrow"
-        );
+      : formatDuration(Math.max(1, Math.round(durationMs / 1000)) * 1000);
     return worked ? t`Worked for ${time}` : t`Thought for ${time}`;
   };
 };
@@ -2012,14 +1974,9 @@ interface WorkingOn {
   showSummary: boolean;
 }
 
-/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in its card. */
-const pureThought = (
-  doing: WorkState | undefined,
-  inBrain: boolean
-): Pick<AnswerContext, "thinkingOnly" | "opening"> => ({
-  thinkingOnly: doing === "thinking" && !inBrain,
-  opening: (doing === undefined || doing === "reading") && !inBrain,
-});
+/** Whether Grasp only thinks, or hasn't begun; not while it shows its thinking in its card. */
+const onlyThinks = (doing: WorkState | undefined, inBrain: boolean): boolean =>
+  (doing === undefined || doing === "thinking") && !inBrain;
 
 /** The sites of the pages its last reply's web searches found, each once. */
 const sitesFound = ({ replies, results }: AnswerTurn): string[] => [
@@ -2056,12 +2013,10 @@ const useReadingLine = (): ((sites: readonly string[]) => string) => {
 /**
  * What the line says while Grasp works: the step, check or wait it is at;
  * else the web pages it just found (`reading`); else the model's title for
- * its thought; else what was asked, from the first moment; else that it
- * thinks.
+ * its thought; else that it thinks.
  */
 const workingNow = (
   work: readonly AnswerWork[],
-  question: string | undefined,
   context: AnswerContext,
   reading: string | undefined
 ): WorkingNow => {
@@ -2076,15 +2031,10 @@ const workingNow = (
   if (reading !== undefined) {
     return { words: reading, says: true, oneLine: true };
   }
-  const cue =
-    context.thinkingOnly || context.opening
-      ? thinkingCueOf(question)
-      : undefined;
   return {
     words: context.workingLabel,
-    says: !context.thinkingOnly && cue === undefined,
+    says: !context.thinkingOnly,
     title: context.thinkingOnly ? latestThoughtTitle(work) : undefined,
-    cue,
   };
 };
 
@@ -2107,7 +2057,7 @@ const useWorkOf = (): ((
   const summary = useWorkSummary();
   const readingLine = useReadingLine();
   return (turn, context, steps, thinking, notes) => {
-    const { replies, partial, live, question } = turn;
+    const { replies, partial, live } = turn;
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
@@ -2171,7 +2121,6 @@ const useWorkOf = (): ((
         busy && !workWaits(work)
           ? workingNow(
               work,
-              question,
               context,
               sites.length === 0 ? undefined : readingLine(sites)
             )
@@ -2693,12 +2642,7 @@ const withLast = (
   // The first question opens the chat before its watch can say it is running.
   const answering: Row[] =
     live.running || again || rows.length === 0
-      ? [
-          {
-            ...answerRow(answerId, [], live.partial, again, true),
-            question: wordsAsked(pendingMessage(pending)),
-          },
-        ]
+      ? [answerRow(answerId, [], live.partial, again, true)]
       : [];
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
@@ -3054,7 +2998,7 @@ const ThreadRow = ({
 );
 
 /** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
-const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+const useThreadFacts = (messages: readonly ChatMessage[], running: boolean) => {
   const answerThinking = useAnswerThinking(messages, running);
   const turns = turnsOf(messages);
   return {
@@ -3084,10 +3028,6 @@ const isWithSoul = (
   soulId: string | undefined,
   soul: ThreadSoul | undefined
 ): boolean => soulId !== undefined || soul !== undefined;
-
-/** What is said of `doing`. A mail pasted to a Soul is written on at once: nothing is read before. */
-const saidOf = (doing: WorkState | undefined, withSoul: boolean): WorkState =>
-  doing === undefined || (doing === "reading" && withSoul) ? "thinking" : doing;
 
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
@@ -3230,13 +3170,13 @@ export const ChatThread = ({
   /** What the Soul does now. */
   const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
-  const said = useSaid(messages, running);
+  const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
   const { worked, recovered, built } = said;
   const { shown, doing, step } = progressOf(said.turns, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
   const rows = answersAbove(running, pending)
-    ? withLive(said, messages, shown)
+    ? withLive(said, shown)
     : said.rows;
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
@@ -3249,12 +3189,7 @@ export const ChatThread = ({
       ? undefined
       : answerThinking.byReply.get(replies[0].id);
   const liveThinking = liveRow && thinkingOf(liveRow);
-  const fallback = workingLabelOf(
-    saidOf(doing, isWithSoul(soulId, soul)),
-    file,
-    checking,
-    modelWait
-  );
+  const fallback = workingLabelOf(doing, file, checking, modelWait);
   const thinkingStep = useThinkingStep(
     liveThinking,
     liveThinking === undefined ? [] : answerThinking.arrivals(liveThinking),
@@ -3292,7 +3227,6 @@ export const ChatThread = ({
     soulWaiting,
     replyAsked,
     thinkingOnly: false,
-    opening: false,
     workingLabel: "",
     checking: false,
     ranAfter: undefined,
@@ -3319,7 +3253,7 @@ export const ChatThread = ({
       answersLast &&
       turn.replies.includes(lastAnswer);
     return {
-      ...pureThought(doing, liveThinking !== undefined),
+      thinkingOnly: onlyThinks(doing, liveThinking !== undefined),
       workingLabel,
       checking: turn.live && checking,
       ranAfter: turn.live ? ranAfter : undefined,
@@ -3452,10 +3386,11 @@ export const ChatThread = ({
               </MessageScrollerViewport>
               <MessageScrollerButton style={styles.toEnd} />
             </MessageScroller>
+            {/* In the provider, so it starts again with the log it reads. */}
+            <QuoteSelection logId={logId} onQuote={onQuote} />
           </MessageScrollerProvider>
         </TalkContext>
       </AnswerLinks>
-      <QuoteSelection logId={logId} onQuote={onQuote} />
     </div>
   );
 };

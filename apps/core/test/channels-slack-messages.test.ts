@@ -1,6 +1,6 @@
 import { personalBrainOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
@@ -389,7 +389,7 @@ const offerOf = (fields: Record<string, unknown>): string | undefined => {
 };
 
 describe("a workflow started from Slack", () => {
-  it("is said to have started on a card, where the adapter adds no mention to what it names", async () => {
+  it("is said to have started, and then to have finished, on a card, where the adapter adds no mention to what it names", async () => {
     const { userId, slackUser } = await linkedPerson(idp);
     const workflow = await askableWorkflow(userId);
     await fakeProvider(
@@ -414,17 +414,30 @@ describe("a workflow started from Slack", () => {
       { form: true }
     );
 
-    const sent = await slackSawIn(message.event.channel);
-    const said = sent.at(-1);
-    expect([
-      said?.method,
-      firstBlockText(said?.fields.blocks),
-      said?.fields.unfurl_links,
-    ]).toStrictEqual([
+    const said = await vi.waitFor(
+      async () => {
+        const sent = await slackSawIn(message.event.channel);
+        const since = sent.slice(offered.length);
+        expect(since).toHaveLength(2);
+        return since;
+      },
+      { timeout: 60_000, interval: 200 }
+    );
+    // The run may end before the press is answered.
+    const line = (name: "started" | "runCompleted") => [
       "chat.postMessage",
-      say("started", "en", { workflow: workflow.name }),
+      say(name, "en", { workflow: workflow.name }),
       "false",
-    ]);
+    ];
+    expect(
+      new Set(
+        said.map(({ method, fields }) => [
+          method,
+          firstBlockText(fields.blocks),
+          fields.unfurl_links,
+        ])
+      )
+    ).toStrictEqual(new Set([line("started"), line("runCompleted")]));
   });
 });
 

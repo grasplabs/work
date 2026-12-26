@@ -158,6 +158,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: null,
           answered: false,
           absent: true,
@@ -168,6 +169,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: "general",
           answered: true,
           absent: true,
@@ -178,6 +180,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         {
           table: "notes",
           field: "topic",
+          date: false,
           answer: "general",
           answered: true,
           absent: true,
@@ -535,6 +538,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: "general",
           answered: true,
           absent: true,
@@ -545,6 +549,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: "general",
           answered: true,
           absent: true,
@@ -630,6 +635,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: "general",
           answered: true,
           absent: false,

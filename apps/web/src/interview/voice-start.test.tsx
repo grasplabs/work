@@ -539,6 +539,7 @@ describe("the voice as the interview starts", () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     await toReady();
+    const prepared = spoken.some(({ text }) => text === bridge);
     // What the page says, as it says it.
     const probe = document.createElement("div");
     const probed = createRoot(probe);
@@ -557,7 +558,7 @@ describe("the voice as the interview starts", () => {
       probed.unmount();
     });
 
-    expect(saying).not.toBe(bridge);
+    expect({ prepared, saying }).toStrictEqual({ prepared: true, saying: "" });
   });
 
   it("asks someone back with lines said already for the microphone on their press, before their yes goes to core, and talks on with it", async () => {

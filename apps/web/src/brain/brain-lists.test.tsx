@@ -14,7 +14,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { messages as german } from "../locales/de/messages.po";
 import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
@@ -262,6 +262,10 @@ const type = async (words: string) => {
     await Promise.resolve();
   });
 };
+
+/** What the list's search holds. */
+const searched = (): string | undefined =>
+  document.querySelector<HTMLInputElement>("input[type=search]")?.value;
 
 describe("the Brain's lists", () => {
   afterEach(() => {
@@ -602,6 +606,79 @@ describe("the Brain's lists", () => {
         ],
       },
     });
+  });
+
+  it("holds and finds what is typed while the address follows, a letter erased meanwhile staying erased", async () => {
+    const router = await listOn("/brain/sections/sources", testWorkspace());
+    await untilShown("table");
+    await type("see");
+    // The router, slow: each search waits until it is let go.
+    const waiting: (() => Promise<void>)[] = [];
+    const go = router.navigate;
+    vi.spyOn(router, "navigate").mockImplementation(async (options) => {
+      const there = Promise.withResolvers<null>();
+      waiting.push(async () => {
+        await go(options);
+        there.resolve(null);
+      });
+      await there.promise;
+    });
+    await type("seen");
+    const ahead = { typed: searched(), count: countShown() };
+    await type("see");
+    const typed: (string | undefined)[] = [];
+    for (const follow of waiting) {
+      // oxlint-disable-next-line no-await-in-loop -- one address after another
+      await act(follow);
+      typed.push(searched());
+    }
+
+    expect({ ahead, typed }).toStrictEqual({
+      ahead: { typed: "seen", count: 1 },
+      typed: ["see", "see"],
+    });
+  });
+
+  it("keeps a filter pressed while the address follows when a search is typed after it", async () => {
+    const router = await listOn("/brain/sections/sources", testWorkspace());
+    await untilShown("table");
+    // The router, slow: nothing has reached the address yet.
+    const go = router.navigate;
+    const waiting: (() => Promise<void>)[] = [];
+    vi.spyOn(router, "navigate").mockImplementation(async (options) => {
+      const there = Promise.withResolvers<null>();
+      waiting.push(async () => {
+        await go(options);
+        there.resolve(null);
+      });
+      await there.promise;
+    });
+    await choose("Said");
+    await type("board");
+    for (const follow of waiting) {
+      // oxlint-disable-next-line no-await-in-loop -- one address after another
+      await act(follow);
+    }
+
+    expect({ ...router.state.location.search }).toStrictEqual({
+      show: "said",
+      q: "board",
+    });
+  });
+
+  it("follows a link to the same list without its search", async () => {
+    const router = await listOn("/brain/sections/sources", testWorkspace());
+    await untilShown("table");
+    await type("SEEN");
+    await act(async () => {
+      router.history.push("/brain/sections/sources");
+      await router.load();
+    });
+
+    expect({
+      typed: searched(),
+      rows: rowsShown(),
+    }).toStrictEqual({ typed: "", rows: 39 });
   });
 
   it("finds rows by the words they show, keeps the search in the address, and says so when nothing matches", async () => {

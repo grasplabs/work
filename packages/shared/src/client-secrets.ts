@@ -3,13 +3,14 @@ import { toHex } from "./encoding.ts";
 /**
  * A client's secrets, derived rather than stored: each is
  * `HMAC-SHA256(masterKey, "<purpose>:<clientId>:<generation>")`, so
- * nothing per client is kept anywhere. The admin derives them to set on
- * a client's Workers, and the router derives the router secret on every
- * forward. Raising the client's generation rotates them.
+ * nothing per client is kept anywhere. The deployer derives them to set
+ * on a client's Workers; the router derives the router secret on every
+ * forward, and the admin the admin call secret to sign its calls. Raising the client's generation rotates them.
  *
  * The master keys live in Secrets Store (Grasp's account): `ROUTER_KEY` for
- * the router secret, which the router holds too, and `CLIENT_KEY` for the
- * rest, which only the admin holds.
+ * the router secret, which the router holds too; `ADMIN_KEY` for the admin
+ * call secret, which the admin holds too; and `CLIENT_KEY` for the rest,
+ * which only the deployer holds.
  */
 
 /** A client's id as the admin gives it: no `:`, so the derivation stays unambiguous. */
@@ -110,9 +111,10 @@ const hmacKeyBits = 512;
 /**
  * An HMAC-SHA256 key for one `purpose`, derived from `secret` with HKDF
  * (`hkdfBytes`, a block's worth). Core derives its own keys this way
- * from its auth secret (core's src/derived-keys.ts); the admin, which
- * derives that secret, signs what it tells core with one
- * (@grasp-os/shared/platform-change).
+ * from its auth secret (core's src/derived-keys.ts); the admin signs
+ * what it tells core with one from the client's admin call secret, and
+ * the deployer its probes with one from that auth secret (core's
+ * src/console-signed.ts).
  */
 export const hkdfHmacKey = async (
   secret: string,

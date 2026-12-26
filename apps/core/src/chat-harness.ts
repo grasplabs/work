@@ -104,6 +104,7 @@ import type {
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain/workspace.ts";
+import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,
   guardedStream,
@@ -159,7 +160,7 @@ import type { ShownRange } from "./chat-shown.ts";
 import { viewedSubject } from "./chat-subjects.ts";
 import { proposeNoteTool } from "./chat-teammate-notes.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
-import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
+import { answeredAtIn, asksPerson, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -4806,12 +4807,27 @@ export class ChatHarness {
   /**
    * Only placed questions count, including queued ones. A user role alone
    * can be a host note or a summary. Even for a question only the first
-   * part is theirs: files, connection notes and recall follow it.
+   * part is theirs: files, connection notes and recall follow it. Of that,
+   * nothing they quote (`unquoted`), and none of what others wrote with
+   * them: an answer to the agent's own questions (`asksPerson`), or a
+   * routine's task they didn't type whole, whose `typed` holds only words
+   * to find addresses by (routines.ts `typedInTask`). Of the last three,
+   * whatever is left of them: never an older one in place of one left out,
+   * which may correct it.
    */
   async #recentQuestions() {
-    const limit = 3;
+    let left = 3;
     const messages: string[] = [];
     let latest: EntryId | undefined;
+    // A question, until what came before it says whether it only answers.
+    let asked: { id: EntryId; words: string } | undefined;
+    const take = () => {
+      if (asked !== undefined && asked.words !== "") {
+        latest ??= asked.id;
+        messages.unshift(asked.words);
+      }
+      asked = undefined;
+    };
     let cursor: Cursor | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- newest first, until three questions
@@ -4823,20 +4839,31 @@ export class ChatHarness {
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        if (
+        if (message?.role === "assistant") {
+          if (asksPerson(message)) {
+            asked = undefined;
+          }
+          take();
+        } else if (
           kind === questionKind &&
           message?.role === "user" &&
           !isCardAnswer(questionDataOf(data).key)
         ) {
-          latest ??= id;
-          messages.unshift(questionText(message));
-          if (messages.length === limit) {
-            break;
+          take();
+          if (left > 0) {
+            left -= 1;
+            const text = questionText(message);
+            const { typed = text } = questionDataOf(data);
+            asked = { id, words: typed === text ? unquoted(text).trim() : "" };
           }
+        }
+        if (left === 0 && asked === undefined) {
+          break;
         }
       }
       cursor = page.next;
-    } while (cursor !== undefined && messages.length < limit);
+    } while (cursor !== undefined && (left > 0 || asked !== undefined));
+    take();
     return {
       messages,
       answering:

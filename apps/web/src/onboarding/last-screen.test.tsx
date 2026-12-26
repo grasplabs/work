@@ -97,7 +97,6 @@ const data: SetupData = {
   documents: [],
   directory: null,
   suites: [],
-  sendingDomain: "mail.example.test",
   onGo: true,
   choices: noChoices,
   signIn: ["microsoft"],
@@ -279,8 +278,12 @@ const press = async (
   inside: ParentNode = document,
   nth = 1
 ): Promise<void> => {
+  const found = button(name, inside);
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    button(name, inside)?.dispatchEvent(
+    found.dispatchEvent(
       new MouseEvent("click", { bubbles: true, cancelable: true, detail: nth })
     );
     await Promise.resolve();
@@ -471,7 +474,10 @@ describe("the setup's last screen where Grasp opens on its go", () => {
       ["welcome", "about"],
       [outOfReach, outOfReach]
     );
-    await press("Skip", stage());
+    // The story is told once in a visit: not again if a test before this one had it told.
+    if (button("Skip", stage()) !== undefined) {
+      await press("Skip", stage());
+    }
     await press("Continue", stage());
     const failed = {
       said: saysNotKept(stage()),

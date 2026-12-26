@@ -1,3 +1,4 @@
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -328,6 +329,7 @@ const LineEditor = ({
         <textarea
           aria-label={t`Your message`}
           autoFocus
+          maxLength={interviewLimits.line}
           onBlur={save}
           onChange={(event) => {
             setWords(event.target.value);
@@ -370,7 +372,8 @@ const TheirChatLine = ({
   onEdit?: ((text: string) => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const [editing, setEditing] = useState(false);
+  // The words the editor opened with, while it is open.
+  const [editing, setEditing] = useState<string | null>(null);
   if (line.removed === true) {
     return (
       <div {...stylex.props(styles.chatTheirs)}>
@@ -378,19 +381,25 @@ const TheirChatLine = ({
       </div>
     );
   }
-  if (editing && onEdit !== undefined) {
+  if (editing !== null && onEdit !== undefined) {
     return (
       <LineEditor
         onCancel={() => {
-          setEditing(false);
+          setEditing(null);
         }}
         onSave={(text) => {
-          setEditing(false);
-          if (text !== line.text) {
-            onEdit(text);
+          setEditing(null);
+          if (text !== editing) {
+            // What they went on to say meanwhile was added to the line: it stays, after the words put right.
+            const added = line.text.startsWith(editing)
+              ? line.text.slice(editing.length)
+              : "";
+            // A line holds so much: what no longer fits goes from the words put right.
+            const room = Math.max(0, interviewLimits.line - added.length);
+            onEdit(`${text.slice(0, room)}${added}`);
           }
         }}
-        text={line.text}
+        text={editing}
       />
     );
   }
@@ -405,7 +414,7 @@ const TheirChatLine = ({
           <Button
             aria-label={t`Edit your message: ${words}`}
             onClick={() => {
-              setEditing(true);
+              setEditing(line.text);
             }}
             size="icon-xs"
             tooltip={t({

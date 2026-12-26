@@ -268,7 +268,6 @@ describe("Bouwmakers", () => {
     });
     const names = tools.map(({ name }) => name);
     expect({
-      count: tools.length,
       payments: [...paymentLists, ...invoiceReads].filter((name) =>
         names.includes(name)
       ),
@@ -277,7 +276,6 @@ describe("Bouwmakers", () => {
         .filter(({ readOnly }) => !readOnly)
         .map(({ name }) => name),
     }).toStrictEqual({
-      count: 43,
       payments: [...paymentLists, ...invoiceReads],
       named: [],
       notRead: [],

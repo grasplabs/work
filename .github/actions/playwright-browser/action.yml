@@ -2,8 +2,9 @@
 # from the cache by the installed Playwright's version and the runner's
 # image, else downloaded. Chromium as its headless shell, whose system
 # packages the image has; Firefox's the job installs (e2e-browsers in
-# ci.yml), and WebKit on a Mac needs none. Only a job that says so saves
-# it: e2e-build for Chromium, which runs before every part.
+# ci.yml), and WebKit on a Mac needs none. Saved on
+# main alone, where every run can read it: by test-caches for Chromium, by
+# the nightly run's e2e-browsers for the others.
 name: Playwright browser
 description: Restore or install one of Playwright's browsers
 
