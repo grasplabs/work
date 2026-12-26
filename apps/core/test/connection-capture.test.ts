@@ -2426,6 +2426,42 @@ describe("forgetting one capture", setUpTime, () => {
     });
   });
 
+  it("forgets a capture kept under a numbered key, made while a forgotten item could be allowed again, and finishes one cut off", async () => {
+    const person = await signedInApi(idp, "user");
+    const { connectionId } = await ownGmail(person);
+    const numbered = `${connectionId}/${"b".repeat(64)}/1`;
+    await addSource(env, {
+      source: { producer: "capture", id: numbered },
+      change: crypto.randomUUID(),
+      readers: { kind: "owner", personId: person.userId },
+      text: `Quote ${markerOf()}`,
+    });
+    const key = `capture:${numbered}`;
+    const listed = await listedKeys(person);
+
+    const cutOff = await outcome(
+      forgetCapture(sharedEraseFailing(), person.userId, sourceOf(key))
+    );
+    const owed = await recordOf(key);
+    const again = await forget(person, sourceOf(key));
+
+    expect({
+      listed: listed.includes(key),
+      failed: cutOff !== "ok",
+      owed,
+      again,
+      record: await recordOf(key),
+      states: await ownKeyStates(person.userId, [key]),
+    }).toStrictEqual({
+      listed: true,
+      failed: true,
+      owed: { erasing: 1 },
+      again: "ok",
+      record: { erasing: 0 },
+      states: ["erased"],
+    });
+  });
+
   it("records a forget once, before its erasure: a forget cut off before it is finished by the next, and a retry after the drain records nothing again", async () => {
     const person = await signedInApi(idp, "user");
     const marker = markerOf();

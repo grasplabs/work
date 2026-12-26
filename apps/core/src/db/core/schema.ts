@@ -2743,8 +2743,9 @@ export const connectionBrainReads = sqliteTable(
 
 /**
  * A capture its person forgot (capture-forgetting.ts), by its key
- * (`source_id`, connection-capture-key.ts `captureIdOf`,
- * `<connection>/<hash>`), and whether its erasure is still owed
+ * (`source_id`, connection-capture-key.ts `captureIdOf`:
+ * `<connection>/<hash>`, or an older `<connection>/<hash>/<n>`), and
+ * whether its erasure is still owed
  * (`erasing`: from the record until both of the Brain's stores returned;
  * nothing of the key is served meanwhile, and the clock finishes it). When
  * the clock last tried an erasure owed (`tried_at`), so it tries the one
