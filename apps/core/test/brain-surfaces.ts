@@ -119,6 +119,7 @@ import { appOf as writingAppOf } from "./brain-writing-app.ts";
 import { noProducers } from "./no-producers.ts";
 import { withFixedMeaning } from "./question-embedder.ts";
 import { person as orgMember } from "./sealed-apps.ts";
+import { seededRandom } from "./statistics.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { newTeam } from "./teams.ts";
 import { stopIfEnded } from "./test-attempts.ts";
@@ -6387,15 +6388,22 @@ const rescoredMost = 256;
 /** Codes in a packed block of the store (vectors.ts `blockSize`). */
 const vectorBlockSize = 1024;
 
-/** A vector of random numbers from -1 to 1. */
-const randomVector = (): number[] =>
-  Array.from({ length: vectorDimensions }, () => Math.random() * 2 - 1);
-
-/** A model of its own, with a centre of its own. */
-const probeModel = (): VectorModel => ({
-  name: `probe-${crypto.randomUUID()}@1`,
-  centre: randomVector().map((value) => value / 10),
-});
+/**
+ * What a probe draws its vectors from: seeded, and made anew by each probe,
+ * so one asked again, in a retry or alone, draws the same ones.
+ */
+const vectorDraw = () => {
+  const next = seededRandom(1);
+  /** A vector of random numbers from -1 to 1. */
+  const randomVector = (): number[] =>
+    Array.from({ length: vectorDimensions }, () => next() * 2 - 1);
+  /** A model of its own, with a centre of its own. */
+  const probeModel = (): VectorModel => ({
+    name: `probe-${crypto.randomUUID()}@1`,
+    centre: randomVector().map((value) => value / 10),
+  });
+  return { randomVector, probeModel };
+};
 
 /** A chunk and the vector it is put with. */
 type Coded = VectorsToPut["vectors"][number];
@@ -6610,6 +6618,7 @@ const firstChunksOf = (versions: Probing["hiddenVersions"]): ChunkRef[] =>
  * alone.
  */
 const vectorScene = async (probed: Reader & { person: string }) => {
+  const { randomVector, probeModel } = vectorDraw();
   const question = randomVector();
   const alone = `team:${stranger()}`;
   const reader: Reader = { ...probed, groups: [...probed.groups, alone] };
@@ -6640,7 +6649,7 @@ const vectorScene = async (probed: Reader & { person: string }) => {
       reader: as,
       limit: vectorSearchLimitMax,
     });
-  return { question, ownCoded, modelWith, search, reader };
+  return { question, ownCoded, probeModel, modelWith, search, reader };
 };
 
 /** `model` as the host's embedder names it: its name, and its build after the last `@`. */
@@ -10893,7 +10902,8 @@ export const storeProbes = {
   // must leave the reader's search exactly as a put for a chunk no one
   // added does.
   putVectors: async ({ reader, markers, hiddenVersions }) => {
-    const { question, ownCoded, search } = await vectorScene(reader);
+    const { question, ownCoded, probeModel, search } =
+      await vectorScene(reader);
     const words = markedText(markers);
     const put = async (name: string, model: unknown, vectors: unknown) =>
       await answer(name, async () => await putAnswering({ model, vectors }));
@@ -10989,7 +10999,8 @@ export const storeProbes = {
   // else's): the reader's search must find exactly what it finds with
   // nothing hidden stored.
   searchVectors: async ({ reader, markers, hiddenVersions }) => {
-    const { question, modelWith, search } = await vectorScene(reader);
+    const { question, probeModel, modelWith, search } =
+      await vectorScene(reader);
     const words = markedText(markers);
     const nothing = await modelWith();
     const tailFiller = await chunkedSource(
@@ -11090,6 +11101,7 @@ export const storeProbes = {
   repackVectors: async ({ markers }) => {
     const words = markedText(markers);
     const access = strangers();
+    const { randomVector, probeModel } = vectorDraw();
     // One block, of two sources: the first replaced leaves half of it
     // removed.
     const replaced = await chunkedSource(access, 600, words);
