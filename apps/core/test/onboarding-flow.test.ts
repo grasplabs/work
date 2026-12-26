@@ -8,7 +8,7 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { emailHashOf } from "../src/erased-people.ts";
@@ -262,29 +262,36 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
       { start: isoDay(Date.now() + 3 * dayMs), days: 14 },
       system
     );
+    /** Whether they are open, and anything is armed once a change's own alarm ran. */
+    const afterAlarm = async () => {
+      await vi.waitFor(async () => {
+        await runDurableObjectAlarm(onboardingStore(env));
+        const at = await alarmAt();
+        // The change's audit event is delivered: what is left is due later.
+        expect(at === null || at > Date.now() + 5000).toBeTruthy();
+      });
+      return { open: await store.isOpen(), armed: (await alarmAt()) !== null };
+    };
     // The alarm the plan set runs while the flow has no interviews and
-    // sends nothing. Whatever else it set again is not this test's: as if
-    // nothing else were left to do.
-    const ran = await runDurableObjectAlarm(onboardingStore(env));
+    // sends nothing. Whatever else it is still owed is not this test's: as
+    // if nothing else were left to do.
+    await afterAlarm();
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM draw_failures");
+    });
     await clearAlarm();
     // Saved again without them, nothing is armed for the links.
     await commands.setFlow({ ...defaultFlow, on: false });
-    const off = { open: await store.isOpen(), alarm: await alarmAt() };
+    const off = await afterAlarm();
     await commands.setFlow({ ...defaultFlow, on: true });
-    const on = { open: await store.isOpen(), alarm: await alarmAt() };
+    const on = await afterAlarm();
     // Taken back to all of it, the same.
     await commands.setFlow({ ...defaultFlow, on: false });
     await clearAlarm();
     await commands.setFlow(null);
-    const reset = { open: await store.isOpen(), alarm: await alarmAt() };
-    expect({
-      ran,
-      off,
-      on: { open: on.open, armed: on.alarm !== null },
-      reset: { open: reset.open, armed: reset.alarm !== null },
-    }).toStrictEqual({
-      ran: true,
-      off: { open: false, alarm: null },
+    const reset = await afterAlarm();
+    expect({ off, on, reset }).toStrictEqual({
+      off: { open: false, armed: false },
       on: { open: true, armed: true },
       reset: { open: true, armed: true },
     });

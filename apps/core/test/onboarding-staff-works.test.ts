@@ -341,6 +341,24 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
     });
   });
 
+  it("wakes by itself to deliver that one was counted by hand", async () => {
+    const { booking } = await drawn();
+    const store = onboardingStore(env);
+    // As in an object nothing else has to wake.
+    await runInDurableObject(store, async (_instance, state) => {
+      await state.storage.deleteAlarm();
+    });
+    await adminCommands().countAsKnown(booking, true);
+    const wakesAt = await runInDurableObject(
+      store,
+      async (_instance, state) => await state.storage.getAlarm()
+    );
+
+    expect((wakesAt ?? Number.POSITIVE_INFINITY) - Date.now()).toBeLessThan(
+      5001
+    );
+  });
+
   it("draws a piece of work again when staff ask, and not one nobody agreed to anything about", async () => {
     const { booking, filing } = await drawn();
     const store = onboardingStore(env);

@@ -2542,9 +2542,16 @@ export class AgentConversation {
   /**
    * Delivers the outbox's events and writes the turn records it keeps,
    * now, in the background; while any are left (the log or core's
-   * database out of reach), the alarm tries again, later each time.
+   * database out of reach), the alarm tries again, later each time. Due
+   * as the change is stored, and the alarm set, so an object that
+   * restarts before delivering delivers at its alarm. Not once erased:
+   * its erase delivers what is left, and a mark would outlive it.
    */
   deliverAudit(): void {
+    if (!this.erased()) {
+      this.marks.due(auditDestination, Date.now() + auditRetryMs);
+      this.#ctx.waitUntil(this.armChores());
+    }
     this.#ctx.waitUntil(this.#drainAudit());
   }
 
