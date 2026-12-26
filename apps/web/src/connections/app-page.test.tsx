@@ -845,7 +845,7 @@ describe("a connected app's page", () => {
       view: "overview",
     });
     const usedBy = document.querySelector('[aria-label="Used by"]');
-    const row = usedBy?.querySelector("button");
+    const row = usedBy?.querySelector("a");
     const name = row === null || row === undefined ? "" : wordsOf(row);
     await press(row);
 

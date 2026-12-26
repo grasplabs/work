@@ -7,8 +7,8 @@
  * - Connect's own network, its `globalOutbound`: public addresses only.
  *   Every ordinary outside call goes through it (connectors, URL MCP
  *   servers, OAuth, webhooks), so a name that resolves inside gets nowhere.
- * - The AI endpoints' network (`AI_NETWORK`, apps/connect/src/ai-providers
- *   .ts): public addresses and `ai`, the address of each host
+ * - The AI endpoints' network (`AI_NETWORK`,
+ *   apps/connect/src/ai-endpoint-route.ts): public addresses and `ai`, the address of each host
  *   `AI_PRIVATE_HOSTS` names, such as `10.0.0.8/32`.
  * - The company network (`COMPANY_NETWORK`, apps/connect/src/company-network
  *   .ts): `company`, the approved addresses of the connections reached

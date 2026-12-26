@@ -116,7 +116,7 @@ export const questionsIn = (
 
 const listeners = new Set<() => void>();
 
-const told = (): void => {
+const notify = (): void => {
   for (const listener of listeners) {
     listener();
   }
@@ -252,7 +252,7 @@ export const askQuestion = (question: PendingQuestion): void => {
       ? there.map((each) => (each.key === key ? question : each))
       : [...there, question]
   );
-  told();
+  notify();
 };
 
 /**
@@ -277,7 +277,7 @@ export const settleQuestion = (
   } else {
     storeUnsent(settled.filter((each) => each.key === key));
   }
-  told();
+  notify();
 };
 
 /**
@@ -291,7 +291,7 @@ export const forgetStart = (chatId: string): void => {
     const left = there.map(({ start: _start, ...each }) => each);
     questions.set(chatId, left);
     storeUnsent(left);
-    told();
+    notify();
   }
 };
 
@@ -308,7 +308,7 @@ const forget = (gone: (key: string) => boolean): boolean => {
     }
   }
   unstore(gone);
-  told();
+  notify();
   return any;
 };
 
@@ -354,7 +354,7 @@ export const restoreQuestions = (userId: string): void => {
       }
     }
   }
-  told();
+  notify();
 };
 
 /**

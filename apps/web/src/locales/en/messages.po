@@ -3198,8 +3198,7 @@ msgstr "Access ends when you delete this chat. You still confirm what Grasp send
 msgid "Access for {name}"
 msgstr "Access for {name}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Access for {providerLabel} is already waiting for approval."
 msgstr "Access for {providerLabel} is already waiting for approval."
 
@@ -3421,7 +3420,7 @@ msgstr "Add a first step that "
 msgid "Add a goal"
 msgstr "Add a goal"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Add a logo"
 msgstr "Add a logo"
 
@@ -3974,7 +3973,6 @@ msgstr "After step {position}, some go to {system}: {step}"
 
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/app/words.ts
 msgid "Agent"
 msgstr "Agent"
 
@@ -5962,8 +5960,7 @@ msgstr "Bound to"
 msgid "Brain"
 msgstr "Brain"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Brain access is already waiting for approval."
 msgstr "Brain access is already waiting for approval."
 
@@ -5992,10 +5989,6 @@ msgstr "Breakdown"
 #: src/connections/connector-prompts.ts
 msgid "Brief me before my next customer call: their deals, recent contact and anything open"
 msgstr "Brief me before my next customer call: their deals, recent contact and anything open"
-
-#: src/connections/connector-prompts.ts
-msgid "Brief me before my next customer call: their deals, recent emails and open tickets"
-msgstr "Brief me before my next customer call: their deals, recent emails and open tickets"
 
 #: src/connections/connector-prompts.ts
 msgid "Brief me on my next meeting: who is coming, what we last emailed about, and three questions to raise"
@@ -6551,7 +6544,7 @@ msgstr "Change something about the plan"
 msgid "Change the link /{link}"
 msgstr "Change the link /{link}"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Change the logo"
 msgstr "Change the logo"
 
@@ -7765,6 +7758,10 @@ msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Confirm"
 
+#: src/inbox/decision-confirmation.tsx
+msgid "Confirm that you decline"
+msgstr "Confirm that you decline"
+
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
 msgstr "Confirm who will be able to read everything in these places before you save."
@@ -7772,10 +7769,6 @@ msgstr "Confirm who will be able to read everything in these places before you s
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
 msgstr "Confirm your approval"
-
-#: src/inbox/decision-confirmation.tsx
-msgid "Confirm your rejection"
-msgstr "Confirm your rejection"
 
 #: src/brain/memory-document.tsx
 msgid "Confirmed"
@@ -8021,8 +8014,7 @@ msgctxt "state of one app"
 msgid "Connected"
 msgstr "Connected"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Connected {providerLabel}"
 msgstr "Connected {providerLabel}"
 
@@ -8052,8 +8044,7 @@ msgstr "Connected for you"
 msgid "Connected providers"
 msgstr "Connected providers"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Connected the Brain"
 msgstr "Connected the Brain"
 
@@ -8120,6 +8111,7 @@ msgstr "Connections"
 msgid "Connections service"
 msgstr "Connections service"
 
+#: src/apps/binding-connect.ts
 #: src/apps/resource-bindings.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Connector"
@@ -8612,7 +8604,7 @@ msgstr "Couldn’t open a web page"
 msgid "Couldn't read a notification an App asked to send"
 msgstr "Couldn't read a notification an App asked to send"
 
-#: src/apps/app-settings.tsx
+#: src/apps/app-read.tsx
 msgid "Couldn't refresh. This may be out of date."
 msgstr "Couldn't refresh. This may be out of date."
 
@@ -8624,7 +8616,7 @@ msgstr "Couldn't remove"
 msgid "Couldn't save. Try again."
 msgstr "Couldn't save. Try again."
 
-#: src/settings/workspace-name.tsx
+#: src/settings/section.tsx
 msgid "Couldn't save. Your change is kept."
 msgstr "Couldn't save. Your change is kept."
 
@@ -8910,7 +8902,6 @@ msgid "Date and time"
 msgstr "Date and time"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "Date and time"
 msgstr "Date and time"
@@ -9006,6 +8997,8 @@ msgid "Decline"
 msgstr "Decline"
 
 #: src/inbox/decision-card.tsx
+#: src/inbox/decision-confirmation.tsx
+#: src/workflows/today-lanes.tsx
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Decline"
@@ -9051,6 +9044,10 @@ msgstr "Declined an agent offered to the company"
 #: src/inbox/decision-card.tsx
 msgid "Declined by {name} on {date}."
 msgstr "Declined by {name} on {date}."
+
+#: src/workflows/today-lanes.tsx
+msgid "Declined in {left} s"
+msgstr "Declined in {left} s"
 
 #: src/home/home-action-body.tsx
 #: src/home/home-held-write-body.tsx
@@ -9449,7 +9446,6 @@ msgid "Detail of the event"
 msgstr "Detail of the event"
 
 #: src/activity/audit-event.tsx
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
@@ -9482,7 +9478,6 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Details"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
@@ -9502,13 +9497,11 @@ msgstr "Details of {name}"
 msgid "Details they see"
 msgstr "Details they see"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Details: {name}"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
@@ -11571,7 +11564,6 @@ msgid "File"
 msgstr "File"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "File"
 msgstr "File"
@@ -12894,8 +12886,8 @@ msgid "Grasp can’t say how far it got just now. It goes on all the same."
 msgstr "Grasp can’t say how far it got just now. It goes on all the same."
 
 #: src/error-words.ts
-msgid "Grasp can't show what this asks, so you can only reject it."
-msgstr "Grasp can't show what this asks, so you can only reject it."
+msgid "Grasp can't show what this asks, so you can only decline it."
+msgstr "Grasp can't show what this asks, so you can only decline it."
 
 #: src/error-words.ts
 msgid "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support."
@@ -15855,7 +15847,6 @@ msgid "Lisbon"
 msgstr "Lisbon"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -16072,7 +16063,7 @@ msgstr "Logic"
 msgid "Logo"
 msgstr "Logo"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Logo removed"
 msgstr "Logo removed"
 
@@ -18416,7 +18407,7 @@ msgstr "None: its provider was removed."
 msgid "Not a kind of picture this takes."
 msgstr "Not a kind of picture this takes."
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Not a PNG, JPEG or WebP picture"
 msgstr "Not a PNG, JPEG or WebP picture"
 
@@ -18662,8 +18653,8 @@ msgstr "Not rounded"
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/settings/billing-card.tsx
+#: src/settings/organization-logo.ts
 #: src/settings/team-members-dialog.tsx
-#: src/settings/workspace-name.tsx
 msgid "Not saved"
 msgstr "Not saved"
 
@@ -19134,7 +19125,6 @@ msgid "Number"
 msgstr "Number"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -19382,7 +19372,6 @@ msgid "One of a list of options"
 msgstr "One of a list of options"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "One of a set"
 msgstr "One of a set"
@@ -19410,10 +19399,6 @@ msgstr "Only"
 #: src/workflows/step-inspector.tsx
 msgid "Only “{said}”"
 msgstr "Only “{said}”"
-
-#: src/settings/sign-in-settings.tsx
-msgid "Only {accounts}"
-msgstr "Only {accounts}"
 
 #: src/teammates/going.tsx
 msgid "Only {soul}’s owner can say whether it was."
@@ -19560,6 +19545,10 @@ msgstr "Only the steps this test reaches use theirs."
 msgid "Only when an app is too busy"
 msgstr "Only when an app is too busy"
 
+#: src/settings/sign-in-settings.tsx
+msgid "Only work accounts at {domain}"
+msgstr "Only work accounts at {domain}"
+
 #: src/connections/app/words.ts
 msgid "Only you"
 msgstr "Only you"
@@ -19591,6 +19580,14 @@ msgstr "Only you can use it."
 #: src/brain/opportunity-assessments.tsx
 msgid "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
 msgstr "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
+
+#: src/settings/sign-in-settings.tsx
+msgid "Only your organization’s work accounts"
+msgstr "Only your organization’s work accounts"
+
+#: src/settings/sign-in-settings.tsx
+msgid "Only your organization’s work accounts and work accounts at {domain}"
+msgstr "Only your organization’s work accounts and work accounts at {domain}"
 
 #: src/connections/scope-cards.tsx
 msgid "Only your own chats can use it. Your data stays private to you."
@@ -19969,10 +19966,6 @@ msgstr "Opportunity-to-Cash"
 #: src/apps/field-editor.tsx
 msgid "Option {place}"
 msgstr "Option {place}"
-
-#: src/settings/add-connection/words.ts
-msgid "Optional"
-msgstr "Optional"
 
 #: src/apps/field-editor.tsx
 msgid "Options"
@@ -20561,8 +20554,8 @@ msgid "people’s decisions"
 msgstr "people’s decisions"
 
 #: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
-msgstr "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
+msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or declines a step."
+msgstr "Percentages include all runs started since tracking began. A review counts once per run when someone approves or declines a step."
 
 #: src/activity/type-labels.ts
 msgid "Permission"
@@ -20611,7 +20604,6 @@ msgid "Person"
 msgstr "Person"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 msgctxt "a kind of value"
 msgid "Person"
 msgstr "Person"
@@ -20873,7 +20865,7 @@ msgctxt "in a calculation"
 msgid "plus"
 msgstr "plus"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG or WebP, up to {most}."
 
@@ -22096,23 +22088,9 @@ msgstr "Registry"
 msgid "Reject"
 msgstr "Reject"
 
-#: src/inbox/decision-confirmation.tsx
-msgctxt "a workflow's decision"
-msgid "Reject"
-msgstr "Reject"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "send a waiting item back to people"
-msgid "Reject"
-msgstr "Reject"
-
 #: src/frame/ui-words.tsx
 msgid "Rejected"
 msgstr "Rejected"
-
-#: src/workflows/today-lanes.tsx
-msgid "Rejected in {left} s"
-msgstr "Rejected in {left} s"
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -22330,7 +22308,7 @@ msgstr "Remove the {name} connector?"
 msgid "Remove the index {indexName}"
 msgstr "Remove the index {indexName}"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Remove the logo"
 msgstr "Remove the logo"
 
@@ -22629,13 +22607,11 @@ msgstr "requested"
 msgid "Requested {date}"
 msgstr "Requested {date}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Requested access to {providerLabel}"
 msgstr "Requested access to {providerLabel}"
 
-#: src/apps/resource-bindings.tsx
-#: src/apps/unbound-resources-banner.tsx
+#: src/apps/resource-access.ts
 msgid "Requested access to the Brain"
 msgstr "Requested access to the Brain"
 
@@ -25467,10 +25443,6 @@ msgstr "Skipped {name}"
 msgid "Skipped, may still hold data"
 msgstr "Skipped, may still hold data"
 
-#: src/error-words.ts
-msgid "Skipped: another path of the workflow finished first."
-msgstr "Skipped: another path of the workflow finished first."
-
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"
@@ -26255,8 +26227,7 @@ msgstr "Steps get the same sample answers, whatever you change here."
 msgid "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
 msgstr "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
 
-#: src/workflows/connected-action.tsx
-#: src/workflows/early-end-field.tsx
+#: src/workflows/field-parts.tsx
 msgid "Still needed before it can run: {names}."
 msgstr "Still needed before it can run: {names}."
 
@@ -26275,8 +26246,8 @@ msgid "Still to talk"
 msgstr "Still to talk"
 
 #: src/connections/revocations-by-hand.tsx
-msgid "Still trying · {tries} tries"
-msgstr "Still trying · {tries} tries"
+msgid "Still trying · {tries, plural, one {# try} other {# tries}}"
+msgstr "Still trying · {tries, plural, one {# try} other {# tries}}"
 
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
@@ -27088,7 +27059,6 @@ msgid "Text"
 msgstr "Text"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -27962,8 +27932,7 @@ msgstr "The item"
 msgid "The key its server takes. Grasp keeps it sealed and never shows it again."
 msgstr "The key its server takes. Grasp keeps it sealed and never shows it again."
 
-#: src/settings/ai-providers.tsx
-#: src/settings/personal-ai.tsx
+#: src/settings/use-provider-keys.ts
 msgid "The key was saved without a check."
 msgstr "The key was saved without a check."
 
@@ -28015,11 +27984,11 @@ msgstr "The live version doesn't use this. Runs of earlier versions that rely on
 msgid "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
 msgstr "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "The logo couldn't be put back"
 msgstr "The logo couldn't be put back"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "The logo couldn't be removed"
 msgstr "The logo couldn't be removed"
 
@@ -28317,10 +28286,6 @@ msgstr "The team in {field}"
 #: src/brain/opportunities-page.tsx
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "The team’s interviews and activity have at least one system in common."
-
-#: src/apps/reset-test-data.tsx
-msgid "The test data wasn't reset. Try again."
-msgstr "The test data wasn't reset. Try again."
 
 #: src/workflows/test-draft.tsx
 msgid "The test didn't finish"
@@ -30569,10 +30534,6 @@ msgstr "To take part, you must agree that Grasp records both voices and may late
 msgid "To take part, you must agree to recording and allow Grasp to use the audio for future training of Stephen, our AI interviewer. You can withdraw training permission without ending the interview. Pause to return later, or delete the interview, audio and transcript together. Read the <0>privacy page</0>."
 msgstr "To take part, you must agree to recording and allow Grasp to use the audio for future training of Stephen, our AI interviewer. You can withdraw training permission without ending the interview. Pause to return later, or delete the interview, audio and transcript together. Read the <0>privacy page</0>."
 
-#: src/settings/add-connection/words.ts
-msgid "To tell this key from others."
-msgstr "To tell this key from others."
-
 #: ../research/client/info.tsx
 msgid "To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review."
 msgstr "To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review."
@@ -30646,7 +30607,7 @@ msgstr "Tomorrow, {clockSpan}"
 msgid "Too large to read"
 msgstr "Too large to read"
 
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 msgid "Too large: at most {most}"
 msgstr "Too large: at most {most}"
 
@@ -30921,6 +30882,7 @@ msgstr "Try a smaller PDF with selectable text, or use a text, CSV, Markdown or 
 #: ../research/client/pages.tsx
 #: ../research/client/results.tsx
 #: src/apps/app-owner.tsx
+#: src/apps/app-read.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/own-export.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -31221,7 +31183,7 @@ msgstr "Under your earlier agreement, you can also delete just the audio. This e
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/workspace-name.tsx
+#: src/settings/organization-logo.ts
 #: src/teammates/draft-body.tsx
 #: src/teammates/going.tsx
 #: src/teammates/lesson.tsx
@@ -32940,8 +32902,8 @@ msgid "What this decision asks can't be shown right now."
 msgstr "What this decision asks can't be shown right now."
 
 #: src/inbox/decision-confirmation.tsx
-msgid "What this decision asks is withheld, so you can only reject it."
-msgstr "What this decision asks is withheld, so you can only reject it."
+msgid "What this decision asks is withheld, so you can only decline it."
+msgstr "What this decision asks is withheld, so you can only decline it."
 
 #: src/error-words.ts
 msgid "What this interview is for has changed. Read it again before you go on."
@@ -33684,10 +33646,6 @@ msgctxt "a filter of workflow steps"
 msgid "Work"
 msgstr "Work"
 
-#: src/settings/sign-in-settings.tsx
-msgid "work accounts at {hostedDomain}"
-msgstr "work accounts at {hostedDomain}"
-
 #: src/interview/words.ts
 msgid "Work of the team"
 msgstr "Work of the team"
@@ -34121,7 +34079,6 @@ msgid "Yes or no"
 msgstr "Yes or no"
 
 #: src/workflows/insert-data.tsx
-#: src/workflows/output-fields.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/value-editor.tsx
 msgctxt "a kind of value"
@@ -35018,10 +34975,6 @@ msgstr "Your organization uses Grasp AI"
 #: src/onboarding/setup-steps.tsx
 msgid "Your organization uses Grasp AI."
 msgstr "Your organization uses Grasp AI."
-
-#: src/settings/sign-in-settings.tsx
-msgid "your organization’s work accounts"
-msgstr "your organization’s work accounts"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Your own App"

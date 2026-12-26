@@ -1,26 +1,15 @@
-import {
-  randomToken,
-  sha256Hex,
-  sha256HexOfBytes,
-} from "@grasp-os/shared/encoding";
+import { randomToken, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import {
   agentPrivacyProblem,
-  agentRetentionDays,
   agentVersionInput,
   interviewChoiceSchema,
   labNoticeFor,
-  labInviteDays,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
-  AgentPrivacy,
   AnonymousBenchmark,
   InterviewChoice,
-  InterviewerVersion,
-  StaffInvite,
-  PersonaVersion,
   LabCommand,
-  LabInvite,
   LabSession,
   PublicEnrollment,
   ResearchCatalog,
@@ -34,68 +23,60 @@ import {
 } from "@grasp-os/shared/interview-links";
 import { voiceOpenSchema } from "@grasp-os/shared/interview-voice";
 import { DurableObject } from "cloudflare:workers";
-import { and, asc, desc, eq, gt, lte, min } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import { z } from "zod";
 
+import { AccessLog } from "./access-log.ts";
 import { ResearchAudio } from "./audio.ts";
 import type { Upload } from "./audio.ts";
-import { ResearchCatalogStore } from "./catalog.ts";
+import { ResearchCatalogStore, personaProfile } from "./catalog.ts";
 import migrations from "./db/migrations/migrations.js";
-import { accessLog, benchmarks } from "./db/schema.ts";
+import { benchmarks } from "./db/schema.ts";
 import { InterviewStore } from "./interviews.ts";
 import {
-  emailLimitKeys,
+  Invitations,
   enrollmentConfig,
-  nextRateLimitExpiry,
-  pruneRateLimits,
-  reserveEmail,
-  sendInvitation,
-  verifyEnrollment,
+  invitationSetup,
 } from "./invitations.ts";
-import type { MailOutcome } from "./invitations.ts";
 import {
   approveProgress,
-  emptyProgress,
   reviewInput,
   saveProgress,
   sessionOf,
 } from "./progress.ts";
 import {
-  ProviderError,
-  evaluateInterview,
-  grader,
   joinInterview,
   matchesVersion,
   readElevenLabsAgents,
   rubricFor,
-  supportsRubric,
   unknownConfiguration,
 } from "./providers.ts";
 import {
-  benchmarkOf,
-  contactExpiresAt,
   detailOf,
-  eraseContact,
   needsVoiceConsent,
   noticeFor,
   participating,
   profileErased,
   requiresRecording,
   resultsOf,
+  unavailable,
   withdrawn,
 } from "./record.ts";
 import type { StudyInterview } from "./record.ts";
-import { originOf, reviewConfig, voiceConfig } from "./settings.ts";
+import { voiceConfig } from "./settings.ts";
 import type { Settings } from "./settings.ts";
-import { InterviewerVersions, verifiable } from "./versions.ts";
-import type { ProviderPin, StoredVersion } from "./versions.ts";
+import { Upkeep } from "./upkeep.ts";
+import {
+  InterviewerVersions,
+  checkedAgent,
+  respectsPrivacy,
+  verifiable,
+} from "./versions.ts";
+import type { ProviderPin } from "./versions.ts";
 
-// Anyone can request a link. Only a verified request may spend the mail
-// budget. Public responses never identify prior participants or return
-// credentials. A delivery completion cannot revive erased or rotated links.
 // The study belongs to Grasp alone. One small SQLite object owns its
 // interviews, interviewer versions, personas and staff access log
 // (src/db/schema.ts). No customer store or service binding.
@@ -111,26 +92,11 @@ import type { ProviderPin, StoredVersion } from "./versions.ts";
 //   Budget issued credentials and spoken text, not its reports. No audio,
 //   tokens, interview content or provider errors go into logs.
 const day = 86_400_000;
-const minute = 60_000;
-const hour = 60 * minute;
-// Keep evidence of staff access and deletion independently of the content.
-// A random study ID is the only link. Never copy participant data here.
-const auditRetention = 30 * day;
-// One entry for listening to an interview's recording, not one per clip:
-// another play by the same staff member within this long adds none.
-const listeningSession = 15 * minute;
 const pageSize = 100;
-// Each alarm deletes and erases at most this many interviews of each kind,
-// then runs again for the rest.
-const batchSize = 100;
 // Allow missed 30s heartbeats and a recording retry after two minutes.
 // Neither activity nor closing a call can extend its one-hour deadline.
 const voiceLease = 150_000;
 const voiceLimit = 3_600_000;
-// A review runs at most three times on the same transcript: once, then
-// again a minute and five minutes after a provider that was throttled,
-// down or too slow. Staff can ask again after that.
-const reviewRetries = [minute, 5 * minute] as const;
 const voiceStartLimit = 8;
 const activeVoice = ({ voice }: StudyInterview, now: number) =>
   voice && voice.until > now && voice.deadline > now ? voice : null;
@@ -154,19 +120,6 @@ const clearReview = (record: StudyInterview) => {
   record.discovered = undefined;
   record.roleReview = undefined;
 };
-
-// A review needs the grader's key, a current notice for a guided role,
-// and a rubric the grader still has. Never the interviewer version: an
-// archived one is still reviewed.
-const reviewEnabled = (
-  record: StudyInterview,
-  config: Awaited<ReturnType<typeof reviewConfig>>
-) =>
-  config.LAB_MISTRAL_KEY !== undefined &&
-  (!record.personaVersion?.factGuides || record.notice === noticeFor(record)) &&
-  supportsRubric(
-    record.configuration?.rubricRevision ?? unknownConfiguration.rubricRevision
-  );
 
 const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
@@ -193,85 +146,7 @@ const refuseWithdrawn = (record: StudyInterview) => {
     throw interviewErrors.create("interview.withdrawn");
   }
 };
-const unavailable: LabResult = {
-  type: "error",
-  message: "This interview is no longer available.",
-};
 
-const missingVersion = {
-  type: "error",
-  message: "Add an interviewer version before creating an interview.",
-} satisfies LabResult;
-const archivedVersion = {
-  type: "error",
-  message: "This version is archived. Choose a current one.",
-} satisfies LabResult;
-
-const respectsPrivacy = (agent: AgentPrivacy, version: StoredVersion) => {
-  const days = agentRetentionDays(agent);
-  return (
-    days !== null &&
-    days <= version.providerRetentionDays &&
-    (version.zeroRetentionMode !== true || agent.zeroRetentionMode)
-  );
-};
-
-// Check current privacy even when requesting an older revision. Only staff
-// receive the explanation, never a participant.
-const checkedAgent = async (
-  config: Pick<Settings, "LAB_ELEVENLABS_KEY">,
-  version: StoredVersion
-) => {
-  const command = { action: "inspectAgent", agentId: version.agentId } as const;
-  const live = await readElevenLabsAgents(config, command);
-  const pinned = version.providerVersionId;
-  const read =
-    live.type === "agent" &&
-    respectsPrivacy(live.agent, version) &&
-    pinned !== null &&
-    live.versionId !== pinned
-      ? await readElevenLabsAgents(config, command, pinned)
-      : live;
-  if (read.type !== "agent") {
-    console.error("research.agent_unavailable");
-    return {
-      type: "error" as const,
-      message:
-        "Couldn’t verify this interviewer with ElevenLabs. Check the agent and try again.",
-    };
-  }
-  if (!respectsPrivacy(read.agent, version)) {
-    console.error("research.agent_privacy");
-    return {
-      type: "error" as const,
-      message:
-        "Restore the interviewer’s recording and retention settings in ElevenLabs before inviting participants.",
-    };
-  }
-  if (
-    (pinned !== null && read.versionId !== pinned) ||
-    !matchesVersion(read.agent, version.agentId, version)
-  ) {
-    console.error("research.agent_changed");
-    return {
-      type: "error" as const,
-      message:
-        "This interviewer changed in ElevenLabs. Restore the saved settings for existing links or add a new version for new invitations.",
-    };
-  }
-  return read;
-};
-
-const invitationUrl = (env: Settings, id: string, token: string) =>
-  `${originOf(env)}/interviews/${id}#${token}`;
-const newLink = async () => {
-  const token = randomToken();
-  return { token, invitation: await sha256Hex(token) };
-};
-const paused = {
-  type: "error",
-  message: "Resume the interview experiment first.",
-} satisfies LabResult;
 // A pre-upgrade optional recorder shuts itself off before requesting erasure.
 // That client cannot keep talking or committing answers if the request fails.
 const recordingProtocol = z.literal(2).optional();
@@ -364,52 +239,16 @@ export interface Participant {
   session: string;
 }
 
-// Never copy a staff label or the private fact sheet into Stephen's profile.
-const personaProfile = ({
-  name,
-  company,
-  team,
-  title,
-  kind,
-}: PersonaVersion) => ({ name, company, team, title, kind });
-
-const pendingInvite = ({
-  persona,
-  version,
-  retentionDays,
-}: StaffInvite): LabInvite => ({
-  persona,
-  version,
-  retentionDays,
-  // Mail and the initial language picker use English until the participant chooses.
-  locale: "en",
-  name: "Participant",
-  team: "",
-  title: "",
-  company: "",
-  kind: "own",
-});
-
-interface Prepared {
-  invite: LabInvite;
-  version: InterviewerVersion;
-  activeVersions: string[];
-  personaVersion?: StudyInterview["personaVersion"];
-  participantName?: string;
-  staff: string | null;
-}
-
 export class InterviewLab extends DurableObject<Settings> {
   readonly #db: DrizzleSqliteDODatabase;
   readonly #audio: ResearchAudio;
   readonly #catalog: ResearchCatalogStore;
   readonly #versions: InterviewerVersions;
   readonly #interviews: InterviewStore;
+  readonly #accessLog: AccessLog;
+  readonly #invitations: Invitations;
+  readonly #upkeep: Upkeep;
   readonly #joining = new Set<string>();
-  // The interviews whose invitation this object is sending now. Lost on
-  // restart, when their stored `unconfirmed` shows instead.
-  readonly #sending = new Set<string>();
-  #reviewing: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Settings) {
     super(ctx, env);
@@ -418,6 +257,29 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#catalog = new ResearchCatalogStore(this.#db);
     this.#versions = new InterviewerVersions(this.#db);
     this.#interviews = new InterviewStore(this.#db);
+    this.#accessLog = new AccessLog(this.#db);
+    this.#invitations = new Invitations(
+      this.#db,
+      {
+        catalog: this.#catalog,
+        versions: this.#versions,
+        interviews: this.#interviews,
+        accessLog: this.#accessLog,
+      },
+      {
+        arm: () => {
+          this.#arm();
+        },
+        waitUntil: (work) => {
+          ctx.waitUntil(work);
+        },
+      }
+    );
+    this.#upkeep = new Upkeep(this.#db, {
+      audio: this.#audio,
+      interviews: this.#interviews,
+      accessLog: this.#accessLog,
+    });
     // Nothing reaches the object before its schema is current.
     void ctx.blockConcurrencyWhile(async () => {
       await migrate(this.#db, migrations);
@@ -430,54 +292,26 @@ export class InterviewLab extends DurableObject<Settings> {
    * given. Writes nothing else.
    */
   #arm(floor = 1) {
-    const oldestAccess = this.#db
-      .select({ at: min(accessLog.accessedAt) })
-      .from(accessLog)
-      .get()?.at;
-    const times = [
-      this.#interviews.nextDue(),
-      this.#audio.nextCleanup(),
-      nextRateLimitExpiry(this.#db),
-      oldestAccess === null || oldestAccess === undefined
-        ? null
-        : oldestAccess + auditRetention,
-    ].filter((at) => at !== null);
-    if (times.length) {
+    const due = this.#upkeep.nextDue();
+    if (due !== null) {
       // 1 is the earliest time an alarm takes.
-      void this.ctx.storage.setAlarm(Math.max(1, floor, Math.min(...times)));
+      void this.ctx.storage.setAlarm(Math.max(1, floor, due));
     }
   }
 
-  #write(record: StudyInterview, schedule = true) {
+  #write(record: StudyInterview) {
     this.#interviews.write(record);
-    if (schedule) {
-      this.#arm();
-    }
+    this.#arm();
   }
 
-  #erase(id: string, schedule = true) {
+  #erase(id: string) {
     this.#audio.remove(id);
     this.#interviews.erase(id);
-    if (schedule) {
-      this.#arm();
-    }
-  }
-
-  #read(id: string) {
-    const record = this.#interviews.read(id);
-    const now = Date.now();
-    // Never serve contact details while their erasure alarm is delayed.
-    if (record) {
-      const due = contactExpiresAt(record);
-      if (due !== null && due <= now) {
-        eraseContact(record);
-      }
-    }
-    return record && record.expiresAt > now ? record : undefined;
+    this.#arm();
   }
 
   #authorized(who: Participant, consent = true, revoked = false) {
-    const record = this.#read(who.id);
+    const record = this.#interviews.live(who.id);
     if (
       !record ||
       (record.revoked && !revoked) ||
@@ -503,36 +337,9 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #log(staff: string, action: string, interview: string | null) {
-    const now = Date.now();
-    if (action === "audio" && interview !== null) {
-      // One entry per listening session, whatever else they read meanwhile.
-      const last = this.#db
-        .select({ at: accessLog.accessedAt })
-        .from(accessLog)
-        .where(
-          and(
-            eq(accessLog.interviewId, interview),
-            eq(accessLog.staffEmail, staff),
-            eq(accessLog.action, "audio")
-          )
-        )
-        .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
-        .limit(1)
-        .get();
-      if (last && last.at > now - listeningSession) {
-        return;
-      }
+    if (this.#accessLog.add(staff, action, interview, Date.now())) {
+      this.#arm();
     }
-    this.#db
-      .insert(accessLog)
-      .values({
-        interviewId: interview,
-        staffEmail: staff,
-        action,
-        accessedAt: now,
-      })
-      .run();
-    this.#arm();
   }
 
   /** The version an interview was issued with, while it still matches its pin. */
@@ -551,464 +358,27 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     return {
       type: "list",
-      ...this.#interviews.page(before, Date.now(), pageSize, this.#sending),
+      ...this.#interviews.page(
+        before,
+        Date.now(),
+        pageSize,
+        this.#invitations.sending
+      ),
     };
-  }
-
-  #prepareInvite(
-    input: StaffInvite | LabInvite,
-    staff: string | null,
-    publicVersions: readonly string[] = []
-  ): Prepared | Extract<LabResult, { type: "error" }> {
-    if (this.#catalog.settings().paused) {
-      return paused;
-    }
-    const personaVersion = input.persona
-      ? this.#catalog.resolve(input.persona)
-      : undefined;
-    if (personaVersion === null) {
-      return {
-        type: "error",
-        message: "Choose a current persona and try again.",
-      };
-    }
-    const base =
-      staff === null && "locale" in input ? input : pendingInvite(input);
-    const invite = personaVersion
-      ? { ...base, ...personaProfile(personaVersion) }
-      : base;
-    const version = this.#versions.get(invite.version);
-    if (version === undefined) {
-      return missingVersion;
-    }
-    const activeVersions =
-      staff === null ? [...publicVersions] : [...this.#versions.current()];
-    if (!activeVersions.includes(invite.version)) {
-      return archivedVersion;
-    }
-    return {
-      invite,
-      version,
-      activeVersions,
-      personaVersion,
-      participantName: staff === null ? undefined : input.name,
-      staff,
-    };
-  }
-
-  #issue(
-    prepared: Prepared,
-    { token, invitation }: Awaited<ReturnType<typeof newLink>>,
-    mail?: { email: string; message: string }
-  ) {
-    const {
-      invite,
-      version,
-      activeVersions,
-      personaVersion,
-      participantName,
-      staff,
-    } = prepared;
-    const id = crypto.randomUUID();
-    const createdAt = Date.now();
-    this.#write({
-      ...mail,
-      awaitingChoice: staff !== null,
-      participantName,
-      returning: mail
-        ? this.#interviews.hasOpen(mail.email, createdAt)
-        : undefined,
-      delivery: mail ? "unconfirmed" : undefined,
-      personaVersion,
-      id,
-      invite,
-      agent: version.agentId,
-      configuration: {
-        promptVersion: version.promptVersion,
-        model: version.model,
-        voice: version.voice,
-        conversationSettings: version.conversationSettings,
-        rubricRevision: rubricFor(personaVersion),
-        activeVersions,
-        assignmentMode: staff === null ? "random" : "manual",
-        recordingEnabled: false,
-        trainingAllowed: false,
-      },
-      build: this.env.VERSION_METADATA?.id ?? "local",
-      createdAt,
-      expiresAt:
-        createdAt + Math.min(labInviteDays, invite.retentionDays) * day,
-      invitation,
-      session: null,
-      notice: null,
-      revoked: false,
-      state: emptyProgress(),
-      notes: [],
-      review: null,
-      grader: null,
-      findings: [],
-      reviewStatus: "pending",
-      reviewAt: null,
-      reviewAttempts: 0,
-      voice: null,
-      voiceStarts: 0,
-      speechCharacters: 0,
-    });
-    if (staff !== null) {
-      this.#log(staff, mail ? "email" : "create", id);
-    }
-    return {
-      type: "created" as const,
-      id,
-      url: invitationUrl(this.env, id, token),
-    };
-  }
-
-  /**
-   * The versions a public sign-up may get: the current ones of those
-   * staff chose, while the study is running, open to sign-ups, records
-   * audio and has a voice provider.
-   */
-  #publicVersions(voiceReady: boolean) {
-    const settings = this.#catalog.settings();
-    if (
-      settings.paused ||
-      !settings.publicRegistration ||
-      !this.env.RESEARCH_AUDIO ||
-      !voiceReady
-    ) {
-      return [];
-    }
-    const current = this.#versions.current();
-    return settings.versions.filter((label) => current.has(label));
-  }
-
-  async #voiceReady() {
-    const config = await voiceConfig(this.env);
-    return config.LAB_ELEVENLABS_KEY !== undefined;
   }
 
   async catalog(): Promise<ResearchCatalog> {
-    const [config, voiceReady] = await Promise.all([
-      enrollmentConfig(this.env),
-      this.#voiceReady(),
-    ]);
-    const registrationOpen =
-      config.enabled && this.#publicVersions(voiceReady).length > 0;
-    return {
-      // Personas show only while anyone can sign up for one.
-      ...(registrationOpen ? this.#catalog.catalog() : { personas: [] }),
-      inviteDays: Math.min(
-        labInviteDays,
-        this.#catalog.settings().retentionDays
-      ),
-      registrationOpen,
-      turnstileSiteKey: registrationOpen ? config.siteKey : null,
-    };
-  }
-
-  #reserve(keys: Awaited<ReturnType<typeof emailLimitKeys>>) {
-    const reserved = reserveEmail(
-      this.#db,
-      keys,
-      this.#catalog.settings().dailyLimit,
-      Date.now()
-    );
-    this.#arm();
-    return reserved;
-  }
-
-  // A link replaced for a resend goes back, with what became of its own
-  // email, only when the new email surely never left. One that may have
-  // arrived stays the only usable link.
-  async #send(
-    id: string,
-    url: string,
-    previous?: Pick<StudyInterview, "invitation" | "delivery">
-  ) {
-    const record = this.#read(id);
-    if (
-      record?.email === undefined ||
-      record.revoked ||
-      record.invitation === null
-    ) {
-      return "failed";
-    }
-    // A resend waits out the cooldown, far longer than a send can take,
-    // so no other send of this interview is under way.
-    this.#sending.add(id);
-    const outcome = await sendInvitation(this.env, {
-      email: record.email,
-      message: record.message ?? "",
-      locale: record.invite.locale,
-      url,
-    }).finally(() => {
-      this.#sending.delete(id);
-    });
-    // Neither a revocation nor the erasure of its contact details while
-    // the mail was under way may be undone by its outcome.
-    const current = this.#read(id);
-    if (
-      current &&
-      !current.revoked &&
-      current.email !== undefined &&
-      (current.invitation === record.invitation || current.session !== null)
-    ) {
-      current.delivery = outcome;
-      if (
-        outcome === "failed" &&
-        previous !== undefined &&
-        current.session === null
-      ) {
-        current.invitation = previous.invitation;
-        current.delivery = previous.delivery;
-      }
-      this.#write(current);
-    }
-    return outcome;
+    return await this.#invitations.catalog(this.env);
   }
 
   async enroll(input: PublicEnrollment, ip: string): Promise<number> {
-    const [config, voiceReady] = await Promise.all([
-      enrollmentConfig(this.env),
-      this.#voiceReady(),
-    ]);
-    if (!config.enabled || !this.#publicVersions(voiceReady).length) {
-      return 503;
-    }
-    if (!(await verifyEnrollment(this.env, input.turnstileToken, ip))) {
-      return 403;
-    }
-    const versions = this.#publicVersions(voiceReady);
-    const version = versions[Math.floor(Math.random() * versions.length)];
-    const selected =
-      version === undefined ? undefined : this.#versions.get(version);
-    if (!selected) {
-      return 503;
-    }
-    const [link, keys, read] = await Promise.all([
-      newLink(),
-      emailLimitKeys(input.email, ip),
-      checkedAgent(this.env, selected),
-    ]);
-    // A changed experiment invalidates the draw. Never silently substitute
-    // a different interviewer because the selected one failed inspection.
-    const current = this.#publicVersions(voiceReady);
-    if (
-      read.type === "error" ||
-      current.length !== versions.length ||
-      current.some((label, index) => label !== versions[index])
-    ) {
-      return 503;
-    }
-    const persona =
-      input.role === "self" ? undefined : this.#catalog.choose(input.personaId);
-    if (persona === null) {
-      return 400;
-    }
-    const invite: LabInvite = {
-      persona,
-      version: selected.label,
-      locale: input.locale,
-      retentionDays: this.#catalog.settings().retentionDays,
-      name: input.name ?? "",
-      title: input.title ?? "",
-      team: input.team ?? "",
-      company: input.company ?? "",
-      kind: input.kind ?? "own",
-    };
-    const prepared = this.#prepareInvite(invite, null, versions);
-    if ("type" in prepared) {
-      return 503;
-    }
-    const reservation = this.#reserve(keys);
-    if (reservation === "limited") {
-      return 429;
-    }
-    if (reservation === "reserved") {
-      const result = this.#issue(prepared, link, {
-        email: input.email,
-        message: "",
-      });
-      // Neither provider latency nor a delivery failure should disclose cooldown.
-      this.ctx.waitUntil(this.#send(result.id, result.url));
-    }
-    return 202;
-  }
-
-  async #invitationSetup() {
-    return {
-      voice: await this.#voiceReady(),
-      audio: !!this.env.RESEARCH_AUDIO,
-      email: typeof this.env.RESEARCH_MAIL?.send === "function",
-    };
-  }
-
-  async #invitationError(
-    action: "create" | "email" | "resend",
-    label: string
-  ): Promise<LabResult | null> {
-    const setup = await this.#invitationSetup();
-    if (!setup.voice || !setup.audio) {
-      return {
-        type: "error",
-        message:
-          "Configure voice and recording storage before inviting participants.",
-      };
-    }
-    if (action !== "create" && !setup.email) {
-      return {
-        type: "error",
-        message: "Configure email before sending invitations.",
-      };
-    }
-    const version = this.#versions.get(label);
-    if (!version || !verifiable(version)) {
-      return missingVersion;
-    }
-    if (version.archivedAt !== null) {
-      return archivedVersion;
-    }
-    const read = await checkedAgent(this.env, version);
-    return read.type === "error" ? read : null;
-  }
-
-  async #create(staff: string, invite: StaffInvite): Promise<LabResult> {
-    const error = await this.#invitationError("create", invite.version);
-    if (error) {
-      return error;
-    }
-    const link = await newLink();
-    const prepared = this.#prepareInvite(invite, staff);
-    return "type" in prepared ? prepared : this.#issue(prepared, link);
-  }
-
-  async #email(
-    staff: string,
-    command: Extract<LabCommand, { action: "email" }>
-  ): Promise<LabResult> {
-    const error = await this.#invitationError(
-      command.action,
-      command.invite.version
-    );
-    if (error) {
-      return error;
-    }
-    const { invite, emails, message } = command;
-    const unique = new Map(emails.map((email) => [email.toLowerCase(), email]));
-    const batch = await Promise.all(
-      [...unique.values()].map(async (email) => ({
-        email,
-        keys: await emailLimitKeys(email, null),
-        link: await newLink(),
-      }))
-    );
-    const prepared = this.#prepareInvite(invite, staff);
-    if ("type" in prepared) {
-      return prepared;
-    }
-    const skipped: Record<"cooldown" | "limited", string[]> = {
-      cooldown: [],
-      limited: [],
-    };
-    const issued = batch.flatMap(({ email, keys, link }) => {
-      const reservation = this.#reserve(keys);
-      if (reservation !== "reserved") {
-        skipped[reservation].push(email);
-        return [];
-      }
-      return [{ email, ...this.#issue(prepared, link, { email, message }) }];
-    });
-    const deliveries = await Promise.all(
-      issued.map(async ({ id, url, email }) => ({
-        email,
-        outcome: await this.#send(id, url),
-      }))
-    );
-    const addressesOf = (wanted: MailOutcome) =>
-      deliveries.flatMap(({ email, outcome }) =>
-        outcome === wanted ? [email] : []
-      );
-    const failedAddresses = addressesOf("failed");
-    return {
-      type: "delivery",
-      sent: addressesOf("sent").length,
-      failed: failedAddresses.length,
-      failedAddresses,
-      unconfirmedAddresses: addressesOf("unconfirmed"),
-      ...skipped,
-    };
-  }
-
-  async #resend(staff: string, id: string): Promise<LabResult> {
-    const before = this.#read(id);
-    if (
-      before?.email === undefined ||
-      before.invitation === null ||
-      before.revoked
-    ) {
-      return unavailable;
-    }
-    const error = await this.#invitationError("resend", before.invite.version);
-    if (error) {
-      return error;
-    }
-    const [keys, link] = await Promise.all([
-      emailLimitKeys(before.email, null),
-      newLink(),
-    ]);
-    const record = this.#read(id);
-    if (!record || record.revoked || record.invitation !== before.invitation) {
-      return unavailable;
-    }
-    const prepared = this.#prepareInvite(record.invite, staff);
-    if ("type" in prepared) {
-      return prepared;
-    }
-    const reservation = this.#reserve(keys);
-    if (reservation !== "reserved") {
-      return {
-        type: "error",
-        message:
-          reservation === "cooldown"
-            ? "Wait 15 minutes after the last email before sending another to this address."
-            : "The daily email limit has been reached. It resets at midnight UTC.",
-      };
-    }
-    this.#log(staff, "resend", id);
-    const previous = {
-      invitation: record.invitation,
-      delivery: record.delivery,
-    };
-    record.invitation = link.invitation;
-    record.delivery = "unconfirmed";
-    this.#write(record);
-    const outcome = await this.#send(
-      id,
-      invitationUrl(this.env, id, link.token),
-      previous
-    );
-    // Revoked or deleted while under way: its link no longer opens anything.
-    const after = this.#read(id);
-    if (!after || after.revoked) {
-      return unavailable;
-    }
-    if (outcome === "failed") {
-      return {
-        type: "error",
-        message:
-          after.invitation === previous.invitation
-            ? "The new email was not sent. The previous link still works. This attempt counts toward the daily limit. Wait 15 minutes before trying again."
-            : "The new email was not sent. Refresh to check the invitation before trying again.",
-      };
-    }
-    return { type: outcome === "sent" ? "done" : "unconfirmed" };
+    return await this.#invitations.enroll(this.env, input, ip);
   }
 
   async #research(staff: string): Promise<LabResult> {
-    const [config, invitationSetup] = await Promise.all([
+    const [config, setup] = await Promise.all([
       enrollmentConfig(this.env),
-      this.#invitationSetup(),
+      invitationSetup(this.env),
     ]);
     this.#log(staff, "research", null);
     return {
@@ -1023,18 +393,17 @@ export class InterviewLab extends DurableObject<Settings> {
         .all()
         .map(
           ({ data }) =>
-            // SAFETY: only #expire writes this table, each row an
+            // SAFETY: only Upkeep writes this table, each row an
             // AnonymousBenchmark as JSON.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
             JSON.parse(data) as AnonymousBenchmark
         ),
       versions: this.#versions.list(),
       invitationSetup: {
-        ...invitationSetup,
+        ...setup,
         verification: config.verification,
       },
-      enrollmentConfigured:
-        config.enabled && invitationSetup.voice && invitationSetup.audio,
+      enrollmentConfigured: config.enabled && setup.voice && setup.audio,
     };
   }
 
@@ -1122,7 +491,7 @@ export class InterviewLab extends DurableObject<Settings> {
         return this.#list(staff, command.before);
       }
       case "create": {
-        return await this.#create(staff, command.invite);
+        return await this.#invitations.create(this.env, staff, command.invite);
       }
       case "research": {
         return await this.#research(staff);
@@ -1159,10 +528,10 @@ export class InterviewLab extends DurableObject<Settings> {
         return this.#manageVersion(staff, command);
       }
       case "email": {
-        return await this.#email(staff, command);
+        return await this.#invitations.email(this.env, staff, command);
       }
       case "resend": {
-        return await this.#resend(staff, command.id);
+        return await this.#invitations.resend(this.env, staff, command.id);
       }
       case "audio": {
         return await this.#play(staff, command.id, command.clip);
@@ -1182,12 +551,13 @@ export class InterviewLab extends DurableObject<Settings> {
 
   async #play(staff: string, id: string, clip: string): Promise<LabResult> {
     const bucket = this.env.RESEARCH_AUDIO;
-    if (!bucket || this.#read(id)?.recordingConsent === undefined) {
+    if (!bucket || this.#interviews.live(id)?.recordingConsent === undefined) {
       return unavailable;
     }
     this.#log(staff, "audio", id);
     const base64 = await this.#audio.read(bucket, id, clip).catch(() => null);
-    return base64 !== null && this.#read(id)?.recordingConsent !== undefined
+    return base64 !== null &&
+      this.#interviews.live(id)?.recordingConsent !== undefined
       ? { type: "audio", base64 }
       : unavailable;
   }
@@ -1200,34 +570,18 @@ export class InterviewLab extends DurableObject<Settings> {
     >
   ): LabResult {
     const { id, action } = command;
-    const record = this.#read(id);
+    const record = this.#interviews.live(id);
     if (!record) {
       return unavailable;
     }
     switch (command.action) {
       case "read": {
         this.#log(staff, action, id);
-        const access = this.#db
-          .select({
-            at: accessLog.accessedAt,
-            staff: accessLog.staffEmail,
-            action: accessLog.action,
-          })
-          .from(accessLog)
-          .where(
-            and(
-              eq(accessLog.interviewId, id),
-              gt(accessLog.accessedAt, Date.now() - auditRetention)
-            )
-          )
-          .orderBy(desc(accessLog.accessedAt), desc(accessLog.id))
-          .limit(10)
-          .all();
         const interview = detailOf(
           record,
-          access,
-          this.#reviewing === id,
-          this.#sending.has(id)
+          this.#accessLog.recent(id, Date.now()),
+          this.#upkeep.isReviewing(id),
+          this.#invitations.sending.has(id)
         );
         if (record.recordingConsent !== undefined) {
           interview.recording = {
@@ -1282,7 +636,7 @@ export class InterviewLab extends DurableObject<Settings> {
         if (
           record.state.progress?.person !== "completed" ||
           record.reviewAt !== null ||
-          this.#reviewing === id
+          this.#upkeep.isReviewing(id)
         ) {
           return {
             type: "error",
@@ -1312,7 +666,7 @@ export class InterviewLab extends DurableObject<Settings> {
    * back (`afterRevocation`); no other browser may claim it.
    */
   claim(who: Participant, invitation: string | null) {
-    const record = this.#read(who.id);
+    const record = this.#interviews.live(who.id);
     if (!record || (record.revoked && record.session !== who.session)) {
       throw noInterview();
     }
@@ -1417,7 +771,10 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   results(who: Participant) {
-    return resultsOf(this.#authorized(who, false), this.#reviewing === who.id);
+    return resultsOf(
+      this.#authorized(who, false),
+      this.#upkeep.isReviewing(who.id)
+    );
   }
 
   #canUseVoice(record: StudyInterview) {
@@ -1612,7 +969,7 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #recordingSession(who: Participant, pass: string) {
-    const record = this.#read(who.id);
+    const record = this.#interviews.live(who.id);
     if (
       !record ||
       record.revoked ||
@@ -2017,161 +1374,8 @@ export class InterviewLab extends DurableObject<Settings> {
     return result;
   }
 
-  // Only an interview that runs its course leaves its statistics. Deleting,
-  // withdrawing or revoking it earlier leaves nothing. One that can't be
-  // summed up, or even read, is still deleted on time, and one that fails
-  // leaves the others to go ahead. Says whether every one went.
-  #expire(now: number) {
-    let cleared = true;
-    for (const id of this.#interviews.expired(now, batchSize)) {
-      let benchmark: AnonymousBenchmark | null = null;
-      try {
-        const expired = this.#interviews.read(id);
-        benchmark = expired ? benchmarkOf(expired) : null;
-      } catch {
-        console.error("research.benchmark_failed");
-      }
-      try {
-        this.#db.transaction(() => {
-          if (benchmark) {
-            this.#db
-              .insert(benchmarks)
-              .values({
-                id: crypto.randomUUID(),
-                dataJson: JSON.stringify(benchmark),
-              })
-              .run();
-          }
-          this.#erase(id, false);
-        });
-      } catch {
-        console.error("research.expiry_failed");
-        cleared = false;
-      }
-    }
-    return cleared;
-  }
-
-  #eraseContacts(now: number) {
-    for (const id of this.#interviews.contactsDue(now, batchSize)) {
-      try {
-        const record = this.#read(id);
-        if (!record) {
-          // An index row without its interview must never stay due.
-          this.#interviews.setContactDue(id, null);
-          continue;
-        }
-        // Persist the redaction applied on read. Schedule once after the batch.
-        this.#write(record, false);
-      } catch {
-        // Tried again in an hour, not at once: the alarm would otherwise
-        // run again and again on the one that fails.
-        console.error("research.contact_erasure_failed");
-        this.#interviews.setContactDue(id, now + hour);
-      }
-    }
-  }
-
-  // Whatever fails, the alarm is set again. After a failure the next run
-  // waits an hour: a row that fails every time, still due, would otherwise
-  // run the alarm again and again.
+  // Whatever fails, the alarm is set again.
   override async alarm() {
-    const now = Date.now();
-    let failed = false;
-    try {
-      // Erasure first: nothing after it may keep what is due to go.
-      this.#db
-        .delete(accessLog)
-        .where(lte(accessLog.accessedAt, now - auditRetention))
-        .run();
-      pruneRateLimits(this.#db, now);
-      failed = !this.#expire(now);
-      this.#eraseContacts(now);
-      await this.#audio.clean(this.env.RESEARCH_AUDIO);
-      await this.#review(now);
-    } catch {
-      console.error("research.alarm_failed");
-      failed = true;
-    } finally {
-      this.#arm(failed ? now + hour : undefined);
-    }
-  }
-
-  async #review(now: number) {
-    const id = this.#interviews.reviewDue(now);
-    const record = id === undefined ? undefined : this.#read(id);
-    if (!record) {
-      return;
-    }
-    if (!record.state.progress) {
-      record.reviewAt = null;
-      this.#write(record, false);
-      return;
-    }
-    // Before the paid call, count the run and schedule its retry, so an
-    // eviction mid-call retries, at most the runs a transcript gets,
-    // rather than calling again at once or never. A newer revision or
-    // deletion wins the race.
-    record.reviewAttempts += 1;
-    const retry = reviewRetries[record.reviewAttempts - 1];
-    record.reviewAt = retry === undefined ? null : now + retry;
-    record.reviewStatus = retry === undefined ? "failed" : "pending";
-    this.#write(record, false);
-    // Alarms are serialized. While this object is live, show the in-flight
-    // review and refuse manual retries. After eviction staff can retry.
-    this.#reviewing = record.id;
-    try {
-      const config = await reviewConfig(this.env);
-      const unchanged = (live: StudyInterview | undefined) =>
-        live !== undefined &&
-        !live.revoked &&
-        live.reviewAttempts === record.reviewAttempts &&
-        reviewInput(live.state) === reviewInput(record.state);
-      if (!unchanged(this.#read(record.id))) {
-        return;
-      }
-      let outcome:
-        | Awaited<ReturnType<typeof evaluateInterview>>
-        | ProviderError
-        | null = null;
-      if (reviewEnabled(record, config)) {
-        outcome = await evaluateInterview(
-          config,
-          record.invite.kind,
-          record.state.progress,
-          record.state.corrected,
-          record.personaVersion,
-          record.invite.persona?.variant
-        ).catch((error: unknown) =>
-          error instanceof ProviderError
-            ? error
-            : new ProviderError("mistral", "schema")
-        );
-      }
-      const current = this.#read(record.id);
-      if (!current || !unchanged(current)) {
-        return;
-      }
-      if (outcome === null || outcome instanceof ProviderError) {
-        const retrying =
-          outcome?.transient === true && current.reviewAt !== null;
-        if (!retrying) {
-          current.reviewAt = null;
-          current.reviewStatus =
-            outcome === null || outcome.unavailable ? "unavailable" : "failed";
-        }
-      } else {
-        current.discovered = outcome.discovered;
-        current.roleReview = outcome.roleReview;
-        current.review = outcome.review;
-        current.grader = grader;
-        current.findings = outcome.findings;
-        current.reviewStatus = "ready";
-        current.reviewAt = null;
-      }
-      this.#write(current, false);
-    } finally {
-      this.#reviewing = null;
-    }
+    this.#arm(await this.#upkeep.run(this.env));
   }
 }
