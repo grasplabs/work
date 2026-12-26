@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup } from "@grasp-os/runtime/connector";
 import { fromBase64Url, randomToken } from "@grasp-os/shared/encoding";
+import { boundedText } from "@grasp-os/shared/request-body";
 
 import type { Outbound } from "./company-network.ts";
 import type { Credential } from "./credential.ts";
@@ -126,34 +127,13 @@ export interface TokenSet {
   hosts?: Readonly<Record<string, string>>;
 }
 
-/** The first `maxResponseBytes` of the body; more than that is refused. */
+/** The body, up to `maxResponseBytes`; more than that is refused. */
 export const readCapped = async (response: Response): Promise<string> => {
-  const reader = response.body?.getReader();
-  const decoder = new TextDecoder();
-  const parts: string[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
-      const chunk = await reader?.read();
-      if (chunk === undefined || chunk.done) {
-        break;
-      }
-      const bytes: unknown = chunk.value;
-      if (!(bytes instanceof Uint8Array)) {
-        throw new OAuthResponseError(response.status);
-      }
-      size += bytes.byteLength;
-      if (size > maxResponseBytes) {
-        throw new OAuthResponseError(response.status);
-      }
-      parts.push(decoder.decode(bytes, { stream: true }));
-    }
-  } finally {
-    await reader?.cancel();
+  const text = await boundedText(response.body, maxResponseBytes);
+  if (text === undefined) {
+    throw new OAuthResponseError(response.status);
   }
-  parts.push(decoder.decode());
-  return parts.join("");
+  return text;
 };
 
 const jsonObject = (text: string): Record<string, unknown> => {

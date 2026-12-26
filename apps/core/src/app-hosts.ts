@@ -39,6 +39,7 @@ import {
   streamCallActions,
 } from "@grasp-os/shared/pages";
 import type { PageFrameOpen, StreamCallAction } from "@grasp-os/shared/pages";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { parseCookies } from "better-auth/cookies";
 import { and, eq, gt, sql } from "drizzle-orm";
@@ -80,7 +81,6 @@ import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 import { RecentChecks } from "./recent-checks.ts";
 import { fileStatusOf, fileStatusRead } from "./release-in-force.ts";
 import type { FileStatus, ServedFrom } from "./release-in-force.ts";
-import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the

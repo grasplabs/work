@@ -28318,10 +28318,6 @@ msgstr "Het team in {field}"
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "In de interviews en de activiteit van het team komt minstens één systeem overeen."
 
-#: src/apps/reset-test-data.tsx
-msgid "The test data wasn't reset. Try again."
-msgstr "De testgegevens zijn niet teruggezet. Probeer het opnieuw."
-
 #: src/workflows/test-draft.tsx
 msgid "The test didn't finish"
 msgstr "De test is niet afgerond"
