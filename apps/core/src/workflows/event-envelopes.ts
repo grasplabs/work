@@ -7,9 +7,6 @@ import { z } from "zod";
 // their envelopes, all but the time minted by the host as each is
 // admitted, and the engine's type each is kept under.
 
-/** CloudEvents' version, which every envelope names. */
-export const specVersion = "1.0";
-
 /** The content type of every event's data: JSON, as the contract has it. */
 export const contentType = "application/json";
 
@@ -51,25 +48,4 @@ export const attributesOf = (stored: StoredEvent): Record<string, string> => ({
   source: stored.source,
   datacontenttype: stored.datacontenttype,
   ...(stored.subject === undefined ? {} : { subject: stored.subject }),
-});
-
-/** A CloudEvents envelope, as a listen reading envelopes answers it. */
-export type EventEnvelope = StoredEvent & {
-  readonly specversion: typeof specVersion;
-  readonly time: string;
-};
-
-/** `stored`'s envelope, its time when its run accepted it. */
-export const envelopeOf = (
-  stored: StoredEvent,
-  acceptedAt: Date
-): EventEnvelope => ({
-  specversion: specVersion,
-  id: stored.id,
-  source: stored.source,
-  type: stored.type,
-  ...(stored.subject === undefined ? {} : { subject: stored.subject }),
-  datacontenttype: stored.datacontenttype,
-  data: stored.data,
-  time: acceptedAt.toISOString(),
 });

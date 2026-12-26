@@ -63,13 +63,12 @@ import { connectDb, testBinding } from "./test-env.ts";
 // verified Teams press confirms exactly the held write on its card,
 // once". A turn holds one change at most, so its card carries one. The
 // ways it can fail come first, each named by what it defends against:
-// another person's press, a second press, Teams
-// sending the press again, a card whose write changed or went since it was
-// shown, and a write whose day ended. Then the press that runs the card's
-// write, once, recorded as the person's own via Teams, after which the
-// turn that hears how it went answers. Presses come in through the Worker,
-// as Teams sends them, with the real connect and the fake Bot Connector
-// behind it.
+// another person's press, a second press, Teams sending the press again, a
+// card whose write changed or went since it was shown, and a write whose
+// day ended. Then the press that runs the card's write, once, recorded as
+// the person's own via Teams, after which the turn that hears how it went
+// answers. Presses come in through the Worker, as Teams sends them, with
+// the real connect and the fake Bot Connector behind it.
 
 const idp = mockIdp();
 

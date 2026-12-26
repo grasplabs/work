@@ -927,21 +927,3 @@ export const ConversationMeasures = ({
     </PagePart>
   </>
 );
-
-/**
- * What one interview measured and kept, which version ran it and what it
- * may be used for.
- */
-export const ConversationDetails = ({
-  interview,
-  ask,
-}: {
-  interview: LabDetail;
-  /** How the recording's clips are asked of Research: `requestLab` by default. */
-  ask?: AskResearch;
-}) => (
-  <>
-    <InterviewRecording interview={interview} ask={ask} />
-    <ConversationMeasures interview={interview} />
-  </>
-);
