@@ -604,7 +604,7 @@ export const heldPrincipalsOf = async (
  * (`forgetTokens`), whether or not they ever read by it. A stale proof, an
  * idle connection's address that may be someone else's by now, claims
  * nothing, and takes no one's token. Called when a connection is made or
- * made again (connections.ts).
+ * made again (connection-callback.ts).
  */
 export const claimConnectedTokens = async (
   env: Pick<Env, "DB" | "SIGN_IN" | "BETTER_AUTH_SECRET">,

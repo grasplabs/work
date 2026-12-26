@@ -206,7 +206,7 @@ export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
  * provider: `guid`, an Entra tenant ID; `domain`, a hosted domain. Its
  * providers are the release's suites (runtime/connector's `isSuite`,
  * tool-classes.ts `isSuiteProvider`). Core gives their connections the
- * organization's own (connections.ts `tenantOf`).
+ * organization's own (provider-tenant.ts `tenantOf`).
  */
 export const nativeTenants: Readonly<Record<string, "guid" | "domain">> = {
   "google": "domain",

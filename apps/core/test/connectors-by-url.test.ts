@@ -12,7 +12,7 @@ import {
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
