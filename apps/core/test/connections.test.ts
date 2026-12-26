@@ -1185,7 +1185,7 @@ describe("the revokes to make by hand", () => {
     });
   });
 
-  it("shows a guest's stuck revoke as no member's (GRA-2235)", async () => {
+  it("shows a guest's stuck revoke as no member's", async () => {
     const admin = await person("admin");
     const owner = await person();
     const connectionId = `connection-${crypto.randomUUID()}`;

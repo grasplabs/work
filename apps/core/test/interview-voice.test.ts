@@ -1257,7 +1257,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("opens no conversation for someone who didn't agree to take part, or withdrew (GRA-329, T1, T5)", async () => {
+  it("opens no conversation for someone who didn't agree to take part, or withdrew", async () => {
     const { link } = await openedFor({ participating: false });
     const before = await tokensAsked();
     const unagreed = await outcome(join(link));

@@ -2958,7 +2958,7 @@ describe("the groups of a suspended member", () => {
   );
 
   it(
-    "are read nothing of for a guest (GRA-2235), who is never someone in the company",
+    "are read nothing of for a guest, who is never someone in the company",
     setUpTime,
     async () => {
       const bob = await microsoftMember();

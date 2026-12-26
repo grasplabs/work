@@ -3235,7 +3235,7 @@ describe("exports and restores", () => {
       });
     });
 
-    it("keys a memory filed under no attribute as it is restored, so a restatement after the restore merges with it (GRA-1752)", async () => {
+    it("keys a memory filed under no attribute as it is restored, so a restatement after the restore merges with it", async () => {
       await putBack(shared(), emptyShared);
       const group = `team:${unique()}`;
       const person = `person:${unique()}`;

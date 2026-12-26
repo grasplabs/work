@@ -233,9 +233,10 @@ describe("skills in the Brain", setUpTime, () => {
 
   it("lists Grasp skills in release order without opening bodies, including after edits", async () => {
     const { userId } = await memberAgent();
+    const versions = new Map<string, number>();
     for (const { name, text } of releaseSkills) {
       // oxlint-disable-next-line no-await-in-loop -- install in release order
-      await storeSkill("grasp", name, text);
+      versions.set(name, await storeSkill("grasp", name, text));
     }
     const names = releaseSkills.map(({ name }) => name);
     const changed = "chat-meeting";
@@ -272,7 +273,7 @@ describe("skills in the Brain", setUpTime, () => {
       const updated = await list();
       const cards = releaseSkills.map(({ name, text }) => [
         name,
-        1,
+        versions.get(name),
         skillCardOf(text)?.description,
       ]);
       expect({ first, again, updated }).toStrictEqual({
