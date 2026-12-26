@@ -161,8 +161,7 @@ const styles = stylex.create({
 /** Asks an open question's owner: Asking, then Asked (or Not asked if it throws). None without `onAsk`. */
 export const AskButton = ({ open }: { open: PageOpenQuestion }) => {
   const { t } = useLingui();
-  const { onAsk, who, question } = open;
-  const role = who.toLowerCase();
+  const { onAsk, who: role, question } = open;
   if (onAsk === undefined) {
     return null;
   }

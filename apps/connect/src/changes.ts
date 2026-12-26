@@ -1,8 +1,9 @@
 import { maxChangeBytes } from "@grasp-os/runtime/connector";
+import { auditRetentionDays } from "@grasp-os/shared/audit-log";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import type { ConnectCall } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { sql } from "drizzle-orm";
+import { lt, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -15,7 +16,8 @@ import type { McpToolResult } from "./mcp.ts";
 // The old and new values of what a side effect changed (an Excel row's
 // cells), kept for audit: the audit log holds identifiers only, never a
 // call's input or output, so the values are kept here and the log holds
-// their hash, in the call's own event. Only a native connector's are
+// their hash, in the call's own event. They go after the days the log
+// keeps an event (`auditRetentionDays`). Only a native connector's are
 // taken: its code says what it changed after reading it, the release's
 // ours and reviewed, a client's connector's its builder's, which an admin
 // approved, and kept as what that code said; whatever a remote server
@@ -83,4 +85,15 @@ export const keptChange = async (
         ),
     ],
   };
+};
+
+/**
+ * Forgets the changes older than the audit log keeps an event
+ * (`auditRetentionDays`). The clock calls it.
+ */
+export const pruneCallChanges = async (env: Env): Promise<void> => {
+  const keptMs = auditRetentionDays * 24 * 60 * 60 * 1000;
+  await drizzle(env.DB)
+    .delete(callChanges)
+    .where(lt(callChanges.createdAt, new Date(Date.now() - keptMs)));
 };

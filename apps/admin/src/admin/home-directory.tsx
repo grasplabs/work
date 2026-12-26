@@ -43,7 +43,6 @@ import {
   WithSpend,
   dollarsOf,
   inView,
-  matches,
   missingWords,
   sortWords,
   sorted,
@@ -64,6 +63,7 @@ import { useListFilters } from "./list-filters.tsx";
 import { billingUnread, needCount } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { nearLimit } from "./platform-spend-sums.ts";
+import { matches } from "./search-words.ts";
 import {
   phaseOf,
   standingTones,
@@ -461,7 +461,9 @@ export const Directory = ({
     filters: { query, view, sort },
     change,
   } = useListFilters("home");
-  const found = rows.filter((row) => matches(row, query));
+  const found = rows.filter((row) =>
+    matches(query, [row.name, row.id, row.hostname])
+  );
   const shown = sorted(
     found.filter((row) => inView(view, row)),
     sort

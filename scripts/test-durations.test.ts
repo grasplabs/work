@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileSecondsIn, updatedDurations } from "./test-durations.ts";
+import {
+  durationsOf,
+  fileSecondsIn,
+  projectMedians,
+} from "./test-durations.ts";
 
 const log = (...lines: string[]): string => `${lines.join("\n")}\n`;
 
@@ -88,11 +92,7 @@ describe("reading test files' durations from progress logs", () => {
 
     expect({
       failing: Object.fromEntries(fileSecondsIn(failing)),
-      updated: updatedDurations({ "@grasp-os/brain test/r.test.ts": 9 }, [
-        failing,
-        passing(1000),
-        passing(2000),
-      ]),
+      updated: durationsOf([failing, passing(1000), passing(2000)]),
     }).toStrictEqual({
       failing: { "@grasp-os/brain test/s.test.ts": 1 },
       updated: {
@@ -106,15 +106,25 @@ describe("reading test files' durations from progress logs", () => {
     expect(fileSecondsIn(log("", "not a test line"))).toStrictEqual(new Map());
   });
 
-  it("takes each file's median over the runs, and keeps the files no run named", () => {
-    expect(
-      updatedDurations(
-        { "admin test/x.test.ts": 99, "admin test/y.test.ts": 3 },
-        [run(1000), run(4000), run(1234)]
-      )
-    ).toStrictEqual({
+  it("takes each file's median over the runs", () => {
+    expect(durationsOf([run(1000), run(4000), run(1234)])).toStrictEqual({
       "admin test/x.test.ts": 1.2,
-      "admin test/y.test.ts": 3,
     });
+  });
+
+  it("gives each project its own median, a browser project's too", () => {
+    expect(
+      projectMedians({
+        "admin test/x.test.ts": 1,
+        "admin test/y.test.ts": 3,
+        "admin test/z.test.ts": 20,
+        "@grasp-os/app-kit:browser (chromium) test/form.browser.test.tsx": 36,
+      })
+    ).toStrictEqual(
+      new Map([
+        ["admin", 3],
+        ["@grasp-os/app-kit:browser (chromium)", 36],
+      ])
+    );
   });
 });

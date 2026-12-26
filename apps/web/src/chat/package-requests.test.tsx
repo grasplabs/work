@@ -15,9 +15,17 @@ import {
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { useAnswersPause } from "../answer-pause.tsx";
+import { press, settled } from "../test-dom.ts";
 import { PackageRequests } from "./package-requests.tsx";
 
 // The npm packages a chat's agent asked for, as core sends them with the
@@ -26,8 +34,6 @@ import { PackageRequests } from "./package-requests.tsx";
 // carries the work on (the agent's turn ended asking), denying them
 // doesn't, and neither does an approval core refuses. A request that
 // moves up into the place of one decided holds its answers a moment.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const request: DependencyRequest = {
   id: "request-1",
@@ -92,16 +98,6 @@ const Requests = ({ onApproved }: { onApproved: () => void }) => {
       requests={requests}
     />
   );
-};
-
-const settled = async (): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 0);
-    await promise;
-  });
 };
 
 /**
@@ -181,30 +177,6 @@ const shown = async (refuse = false, asked = [request]) => {
   return { decided, initiallyOpen, carriedOn: () => carriedOn };
 };
 
-const press = async (label: string): Promise<void> => {
-  const button = document.querySelector(`button[aria-label="${label}"]`);
-  if (!(button instanceof HTMLButtonElement)) {
-    throw new TypeError(`No button ${label}`);
-  }
-  await act(async () => {
-    button.click();
-    await Promise.resolve();
-  });
-  await settled();
-};
-
-/** Waits out the moment the answers hold after a decision moved the cards. */
-const pastThePause = async (): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    // Longer than the pause (answer-pause.tsx).
-    setTimeout(() => {
-      resolve(true);
-    }, 1100);
-    await promise;
-  });
-};
-
 /**
  * Whether the button `label` is held, out of use, and what it is described
  * by while it is, as a screen reader hears it.
@@ -227,16 +199,28 @@ const holding = (label: string): { held: boolean; said: string } => {
   };
 };
 
+/** Waits out the moment the answers hold after a decision moved the cards (answer-pause.tsx). */
+const pastThePause = async (): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1100);
+  });
+};
+
 /** The pause, as it is said. */
 const pauseSaid = "You can answer this in a moment.";
 
 describe("the chat's package requests", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("opens a warning immediately and shows the graph sent for approval", async () => {
