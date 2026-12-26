@@ -11,7 +11,7 @@
  * read it on every load.
  *
  * Every client the admin knows but those offboarded is in the answer, read
- * a few at a time (src/live-reads.ts), each within the grid's deadline
+ * a few at a time (`@grasp-os/shared/deployer/live-reads`), each within the grid's deadline
  * from when its own read starts, as the snapshots are read, so one slow or
  * failing core never holds up the others. One whose core doesn't answer is
  * unreachable; one not deployed yet, not deployed; one whose core has no
@@ -31,9 +31,10 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
-import { eachLimited, within } from "@grasp-os/shared/deployer/live-reads";
+import { within } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { z } from "zod";
 
 import { listBillings } from "../billing/billing.ts";
@@ -274,7 +275,7 @@ export const clientSummaries = async (
   // Each client's deadline starts inside its turn, not here. Stripe is read
   // beside them all, once, and each client's billing joined to it after.
   const [read, listed] = await Promise.all([
-    eachLimited(known, options.concurrency, async (client) => {
+    mapConcurrently(known, options.concurrency, async (client) => {
       if (client.status !== "active") {
         return null;
       }

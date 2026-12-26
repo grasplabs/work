@@ -4,8 +4,7 @@
  * first conversation with its sponsor, and the sponsor's answers to what
  * it left open, from that organization's Steps. The admin asks the
  * company's own core, as it asks for the admin snapshot
- * (src/clients/admin.ts): through the router's route with the router
- * secret, signed with the key both derive from that client's admin call secret
+ * (src/clients/admin.ts): through the router, signed with the key both derive from that client's admin call secret
  * for this purpose alone, naming the staff member Access let in, whom
  * core's audit log records. Core reads the transcript and keeps it, so
  * what it brought seeds the company's first interviews.

@@ -8,6 +8,7 @@ import {
 import type { ChannelAnswer } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import { recordEvents } from "./audit.ts";
@@ -59,9 +60,10 @@ import { recordEvents } from "./audit.ts";
 //
 // Every send, edit or delete that leaves, and every refusal, is recorded
 // in connect's audit outbox as `channel.call`, by platform, method, host
-// and status: never the path (it names the conversation), the body or a
-// header. Typing indicators are only logged: they say nothing a person
-// sent, and would double the log.
+// and status, and one that leaves for Slack by the method of its API:
+// never the path (it names the conversation), the body or a header.
+// Typing indicators are only logged: they say nothing a person sent, and
+// would double the log.
 
 /** One platform's bot, from connect's secrets. */
 interface Bot {
@@ -225,6 +227,8 @@ interface ChannelRecord {
   platform: string;
   outcome: "ok" | "failed" | "removed" | "refused";
   method: string;
+  /** The method of Slack's Web API that was called, one of `slackMethods`. */
+  slackMethod?: string;
   /** The host, if it is one of the platform's; `other` if it isn't. */
   host: string;
   status?: number;
@@ -307,43 +311,6 @@ const refuse = async (
 const failed = (): Response => ownAnswer(channelAnswer.failed, 502);
 
 /**
- * A body's bytes, counted as they arrive and cut off past `maxBytes`:
- * `undefined` then. Never taken from what `content-length` claims.
- */
-const readCapped = async (
-  body: ReadableStream<Uint8Array> | null,
-  maxBytes: number
-): Promise<Uint8Array | undefined> => {
-  if (body === null) {
-    return new Uint8Array();
-  }
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- a stream reads in order
-    const chunk = await reader.read();
-    if (chunk.done) {
-      break;
-    }
-    bytes += chunk.value.byteLength;
-    if (bytes > maxBytes) {
-      // oxlint-disable-next-line no-await-in-loop -- once, then out
-      await reader.cancel();
-      return undefined;
-    }
-    chunks.push(chunk.value);
-  }
-  const joined = new Uint8Array(bytes);
-  let at = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return joined;
-};
-
-/**
  * The platform's answer, passed back with its body read to the limit and
  * without headers that no longer hold or that connect's own answers use;
  * `kind` marks it, for one connect reads as removed. A body that breaks
@@ -356,7 +323,7 @@ const passedBack = async (
 ): Promise<Response> => {
   let body: Uint8Array | undefined;
   try {
-    body = await readCapped(response.body, maxChannelResponseBytes);
+    body = await boundedBytes(response.body, maxChannelResponseBytes);
   } catch {
     return failed();
   }
@@ -481,7 +448,7 @@ const answerTokenRequest = async (
   if (request.method !== "POST") {
     return false;
   }
-  const bytes = await readCapped(request.body, maxChannelRequestBytes);
+  const bytes = await boundedBytes(request.body, maxChannelRequestBytes);
   if (bytes === undefined) {
     return false;
   }
@@ -656,7 +623,7 @@ const checkedBotConnectorRequest = async (
   if (request.method === "GET") {
     return { body: new Uint8Array() };
   }
-  const body = await readCapped(request.body, maxChannelRequestBytes);
+  const body = await boundedBytes(request.body, maxChannelRequestBytes);
   return body === undefined ? { refused: "too_large" } : { body };
 };
 
@@ -831,11 +798,11 @@ const withoutBodyToken = (
 };
 
 /**
- * Why a Slack request is refused, or the bot's token, whether its method
- * changes something, and its body: only Slack's Web API over HTTPS, one of
- * the methods an adapter may call (`slackMethods`), posted, with the
- * placeholder as its token, within the size limit, and only while the
- * client's app is set up.
+ * Why a Slack request is refused, or the bot's token, the Slack method it
+ * calls, whether that changes something, and its body: only Slack's Web
+ * API over HTTPS, one of the methods an adapter may call (`slackMethods`),
+ * posted, with the placeholder as its token, within the size limit, and
+ * only while the client's app is set up.
  */
 const checkedSlackRequest = async (
   env: Env,
@@ -843,7 +810,7 @@ const checkedSlackRequest = async (
   url: URL
 ): Promise<
   | { refused: RefusedReason }
-  | { token: string; write: boolean; body: Uint8Array }
+  | { token: string; slackMethod: string; write: boolean; body: Uint8Array }
 > => {
   if (
     url.protocol !== "https:" ||
@@ -860,7 +827,7 @@ const checkedSlackRequest = async (
   }
   const method = slackMethodPath.exec(url.pathname)?.groups?.method;
   const allowed = method === undefined ? undefined : slackMethods.get(method);
-  if (allowed === undefined || url.search !== "") {
+  if (method === undefined || allowed === undefined || url.search !== "") {
     return { refused: "path" };
   }
   if (request.method !== "POST") {
@@ -872,14 +839,30 @@ const checkedSlackRequest = async (
   ) {
     return { refused: "credential" };
   }
-  const body = await readCapped(request.body, maxChannelRequestBytes);
+  const body = await boundedBytes(request.body, maxChannelRequestBytes);
   if (body === undefined) {
     return { refused: "too_large" };
   }
   const sent = withoutBodyToken(request.headers.get("content-type"), body);
   return sent === undefined
     ? { refused: "credential" }
-    : { token, write: allowed.write, body: sent };
+    : { token, slackMethod: method, write: allowed.write, body: sent };
+};
+
+/**
+ * Whether Slack did what a request asked: it answers a refusal with a 200
+ * too, its body's `ok` false.
+ */
+const slackDid = async (answer: Response): Promise<boolean> => {
+  if (!answer.ok) {
+    return false;
+  }
+  try {
+    const said = z.object({ ok: z.boolean() }).safeParse(await answer.json());
+    return said.data?.ok === true;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -897,7 +880,7 @@ const slackFetch = async (
   if ("refused" in checked) {
     return await refuse(env, platform, checked.refused, stated);
   }
-  const { token, write, body } = checked;
+  const { token, slackMethod, write, body } = checked;
   const headers = new Headers();
   for (const name of forwardedHeaders) {
     const value = request.headers.get(name);
@@ -909,27 +892,38 @@ const slackFetch = async (
   if (sent.response === undefined) {
     log.warn("channel.failed", { platform, ...stated });
     if (write) {
-      await record(env, { platform, outcome: "failed", ...stated });
+      await record(env, {
+        platform,
+        outcome: "failed",
+        slackMethod,
+        ...stated,
+      });
     }
     return failed();
   }
   const { response, attempts } = sent;
   const { status } = response;
   log.info("channel.request", { platform, ...stated, status, attempts });
+  let answer: Response;
+  if (status >= 300 && status < 400 && status !== 304) {
+    await response.body?.cancel().catch((error: unknown) => {
+      log.warn("channel.cancel_failed", errorFields(error));
+    });
+    answer = failed();
+  } else {
+    answer = await passedBack(response);
+  }
   if (write) {
     await record(env, {
       platform,
-      outcome: response.ok ? "ok" : "failed",
+      outcome: (await slackDid(answer.clone())) ? "ok" : "failed",
+      slackMethod,
       ...stated,
       status,
       attempts: attempts > 1 ? attempts : undefined,
     });
   }
-  if (status >= 300 && status < 400 && status !== 304) {
-    await response.body?.cancel();
-    return failed();
-  }
-  return await passedBack(response);
+  return answer;
 };
 
 /**

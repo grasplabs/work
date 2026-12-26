@@ -1951,8 +1951,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * The routines seen in each team's events now (routines-observed.ts),
-   * each held to `minPeople` distinct people inside the read itself.
+   * The routines seen in each team's events, at most an hour behind them
+   * (routines-observed.ts), each held to `minPeople` distinct people
+   * inside the read itself.
    */
   async observedRoutines(
     request: ObservedRoutinesRequest = {}
@@ -1963,7 +1964,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#ready();
     return observedRoutines(
       this.ctx.storage.sql,
-      checked(observedRoutinesRequestSchema, request)
+      checked(observedRoutinesRequestSchema, request),
+      Date.now()
     );
   }
 

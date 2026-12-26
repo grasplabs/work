@@ -7,6 +7,7 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
   accounts,
   members,
+  personErasures,
   teamMembers,
   teams,
   users,
@@ -218,3 +219,15 @@ export const keptMember = (userId: string | SQLiteColumn | SQL): SQL =>
  */
 export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
   memberWhile(userId, [guestRole], notBanned);
+
+/**
+ * That the erasure of the person `userId` began (`person_erasures`, kept
+ * from the request on), as SQL. Every write that names a person, or an
+ * address or account of theirs, carries `NOT` it in its own statement:
+ * computed from what was read before the erasure, it writes nothing once
+ * the erasure began, and nothing is left after its `identity` area ran
+ * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
+ * a trigger (migration 0272).
+ */
+export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;

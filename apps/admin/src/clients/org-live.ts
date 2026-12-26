@@ -14,11 +14,11 @@ import type { DeployedLive } from "@grasp-os/shared/deployer";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import {
   defaultLiveReadLimits,
-  eachLimited,
   within,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { onboardingSummarySchema } from "@grasp-os/shared/onboarding-summary";
 import { z } from "zod";
 
@@ -268,7 +268,7 @@ export const gridLive = async (
         "grid.accounts_unread",
         only ?? "all"
       ),
-      eachLimited(
+      mapConcurrently(
         toRead,
         options.concurrency,
         async (clientId) =>

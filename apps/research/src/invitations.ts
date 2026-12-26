@@ -94,7 +94,7 @@ export const verifyEnrollment = async (
       unverified(`status_${response.status}`);
       return false;
     }
-    const body = await boundedText(response, 16_384);
+    const body = await boundedText(response.body, 16_384);
     if (body === undefined) {
       unverified("too_large");
       return false;

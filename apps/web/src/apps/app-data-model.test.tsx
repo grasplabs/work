@@ -46,6 +46,9 @@ let emptied: { id: string; tables: string[] } | null = null;
 /** Whether the next read of the first page of test records fails, once. */
 let failFirstPage = false;
 
+/** Whether core refuses to reset the test data. */
+let refuseReset = false;
+
 /** Starts or ends the chat's agent's turn on the Data view shown. */
 let agentTurn: (running: boolean) => void = () => {
   throw new Error("Nothing is shown");
@@ -186,6 +189,9 @@ const shown = async (
     },
     resetData: async () => {
       await Promise.resolve();
+      if (refuseReset) {
+        throw new Error("A build is still writing the test data.");
+      }
       notes = [];
       emptied = null;
     },
@@ -449,6 +455,7 @@ describe("an App's data model, changed in its workspace", () => {
     fills = 0;
     recordReads = [];
     emptied = null;
+    refuseReset = false;
     localStorage.clear();
     document.body.replaceChildren();
     vi.useRealTimers();
@@ -1343,6 +1350,30 @@ describe("an App's data model, changed in its workspace", () => {
       sent: [],
       after: false,
     });
+  });
+
+  it("says why the test data wasn't reset, in the dialog that asked", async () => {
+    refuseReset = true;
+    await shown(notesModel(), () => {
+      throw new Error("Nothing is defined");
+    });
+
+    await press(button("Reset test data"));
+    await press(confirmation());
+
+    expect({
+      said: document
+        .querySelector('[role="alertdialog"]')
+        ?.textContent.includes("A build is still writing the test data."),
+      kept: document.body.textContent.includes("Call the bank"),
+    }).toStrictEqual({ said: true, kept: true });
+
+    await press(button("Cancel"));
+    await press(button("Reset test data"));
+
+    expect(
+      document.querySelector('[role="alertdialog"]')?.textContent
+    ).not.toContain("A build is still writing the test data.");
   });
 
   it("asks the App's chat for test data from an empty table once, however often pressed, and shows what its agent added once its turn ends", async () => {

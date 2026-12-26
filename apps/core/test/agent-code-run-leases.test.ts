@@ -1,11 +1,12 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { codeRuntime, sourceHash } from "../src/code-mode.ts";
+import { codeRuntime } from "../src/code-mode.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   callsInto,
@@ -91,7 +92,7 @@ describe("chat agent code run leases", () => {
     expect({ ...record, id: typeof record?.id }).toStrictEqual({
       id: "string",
       tool_call_id: toolCallId,
-      source_hash: await sourceHash(code),
+      source_hash: await sha256Hex(code),
       source_chars: code.length,
       agent: `@earendil-works/pi-durable@${piDurable.version}`,
       compatibility_date: "2026-09-15",
