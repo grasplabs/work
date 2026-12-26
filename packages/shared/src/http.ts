@@ -19,6 +19,9 @@ export const strictTransportSecurity = `max-age=${hstsMaxAgeSeconds}; includeSub
  */
 export const readDeadlineMs = 30_000;
 
+/** What a body is first read into, before it proves longer. */
+const firstReadBytes = 16 * 1024;
+
 /** Cancels `reader`'s stream: should that fail, nobody waits to hear it. */
 const cancelQuietly = async (
   reader: ReadableStreamDefaultReader<Uint8Array>
@@ -43,17 +46,26 @@ export const readAtMost = async (
   deadlineMs = readDeadlineMs
 ): Promise<Uint8Array<ArrayBuffer> | undefined> => {
   const reader = stream.getReader();
-  const { promise: expired, resolve: expire } =
-    Promise.withResolvers<"expired">();
+  let late = false;
+  let expired = Promise.withResolvers<"expired">();
   const timer = setTimeout(() => {
-    expire("expired");
+    late = true;
+    expired.resolve("expired");
   }, deadlineMs);
-  const chunks: Uint8Array[] = [];
+  // One buffer that grows to at most `max`, never the chunks themselves: a
+  // body sent a byte at a time would hold an object, and the 4 KB workerd
+  // reads it into, for every byte.
+  let bytes = new Uint8Array(Math.min(max, firstReadBytes));
   let length = 0;
   try {
     for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- a stream reads in order
-      const next = await Promise.race([reader.read(), expired]);
+      // Of this read alone: one promise raced by every read would keep
+      // something of each until the end.
+      expired = Promise.withResolvers<"expired">();
+      const next = late
+        ? "expired"
+        : // oxlint-disable-next-line no-await-in-loop -- a stream reads in order
+          await Promise.race([reader.read(), expired.promise]);
       if (next === "expired") {
         // Cancelled without waiting for it: a source whose cancellation
         // never settles, or fails, neither holds nor replaces the refusal.
@@ -65,22 +77,24 @@ export const readAtMost = async (
       if (done) {
         break;
       }
-      length += value.byteLength;
-      if (length > max) {
+      const end = length + value.byteLength;
+      if (end > max) {
         // oxlint-disable-next-line no-await-in-loop -- once, then out
         await reader.cancel();
         return undefined;
       }
-      chunks.push(value);
+      if (end > bytes.byteLength) {
+        const grown = new Uint8Array(
+          Math.min(max, Math.max(end, 2 * bytes.byteLength))
+        );
+        grown.set(bytes.subarray(0, length));
+        bytes = grown;
+      }
+      bytes.set(value, length);
+      length = end;
     }
   } finally {
     clearTimeout(timer);
   }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
+  return bytes.slice(0, length);
 };
