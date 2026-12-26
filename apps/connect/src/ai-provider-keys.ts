@@ -3,7 +3,7 @@ import {
   aiKeyIdSchema,
   aiKeyRevisionSchema,
   aiProviderIds,
-  aiProviderKeySaveSchema,
+  aiProviderAddSchema,
   aiProviders,
   aiProviderScopeSchema,
   aiProviderUpdateSchema,
@@ -139,7 +139,7 @@ const baseUrlOf = (
 /** Only an OpenAI-compatible endpoint has a base URL, label, and optional output limit. */
 const checkedBaseUrl = (
   env: Env,
-  request: z.output<typeof aiProviderKeySaveSchema>
+  request: z.output<typeof aiProviderAddSchema>
 ): string | null => {
   if (request.provider !== "openai-compatible") {
     return null;
@@ -265,7 +265,7 @@ const outboxedWhere = (
 
 /** A check and a save must agree on exactly where this key can go. */
 export const candidateOf = (env: Env, request: unknown) => {
-  const parsed = aiProviderKeySaveSchema.safeParse(request);
+  const parsed = aiProviderAddSchema.safeParse(request);
   if (!parsed.success) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
