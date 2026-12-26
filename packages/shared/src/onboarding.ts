@@ -41,9 +41,6 @@ export const interviewKinds = ["own", "lead"] as const;
 export const interviewKindSchema = z.enum(interviewKinds);
 export type InterviewKind = z.infer<typeof interviewKindSchema>;
 
-/** The mark of the text that spoke: its SHA-256, in hex. */
-export const interviewerTextMarkSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 // The onboarding's store (core's onboarding/store.ts): one per deployment.
 // Its admin gives it the people and the plan, and reads back numbers per
 // team, never anyone's words. Who took part may be seen (Nick, 30 Nov
