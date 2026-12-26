@@ -61,7 +61,7 @@ export const decisionErrors = defineErrorFamily({
   "decision.conflict":
     "This decision changed since you opened it. Review it again before you answer.",
   "decision.withheld":
-    "Grasp can't show what this asks, so you can only reject it.",
+    "Grasp can't show what this asks, so you can only decline it.",
   "decision.unavailable":
     "What this decision asks can't be shown right now, so it takes no answer yet. Try again in a moment.",
   "decision.cancelled":

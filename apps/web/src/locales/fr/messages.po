@@ -7763,6 +7763,10 @@ msgctxt "confirm an answer to a decision"
 msgid "Confirm"
 msgstr "Confirmer"
 
+#: src/inbox/decision-confirmation.tsx
+msgid "Confirm that you decline"
+msgstr "Confirmez votre refus"
+
 #: src/error-words.ts
 msgid "Confirm who will be able to read everything in these places before you save."
 msgstr "Confirmez qui pourra lire tout ce qui se trouve à ces emplacements avant d’enregistrer."
@@ -7770,10 +7774,6 @@ msgstr "Confirmez qui pourra lire tout ce qui se trouve à ces emplacements avan
 #: src/inbox/decision-confirmation.tsx
 msgid "Confirm your approval"
 msgstr "Confirmez votre approbation"
-
-#: src/inbox/decision-confirmation.tsx
-msgid "Confirm your rejection"
-msgstr "Confirmez votre refus"
 
 #: src/brain/memory-document.tsx
 msgid "Confirmed"
@@ -9003,6 +9003,8 @@ msgid "Decline"
 msgstr "Refuser"
 
 #: src/inbox/decision-card.tsx
+#: src/inbox/decision-confirmation.tsx
+#: src/workflows/today-lanes.tsx
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Refuser"
@@ -9048,6 +9050,10 @@ msgstr "A refusé un agent proposé à l’entreprise"
 #: src/inbox/decision-card.tsx
 msgid "Declined by {name} on {date}."
 msgstr "Refusé par {name} le {date}."
+
+#: src/workflows/today-lanes.tsx
+msgid "Declined in {left} s"
+msgstr "Refusé dans {left} s"
 
 #: src/home/home-action-body.tsx
 #: src/home/home-held-write-body.tsx
@@ -12891,8 +12897,8 @@ msgid "Grasp can’t say how far it got just now. It goes on all the same."
 msgstr "Grasp ne peut pas dire où il en est pour l’instant. Cela continue quand même."
 
 #: src/error-words.ts
-msgid "Grasp can't show what this asks, so you can only reject it."
-msgstr "Grasp ne peut pas afficher ce qui est demandé : vous pouvez seulement rejeter."
+msgid "Grasp can't show what this asks, so you can only decline it."
+msgstr "Grasp ne peut pas afficher ce qui est demandé : vous pouvez seulement refuser."
 
 #: src/error-words.ts
 msgid "Grasp can't store keys safely right now, so the key wasn't saved. Contact Grasp support."
@@ -20558,7 +20564,7 @@ msgid "people’s decisions"
 msgstr "décisions de personnes"
 
 #: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
+msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or declines a step."
 msgstr "Les pourcentages incluent toutes les exécutions lancées depuis le début du suivi. Une vérification compte une fois par exécution lorsque quelqu’un approuve ou refuse une étape."
 
 #: src/activity/type-labels.ts
@@ -22093,23 +22099,9 @@ msgstr "Registre"
 msgid "Reject"
 msgstr "Rejeter"
 
-#: src/inbox/decision-confirmation.tsx
-msgctxt "a workflow's decision"
-msgid "Reject"
-msgstr "Refuser"
-
-#: src/workflows/today-lanes.tsx
-msgctxt "send a waiting item back to people"
-msgid "Reject"
-msgstr "Rejeter"
-
 #: src/frame/ui-words.tsx
 msgid "Rejected"
 msgstr "Rejeté"
-
-#: src/workflows/today-lanes.tsx
-msgid "Rejected in {left} s"
-msgstr "Refusé dans {left} s"
 
 #: src/settings/erasures.tsx
 msgid "Release address…"
@@ -32932,8 +32924,8 @@ msgid "What this decision asks can't be shown right now."
 msgstr "Ce que demande cette décision ne peut pas être affiché pour le moment."
 
 #: src/inbox/decision-confirmation.tsx
-msgid "What this decision asks is withheld, so you can only reject it."
-msgstr "Ce que demande cette décision est retenu : vous ne pouvez donc que la rejeter."
+msgid "What this decision asks is withheld, so you can only decline it."
+msgstr "Ce que demande cette décision est retenu : vous ne pouvez donc que la refuser."
 
 #: src/error-words.ts
 msgid "What this interview is for has changed. Read it again before you go on."
