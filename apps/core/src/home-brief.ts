@@ -1240,6 +1240,25 @@ const meetingsOf = async (
 };
 
 /**
+ * The meetings of each of `connections`. Four at a time, each four done
+ * before the next: calendars share the budget of event texts, so one that
+ * starts later never takes it from one the person put before it.
+ */
+const calendarsOf = async (
+  connections: readonly BriefConnection[],
+  read: (connection: BriefConnection) => Promise<MeetingBriefEntry[]>
+): Promise<MeetingBriefEntry[][]> => {
+  const calendars: MeetingBriefEntry[][] = [];
+  for (let at = 0; at < connections.length; at += fewAtATime) {
+    calendars.push(
+      // oxlint-disable-next-line no-await-in-loop -- in the person's order, by design
+      ...(await Promise.all(connections.slice(at, at + fewAtATime).map(read)))
+    );
+  }
+  return calendars;
+};
+
+/**
  * The threads of a connection's mail since `since`, as the Brain lists
  * them: what one of them is now decides what becomes of its card.
  */
@@ -3462,7 +3481,7 @@ export const makeHomeBrief = async (
       { from: since, until: now },
       budget
     ),
-    inTurns(
+    calendarsOf(
       chosen,
       async (connection) =>
         await meetingsOf(

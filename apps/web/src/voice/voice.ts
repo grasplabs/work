@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { speechPath } from "@grasp-os/shared/voice";
 import type { SpeechRequestBody } from "@grasp-os/shared/voice";
@@ -6,7 +7,6 @@ import { z } from "zod";
 
 import {
   allowSoon,
-  bytesOf,
   clipKeyOf,
   clipsKept,
   languageNow,
@@ -214,7 +214,7 @@ const fetchLine = async (
       return reading;
     }
     return {
-      audio: await made.decodeAudioData(bytesOf(answer.data.audio).buffer),
+      audio: await made.decodeAudioData(fromBase64(answer.data.audio).buffer),
       timing: timingOf(text, answer.data.words),
     };
   } catch {

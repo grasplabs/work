@@ -3146,6 +3146,23 @@ describe("teammates", () => {
     });
   });
 
+  it("opens the Soul a link names whatever else the link carries", async () => {
+    await open(
+      fakeCore(),
+      `?item=${teammateId}&view=company&draft=gone&utm_source=mail`
+    );
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Ada");
+    });
+  });
+
+  it("shows the overview where a link names a Soul or a page that can't be", async () => {
+    await open(fakeCore(), "?item=gone&view=work&draft=gone&team=Sales");
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Souls");
+    });
+  });
+
   it("leads from a reply that is ready straight to it", async () => {
     const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
     const theirs = 'a[aria-label^="Look at"]';

@@ -28,10 +28,6 @@ export const languageNow = () => {
 export const clipKeyOf = (text: string, tone: string | null = null): string =>
   [languageNow(), tone ?? "", text].join("|");
 
-/** Sound as core sends it, in bytes. */
-export const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
-
 /** Resumes the audio, but no longer than the browser takes when it allows it. */
 export const allowSoon = async (made: AudioContext): Promise<void> => {
   try {

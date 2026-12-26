@@ -23,9 +23,9 @@ import type {
   PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
-import { jsonOf } from "../request-body.ts";
 import { markRateLimited } from "./builder-backoff.ts";
 import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 

@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { speechPath } from "@grasp-os/shared/voice";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -7,7 +8,6 @@ import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import {
   allowSoon,
-  bytesOf,
   clipKeyOf,
   clipsKept,
   languageNow,
@@ -268,7 +268,7 @@ const streamedClip = async (
   try {
     for await (const event of streamEvents(body)) {
       if ("audio" in event) {
-        pieces.push(bytesOf(event.audio));
+        pieces.push(fromBase64(event.audio));
       } else if ("words" in event) {
         whole = true;
         schedule = scheduleBy(text, event.words);

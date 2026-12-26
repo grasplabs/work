@@ -1,4 +1,4 @@
-import { toBase64 } from "@grasp-os/shared/encoding";
+import { fromBase64, toBase64 } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
 import type { ToolErrorCode } from "./server.ts";
@@ -206,11 +206,7 @@ const decodingsOf = (token: string): string[] => {
     const whole =
       tail === 1 ? from.slice(0, -1) : from + "=".repeat((4 - tail) % 4);
     try {
-      return [
-        new TextDecoder().decode(
-          Uint8Array.from(atob(whole), (char) => char.codePointAt(0) ?? 0)
-        ),
-      ];
+      return [new TextDecoder().decode(fromBase64(whole))];
     } catch {
       return [];
     }
