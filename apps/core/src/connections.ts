@@ -51,7 +51,6 @@ import type {
   SuggestionState,
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
-import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
@@ -93,7 +92,6 @@ import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { entryKey } from "./hidden-connectors.ts";
 import { memberNamesOf } from "./member-names.ts";
-import { nativeTenants } from "./native-tool-classes.gen.ts";
 import { startOAuthConnection } from "./oauth-relay.ts";
 import { catalogListing, requireOffered } from "./offered-connections.ts";
 import {
@@ -102,6 +100,7 @@ import {
   stillAdminSql,
 } from "./organization-admin.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
+import { tenantOf } from "./provider-tenant.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 import { withPerson } from "./session-check.ts";
@@ -234,26 +233,6 @@ const eraseCapturesSoon = async (
       ...errorFields(error),
     });
   }
-};
-
-/**
- * The organization's tenant at `provider`, from the sign-in config: its
- * own of the kind the provider's connector pins its sign-in to
- * (`nativeTenants`), its Entra tenant ID or its hosted domain; none for a
- * provider whose sign-in isn't pinned.
- */
-export const tenantOf = (
-  config: SignInConfig,
-  provider: string
-): string | undefined => {
-  const tenants = {
-    guid: config.entra?.tenantId,
-    domain: config.google?.hostedDomain,
-  };
-  const kind = Object.hasOwn(nativeTenants, provider)
-    ? nativeTenants[provider]
-    : undefined;
-  return kind === undefined ? undefined : tenants[kind];
 };
 
 /** The connector a page names by its ID, as it came over the wire. */

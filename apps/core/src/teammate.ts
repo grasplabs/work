@@ -36,6 +36,7 @@ import { z } from "zod";
 import { wakeFor } from "./alarms.ts";
 import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
+import { memberOf } from "./connection-person.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { addedIn } from "./draft-facts.ts";
@@ -3559,7 +3560,6 @@ export class Teammate extends CoreObject {
     if (user === null || chosen === null) {
       return refuse("forbidden");
     }
-    const { memberOf } = await import("./connection-person.ts");
     const member = await memberOf(this.env, user);
     if (!member || member.identity.staff || member.identity.guest) {
       return refuse("forbidden");
