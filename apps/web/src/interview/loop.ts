@@ -859,10 +859,9 @@ const mayCheckIn = (): boolean => {
 
 /**
  * Tells him where the interview stands against his checklist, in the conversation, as context: the
- * minutes used, the areas of their work written down so far and what is still open from the part
- * he is in (check-in.ts). A few lines in the conversation already open, no
- * request of its own: he finished one area up close and forgot the others they named (the owner's
- * test, 2026-12-05).
+ * minutes used, the areas of their work written down so far and what is still open from the part he
+ * is in (check-in.ts). A few lines in the conversation already open, no request of its own: he
+ * finished one area up close and forgot the others they named (the owner's test, 2026-12-05).
  */
 const tellCheckIn = (): void => {
   const { now, minutes } = usedNow();
