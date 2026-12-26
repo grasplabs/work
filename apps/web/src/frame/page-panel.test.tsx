@@ -2,6 +2,7 @@
 
 import { SidePanel } from "@grasp-os/ui/components/side-panel";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -252,6 +253,7 @@ describe("a page's side panel", () => {
         root.unmount();
       }
     });
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     watchers.clear();
@@ -308,6 +310,47 @@ describe("a page's side panel", () => {
     });
     // The page itself never moved into the panel.
     expect(host.querySelector("p")?.textContent).toBe("The pageDetails");
+  });
+
+  it("slides out with what it last showed, out of reach and without focus, and then is gone", async () => {
+    vi.useFakeTimers();
+    cardOf(1200);
+    const { host, root } = mounted();
+    const panel = () =>
+      host.querySelector('[data-slot="app-shell-page-panel"]');
+    // A page with nothing to put in it once what was open in it isn't.
+    for (const open of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- one drawing after another
+      await act(async () => {
+        root.render(
+          <I18nProvider i18n={i18n}>
+            <SidebarProvider>
+              <PageWithPanel>
+                <PagePanel label="Memory" open={open}>
+                  {open ? <button type="button">Forget this</button> : null}
+                </PagePanel>
+              </PageWithPanel>
+            </SidebarProvider>
+          </I18nProvider>
+        );
+        await settled();
+      });
+      if (open) {
+        panel()?.querySelector("button")?.focus();
+      }
+    }
+    const leaving = {
+      shows: panel()?.textContent,
+      inReach: panel()?.closest("[inert]") === null,
+      focused: panel()?.contains(document.activeElement),
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(durations.open);
+    });
+    expect({ leaving, after: panel() }).toStrictEqual({
+      leaving: { shows: "Forget this", inReach: false, focused: false },
+      after: null,
+    });
   });
 
   // Where the page asks it open (its button), at windows either side of

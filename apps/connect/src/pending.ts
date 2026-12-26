@@ -171,7 +171,6 @@ export const callOf = (row: Row): Omit<ConnectCall, "capability"> => {
 const of = (table: Table, column: Column): SQL =>
   sql`${table}.${sql.identifier(column.name)}`;
 
-/** A held action with its connection, as a list reads them together. */
 /** A connection's columns a list shows it by (`ShownConnection`). */
 export const shownConnection = {
   provider: connections.provider,
@@ -189,6 +188,7 @@ export const shownConnection = {
   >`(select json_extract(${of(connectorVersions, connectorVersions.manifest)}, '$.title') from ${connectorVersions} where ${of(connectorVersions, connectorVersions.connector)} = ${of(connections, connections.server)} and ${of(connectorVersions, connectorVersions.number)} is null)`,
 };
 
+/** A held action with its connection, as a list reads them together. */
 const withConnection = { row: pendingActions, connection: shownConnection };
 
 /** What a held action's connection is, if connect still has it. */

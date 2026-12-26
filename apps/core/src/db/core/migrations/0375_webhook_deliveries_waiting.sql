@@ -1,0 +1,2 @@
+DROP INDEX `app_webhook_deliveries_due`;--> statement-breakpoint
+CREATE INDEX `app_webhook_deliveries_waiting` ON `app_webhook_deliveries` (`webhook_id`,`attempts`,`occurred_at`) WHERE delivered_at IS NULL;

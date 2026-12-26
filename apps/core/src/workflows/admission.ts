@@ -94,7 +94,7 @@ export interface RunWait {
  * Of the runs `runs`, each one a step of which is held for a working AI
  * provider key (ai-waits.ts), and since when.
  */
-export const queuedRuns = async (
+export const aiWaitsByRun = async (
   db: DrizzleD1Database,
   runs: readonly string[]
 ): Promise<Map<string, RunWait>> => {

@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import { readAtMost } from "@grasp-os/shared/http";
 import type { Json } from "@grasp-os/shared/json";
+import { errorName } from "@grasp-os/shared/log";
 
 import type { Connection } from "./connections.ts";
 import type { eventSources } from "./db/schema.ts";
@@ -277,6 +278,8 @@ export class SourceError extends Error {
    * rights (events.ts `markIfRefusedForRights`).
    */
   readonly accessDenied: boolean;
+  /** The provider's answer was larger than a read takes. */
+  readonly tooLarge: boolean;
 
   constructor(
     message: string,
@@ -291,6 +294,7 @@ export class SourceError extends Error {
       failsSource?: boolean;
       orgBlocked?: boolean;
       accessDenied?: boolean;
+      tooLarge?: boolean;
     } = {}
   ) {
     super(message);
@@ -305,6 +309,7 @@ export class SourceError extends Error {
     this.failsSource = options.failsSource ?? false;
     this.orgBlocked = options.orgBlocked ?? false;
     this.accessDenied = options.accessDenied ?? false;
+    this.tooLarge = options.tooLarge ?? false;
   }
 
   /**
@@ -468,18 +473,41 @@ interface ProviderSpec {
  */
 const errorMaxBytes = 64 * 1024;
 
+/**
+ * An exchange with a provider, as far as its answer's last byte: one that
+ * fails or takes too long fails the read as the provider not answering.
+ */
+export const answered = async <T>(
+  name: string,
+  exchange: () => Promise<T>
+): Promise<T> => {
+  try {
+    return await exchange();
+  } catch (error) {
+    throw new SourceError(`${name} didn't answer: ${errorName(error)}`);
+  }
+};
+
 /** A response's body, as the bytes it is. */
 const bodyOf = (response: Response): ReadableStream<Uint8Array> | null =>
   response.body;
 
+/** A response's bytes, or undefined past `maxBytes`, of which no more is read. */
+export const bytesOf = async (
+  response: Response,
+  maxBytes: number,
+  timeoutMs: number
+): Promise<Uint8Array | undefined> => {
+  const body = bodyOf(response);
+  return body === null
+    ? new Uint8Array()
+    : await readAtMost(body, maxBytes, timeoutMs);
+};
+
 /** An error answer's JSON, if it is JSON of at most `errorMaxBytes`. */
 const errorJsonOf = async (response: Response): Promise<unknown> => {
-  const body = bodyOf(response);
-  if (body === null) {
-    return undefined;
-  }
   try {
-    const bytes = await readAtMost(body, errorMaxBytes, requestTimeoutMs);
+    const bytes = await bytesOf(response, errorMaxBytes, requestTimeoutMs);
     return bytes === undefined
       ? undefined
       : JSON.parse(new TextDecoder().decode(bytes));
@@ -574,7 +602,7 @@ const requestProvider = async (
   url: string,
   post?: { body: string; contentType: string },
   maxBytes: number = answerMaxBytes
-): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
+): Promise<{ bytes: Uint8Array; contentType: string }> => {
   const { name, hosts, headers = {} } = spec;
   if (!isProviderUrl(url, hosts)) {
     throw new SourceError(`${name} handed back a link to another host`, {
@@ -586,7 +614,7 @@ const requestProvider = async (
     "credential" in access
       ? access.credential.headers
       : { authorization: `Bearer ${access.token}` };
-  const response = await fetch(url, {
+  const init: RequestInit = {
     method: post === undefined ? "GET" : "POST",
     headers: {
       ...headers,
@@ -596,14 +624,18 @@ const requestProvider = async (
     ...(post === undefined ? {} : { body: post.body }),
     redirect: "manual",
     signal: AbortSignal.timeout(requestTimeoutMs),
-  });
+  };
+  const response = await answered(name, async () => await fetch(url, init));
   const failure = await failureOf(spec, access, response);
   if (failure !== undefined) {
     throw failure;
   }
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > maxBytes) {
-    throw new SourceError(`${name}'s answer is too large`);
+  const bytes = await answered(
+    name,
+    async () => await bytesOf(response, maxBytes, requestTimeoutMs)
+  );
+  if (bytes === undefined) {
+    throw new SourceError(`${name}'s answer is too large`, { tooLarge: true });
   }
   return {
     bytes,
@@ -647,7 +679,7 @@ export const bytesFromProvider =
       undefined,
       maxBytes
     );
-    return new Uint8Array(bytes);
+    return bytes;
   };
 
 /**

@@ -36,6 +36,7 @@ import { layout, surface } from "./home-mail-styles.ts";
 import { whoGets } from "./home-mail-words.ts";
 import { firstProblem } from "./home-recipients.ts";
 import type { SentReply } from "./home-send-grace.ts";
+import { WriterNotes, WrittenBy } from "./home-writer.tsx";
 
 // The body of a mail that needs the person: why it is here with the mail
 // itself a press away, the reply prepared for it, to read, change and send
@@ -307,12 +308,17 @@ const Notes = ({
   const changed =
     Object.keys(work.texts).length > 0 || work.people !== undefined;
   const people = formatList(joined);
+  const { ask } = prepared;
   return (
     <>
       {prepared.recommendation === null ? null : (
         <Text size="sm">{prepared.recommendation}</Text>
       )}
-      {prepared.ask === null ? null : <Text size="sm">{prepared.ask}</Text>}
+      {prepared.ask === null ? null : (
+        <Text size="sm">
+          {prepared.writer === undefined ? prepared.ask : t`Still open: ${ask}`}
+        </Text>
+      )}
       {hasDraft(prepared) && changed && work.revision !== prepared.revision ? (
         <Text
           color="muted"
@@ -510,6 +516,7 @@ export const HomeMailBody = ({
       >
         <Notes prepared={prepared} reply={reply} />
       </About>
+      {draft?.writer === undefined ? null : <WrittenBy writer={draft.writer} />}
       {draft === undefined ? null : (
         <div {...stylex.props(layout.stack, surface.inset)}>
           <Compose
@@ -522,6 +529,9 @@ export const HomeMailBody = ({
             reply={reply}
           />
         </div>
+      )}
+      {draft?.writer === undefined ? null : (
+        <WriterNotes text={text} writer={draft.writer} written={draft.reply} />
       )}
       {prepared === null ? null : <Sources sources={prepared.sources} />}
       {prepared === null || prepared.followUps.length === 0 ? null : (

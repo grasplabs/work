@@ -200,13 +200,12 @@ export const confirmPageDecision = async (
 };
 
 /**
- * Answers the decision `decision` of the run `run`, for the person using
- * the page, as the decision's page does (`answerDecision`): only
- * someone it is from, never the run's starter unless it names exactly
- * them, once, before its deadline, and only with the one-use confirmation
- * the page minted once the person confirmed exactly this answer in its
- * own dialog. The page asks the page to answer, and never holds the
- * confirmation. Audited as answered on a page.
+ * Answers the decision `decision` of the run `run`, for the person using the
+ * page, as the decision's page does (`answerDecision`): only someone it is
+ * from, never the run's starter, once, before its deadline, and only with the
+ * one-use confirmation the page minted once the person confirmed exactly this
+ * answer in its own dialog. The page asks the page to answer, and never holds
+ * the confirmation. Audited as answered on a page.
  */
 export const decidePageRun = async (
   env: Env,

@@ -21,7 +21,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -34,7 +33,6 @@ import {
 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import type { IncomingHttpHeaders } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -56,6 +54,7 @@ import {
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
 import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
+import { freePort } from "./free-port.ts";
 import { verifyRelease, writeWorkerModules } from "./release/manifest-lib.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
@@ -75,7 +74,6 @@ import {
   coreStarted,
   installedOnWorkerd,
 } from "./workerd-smoke-start.ts";
-import type { KnownGap } from "./workerd-smoke-start.ts";
 
 const ROUTER_SECRET = "smoke-router-secret";
 const ATTEMPTS = 50;
@@ -88,13 +86,6 @@ const INSTALL_TIMEOUT_MS = 120_000;
  */
 const CLOCKS_TIMEOUT_MS = 60_000;
 
-/**
- * What the on-prem profile can't do yet, so the install can't complete:
- * each would excuse exactly its own failure (its event, error and the
- * function that threw it), and the run says so. None now: the install must
- * be complete.
- */
-const knownGaps: KnownGap[] = [];
 const [releaseDir] = process.argv.slice(2);
 if (releaseDir === undefined) {
   throw new Error("Usage: node scripts/workerd-smoke.ts <release dir>");
@@ -115,19 +106,6 @@ const connectStorage = path.join(out, "connect-storage");
 // And the R2 service its objects' bodies, as files.
 const files = path.join(out, "files");
 
-// A port nothing listens on now, picked by the OS and closed again for
-// workerd to take, so no other server answers the health check.
-const freePort = async (): Promise<number> => {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  probe.close();
-  await once(probe, "close");
-  if (address === null || typeof address === "string") {
-    throw new Error("no free port for workerd");
-  }
-  return address.port;
-};
 const PORT = await freePort();
 
 /** A message to `to`, as Email Routing hands it over, sent now. */
@@ -533,30 +511,19 @@ try {
     attempts: ATTEMPTS,
     retryDelayMs: RETRY_DELAY_MS,
   });
-  const excused = await installedOnWorkerd(
-    coreProcess,
-    workerdLines,
-    knownGaps,
-    INSTALL_TIMEOUT_MS
-  );
-  for (const { why } of excused) {
-    console.warn(`known on-prem gap: ${why}`);
-  }
+  await installedOnWorkerd(coreProcess, workerdLines, INSTALL_TIMEOUT_MS);
   await frontendServed(`http://127.0.0.1:${PORT}`);
   await kitServed(PORT);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
   await checkedOnWorkerd(
     coreProcess,
     workerdLines,
-    knownGaps,
     "core's and connect's clocks had run",
     clocksRan,
     CLOCKS_TIMEOUT_MS
   );
   console.info(
-    excused.length === 0
-      ? "core runs on workerd, its built-in content installed, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
-      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+    "core runs on workerd, its built-in content installed, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
   );
 } finally {
   server?.kill();

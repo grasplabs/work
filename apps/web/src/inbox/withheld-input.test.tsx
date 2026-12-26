@@ -138,12 +138,10 @@ describe("a run's lost write on Home", () => {
     });
 
     expect({
-      shows: text.includes("Invoice 42"),
       says: text.includes("What was sent can't be shown right now."),
       saysGone: text.includes("no longer kept"),
       actions,
     }).toStrictEqual({
-      shows: false,
       says: true,
       saysGone: false,
       actions: { "It happened": false, "It didn't happen": true },

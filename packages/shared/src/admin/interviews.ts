@@ -44,27 +44,25 @@ export const PHASES = [
 export type Phase = (typeof PHASES)[number];
 
 /** What Stephen marks in what someone says: each mark becomes one fact. */
-export const TAGS = [
-  "step",
-  "system",
-  "handoff",
-  "wait",
-  "exception",
-  "rule",
-  "judgment",
-  "workaround",
-  "ai",
-  "wish",
-  "number",
-  "done",
-  "stop",
-  "case",
-  "term",
-  "next",
-  "work",
-  "task",
-] as const;
-export type Tag = (typeof TAGS)[number];
+export type Tag =
+  | "step"
+  | "system"
+  | "handoff"
+  | "wait"
+  | "exception"
+  | "rule"
+  | "judgment"
+  | "workaround"
+  | "ai"
+  | "wish"
+  | "number"
+  | "done"
+  | "stop"
+  | "case"
+  | "term"
+  | "next"
+  | "work"
+  | "task";
 
 /**
  * How Stephen may sound, in the voice's own directions: these and no others. His feelings stay
@@ -89,19 +87,6 @@ export const VOICE_TAGS = [
   "warm, kind",
 ] as const;
 export type VoiceTag = (typeof VOICE_TAGS)[number];
-
-/** A question is one sentence of at most this many words. */
-export const QUESTION_WORDS = 15;
-
-/** How many words the last sentence of a line has: the question Stephen ends on. */
-export const questionWords = (line: string): number => {
-  const last =
-    line
-      .trim()
-      .split(/(?<=[.?!…])\s+/u)
-      .at(-1) ?? "";
-  return last.split(/\s+/u).filter(Boolean).length;
-};
 
 /**
  * Where someone invited stands. Everyone has exactly one of these. Nobody has to say no: whoever
@@ -204,21 +189,6 @@ export const needsSplit = (
     (state === "saturating" || state === "blocked")
   );
 };
-
-/** What the first conversation with the sponsor has to bring, field by field. */
-export const VISION_FIELDS = [
-  "business",
-  "teams",
-  "goals",
-  "success",
-  "stakeholders",
-  "pain",
-  "limits",
-  "sensitivities",
-  "systems",
-  "languages",
-] as const;
-export type VisionField = (typeof VISION_FIELDS)[number];
 
 /** Stephen may talk at most this share of an interview. */
 export const TALK_SHARE = 0.2;

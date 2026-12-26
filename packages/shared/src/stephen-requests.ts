@@ -111,18 +111,6 @@ export const dayFrom = (day: string, by: number): string =>
     .toISOString()
     .slice(0, 10);
 
-/** The first day of the month `by` months before or after the one `day` is in. */
-const monthFrom = (day: string, by: number): string => {
-  const [year = 1970, month = 1] = day.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1 + by, 1)).toISOString().slice(0, 10);
-};
-
-/** The calendar month `today` is in: a billing month. */
-export const monthSpan = (today: string): RequestSpan => ({
-  from: monthFrom(today, 0),
-  to: dayFrom(monthFrom(today, 1), -1),
-});
-
 const peopleIn = (requests: readonly StephenRequest[]): number =>
   new Set(requests.map(({ personId }) => personId)).size;
 
@@ -179,11 +167,6 @@ export const unansweredIn = (
 
 /* ── Over RPC ─────────────────────────────────────────────────────────── */
 
-/** The requests billed this month, the whole company's. */
-export interface MonthBilled {
-  billed: number;
-}
-
 /** Stephen's week, for the card in Settings › Chat apps. */
 export interface StephenWeek {
   /** People who asked him something these seven days. */
@@ -201,6 +184,4 @@ export interface StephenWeek {
 export interface StephenRequestsApi {
   /** Stephen's week, for Settings › Chat apps. */
   week: () => Promise<StephenWeek>;
-  /** The requests billed this month, for Settings › Billing. */
-  billed: () => Promise<MonthBilled>;
 }

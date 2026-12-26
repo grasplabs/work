@@ -315,7 +315,15 @@ export const listAllUnknownOutcomes = async (
     .select({ row: listingColumns, connection: shownConnection })
     .from(idempotentCalls)
     .leftJoin(connections, eq(connections.id, idempotentCalls.connectionId))
-    .where(and(unknownNow(Date.now()), after(before)))
+    .where(
+      and(
+        // The words of `idempotent_calls_unsettled_idx`, which serves only
+        // a query that has them as they are, not as parameters.
+        sql`${idempotentCalls.state} IN ('unknown', 'running')`,
+        unknownNow(Date.now()),
+        after(before)
+      )
+    )
     .orderBy(...listOrder)
     .limit(listLimit);
   const manifests = manifestsFor(env);

@@ -51,14 +51,14 @@ import { gathered } from "./gathered.ts";
 
 /**
  * What a frame's bridge reaches, checked by the bridge first: a running
- * App's page, or a draft's preview (page-host.ts).
+ * App's page, or a draft's preview (page-host.ts, preview-host.ts).
  */
 export interface FrameTarget {
   /** Answers a decision of one of the App's runs, once the person confirmed it. */
   decide: (run: string, decision: string, answer: unknown) => Promise<unknown>;
   /**
-   * Opens a link the frame asked for (page-links.ts), the person's click
-   * taken as it is called: resolves once it is open.
+   * Opens a link the frame asked for once the person confirmed it
+   * (page-links.ts): resolves once it is open.
    */
   openLink: (resource: unknown, url: unknown) => Promise<void>;
   /**
@@ -336,8 +336,8 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   }
 
   /**
-   * Opens a link the frame asked for: the page decides whether the person
-   * asked, and opens what core answered (page-links.ts).
+   * Opens a link the frame asked for: the page asks the person, and opens
+   * what core answered (page-links.ts).
    */
   async openLink(resource: unknown, url: unknown): Promise<void> {
     this.#request();

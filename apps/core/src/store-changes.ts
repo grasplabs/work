@@ -7,6 +7,7 @@ import type {
 } from "@grasp-os/shared/app-data";
 import { auditActorSchema } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import type { StoreFields } from "@grasp-os/shared/stores";
@@ -67,8 +68,6 @@ const prunePage = 1000;
 
 /** Most pages one alarm's retention removes: the next alarm goes on. */
 const prunePages = 10;
-
-const encoder = new TextEncoder();
 
 /** One change to record, as the host saw it in its transaction. */
 export interface ChangeInput {
@@ -145,7 +144,7 @@ const opOf = (change: ChangeInput): RecordChangeOp | undefined => {
 
 /** The bytes of `text` as UTF-8; none for no text. */
 const bytesOf = (text: string | null): number =>
-  text === null ? 0 : encoder.encode(text).byteLength;
+  text === null ? 0 : utf8Bytes(text);
 
 /** What a row costs beyond its texts: its numbers and its indexes' keys. */
 const rowOverheadBytes = 64;

@@ -4,6 +4,7 @@ import type { Key, Setup } from "@grasp-os/shared/teammates";
 import type { AgentScope } from "./agent-scope.ts";
 import type { SoulNamed, TurnContext } from "./agent.ts";
 import type { Member } from "./auth/identity.ts";
+import { isRoutineKey } from "./chat-entries.ts";
 import { teammateObject } from "./durable-objects.ts";
 import {
   live,
@@ -89,6 +90,14 @@ export const routinesIn = (
     ? { routines: teammate?.id ?? "theirs" }
     : {};
 
+/** Whether a turn of `scope` is one a routine asked (`TurnContext.routine`), by its question's `key`. */
+export const routineIn = (
+  personal: boolean,
+  { via }: Pick<AgentScope, "via">,
+  key: string | undefined
+): Pick<TurnContext, "routine"> =>
+  personal && via === "web" && isRoutineKey(key) ? { routine: true } : {};
+
 /**
  * And which of `souls`, its person's own at work (`soulsOf`), a turn of
  * `scope` may ask for a part of its work (`TurnContext.helpers`,
@@ -121,28 +130,34 @@ export const helpersIn = (
 };
 
 /**
- * Teammate `id` as `personId` may chat with it, each in a chat of their
+ * Teammate `id`, where `personId` may chat with it, each in a chat of their
  * own: its owner also while it is paused; anyone else, its backup too, only
- * while it is active, as for any new work (`teammate.paused`). Its playbook
- * is told to who may read it in its settings (`readsPlaybook`). Anyone
- * else's chat isn't told that there is one either: the model can't give
- * away what it never had. Refused as one that isn't there
- * (`teammate.not_found`) for a guest, once it or the person is gone, and
- * while its owner is suspended, when it works for nobody.
+ * while it is active, as for any new work (`teammate.paused`). Refused as
+ * one that isn't there (`teammate.not_found`) for a guest, once it or the
+ * person is gone, and while its owner is suspended, when it works for
+ * nobody.
+ */
+export const mayChatWith = async (env: Env, personId: string, id: string) => {
+  const parsed = teammateIdSchema.safeParse(id);
+  return parsed.success
+    ? await live(env, personId, { teammateId: parsed.data }, "public", "others")
+    : refuse("not_found");
+};
+
+/**
+ * Teammate `id` as a chat of `personId`'s with it is told of it, where they
+ * may have one (`mayChatWith`). Its playbook is told to who may read it in
+ * its settings (`readsPlaybook`). Anyone else's chat isn't told that there
+ * is one either: the model can't give away what it never had.
  */
 export const chatTeammate = async (
   env: Env,
   personId: string,
   id: string
 ): Promise<ChatTeammate> => {
-  const parsed = teammateIdSchema.safeParse(id);
-  if (!parsed.success) {
-    return refuse("not_found");
-  }
-  const key = { teammateId: parsed.data };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
-    const row = await live(env, personId, key, "public", "others");
+    const row = await mayChatWith(env, personId, id);
     const told = {
       id: row.id,
       name: row.name,
@@ -160,6 +175,7 @@ export const chatTeammate = async (
       // told here, and nowhere else.
       return told;
     }
+    const key = { teammateId: row.id };
     const desk = teammateObject(env, key.teammateId);
     try {
       // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change

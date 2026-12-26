@@ -3,6 +3,7 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { namePattern } from "../common/declaration.ts";
 import type { FileValue } from "../common/value-types.ts";
 import { clientError } from "./client-error.ts";
+import { filesOperations } from "./file-link-references.ts";
 import type { FilesOperation, FilesReference } from "./file-link-references.ts";
 
 /** A reference to one of the App's files: holding it grants nothing. */
@@ -14,12 +15,7 @@ interface ReadFilesReference {
   readonly operations: readonly FilesOperation[];
 }
 
-const operations: ReadonlySet<unknown> = new Set([
-  "upload",
-  "read",
-  "attach",
-  "delete",
-]);
+const operations: ReadonlySet<unknown> = new Set(filesOperations);
 
 const fileIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;

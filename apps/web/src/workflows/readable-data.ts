@@ -195,10 +195,12 @@ const runReadables = (document: JsonRecord): Readable[] => {
   return [...args, ...params, ...state];
 };
 
-/** The document `source` holds, or none while it doesn't read. Outside the readers, as `try` is. */
-const readDocument = (source: string): JsonRecord | undefined => {
+/** The document `source` holds, or is where it was read already; none while it doesn't read. */
+export const readDocument = (
+  source: string | JsonRecord
+): JsonRecord | undefined => {
   try {
-    return documentOf(source);
+    return typeof source === "string" ? documentOf(source) : source;
   } catch {
     return undefined;
   }
@@ -211,7 +213,7 @@ const readDocument = (source: string): JsonRecord | undefined => {
  * the draft doesn't hold.
  */
 export const readablesAt = (
-  source: string,
+  source: string | JsonRecord,
   stepId: string | null
 ): Readable[] => {
   const document = readDocument(source);

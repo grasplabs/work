@@ -1,20 +1,12 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
-import { Button } from "@grasp-os/ui/components/button";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  ChevronDownIcon,
-  HourglassIcon,
-  Icon,
-  ShieldAlertIcon,
-} from "@grasp-os/ui/lib/icons";
+import { HourglassIcon, Icon, ShieldAlertIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
-  media,
   radius,
   size,
   space,
@@ -132,15 +124,6 @@ const styles = stylex.create({
   },
   success: { backgroundColor: colors.successSubtle, color: colors.success },
   warning: { backgroundColor: colors.warningSubtle, color: colors.warning },
-  chevron: {
-    display: "inline-flex",
-    verticalAlign: "middle",
-    transitionProperty: "rotate",
-    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.ease,
-    rotate: "0deg",
-  },
-  open: { rotate: "180deg" },
 });
 
 /** How a call stands, as the card shows it. */
@@ -307,21 +290,22 @@ export const WarningLine = ({
   </p>
 );
 
-/** A text value: its start, cut visibly when long, with a press that shows it all. */
-const TextValue = ({
+/** A text of which `start` shows first, with a press that shows it all where there is more. */
+export const FoldedText = ({
   text,
+  start,
   onExpand,
 }: {
   text: string;
+  start: string;
   onExpand?: () => void;
 }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
-  const { start, cut } = cutOf(text);
   return (
     <span {...stylex.props(styles.value)}>
-      {all || !cut ? text : `${start}…`}
-      {cut ? (
+      {all ? text : start}
+      {start === text ? null : (
         <Link asChild style={styles.more}>
           <button
             aria-expanded={all}
@@ -336,8 +320,26 @@ const TextValue = ({
             {all ? t`Show less` : t`Show more`}
           </button>
         </Link>
-      ) : null}
+      )}
     </span>
+  );
+};
+
+/** A text value: its start, cut visibly when long, with a press that shows it all. */
+const TextValue = ({
+  text,
+  onExpand,
+}: {
+  text: string;
+  onExpand?: () => void;
+}) => {
+  const { start, cut } = cutOf(text);
+  return (
+    <FoldedText
+      onExpand={onExpand}
+      start={cut ? `${start}…` : text}
+      text={text}
+    />
   );
 };
 
@@ -569,45 +571,6 @@ export const Status = ({ call, id }: { call: CardCall; id: string }) => {
     >
       <DraftBadge state={call.state.is}>{words}</DraftBadge>
     </output>
-  );
-};
-
-/**
- * What opens a call's Details, named for the call: "Details" and its
- * chevron in its foot. `more`: how many of the input's values its words
- * leave to the exact input (`Summary.more`), said on it, so none goes
- * unsaid.
- */
-export const DetailsToggle = ({
-  open,
-  onToggle,
-  controls,
-  name,
-  more,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  controls: string;
-  name: string;
-  more: number;
-}) => {
-  const { t } = useLingui();
-  return (
-    <Button
-      aria-controls={controls}
-      aria-expanded={open}
-      aria-label={
-        more > 0 ? t`Details: ${name}, ${more} more` : t`Details: ${name}`
-      }
-      onClick={onToggle}
-      size="sm"
-      variant="ghost"
-    >
-      {more > 0 ? t`Details · ${more} more` : t`Details`}
-      <span {...stylex.props(styles.chevron, open && styles.open)}>
-        <Icon icon={ChevronDownIcon} />
-      </span>
-    </Button>
   );
 };
 

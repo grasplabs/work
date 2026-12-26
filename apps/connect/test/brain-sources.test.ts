@@ -742,7 +742,7 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("stops revoked IDs in gaps and at the end before polling every range in due order", async () => {
+  it("stops revoked IDs in gaps and at the end before polling every range", async () => {
     const first = await connected("personal");
     const second = await connected("personal", owner, otherKey);
     const [left, right] = first < second ? [first, second] : [second, first];
@@ -780,13 +780,14 @@ describe("the Brain's sources", () => {
       idsOn(after, left).length,
       idsOn(after, right).length,
     ]).toStrictEqual([1, 1]);
+    // Both connections' sources are polled at once, in no order.
     expect(
-      sent
-        .filter(({ path }) => path.startsWith("/v1/notes"))
-        .map(({ headers }) => headers[samplePlacesHeader])
-    ).toStrictEqual(
-      right === second ? [otherKey, "a-key"] : ["a-key", otherKey]
-    );
+      new Set(
+        sent
+          .filter(({ path }) => path.startsWith("/v1/notes"))
+          .map(({ headers }) => headers[samplePlacesHeader])
+      )
+    ).toStrictEqual(new Set(["a-key", otherKey]));
   });
 
   it("skips a failed stop from the first range even when its source is due again", async () => {
@@ -2105,7 +2106,7 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("answers where each source of the Brain's stands in one call, its failures, its connection to connect again, rate limit and next read, never what the app said, nor a workflow's source or a disconnected connection's", async () => {
+  it("answers where each source of the Brain's stands in one call, its failures, its connection to connect again, rate limit, next read and last whole one, of the connections asked for alone, never what the app said, nor a workflow's source or a disconnected connection's", async () => {
     const began = Date.now();
     vi.useFakeTimers({ toFake: ["Date"], now: began });
     const listed = await connected("personal");
@@ -2157,6 +2158,7 @@ describe("the Brain's sources", () => {
           limitedSince:
             state.limitedSince === null ? null : within(state.limitedSince),
           pollAt: typeof state.pollAt,
+          readAt: within(state.readAt),
         }));
     const source = {
       provider: "sample-places",
@@ -2166,6 +2168,7 @@ describe("the Brain's sources", () => {
       inactiveAt: null,
       limitedSince: null,
       pollAt: "number",
+      readAt: true,
     };
 
     expect({
@@ -2174,13 +2177,15 @@ describe("the Brain's sources", () => {
       limited: of(limited),
       gone: of(gone),
       signedOut: of(signedOut),
+      ofOne: await exports.default.brainSyncStates([failing]),
       said: JSON.stringify(states).includes("jane.doe"),
     }).toStrictEqual({
       listed: [source],
-      failing: [{ ...source, failedAt: true }],
-      limited: [{ ...source, limitedSince: true }],
+      failing: [{ ...source, failedAt: true, readAt: false }],
+      limited: [{ ...source, limitedSince: true, readAt: false }],
       gone: [],
       signedOut: [{ ...source, inactiveAt: read }],
+      ofOne: states.filter(({ connectionId }) => connectionId === failing),
       said: false,
     });
   });

@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { Route as draftRoute } from "../routes/apps.$app.draft.tsx";
+import { press, settled } from "../test-dom.ts";
 import { wordsOf } from "../test-words.ts";
 import { socketsTo } from "./test-socket.ts";
 
@@ -26,8 +27,6 @@ import { socketsTo } from "./test-socket.ts";
 // preview that didn't start names what core said of it only to whom core
 // gave the draft, its builders, and to anyone else no more than that it
 // didn't load.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // Load the code-split page with this file. On a busy shard its first
 // import alone can outlast the test while router.load() is inside act().
@@ -56,6 +55,8 @@ class DraftCore extends RpcTarget {
   readonly userId = "user-1";
   readonly #builds: boolean;
   readonly #found: boolean;
+  /** Settles once the page asked for the draft itself. */
+  readonly draftAsked = Promise.withResolvers<null>();
 
   constructor(builds: boolean, found: boolean) {
     super();
@@ -96,6 +97,7 @@ class DraftCore extends RpcTarget {
   }
 
   async get(): Promise<Draft> {
+    this.draftAsked.resolve(null);
     return this.#builds
       ? await Promise.resolve(draft)
       : await Promise.reject(refusal("role.forbidden", "Refused."));
@@ -110,7 +112,8 @@ class DraftCore extends RpcTarget {
 
 /** What the draft's full page says, once its preview didn't start. */
 const seenBy = async (builds: boolean, found = true) => {
-  socketsTo(new DraftCore(builds, found));
+  const answering = new DraftCore(builds, found);
+  socketsTo(answering);
   const core = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -150,21 +153,19 @@ const seenBy = async (builds: boolean, found = true) => {
     });
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
   });
-  // The draft's own read lands too, whichever came first.
+  // The draft's own read lands too, whichever came first: core's answers
+  // come in the order it gave them, so it is here once a later one is.
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 20);
-    await promise;
+    await answering.draftAsked.promise;
+    await core.withSession(async (session) => await session.whoami());
   });
+  await settled();
   const details = [...host.querySelectorAll("button")].find(
     (each) => wordsOf(each) === "Technical details"
   );
-  await act(async () => {
-    details?.click();
-    await Promise.resolve();
-  });
+  if (details !== undefined) {
+    await press(details);
+  }
   const acts = [...host.querySelectorAll("section a, section button")].map(
     (each) => `${wordsOf(each)} ${each.getAttribute("href") ?? ""}`.trim()
   );

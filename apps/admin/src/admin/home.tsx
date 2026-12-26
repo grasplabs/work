@@ -166,7 +166,9 @@ const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
       />
     );
   }
-  const near = rows.filter((row) => nearLimit(spendOf(spend, row))).length;
+  const near = rows.filter((row) =>
+    nearLimit(spendOf(spend, row)?.graspAi)
+  ).length;
   const unread = spend.unread.length;
   if (spend.byOrganization.length === 0 && unread > 0) {
     return (

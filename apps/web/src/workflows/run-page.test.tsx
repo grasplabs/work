@@ -72,7 +72,7 @@ const opened = async (
   files: RunFileListing[] | null,
   {
     decision,
-    decisions = {},
+    decisions: answers = {},
     initial = running,
     brainSources = {},
     trace,
@@ -86,10 +86,14 @@ const opened = async (
   } = {}
 ) => {
   let current = initial;
+  const decisions = {
+    waiting: async () =>
+      await Promise.resolve(decision === undefined ? [] : [decision]),
+    ...answers,
+  };
   const stopped: { workflow: string; run: string }[] = [];
   const workflowResources = {
     run: async () => await Promise.resolve(current),
-    get: async () => await Promise.resolve({ role }),
     runFiles: async () => await Promise.resolve(files),
     runTrace: async (): Promise<WorkflowRunTrace> =>
       await Promise.resolve({
@@ -131,7 +135,7 @@ const opened = async (
     component: () => (
       <RunPage
         admin={false}
-        decision={decision}
+        builder={role === "builder"}
         name="Invoice intake"
         names={{ people: new Map(), me: "ada" }}
         opened={initial}
@@ -517,7 +521,7 @@ describe("a run's page", () => {
       /^From an email · /u
     );
     expect(document.body.textContent).toContain(
-      "Took 12 seconds · Acts for you · Version 2"
+      "Took 12s · Acts for you · Version 2"
     );
     expect(
       [...document.querySelectorAll("section")].find((section) =>

@@ -1,5 +1,4 @@
 import type {
-  DiagramTask,
   TraceState,
   TraceStep,
   WorkflowDiagram,
@@ -7,20 +6,20 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  font,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { LoadingLines } from "../frame/page-states.tsx";
-import { diagramApart, stepName, stepTitle } from "./canvas/step-words.ts";
+import {
+  diagramApart,
+  everyTask,
+  stepName,
+  stepTitle,
+} from "./canvas/step-words.ts";
 import { failureOf, RunReadFailed } from "./run-detail.tsx";
+import { RunMark } from "./run-mark.tsx";
 import { durationWords } from "./runs-view.ts";
 
 // What a run did, step by step, for its workflow's builders (core reads
@@ -56,56 +55,8 @@ const styles = stylex.create({
   last: { "::before": { display: "none" } },
   mark: {
     position: "relative",
-    display: "block",
-    boxSizing: "border-box",
-    width: size.severityDot,
-    height: size.severityDot,
     // On the middle of the name's first line.
     marginBlockStart: `calc((${font.textSmLine} - ${size.severityDot}) / 2)`,
-    borderRadius: "50%",
-    borderStyle: "solid",
-    borderWidth: size.hairline,
-    forcedColorAdjust: "none",
-  },
-  reached: {
-    backgroundColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
-    },
-    borderColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
-    },
-  },
-  failed: {
-    backgroundColor: {
-      default: colors.destructive,
-      [media.forcedColors]: "CanvasText",
-    },
-    borderColor: {
-      default: colors.destructive,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  waiting: {
-    backgroundColor: {
-      default: colors.warning,
-      [media.forcedColors]: "CanvasText",
-    },
-    borderColor: {
-      default: colors.warning,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  running: {
-    backgroundColor: {
-      default: colors.background,
-      [media.forcedColors]: "Canvas",
-    },
-    borderColor: {
-      default: colors.mutedForeground,
-      [media.forcedColors]: "CanvasText",
-    },
   },
   words: { display: "grid", minWidth: 0, overflowWrap: "anywhere" },
   took: {
@@ -115,23 +66,11 @@ const styles = stylex.create({
   },
 });
 
-/** Every task of a diagram, nested ones too, by ID, in the diagram's order. */
-const tasksOf = (
-  tasks: readonly DiagramTask[],
-  into = new Map<string, DiagramTask>()
-): Map<string, DiagramTask> => {
-  for (const task of tasks) {
-    into.set(task.id, task);
-    for (const scope of task.scopes) {
-      tasksOf(scope.tasks, into);
-    }
-  }
-  return into;
-};
-
 /** The name of each step of `diagram`, by its ID, as its card has it on the canvas. */
 const namesOf = (diagram: WorkflowDiagram) => {
-  const tasks = tasksOf(diagramApart(diagram).tasks);
+  const tasks = new Map(
+    everyTask(diagramApart(diagram).tasks).map((task) => [task.id, task])
+  );
   return {
     order: [...tasks.keys()],
     raises: (id: string): boolean => tasks.get(id)?.kind === "raise",
@@ -272,9 +211,9 @@ const StepRail = ({
               at === rows.length - 1 && styles.last
             )}
           >
-            <span
-              aria-hidden="true"
-              {...stylex.props(styles.mark, styles[state])}
+            <RunMark
+              look={state === "reached" ? "done" : state}
+              style={styles.mark}
             />
             <span {...stylex.props(styles.words)}>
               <span>

@@ -2,10 +2,10 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { describe, expect, test } from "vite-plus/test";
 
+import { contractFingerprint } from "../src/app/codegen-contracts.ts";
 import { defineSchema } from "../src/app/define-schema.ts";
 import { defineTable } from "../src/app/define-table.ts";
 import {
-  contractFingerprint,
   declaredWorkflows,
   generateModules,
   inspectApp,
@@ -1242,7 +1242,7 @@ describe("a workflow's declaration", () => {
 });
 
 describe("symbolic references", () => {
-  test("resolve against the registration by path, and never survive into generated modules", () => {
+  test("stand in for the App's generated modules, and never survive into the real ones", () => {
     const modules = symbolicModules();
     expect(Object.keys(modules).toSorted()).toStrictEqual([
       ".grasp/dataModel.ts",

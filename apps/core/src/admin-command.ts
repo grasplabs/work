@@ -11,7 +11,6 @@ import type {
   AdminCommandEnvelope,
 } from "@grasp-os/shared/admin-command";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { log } from "@grasp-os/shared/log";
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import {
@@ -24,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
-import { adminSigned } from "./console-signed.ts";
+import { adminAsked } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import {
@@ -346,28 +345,17 @@ export const adminCommandResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const command = await adminSigned(request, env, {
+  const command = await adminAsked(request, env, requestId, {
     purpose: adminCommandPurpose,
     schema: adminCommandEnvelopeSchema,
     maxBytes: adminCommandMaxBytes,
     maxSkewMs: adminCommandMaxSkewMs,
+    // `applyCommand` checks it, as its refusal goes on record.
+    needsStaffAccess: false,
+    refusedAs: "admin.command.refused",
   });
-  if (typeof command === "string") {
-    log.info("admin.command.refused", { reason: command });
-    return command === "unsigned" || command === "bad_signature"
-      ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-      : errorResponse(
-          403,
-          requestErrors.create("request.forbidden"),
-          requestId
-        );
+  if (command instanceof Response) {
+    return command;
   }
   try {
     const answer = await applyCommand(env, command);

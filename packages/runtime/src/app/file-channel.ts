@@ -76,8 +76,7 @@ export const fileChannel = (fetch: CoreFetch, chunkMs?: number) => {
     delete: async (
       resource: string,
       file: string,
-      idempotencyKey?: string,
-      signal?: AbortSignal
+      idempotencyKey?: string
     ): Promise<void> => {
       await sendAgain(
         `${fileAt(resource, file)}/delete`,
@@ -88,7 +87,7 @@ export const fileChannel = (fetch: CoreFetch, chunkMs?: number) => {
         async (response) => {
           await response.arrayBuffer();
         },
-        { cancel: signal, bounded: true }
+        { bounded: true }
       );
     },
   };

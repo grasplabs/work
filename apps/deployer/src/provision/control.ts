@@ -57,9 +57,9 @@ export const clientIdAvailability = async (
 /**
  * Records the client `input` describes, as `staff`, being provisioned and
  * with no account of its own, and returns its id. Refused while the admin
- * has no client domain, for a sign-in naming an IdP the admin has no app
- * for, and for an id a client has already (`client_exists`), also one
- * recorded at the same moment or one whose hostname is routed.
+ * has no client domain, and for an id a client has already
+ * (`client_exists`), also one recorded at the same moment or one whose
+ * hostname is routed.
  */
 export const createClient = async (
   env: Env,

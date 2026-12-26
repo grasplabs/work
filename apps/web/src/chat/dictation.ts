@@ -258,7 +258,7 @@ export const dictate = (
           }
         } else if (stage === "opening" && line !== undefined) {
           window.clearTimeout(waiting);
-          if (line.begin(new Int16Array(0))) {
+          if (line.begin()) {
             stage = "listening";
           }
         }

@@ -2,6 +2,7 @@
 import type {
   ChatListUpdate,
   ChatSummary,
+  SubjectChatsOptions,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
@@ -100,6 +101,8 @@ const withFinn: ChatSummary = {
   title: "Late deliveries",
   about: { kind: "teammate", id: finn.teammateId },
 };
+/** One only their routine with Finn asked in. */
+const ofRoutine: ChatSummary = { ...withFinn, id: "chat-routine" };
 /** An earlier one. */
 const longAgo: ChatSummary = { ...withFinn, id: "chat-old" };
 
@@ -150,9 +153,15 @@ const coreListing = (
     },
   };
   const chats = {
-    listForSubject: async (about: ChatAbout) => {
+    listForSubject: async (
+      about: ChatAbout,
+      { asked = false }: SubjectChatsOptions = {}
+    ) => {
       await souls.chatsHeld;
-      return about.id === finn.teammateId ? [withFinn] : [];
+      // Its routine asked last, in a chat of its own.
+      return about.id === finn.teammateId
+        ? [...(asked ? [] : [ofRoutine]), withFinn]
+        : [];
     },
     watch: async (
       chatId: string,
@@ -281,6 +290,12 @@ const currentRows = (): string[] =>
 /** Whether the main list shows, Apps in it: no level of the App's own takes its place. */
 const onMainList = (): boolean =>
   named('nav[aria-label="Main"] a').includes("Apps");
+
+/** The button that says `words`. */
+const saying = (words: string): Element | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) => each.textContent === words
+  );
 
 const click = async (found: Element | undefined): Promise<void> => {
   if (!(found instanceof HTMLElement)) {
@@ -486,6 +501,7 @@ const sidebarOn = async (
             component: () => <p data-page="The Brain">The Brain</p>,
           }),
           page(brain, "sources", "Sources"),
+          page(brain, "$noteId", "A note"),
           slow(
             brain,
             "opportunities",
@@ -679,6 +695,15 @@ describe("the sidebar's rows", () => {
       await go("/brain", { space: "stem" });
     });
     const stem = currentRows();
+    // A note's own page, and an address that is no note's, though a row of the tree has that key.
+    await act(async () => {
+      await go("/brain/team-service");
+    });
+    const note = currentRows();
+    await act(async () => {
+      await go("/brain/tools");
+    });
+    const noNote = currentRows();
     await act(async () => {
       await go("/apps/invoices", { view: "code" });
     });
@@ -695,6 +720,8 @@ describe("the sidebar's rows", () => {
       deletedSpace,
       oldRegion,
       stem,
+      note,
+      noNote,
       appCode,
     }).toStrictEqual({
       chat: ["Chat"],
@@ -706,8 +733,26 @@ describe("the sidebar's rows", () => {
       deletedSpace: ["Brain"],
       oldRegion: ["Brain"],
       stem: ["Sources"],
+      note: ["Customer service"],
+      noNote: [],
       appCode: ["Apps"],
     });
+  });
+
+  it("open the Brain's spaces to organize them, close, and open them again", async () => {
+    await sidebarOn("/brain");
+    const open = async () => {
+      await click(saying("Organize"));
+      const dialog = await untilShown('[role="dialog"]');
+      return dialog.textContent;
+    };
+    const first = await open();
+    await click(saying("Cancel"));
+    await untilGone('[role="dialog"]');
+    const again = await open();
+
+    expect(first).toContain("Organize Brain spaces");
+    expect(again).toBe(first);
   });
 
   it("leave the Brain's and enter Connectors' rows as the page is opened, not once it shows", async () => {

@@ -83,6 +83,8 @@ export interface Capability<P extends Schema = Schema> {
    * changes something.
    */
   reads?: true;
+  /** That the turn ends once it answered: the chat shows what came of it, so the model has nothing to add. */
+  endsTurn?: true;
   run: (
     call: CapabilityCall,
     input: Static<P>,

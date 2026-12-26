@@ -1,5 +1,6 @@
 import { appFilesPath, fileLimits } from "@grasp-os/shared/app-file-limits";
 
+import { budgetWait } from "./client-retry.ts";
 import { refusalIn, retryDelay, sleep } from "./client-shared.ts";
 import { readState } from "./file-answers.ts";
 import type { UploadState } from "./file-answers.ts";
@@ -14,7 +15,7 @@ import { following, stallWatch } from "./stall-watch.ts";
 export type CoreFetch = (path: string, init: RequestInit) => Promise<Response>;
 
 /** How one frame's file requests are sent. */
-export interface FileRequestsOptions {
+interface FileRequestsOptions {
   readonly fetch: CoreFetch;
   /**
    * How long one request of an upload (a chunk's, the longest, among
@@ -41,12 +42,18 @@ export interface Bounds {
 export const attempts = 5;
 
 /** The longest the channel waits before it sends a lost request again. */
-export const retryCapMs = 8000;
+const retryCapMs = 8000;
 
 /** The code of a failure, if it has one. */
 export const codeOf = (error: unknown): unknown =>
   typeof error === "object" && error !== null && "code" in error
     ? error.code
+    : undefined;
+
+/** The details of a failure, if it has any. */
+const detailsOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null && "details" in error
+    ? error.details
     : undefined;
 
 /** Whether a failure is a lost answer, worth sending again unchanged. */
@@ -60,6 +67,15 @@ export const isLost = (error: unknown): boolean => {
     code === "request.timeout"
   );
 };
+
+/**
+ * How long to wait after `error`, the `tried`th loss in a row, before
+ * asking again: a refusal for the request budget waits for it.
+ */
+export const waitAfterLoss = (error: unknown, tried: number): number =>
+  codeOf(error) === "page.rate_limited"
+    ? budgetWait(detailsOf(error))
+    : retryDelay(tried, retryCapMs);
 
 /** A response's JSON body. */
 export const bodyOf = async (response: Response): Promise<unknown> =>
@@ -143,6 +159,7 @@ export const fileRequests = ({
     bounds: Bounds
   ): Promise<Answer> => {
     for (let tried = 1; ; tried += 1) {
+      let waitMs: number;
       try {
         // oxlint-disable-next-line no-await-in-loop -- one attempt after another
         return await attempt(path, init, read, bounds);
@@ -150,9 +167,10 @@ export const fileRequests = ({
         if (!isLost(error) || tried >= attempts) {
           throw error;
         }
+        waitMs = waitAfterLoss(error, tried);
       }
       // oxlint-disable-next-line no-await-in-loop -- backing off between attempts
-      await sleep(retryDelay(tried, retryCapMs), bounds.cancel);
+      await sleep(waitMs, bounds.cancel);
     }
   };
 

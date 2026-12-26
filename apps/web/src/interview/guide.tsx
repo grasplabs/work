@@ -1,6 +1,7 @@
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -730,6 +731,11 @@ export const Guide = ({
   // His orb pressed as "I'm ready": it answers, then the conversation takes over.
   const [pressed, setPressed] = useState(false);
   const spot = spots[at] ?? "ready";
+  const { shown } = words[spot];
+  // Each step is read out as it comes, the first one too.
+  useEffect(() => {
+    announce(shown);
+  }, [shown]);
   const offered = spot === "ready";
   const step = at + 1;
   const total = spots.length;
@@ -776,9 +782,7 @@ export const Guide = ({
           />
         ))}
       </div>
-      <h1 aria-live="polite" key={spot} {...stylex.props(visuallyHidden)}>
-        {words[spot].shown}
-      </h1>
+      <h1 {...stylex.props(visuallyHidden)}>{shown}</h1>
       {mode === "talk" && saying?.audible !== false ? null : (
         <div key={`read-${spot}`} {...stylex.props(styles.read, fadeIn)}>
           <Text color="default">{pressed ? bridge : words[spot].spoken}</Text>

@@ -1,24 +1,16 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import { log } from "@grasp-os/shared/log";
 import {
   adminDeckMaxBytes,
   adminDeckMaxSkewMs,
   adminDeckPurpose,
   adminDeckRequestSchema,
 } from "@grasp-os/shared/opportunity-deck";
-import {
-  orgSettingsErrors,
-  staffAccessOffCode,
-} from "@grasp-os/shared/org-settings";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { adminSigned } from "./console-signed.ts";
-import { errorResponse } from "./errors.ts";
+import { adminAsked } from "./console-signed.ts";
 import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
-import { staffAccessOn } from "./staff-access.ts";
 
 // The opportunity deck asked for from Grasp's admin
 // (`@grasp-os/shared/opportunity-deck`, which lists what can go wrong):
@@ -50,36 +42,16 @@ export const adminDeckResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: adminDeckPurpose,
     schema: adminDeckRequestSchema,
     maxBytes: adminDeckMaxBytes,
     maxSkewMs: adminDeckMaxSkewMs,
+    needsStaffAccess: true,
+    refusedAs: "admin.deck.refused",
   });
-  if (typeof asked === "string") {
-    log.info("admin.deck.refused", { reason: asked });
-    return asked === "unsigned" || asked === "bad_signature"
-      ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-      : errorResponse(
-          403,
-          requestErrors.create("request.forbidden"),
-          requestId
-        );
-  }
-  if (!(await staffAccessOn(env))) {
-    log.info("admin.deck.refused", { reason: "staff_not_let_in" });
-    return errorResponse(
-      403,
-      orgSettingsErrors.create(staffAccessOffCode),
-      requestId
-    );
+  if (asked instanceof Response) {
+    return asked;
   }
   const by: AuditActor = {
     type: "staff",

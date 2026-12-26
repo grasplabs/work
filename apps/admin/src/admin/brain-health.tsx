@@ -68,13 +68,13 @@ import type { ReactNode } from "react";
 
 import { brainActionFn } from "../clients/brain-functions.ts";
 import { notThroughWords, thenRefresh } from "../use-action.ts";
-import { agoWords } from "./ai-status-words.ts";
 import { BrainErasureLookupSection } from "./brain-erasure-lookup.tsx";
 import type { BrainRead } from "./brain-loads.ts";
 import { Choice } from "./choice.tsx";
 import { EmptyPart, PagePart } from "./page-part.tsx";
 import { PartRow, PartRows } from "./part-rows.tsx";
 import {
+  agoWords,
   dollars,
   formatDate,
   formatList,
@@ -82,6 +82,7 @@ import {
   formatPercent,
   plural,
   shortCount,
+  untilWords,
   whole,
 } from "./words.ts";
 
@@ -227,6 +228,13 @@ const useBrainAction = (clientId: string) => {
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
+  // Only the report: nothing else on the page changes with the Brain.
+  const readReport = async () => {
+    await router.invalidate({
+      filter: ({ routeId }) => routeId === "/organizations/$clientId/brain",
+      sync: true,
+    });
+  };
   const act = (action: BrainAction) => {
     setBusy(true);
     setSaid(null);
@@ -235,9 +243,7 @@ const useBrainAction = (clientId: string) => {
       try {
         const { outcome } = await thenRefresh(
           async () => await brainActionFn({ data: { clientId, action } }),
-          async () => {
-            await router.invalidate({ sync: true });
-          }
+          readReport
         );
         next = saidOf(action, outcome);
       } catch {
@@ -253,7 +259,7 @@ const useBrainAction = (clientId: string) => {
     setSaid(null);
     void (async () => {
       try {
-        await router.invalidate({ sync: true });
+        await readReport();
       } catch {
         // The read that failed says so where the report shows.
       }
@@ -342,16 +348,6 @@ const heldOr = (
   chosen: string
 ): string =>
   options.some((option) => option.value === chosen) ? chosen : everything;
-
-/** In how long `at` comes after `now`, in a few words: "in 5 min". */
-const inWords = (at: number, now: number): string => {
-  const minutes = Math.max(1, Math.ceil((at - now) / 60_000));
-  if (minutes < 60) {
-    return `in ${whole(minutes)} min`;
-  }
-  const hours = Math.round(minutes / 60);
-  return `in ${whole(hours)} ${plural(hours, "hour", "hours")}`;
-};
 
 /** The figures first: what waits, what is parked, the store and the ledger. */
 const Figures = ({ report }: { report: BrainReport }) => {
@@ -646,7 +642,7 @@ const Waiting = ({ report }: { report: BrainReport }) => {
         <PartRows>
           {pause === null ? null : (
             <PartRow
-              description={`Since ${agoWords(Date.parse(pause.since), now)}: ${pauseWords[pause.reason] ?? pause.reason}. Next retry ${inWords(Date.parse(pause.until), now)}.`}
+              description={`Since ${agoWords(Date.parse(pause.since), now)}: ${pauseWords[pause.reason] ?? pause.reason}. Next retry ${untilWords(Date.parse(pause.until), now)}.`}
               label="Paused for model provider"
             >
               <Badge variant="warning">Paused</Badge>
@@ -1245,7 +1241,7 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
           )}
         </PartRow>
         <PartRow
-          description="Stores with a failed upkeep step, a model pause, or an incomplete erasure ledger replay."
+          description="Stores with a failed upkeep cycle or step, a model pause, or an incomplete erasure ledger replay."
           label="Failing"
         >
           {own.failing > 0 ? (

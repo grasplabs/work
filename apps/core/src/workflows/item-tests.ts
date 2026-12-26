@@ -24,10 +24,8 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { draftText } from "../workflow-editor.ts";
-import {
-  candidateBuildOf,
-  requireWorkflowRole,
-} from "../workflow-resources.ts";
+import { requireWorkflowRole } from "../workflow-resources.ts";
+import { candidateBuildOf } from "../workflow-versions.ts";
 import { candidateRunFor, startCandidateRun } from "./candidate-runs.ts";
 import { detailsRemoved } from "./retention.ts";
 

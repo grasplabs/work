@@ -853,7 +853,7 @@ describe("delete", () => {
 });
 
 describe("a run deleted", () => {
-  it("fences its activation still out, which faults on nothing when its step answers", async () => {
+  it("ends its activation at once, its step still out, and faults on nothing when that answers", async () => {
     const id = newId();
     const charge = hold(id, "charge");
     await workflow("orders").create({ id });
@@ -863,11 +863,14 @@ describe("a run deleted", () => {
 
     const warnings = await warningsDuring(async () => {
       await run.delete();
-      charge.release();
-      // Its alarm handler returns once what came of the answer is decided.
+      // Its alarm handler returns, so a run created again under its ID
+      // isn't kept waiting for an alarm by the step still out.
       await until("the deleted run's activation to end", () =>
         handled.includes(object) ? true : undefined
       );
+      charge.release();
+      // The answer comes now, for no one: nothing says when it has landed.
+      await scheduler.wait(200);
     });
 
     expect({
@@ -883,30 +886,66 @@ describe("a run deleted", () => {
   });
 });
 
-describe("a run deleted and created again", () => {
-  it("keeps its stream result whole when the first run's upload, still out, ends after it", async () => {
+describe("a run deleted while it rolls back", () => {
+  it("ends its activation at once, its rollback still out, so a run created again under its ID runs", async () => {
     const id = newId();
-    const first = hold(id, "stream", 1);
-    await workflow("held-stream").create({ id });
-    await first.held;
-    const object = runObject("held-stream", id).id.toString();
+    const undo = hold(id, "undo-charge");
+    await workflow("compensated").create({ id, params: { fail: true } });
+    await undo.held;
+    const run = await instance("compensated", id);
+    await run.delete();
+
+    await workflow("compensated").create({ id });
+    const status = await ended("compensated", id);
+    undo.release();
+    // The rollback's answer comes now, for no one: the first run rolls
+    // back nothing more.
+    await scheduler.wait(200);
+
+    expect({
+      status: status.status,
+      undone: effectsOf(id)
+        .map(({ label }) => label)
+        .filter((label) => label.startsWith("undo-")),
+    }).toStrictEqual({
+      status: "complete",
+      undone: ["undo-ship", "undo-charge"],
+    });
+  });
+});
+
+/**
+ * Creates run `id`, its first activation held in step `label`, with a second
+ * beside it, as a duplicate alarm starts one, held there too: a deletion
+ * ends the second, and leaves the first to its fence.
+ */
+const overlapping = async (definition: string, id: string, label: string) => {
+  const first = hold(id, label, 1);
+  const second = hold(id, label, 2);
+  await workflow(definition).create({ id });
+  await first.held;
+  void deliverAlarm(definition, id);
+  await second.held;
+  return { first, second };
+};
+
+describe("a run deleted and created again", () => {
+  it("keeps its stream result whole when an upload of the first run's, still out, ends after it", async () => {
+    const id = newId();
+    const { first, second } = await overlapping("held-stream", id, "stream");
     const old = await instance("held-stream", id);
     await old.delete();
 
-    // Created again: its own upload of the same step runs and commits, in
-    // an alarm delivered beside the first run's handler, still out (alarms
-    // are at least once: one may come while another runs).
+    // Created again: its own upload of the same step runs and commits, the
+    // first run's first upload still out. That one's alarm handler still
+    // runs, so the new run's alarm waits for it, and is delivered here.
     await workflow("held-stream").create({ id });
     await deliverAlarm("held-stream", id);
     const status = await ended("held-stream", id);
-    const handledBefore = handled.filter((entry) => entry === object).length;
-    // The first run's upload ends now, for no one.
+    // The first run's uploads end now, for no one: nothing says when.
     first.release();
-    await until("the first run's activation to end", () =>
-      handled.filter((entry) => entry === object).length > handledBefore
-        ? true
-        : undefined
-    );
+    second.release();
+    await scheduler.wait(200);
 
     const stored = await runInDurableObject(
       runObject("held-stream", id),
@@ -927,21 +966,20 @@ describe("a run deleted and created again", () => {
 
   it("can't be acted on by the first run's activation, though it holds the same generation", async () => {
     const id = newId();
-    const charge = hold(id, "charge");
-    await workflow("orders").create({ id });
-    await charge.held;
-    const first = await instance("orders", id);
+    const { first, second } = await overlapping("orders", id, "charge");
+    const old = await instance("orders", id);
     const firstKey = effectsOf(id, "charge")[0]?.key;
-    await first.delete();
+    await old.delete();
     await workflow("orders").create({ id });
 
-    // The first run's alarm handler still runs, so the new run's alarm
-    // waits for it: an activation of the new run, generation 1 as the
-    // first run's is, is started here, as a duplicate delivery would be.
-    const duplicate = deliverAlarm("orders", id);
-    await seenTimes(id, "charge", 2);
-    charge.release();
-    await duplicate;
+    // The first run's first alarm handler still runs, so the new run's
+    // alarm waits for it, and is delivered here: an activation of the new
+    // run, generation 1 as the one still out is.
+    const delivered = deliverAlarm("orders", id);
+    await seenTimes(id, "charge", 3);
+    first.release();
+    second.release();
+    await delivered;
     const status = await ended("orders", id);
 
     // The new run's charge is its own: the first run's answer, under the

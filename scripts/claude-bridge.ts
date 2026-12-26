@@ -4,7 +4,7 @@
  * the stack locally, a simulation included, costs nothing at OpenAI,
  * Mistral or Anthropic's API. Connect sends every fixed provider's request
  * here instead of the provider's own host, as its on-prem relay does
- * (connect's src/ai-providers.ts `AI_PROVIDER_ORIGIN`, the e2e stack's
+ * (connect's src/ai-endpoint-route.ts `AI_PROVIDER_ORIGIN`, the e2e stack's
  * fake providers the same way): a chat request (Anthropic messages, chat
  * completions, OpenAI responses) is put to `claude -p` as one prompt and
  * its answer streamed back in that API's own shape; anything else (speech,

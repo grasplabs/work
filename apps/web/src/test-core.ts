@@ -17,9 +17,9 @@ interface CoreStandIn {
   authenticate: () => Promise<unknown>;
   /** Whether the socket still answers (`CoreConnection`'s probe and status). */
   ping: () => Promise<string>;
-  /** How people sign in here (`coreStatus`). */
+  /** How people sign in here (`askCoreStatus`). */
   signInOptions: () => Promise<unknown[]>;
-  /** Whether a guest signs in here with a code sent by email (`coreStatus`). */
+  /** Whether a guest signs in here with a code sent by email (`askCoreStatus`). */
   guestSignIn: () => Promise<boolean>;
   /** The frontend build core serves, asked as each connection opens (newer-build.ts). */
   frontendBuild: () => Promise<string | null>;

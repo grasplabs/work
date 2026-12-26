@@ -17,11 +17,15 @@ import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/auth.ts";
 import { identify } from "./auth/identity.ts";
 import { organizations } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
-import { stillAdmin } from "./organization-admin.ts";
+import {
+  requireStillAdmin,
+  stillAdmin,
+  stillAdminSql,
+} from "./organization-admin.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // The organization's logo (Settings › Workspace), shown in its sidebar.
@@ -30,7 +34,7 @@ import { routeMember } from "./staff-audit.ts";
 // - Someone other than the organization's admins sets or removes it: a
 //   builder, a user, a guest, or an admin demoted while their session is
 //   open. The call refuses anyone but an admin, and the write itself
-//   holds only while they still are one (`activeMember`).
+//   holds only while they still are one (`stillAdminSql`).
 // - A file a browser would run: an SVG with script, HTML named .png. Only
 //   PNG, JPEG and WebP are taken, told by their headers; the call takes
 //   bytes alone, so there is no name or declared type to trust. SVG
@@ -155,7 +159,7 @@ export const setOrganizationLogo = async (
           and(
             eq(organizations.id, organizationId),
             or(isNull(organizations.logo), ne(organizations.logo, hash)),
-            activeMember(env, by.userId, ["admin"])
+            stillAdminSql(env, by)
           )
         )
         .returning({ id: organizations.id }),
@@ -200,7 +204,7 @@ export const removeOrganizationLogo = async (
         and(
           eq(organizations.id, organizationId),
           isNotNull(organizations.logo),
-          activeMember(env, by.userId, ["admin"])
+          stillAdminSql(env, by)
         )
       )
       .returning({ id: organizations.id }),
@@ -216,9 +220,7 @@ export const removeOrganizationLogo = async (
   }
   // Nothing changed: it had none, or they stopped being an admin since
   // their session was checked.
-  if (!(await stillAdmin(env, by.userId))) {
-    throw roleErrors.create("role.forbidden");
-  }
+  await requireStillAdmin(env, by);
 };
 
 /** `/api/organization/logo/<hash>`: the organization's logo. */

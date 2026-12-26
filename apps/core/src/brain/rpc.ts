@@ -75,7 +75,6 @@ import {
   closeGap,
   gapAnswerOf,
   gapsWith,
-  openGaps,
   redactGapAnswer,
 } from "./gaps.ts";
 import {
@@ -121,10 +120,6 @@ import { askMorePeople, workKnowledge } from "./work-rpc.ts";
 // |                    | or more of its people made (GRA-1084)                    |
 // | workflows          | the brain's records, as the onboarding drew them, for    |
 // |                    | everyone signed in                                       |
-//
-// Grasp's staff are admins, and read what admins read (Nick,
-// 2026-10-25): that each of their reads is audited and visible to the
-// client is GRA-1087's.
 // | teamGroups         | the company's groups of teams (brain/team-groups.ts),    |
 // |                    | for everyone signed in, naming only the reader's teams   |
 // | interviewWeeks     | the interviews the brain learned from, five or more a    |
@@ -132,6 +127,10 @@ import { askMorePeople, workKnowledge } from "./work-rpc.ts";
 // |                    | for everyone signed in                                   |
 // | goals              | the brain's records, for everyone signed in; each goal's |
 // |                    | linked workflows only those the person has a role in     |
+//
+// Grasp's staff are admins, and read what admins read (Nick,
+// 2026-10-25): that each of their reads is audited and visible to the
+// client is GRA-1087's.
 //
 // The onboarding (who works where, the kickoff, the interviews' progress,
 // the documents shared) is the admin's: its own RPC shows the roster, the
@@ -1346,7 +1345,7 @@ export const readBrain = async (
  * source (`speakerOf`), and the workflows with their hours a week.
  * Narrower than `readBrain`: no Knowledge, nothing else of the brain.
  */
-export const readThinkingGround = async (
+const readThinkingGround = async (
   env: Env,
   person: Pick<Identity, "role">
 ): Promise<ThinkingGround> => {
@@ -1469,14 +1468,6 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
     return await withPerson(
       this.#check,
       async (person) => await askAboutGap(this.#env, person, gapId)
-    );
-  }
-
-  async openGaps(): Promise<Gap[]> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await openGaps(this.#env, person, await brainGaps(this.#env, person))
     );
   }
 

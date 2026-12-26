@@ -21,7 +21,7 @@ import { useCallback, useEffect, useState } from "react";
 import { deckFileFn, deckFn } from "../clients/opportunity-deck-functions.ts";
 import type { DeckState } from "../clients/opportunity-deck-functions.ts";
 import type { DeckRefusal } from "../clients/opportunity-deck.ts";
-import { formatDate } from "./words.ts";
+import { coreRefusalWords, formatDate } from "./words.ts";
 
 const styles = stylex.create({
   deck: { display: "flex", flexDirection: "column", gap: space["4"] },
@@ -39,13 +39,7 @@ const pollMs = 15_000;
 
 /** What staff read when the company's Grasp didn't answer, by why. */
 const refusals: Readonly<Record<DeckRefusal | "no_deck", string>> = {
-  not_deployed:
-    "This organization has no Grasp to ask yet: it isn’t deployed, or the admin can’t reach it.",
-  shut_out:
-    "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.",
-  refused: "This organization’s Grasp turned the request away.",
-  not_answered:
-    "This organization’s Grasp didn’t answer. Try again in a moment.",
+  ...coreRefusalWords,
   no_deck: "There is no deck yet: make one first.",
 };
 

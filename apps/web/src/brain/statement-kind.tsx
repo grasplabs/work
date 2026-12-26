@@ -16,8 +16,8 @@ import { statementKindLabel } from "./brain.ts";
 
 /**
  * One icon per kind of statement, as in the prototype
- * (`components/statement-kind.tsx`). Statements keep their one colour from
- * the graph, so the kind is told apart by its icon, not by a second palette.
+ * (`components/statement-kind.tsx`): the kind is told apart by its icon, not
+ * by a colour.
  */
 export const kindIcon: Record<StatementKind, IconData> = {
   blocker: CircleAlertIcon,

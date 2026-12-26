@@ -15,7 +15,7 @@ import { piTablePrefix } from "./chat-entries.ts";
 // leave them: every open of the storage to run pi blanks what a commit
 // left so, before pi reads anything, from the first task not settled at
 // the last open on (`blankedFromKey`): every task before it was settled,
-// and blanked, then. An open to read the chat alone (chat-harness.ts
+// and blanked, then. An open to read the chat alone (chat-shown.ts
 // `openViewer`) blanks nothing: pi runs nothing there.
 
 /** Every task `batches` settle: a call that may have made calls of its own. */

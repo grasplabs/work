@@ -6,7 +6,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { directoryKinds, tieDirectoryPeople } from "../src/directory-ties.ts";
 import { landingAt } from "./d1-landing.ts";
 import {
+  connectedDirectory,
   connectedGoogleDirectory,
+  directoryHolds,
+  directoryUser,
   googleDeletedRefuses,
   googleDirectoryFailsAt,
   googleDirectoryHolds,
@@ -432,6 +435,43 @@ describe("the Google Workspace directory's daily read", () => {
     expect({ landed: landed(), tie: await tieOf(sub) }).toStrictEqual({
       landed: true,
       tie: userId,
+    });
+  });
+
+  it("is read though the batch of another directory's read fails, whose failure the clock still hears", async () => {
+    await connectedDirectory(idp);
+    await connectedGoogleDirectory(idp);
+    const [entraUser, sub] = [directoryUser(), googleId()];
+    await directoryHolds([entraUser]);
+    await googleDirectoryHolds([user({ id: sub })]);
+    // Entra's is the first read of the two.
+    const { coreEnv, landed } = landingAt(
+      /insert into "directory_reads"/u,
+      "before",
+      async () => await Promise.reject(new Error("D1_ERROR: refused"))
+    );
+
+    const outcome = await readAt(nextDay(), { DB: coreEnv.DB })
+      .then(() => "applied")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "refused"
+      );
+
+    const entra = await env.DB.prepare(
+      "SELECT 1 FROM directory_people WHERE account_id = ?"
+    )
+      .bind(entraUser.id)
+      .first();
+    expect({
+      landed: landed(),
+      outcome,
+      entra,
+      google: await enabledOf(sub),
+    }).toStrictEqual({
+      landed: true,
+      outcome: "D1_ERROR: refused",
+      entra: null,
+      google: 1,
     });
   });
 });

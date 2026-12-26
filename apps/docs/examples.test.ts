@@ -61,7 +61,7 @@ const basePage = "guides/project.md";
 /** The extension of each TypeScript language's files. */
 const typeScript: Readonly<Record<string, string>> = { ts: ".ts", tsx: ".tsx" };
 
-/** The other languages a guide's code may be in, which nothing checks. */
+/** The other languages a guide's code may be in: whole workflows among the JSON are checked in definitions.test.ts. */
 const otherLanguages: ReadonlySet<string> = new Set(["text", "sh", "json"]);
 
 /** A page's App: its files' text, by path. */

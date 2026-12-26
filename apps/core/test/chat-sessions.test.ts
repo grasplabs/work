@@ -10,7 +10,8 @@ import { z } from "zod";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { ChatHarness, questionDataOf } from "../src/chat-harness.ts";
+import { ChatHarness } from "../src/chat-harness.ts";
+import { questionDataOf } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
@@ -104,8 +105,9 @@ const decidingWhile = async (
     decided.push(
       stub
         .connectionDecided(chatId, personId, {
+          id: crypto.randomUUID(),
           binding: "MAIL",
-          decision: "granted",
+          decision: "denied",
         })
         .catch(() => "refused")
     );
@@ -671,8 +673,9 @@ describe("a chat's ChatSession", () => {
     const { id, stub, chat, ask } = await chatOf(userId, says("Hi."));
     await ask("Hello?");
     await stub.connectionDecided(chat.id, userId, {
+      id: crypto.randomUUID(),
       binding: "MAIL",
-      decision: "granted",
+      decision: "denied",
     });
     const session = chatSession(env, {
       workspaceId: id,
@@ -723,6 +726,7 @@ describe("a chat's ChatSession", () => {
       });
       const decide = async (chatId: string) => {
         await stub.connectionDecided(chatId, userId, {
+          id: crypto.randomUUID(),
           binding: "MAIL",
           decision: "denied",
         });

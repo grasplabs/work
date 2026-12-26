@@ -21,11 +21,9 @@ import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
-import {
-  createWorkflowResource,
-  workflowVersions,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { workflowVersions } from "../src/workflow-versions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
@@ -89,14 +87,15 @@ export const rolesOf = (by: Identity) => ({
   },
 });
 
-/** A permission `by` asks for and `admin` grants. */
+/** A permission `by` asks for and `admin` grants, for `version` alone when given. */
 export const granted = async (
   by: Identity,
   admin: Identity,
-  request: PermissionRequest
+  request: PermissionRequest,
+  version: number | null = null
 ): Promise<string> => {
   const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version: null });
+  await grantPermission(env, admin, asked.id, { version });
   return asked.id;
 };
 

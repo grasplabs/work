@@ -12,17 +12,19 @@
  */
 import {
   connectorManifestSchema,
-  fixtureVendor,
-  recordedFixtures,
   signInHeaders,
 } from "@grasp-os/runtime/connector";
+import {
+  fixtureVendor,
+  recordedFixtures,
+} from "@grasp-os/runtime/connector/fixtures";
 import type {
   Captured,
   FixtureCall,
   FixtureCase,
   Fixtures,
   Seen,
-} from "@grasp-os/runtime/connector";
+} from "@grasp-os/runtime/connector/fixtures";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

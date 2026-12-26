@@ -3,7 +3,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import migrations from "../src/db/migrations/migrations.js";
 import {
   audience,
   readerOf,
@@ -20,65 +19,6 @@ const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 const about = syncEvent("2026-12-01T10:00:00Z", "Review");
 
 describe("private facts on the current source", () => {
-  it("clears only obsolete mail and event facts, keeping the source versions and their texts", async () => {
-    const person = unique("person");
-    const own = env.BRAIN_STORE.getByName(`person:${person}`);
-    const group = unique("sync:private");
-    const reader = readerOf(person);
-    const add = async (name: string) => {
-      const source = `${group}/${name}`;
-      await own.addSource({
-        source,
-        group,
-        text: name,
-        change: unique("read"),
-        access: { kind: "owner", person },
-        about,
-      });
-      return { source, version: 1, reader };
-    };
-    const mail = await add("mail");
-    const event = await add("event");
-    const current = await add("current");
-    const cleared = await runInDurableObject(own, (_store, state) => {
-      const { sql } = state.storage;
-      return state.storage.transactionSync(() => {
-        for (const [kind, source] of [
-          ["mail", mail.source],
-          ["event", event.source],
-        ] as const) {
-          sql.exec(
-            "UPDATE current_versions SET about_kind = ?, about = ? WHERE source = ?",
-            kind,
-            JSON.stringify({ title: "Obsolete", at: about.at }),
-            source
-          );
-        }
-        sql.exec(migrations.migrations.m0036);
-        return sql
-          .exec(
-            "SELECT source FROM current_versions WHERE about IS NULL AND about_kind IS NULL AND about_at IS NULL ORDER BY source"
-          )
-          .toArray();
-      });
-    });
-    expect(cleared).toStrictEqual([
-      { source: event.source },
-      { source: mail.source },
-    ]);
-    await expect(own.readVersion(mail)).resolves.toMatchObject({
-      text: "mail",
-      version: 1,
-    });
-    await expect(own.readVersion(event)).resolves.toMatchObject({
-      text: "event",
-      version: 1,
-    });
-    await expect(
-      own.readVersion({ ...current, withAbout: true })
-    ).resolves.toMatchObject({ text: "current", version: 1, about });
-  });
-
   it("reads only the current citation with its facts and waits for a new sync to replace an older format", async () => {
     const person = unique("person");
     const own = env.BRAIN_STORE.getByName(`person:${person}`);
@@ -171,50 +111,6 @@ describe("private facts on the current source", () => {
       source,
       version: 1,
     });
-  });
-
-  it("keeps an existing source and its readers when the store gains mail and event facts", async () => {
-    const person = unique("person");
-    const own = env.BRAIN_STORE.getByName(`person:${person}`);
-    const source = unique("sync:old");
-    const text = "Existing correspondence";
-    await own.addSource({
-      source,
-      change: unique("read"),
-      text,
-      access: { kind: "owner", person },
-    });
-    // Put the populated table back in its shape before 0035, then apply
-    // the shipped statements with the current pointer and file still held.
-    const row = await runInDurableObject(own, (_store, state) => {
-      const { sql } = state.storage;
-      return state.storage.transactionSync(() => {
-        sql.exec("DROP INDEX current_versions_about_idx");
-        sql.exec("ALTER TABLE current_versions DROP COLUMN about_kind");
-        sql.exec("ALTER TABLE current_versions DROP COLUMN about_at");
-        sql.exec("ALTER TABLE current_versions DROP COLUMN about");
-        for (const statement of migrations.migrations.m0035.split(
-          "--> statement-breakpoint"
-        )) {
-          sql.exec(statement);
-        }
-        return sql
-          .exec(
-            "SELECT version, about_kind, about_at, about FROM current_versions JOIN source_versions ON version_row = row WHERE current_versions.source = ?",
-            source
-          )
-          .one();
-      });
-    });
-    expect(row).toStrictEqual({
-      version: 1,
-      about_kind: null,
-      about_at: null,
-      about: null,
-    });
-    await expect(
-      own.readVersion({ source, version: 1, reader: readerOf(person) })
-    ).resolves.toMatchObject({ text });
   });
 
   it("removes the facts with the pointer on removal and erasure", async () => {

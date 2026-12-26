@@ -73,7 +73,6 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { orgSettings, providerHealth } from "./db/core/schema.ts";
 import { catalogModelsOf, parseModelRef } from "./model-catalog.ts";
 import { canStart, quoteModel } from "./model-meter.ts";
@@ -82,6 +81,7 @@ import { graspAiMonth, spendMonth } from "./model-spend.ts";
 import { healthKeyOf, keyReplaced, providerHealthOf } from "./model-usage.ts";
 import type { ProviderHealth } from "./model-usage.ts";
 import { models } from "./models.ts";
+import { stillAdminSql } from "./organization-admin.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -91,7 +91,7 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 
 // The organization's own AI providers, for its admins (@grasp-os/shared/
 // ai-providers, `AiProvidersApi`): its keys, which live only in connect,
-// sealed (connect's ai-providers.ts), and the models its calls use, which
+// sealed (connect's ai-provider-keys.ts), and the models its calls use, which
 // core's model gateway routes by (models.ts, ai-model-choice.ts). Its
 // admins read and change them (a Grasp staff member's every view is
 // audited, staff-audit.ts). Threat model, and how
@@ -139,7 +139,7 @@ const requireOwnAdmin = (by: Identity): void => {
 /** Choosing Grasp AI remains possible when staff have revoked access to shared keys. */
 const mayManageProviders = (env: Env, by: Identity, useGrasp = false) =>
   and(
-    activeMember(env, by.userId, ["admin"]),
+    stillAdminSql(env, by),
     useGrasp ? undefined : organizationAiAllowed(env)
   );
 
@@ -477,6 +477,26 @@ const chatsBlockedOn = async (
 };
 
 /**
+ * The model Grasp's AI runs on (the one Grasp's staff chose, `chosen`,
+ * where it runs here); where Grasp has no key for it, the first it would
+ * run on, not `available`.
+ */
+const graspRunsOn = (routes: AiProviderRoutes, chosen: string | null) => {
+  const here = graspAiOf(routes, chosen);
+  return { available: here !== undefined, grasp: here ?? graspAi.models[0] };
+};
+
+/** Why a new chat on Grasp's AI can't start, or null while one can. */
+export const graspChatsBlocked = async (
+  env: Env,
+  chosen: string | null,
+  month: GraspAiListed["month"]
+): Promise<GraspChatsBlocked | null> => {
+  const { grasp } = graspRunsOn(await env.CONNECT.aiProviderRoutes(), chosen);
+  return await chatsBlockedOn(env, grasp.model, month);
+};
+
+/**
  * Grasp's AI as an organization's admins see it: its one model (the one
  * Grasp's staff chose, `chosen`, where it runs here), the one its small
  * tasks go to, where it runs, and whether it can be chosen here.
@@ -487,13 +507,11 @@ const graspListed = async (
   chosen: string | null,
   month: GraspAiListed["month"]
 ): Promise<GraspAiListed> => {
-  // Where Grasp has no key for it, the first it would run on, shown as not available.
-  const here = graspAiOf(routes, chosen);
-  const grasp = here ?? graspAi.models[0];
+  const { available, grasp } = graspRunsOn(routes, chosen);
   const model = namedOf(grasp);
   const small = graspSmallModelOf(routes, grasp);
   return {
-    available: model !== undefined && here !== undefined,
+    available: model !== undefined && available,
     model: model ?? { model: grasp.model, name: grasp.model },
     small: namedOf(small) ?? { model: small.model, name: small.model },
     whereItRuns:

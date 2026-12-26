@@ -61,6 +61,9 @@ export const soulSignalsOf = async (
       signals.lately[what] += lately[what];
       signals.before[what] += all[what] - lately[what];
     }
+    // Not used as it was first written either.
+    signals.lately.changed += lately.askedAgain;
+    signals.before.changed += all.askedAgain - lately.askedAgain;
     signals.waiting += open.waiting;
     signals.unwritten += lately.unwritten + open.stuck;
   }

@@ -9,6 +9,18 @@
  */
 export const callMaxNested = 64;
 
+/**
+ * How deep functions may call each other within one call: the caller's
+ * own function and three nested in it (`function.depth_exceeded` past it).
+ */
+export const callMaxDepth = 3;
+
+/**
+ * The most permission requests one call may make, at any depth: past it,
+ * `function.call_limit`.
+ */
+export const callMaxResourceRequests = 32;
+
 /** How many times a query runs again before it gives up. */
 export const queryMaxReruns = 3;
 

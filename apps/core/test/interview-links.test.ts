@@ -29,7 +29,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -647,62 +646,6 @@ describe("someone's own interview", () => {
     }
   });
 
-  it("opens, after the migration that takes away the mails never tried for want of a sender, for the address the list has now (L3)", async () => {
-    const store = onboardingStore(env);
-    const was = await setStoreEnv(store, { EMAIL: undefined });
-    try {
-      const { ids, roster, me } = await running();
-      // As a deployment kept it before: Oli's invitation bound his
-      // interview to the address it went to, then ended failed for want of
-      // a sender.
-      await runInDurableObject(store, (_instance, state) => {
-        const [link] = state.storage.sql
-          .exec<{ sentAt: string }>(
-            "SELECT sent_at AS sentAt FROM links WHERE person = ?",
-            ids.oli
-          )
-          .toArray();
-        state.storage.sql.exec(
-          "UPDATE links SET sent_to_email = ? WHERE person = ?",
-          emailOf(ids.oli),
-          ids.oli
-        );
-        state.storage.sql.exec(
-          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, ?, ?, '{}', ?, 'failed', 1, 0, ?, ?, 'mail.no_sender')",
-          `link/${ids.oli}/${link?.sentAt ?? ""}`,
-          ids.oli,
-          emailOf(ids.oli),
-          ids.oli,
-          link?.sentAt ?? "",
-          link?.sentAt ?? ""
-        );
-        for (const statement of noSenderDropped.split(
-          "--> statement-breakpoint"
-        )) {
-          state.storage.sql.exec(statement);
-        }
-      });
-      const right = `right-${unique()}@acme.test`;
-      await store.saveRoster(
-        {
-          ...roster,
-          people: roster.people.map((person) =>
-            person.id === ids.oli ? { ...person, email: right } : person
-          ),
-        },
-        { type: "system" }
-      );
-      const wrong = await openOutcome(me);
-      const theirs = await opened(await signedInAs(right));
-      expect({ wrong, theirs: theirs.state }).toStrictEqual({
-        wrong: "interview.not_found",
-        theirs: "open",
-      });
-    } finally {
-      await setStoreEnv(store, was);
-    }
-  });
-
   it("opens for nobody while it was sent to no address, and for the address once the list has one (L3)", async () => {
     // Where the deployment sends no mail, nothing binds an interview to an
     // address: the list's counts, and Ona has none on it at first.
@@ -831,6 +774,39 @@ describe("someone's own interview", () => {
       after: [2, "Last words"],
       // Sent again from an older copy, as a second tab's: kept as it is.
       ownAgain: { status: 204, code: undefined, kept: true },
+    });
+  });
+
+  it("approves what they agreed to in the save a farewell carries, that alone, and nothing of a save it refuses (T2, T3)", async () => {
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    const agreed = sharedLine("f1", "step", "Opens the ticket.");
+    const after = sharedLine("f2", "step", "Closes the ticket.");
+    const completed: InterviewProgress = {
+      ...progress(),
+      person: "completed",
+      facts: [agreed, after],
+    };
+    const kept = await leave(me, {
+      save: { version: 0, progress: completed, agreed: ["f1"] },
+    });
+    const drawn = await store.drawInput(ids.oli);
+    // From an older copy: refused, so what it says of the other line counts for nothing.
+    const stale = await leave(me, {
+      save: { version: 0, progress: completed, agreed: ["f1", "f2"] },
+    });
+    const still = await store.drawInput(ids.oli);
+    expect({
+      kept: kept.status,
+      drawn: drawn?.facts,
+      stale: stale.status,
+      still: still?.facts,
+    }).toStrictEqual({
+      kept: 204,
+      drawn: [{ tag: "step", record: "Opens the ticket." }],
+      stale: 204,
+      still: [{ tag: "step", record: "Opens the ticket." }],
     });
   });
 

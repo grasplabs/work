@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
-import { finishConnection, resealFlows } from "../src/oauth.ts";
+import { finishConnection } from "../src/oauth.ts";
 import {
   accessTokenFor,
   grantedScopesOf,
@@ -220,11 +220,9 @@ describe("sealed tokens", () => {
       TOKEN_ENCRYPTION_KEY: newKey,
       TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
     };
-    await resealFlows(rotating);
-    const rotated = { ...env, TOKEN_ENCRYPTION_KEY: newKey };
     await expect(
       outcome(
-        finishConnection(rotated, {
+        finishConnection(rotating, {
           person,
           ...classesNow,
           state: stateOf(url),

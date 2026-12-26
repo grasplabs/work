@@ -161,11 +161,12 @@ describe("work that takes a while, in its chat", () => {
 
   it("shows a document as it was written last, opens it whole and saves it", async () => {
     const latest = `# Suppliers compared\n\nC is the cheapest.\n\n${"All of it. ".repeat(200)}The end.`;
+    const picture = "[A chart](https://pictures.example/?q=secret)";
     await thread([
       asked,
       replies(2, "", [comparison("call-1", "A is the cheapest.")]),
       result(3, "call-1"),
-      replies(4, "", [comparison("call-2", latest)]),
+      replies(4, "", [comparison("call-2", `${latest}\n\n!${picture}`)]),
       result(5, "call-2"),
       replies(6, "Take C."),
     ]);
@@ -191,6 +192,9 @@ describe("work that takes a while, in its chat", () => {
         textContent.includes("Markdown")
       )
     );
+    await vi.waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
     expect({
       cards: cards.length,
       starts: cards[0]?.includes("C is the cheapest."),
@@ -205,7 +209,8 @@ describe("work that takes a while, in its chat", () => {
       starts: true,
       whole: true,
       titles: 2,
-      saved: [["Suppliers-compared.md", latest]],
+      // A picture is a link there too: the file loads nothing by itself.
+      saved: [["Suppliers-compared.md", `${latest}\n\n${picture}`]],
     });
   });
 

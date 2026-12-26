@@ -3,6 +3,7 @@ import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline } from "@grasp-os/shared/deadline";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { packageFileOf } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 
@@ -131,39 +132,6 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** How many package files one load reads at once. */
 export const readsAtOnce = 6;
-
-/**
- * Reads each of `items` with `read`, `readsAtOnce` at a time, each reader
- * taking the next item none took yet, as a load reads its files: the
- * first read that fails fails the whole, and stops the rest, no item read
- * after it.
- */
-export const readEachAtOnce = async <Item>(
-  items: readonly Item[],
-  read: (item: Item) => Promise<void>
-): Promise<void> => {
-  let next = 0;
-  let failed = false;
-  const reader = async (): Promise<void> => {
-    for (
-      let item = items[next];
-      item !== undefined && !failed;
-      item = items[next]
-    ) {
-      next += 1;
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one item after another for each reader
-        await read(item);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(readsAtOnce, items.length) }, reader)
-  );
-};
 
 /**
  * Package file `file`'s text, read by `read`: checked against its size and
@@ -295,7 +263,7 @@ export const loadPackages = async (
       ...new Map(packages.map((file) => [file.sha256, file])).values(),
     ];
     const bySha = new Map<string, string>();
-    await readEachAtOnce(files, async (file) => {
+    await mapConcurrently(files, readsAtOnce, async (file) => {
       bySha.set(file.sha256, await textOf(read, file, taken));
     });
     return new PackageLoad(

@@ -18,9 +18,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { readUnlessFresh } from "../frame/frame-read.ts";
 import { countOpenHomeItems } from "../home/home-items.ts";
+import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
-import { useWaitingFeed } from "./sidebar-inbox.tsx";
+import { useWaitingFeed, waitingFor } from "./sidebar-inbox.tsx";
 
 // The sidebar's Home count against core's feed of what waits, faked as the
 // page reaches it over RPC: what waits open, without what the person put
@@ -31,6 +33,10 @@ import { useWaitingFeed } from "./sidebar-inbox.tsx";
 // connection last heard.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// Home's loader is in the page's own chunk: loaded before the first test,
+// however long a cold transform takes.
+await homeRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -281,5 +287,31 @@ describe("the sidebar's Home count", () => {
     await vi.waitFor(() => {
       expect(counted()).toBe("1");
     });
+  });
+
+  it("waits for the read Home has under way instead of asking core again", async () => {
+    const asked = Promise.withResolvers<null>();
+    const held = Promise.withResolvers<WaitingFeed>();
+    const list = vi.fn<() => Promise<WaitingFeed>>(async () => {
+      asked.resolve(null);
+      return await held.promise;
+    });
+    const core = tabOn({
+      whoami: async () => await Promise.resolve(identity),
+      waiting: { list },
+    });
+    const { loader } = homeRoute.options;
+    if (typeof loader !== "function") {
+      throw new TypeError("Home reads nothing");
+    }
+    // SAFETY: Home's loader takes only these two of its context.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const home: unknown = loader({ context: { core, identity } } as never);
+    await asked.promise;
+    const sidebar = readUnlessFresh(core, waitingFor(identity.role));
+    held.resolve(feedOf([heldWrite]));
+    await Promise.all([home, sidebar]);
+
+    expect(list).toHaveBeenCalledOnce();
   });
 });

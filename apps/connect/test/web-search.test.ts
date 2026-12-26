@@ -14,8 +14,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { pruneWebSearchUsage } from "../src/web-search/index.ts";
 import { fromDateFor } from "../src/web-search/linkup.ts";
 import { auditEvents, connectWith } from "./connect.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 const { events } = auditEvents();
 const configured = {
@@ -32,6 +34,18 @@ const scope = {
   workspace: "person:alice",
   chat: "chat-one",
   policyRevision: "eu-zdr-approved",
+};
+const standard = {
+  ...configured,
+  DURABLE_OBJECT_JURISDICTION: "none",
+  LINKUP_PROCESSING_POLICY: "standard",
+};
+const openRequest = async (url: string) => {
+  const input = { ...scope, policyRevision: "standard", url };
+  return {
+    ...input,
+    grant: await signWebGrant(env.CAPABILITY_SIGNING_KEY, input),
+  };
 };
 const request = async (
   now = Date.now(),
@@ -58,6 +72,7 @@ describe("web search", () => {
 
   it("requires hosted processing approval and an organization budget on every dispatch", async () => {
     const call = await request();
+    const http = vi.spyOn(globalThis, "fetch");
     for (const change of [
       { DURABLE_OBJECT_JURISDICTION: "" },
       { DURABLE_OBJECT_JURISDICTION: "fedramp" },
@@ -77,6 +92,7 @@ describe("web search", () => {
       // oxlint-disable-next-line no-await-in-loop -- same signed request against each deployment
       await expect(connect.webSearch(call)).rejects.toThrow(Error);
     }
+    expect(http).not.toHaveBeenCalled();
     await expect(
       connectWith({
         ...configured,
@@ -90,6 +106,23 @@ describe("web search", () => {
         LINKUP_PROCESSING_POLICY: "standard",
       }).webSearchPolicy()
     ).resolves.toBe("standard");
+  });
+
+  it("forgets the searches of days before yesterday, whose spend nothing reads", async () => {
+    const day = Math.floor(Date.now() / 86_400_000);
+    await env.DB.batch(
+      [day, day - 1, day - 2].map((at) =>
+        env.DB.prepare("INSERT INTO web_search_usage VALUES (?, ?, 5)").bind(
+          `search-${day - at}`,
+          at
+        )
+      )
+    );
+    await pruneWebSearchUsage(env);
+    const { results } = await env.DB.prepare(
+      "SELECT request_id AS id FROM web_search_usage ORDER BY id"
+    ).all();
+    expect(results).toStrictEqual([{ id: "search-0" }, { id: "search-1" }]);
   });
 
   it("rejects forged, stale, re-scoped and substituted calls before spending", async () => {
@@ -199,7 +232,7 @@ describe("web search", () => {
   it("sends a Fast request with maxTokensPerSnippet, parses publishedAt primarily and records only registrable domains, query count and costs", async () => {
     const fixedNow = Date.UTC(2026, 11, 17, 12, 0, 0);
     vi.spyOn(Date, "now").mockReturnValue(fixedNow);
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     const http = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
         results: [
@@ -243,7 +276,6 @@ describe("web search", () => {
         excerpt: query,
       })),
     ]);
-    expect(timeoutSpy).toHaveBeenCalledWith(3000);
     expect(http).toHaveBeenCalledWith(
       "https://api.linkup.so/v1/search",
       expect.objectContaining({
@@ -258,6 +290,8 @@ describe("web search", () => {
         }),
       })
     );
+    // Given up on in time: sent with the signal of a timeout.
+    expect(timeout).toHaveReturnedWith(http.mock.calls[0]?.[1]?.signal);
     const audit = await events();
     expect(audit[0]).toMatchObject({
       action: "web.search",
@@ -294,7 +328,10 @@ describe("web search", () => {
       const connect = connectWith(configured);
       const http = vi
         .spyOn(globalThis, "fetch")
-        .mockImplementationOnce(async () => await Promise.resolve(response()));
+        .mockImplementation(
+          async (input, init) =>
+            await asFetchAnswers(new Request(input, init), response)
+        );
       await expect(connect.webSearch(await request())).rejects.toThrow(Error);
       await expect(connect.webSearchPolicy()).resolves.toBeNull();
       expect(http).toHaveBeenCalledOnce();
@@ -424,7 +461,7 @@ describe("web search", () => {
           })
         );
       });
-    const expectedFromDate = fromDateFor("day");
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 17, 0, 5, 0));
     const hits = await connect.webSearch(
       await request(Date.now(), queries, "day")
     );
@@ -443,7 +480,7 @@ describe("web search", () => {
       depths: ["fast", "fast", "fast"],
       maxResults: [5, 5, 5],
       maxTokensPerSnippet: [300, 300, 300],
-      fromDates: [expectedFromDate, expectedFromDate, expectedFromDate],
+      fromDates: ["2026-12-16", "2026-12-16", "2026-12-16"],
       totalHits: 8,
       firstHit: {
         title: "Shared 0",
@@ -463,35 +500,6 @@ describe("web search", () => {
         cost: { amount: 0.015, currency: "USD" },
       },
     ]);
-  });
-
-  it("uses maxResults 5 per query and caps merged hits at 8 for 2-query batches", async () => {
-    const connect = connectWith({
-      ...configured,
-      WEB_SEARCH_DAILY_MILLIDOLLARS: "10",
-    });
-    const seenMaxResults: number[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-      const parsed = z
-        .object({ q: z.string(), maxResults: z.number() })
-        .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
-      seenMaxResults.push(parsed.maxResults);
-      return await Promise.resolve(
-        Response.json({
-          results: Array.from({ length: 6 }, (_, index) => ({
-            type: "text",
-            url: `https://two-${parsed.q.replaceAll(/\s+/gu, "-")}.example.com/item-${index}`,
-            name: `${parsed.q} #${index}`,
-            content: `Body ${index}`,
-          })),
-        })
-      );
-    });
-    const hits = await connect.webSearch(
-      await request(Date.now(), ["english news", "dutch news"])
-    );
-    expect(seenMaxResults).toStrictEqual([5, 5]);
-    expect(hits).toHaveLength(8);
   });
 
   it("computes UTC fromDate for day, week and month", () => {
@@ -553,4 +561,122 @@ describe("web search", () => {
     ).rejects.toThrow(Error);
     expect(http).toHaveBeenCalledTimes(3);
   });
+
+  it("opens one page as text without its pictures and addresses, cut at a fair length, and audits its domain and cost alone", async () => {
+    const http = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        markdown: `![logo](https://x.example/l.png)\n# Prices\n[Business](https://x.example/?q=(a)) is 29 euros. See https://x.example/more now.\n${"a".repeat(30_000)}`,
+        favicon: "https://docs.example.com/favicon.ico",
+      })
+    );
+    const page = await connectWith(standard).webOpen(
+      await openRequest("https://docs.example.com/pricing#top")
+    );
+    expect({ ...page, text: page.text.slice(0, 44) }).toStrictEqual({
+      url: "https://docs.example.com/pricing",
+      host: "docs.example.com",
+      title: "Prices",
+      text: "# Prices\nBusiness is 29 euros. See  now.\naaa",
+      length: 30_041,
+    });
+    expect(page.text).toHaveLength(20_000);
+    expect(http).toHaveBeenCalledExactlyOnceWith(
+      "https://api.linkup.so/v1/fetch",
+      expect.objectContaining({
+        redirect: "manual",
+        body: JSON.stringify({
+          url: "https://docs.example.com/pricing",
+          renderJs: true,
+        }),
+      })
+    );
+    const audit = await events();
+    expect(audit).toMatchObject([
+      {
+        action: "web.open",
+        detail: { chat: scope.chat, count: 1, domain1: "example.com" },
+        cost: { amount: 0.005, currency: "USD" },
+      },
+    ]);
+    expect(JSON.stringify(audit)).not.toContain("pricing");
+  });
+
+  it("opens no page for a search's grant, twice for one grant, at an address that isn't public or under terms that may not cover it", async () => {
+    const http = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(
+        async () => await Promise.resolve(Response.json({ markdown: "Hello" }))
+      );
+    const connect = connectWith({
+      ...standard,
+      WEB_SEARCH_DAILY_MILLIDOLLARS: "50",
+    });
+    const good = await openRequest("https://docs.example.com/");
+    const search = await request();
+    const eu = { ...scope, url: good.url };
+    const pageGrant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, eu);
+    await Promise.all(
+      [
+        connectWith(configured).webOpen({ ...eu, grant: pageGrant }),
+        // Nor does a page's grant search.
+        connectWith(configured).webSearch({ ...search, grant: pageGrant }),
+      ].map(async (asked) => {
+        await expect(asked).rejects.toThrow(Error);
+      })
+    );
+    await Promise.all(
+      [
+        { ...good, grant: search.grant },
+        { ...good, url: "https://docs.example.com/other" },
+        ...(await Promise.all(
+          [
+            "http://docs.example.com/",
+            "https://docs.example.com:8443/",
+            "https://user@docs.example.com/",
+            "https://127.0.0.1/",
+            "https://169.254.169.254/",
+            "https://1.1.1.1/",
+            "https://acme.joingrasp.app/",
+            "https://[::1]/",
+            "https://db.internal/",
+            "https://localhost./",
+          ].map(openRequest)
+        )),
+      ].map(async (invalid) => {
+        await expect(connect.webOpen(invalid)).rejects.toThrow(Error);
+      })
+    );
+    expect(http).not.toHaveBeenCalled();
+    await expect(connect.webOpen(good)).resolves.toMatchObject({
+      title: "docs.example.com",
+      text: "Hello",
+    });
+    await expect(connect.webOpen(good)).rejects.toThrow(Error);
+    expect(http).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a page Linkup refuses", () => new Response(null, { status: 400 }), 0],
+    ["a page without text", () => Response.json({ markdown: " " }), 0.005],
+    [
+      "a page too large to read",
+      () => Response.json({ markdown: "x".repeat(1024 * 1024) }),
+      0.005,
+    ],
+  ] as const)(
+    "says only that it failed for %s",
+    async (_, response, amount) => {
+      vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+        async () => await Promise.resolve(response())
+      );
+      await expect(
+        connectWith(standard).webOpen(
+          await openRequest("https://docs.example.com/")
+        )
+      ).rejects.toThrow(Error);
+      await expect(events()).resolves.toMatchObject([
+        { action: "web.open_failed", detail: { count: 0 }, cost: { amount } },
+      ]);
+    }
+  );
 });

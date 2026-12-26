@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { ForgetTeams } from "./forget-teams.tsx";
 
-// The roster step's erase of the company's teams from the Brain, against
+// The welcome's erase of the company's teams from the Brain, against
 // core's onboarding as the page reaches it over RPC, faked: it keeps
 // whether the Brain holds the teams, and the page reads that again after
 // each change, as the setup page does.
@@ -34,7 +34,7 @@ const fakeOnboarding = () => {
         await Promise.resolve();
       },
     },
-    /** The admin confirms the roster again, elsewhere on the page. */
+    /** The admin confirms the roster again, on the leads step. */
     confirmed: () => {
       teamsInBrain = "in";
     },
@@ -149,7 +149,7 @@ describe("erasing the company's teams from the Brain", () => {
     await press("Erase them");
     const erased = step();
 
-    // Confirmed again on the same page: the Brain holds the teams again.
+    // Confirmed again on the leads step: the Brain holds the teams again.
     onboarding.confirmed();
     await act(async () => {
       await router.invalidate();

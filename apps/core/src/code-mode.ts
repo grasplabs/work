@@ -1,5 +1,6 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
@@ -101,17 +102,6 @@ export const codeRuntime = (
   };
 };
 
-/** A module's SHA-256, in hex: what its run's record keeps of it. */
-export const sourceHash = async (code: string): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(code)
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-};
-
 /**
  * A run's wall-clock limit: {@link codeLimits}' `timeoutMs`, or less where
  * tests set `CODE_RUN_TIMEOUT_MS`; it is never set in wrangler.jsonc, and
@@ -127,9 +117,6 @@ export const codeTimeoutMs = (
 };
 
 const encoder = new TextEncoder();
-
-/** The UTF-8 bytes of `text`. */
-export const utf8Bytes = (text: string): number => encoder.encode(text).length;
 
 /** `text` cut to at most `bytes` UTF-8 bytes, never inside a character. */
 export const cutToBytes = (text: string, bytes: number): string => {
@@ -258,7 +245,7 @@ export interface RunEnd {
   status: CodeRunStatus;
   result?: string | undefined;
   error?: string | undefined;
-  /** Whether part of it was cut or replaced before (`CodeRun.cut`). */
+  /** Whether part of it was cut or replaced before. */
   cut?: boolean | undefined;
 }
 

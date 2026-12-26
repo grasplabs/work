@@ -1,6 +1,6 @@
 import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatListOptions, ChatSummary } from "@grasp-os/shared/chat";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { failureText } from "../error-words.ts";
@@ -98,6 +98,9 @@ export const useChatPages = (
     loading: false,
     asked: 0,
   });
+  // The last read asked for: counted here, as one may be asked for by a
+  // render that another has replaced since.
+  const latest = useRef(0);
   /** Keeps what read `asked` gave (`from` the start or the next page), unless a later read was asked. */
   const keep = (
     asked: number,
@@ -137,19 +140,13 @@ export const useChatPages = (
     kept: readonly ChatSummary[],
     from: "start" | "more"
   ): void => {
-    const asked = read.asked + 1;
-    const {
-      chats: shown,
-      failure: _failure,
-      failedFrom: _from,
-      ...rest
-    } = read;
-    setRead({
-      ...rest,
-      ...(shown === undefined ? {} : { chats: shown }),
+    latest.current += 1;
+    const asked = latest.current;
+    setRead(({ failure: _failure, failedFrom: _from, ...now }) => ({
+      ...now,
       asked,
       loading: true,
-    });
+    }));
     void readInto(asked, kept, from);
   };
   const readMore = (): void => {

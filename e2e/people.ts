@@ -5,7 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { mapConcurrently } from "@grasp-os/shared/release";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import type { Role } from "@grasp-os/shared/roles";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { test } from "@playwright/test";
@@ -852,26 +852,6 @@ export const revokeNewestRelease = async (app: string): Promise<void> => {
     await api.apps.releases.revoke(app, newest.version, {
       reason: "An end-to-end test revokes it",
     });
-  } finally {
-    core[Symbol.dispose]();
-  }
-};
-
-/**
- * Classifies the App's data as `ordinary`, as the configured admin: its
- * pages' links then open on a click, without the person confirming each.
- */
-export const ordinaryData = async (app: string): Promise<void> => {
-  const cookie = process.env[adminVariable];
-  if (cookie === undefined) {
-    throw new Error(
-      `${adminVariable} is unset: the global setup in playwright.config.ts signs the admin in`
-    );
-  }
-  const { core, api } = apiOf({ cookie });
-  try {
-    const { generation } = await api.dataPolicy.read(app);
-    await api.dataPolicy.classify(app, "ordinary", generation);
   } finally {
     core[Symbol.dispose]();
   }

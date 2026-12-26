@@ -281,6 +281,10 @@ export interface ConnectorCatalog {
     };
   };
   readonly "google-workspace.calendar.calendars.primary.events@1": {
+    readonly get: {
+      readonly input: { eventId: string };
+      readonly output: { attendees?: Array<{ displayName?: string; email?: string; optional?: boolean; responseStatus?: string }>; description?: string; end?: { date?: string; dateTime?: string; timeZone?: string }; hangoutLink?: string; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string; transparency?: string };
+    };
     readonly list: {
       readonly input: { maxResults?: number; pageToken?: string; timeMax: string; timeMin: string };
       readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string; transparency?: string }>; next: string | null };
@@ -489,7 +493,7 @@ export interface ConnectorCatalog {
   readonly "microsoft-365.me.onlineMeetings.transcripts.content@1": {
     readonly getContent: {
       readonly input: { event: string };
-      readonly output: { id: string; transcripts: Array<{ content: string; createdDateTime?: string | null; id: string }> };
+      readonly output: { id: string; incomplete: boolean; transcripts: Array<{ content: string; createdDateTime?: string | null; id: string }> };
     };
   };
   readonly "microsoft-365.me.todo.lists.tasks@1": {

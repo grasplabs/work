@@ -527,7 +527,6 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       from: "role:admin",
       description: "Approve this request?",
       timeout: 3_600_000,
-      starterExcluded: false,
       input: { who: "Ada" },
     };
     const prepared = await prepareDecision(env, run, request);
@@ -703,7 +702,6 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       from: `team:${team}`,
       description: "Approve this request?",
       timeout: 3_600_000,
-      starterExcluded: false,
       input: { who: "Ada" },
     });
     await askDecision(env, run, decision, allowedAsk, vi.fn<() => void>());

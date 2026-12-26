@@ -133,16 +133,16 @@ export function plainHead(canvas, name, size, { wide, lids }) {
   draw(c, form, { whole: false, lids, soft: px * 0.02 });
 }
 
-/** Several of them in one picture, those behind first: { name, at: where his feet are, unit: how many pixels one unit of the stage is, turn, sleeps }. */
+/** Several of them in one picture, those behind first: { name, at: where his feet are, unit: how many pixels one unit of the stage is, turn, sleeps, whole: false for only his head }. */
 export function plainOnes(canvas, them, width, height) {
   canvas.width = width;
   canvas.height = height;
   const c = canvas.getContext("2d");
-  for (const { name, at: [x, y], unit: k, turn, sleeps } of them) {
+  for (const { name, at: [x, y], unit: k, turn, sleeps, whole } of them) {
     const form = formOf(name);
     const { size = 1 } = form.build;
     const [n, m] = [Math.sin(turn) * k * size, Math.cos(turn) * k * size];
     c.setTransform(m, n, n, -m, x, y);
-    draw(c, form, { soft: 0.12 * k, lids: sleeps ? 0 : 1 });
+    draw(c, form, { soft: 0.12 * k, lids: sleeps ? 0 : 1, whole });
   }
 }

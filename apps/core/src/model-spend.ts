@@ -33,12 +33,12 @@ import {
   modelUsage,
   orgSettings,
   teammates,
-  users,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { nanosPerDollar } from "./model-prices.ts";
+import { ownerName } from "./teammate-access.ts";
 
 // The overview includes estimates. Grasp AI admission counts reported
 // spend plus outstanding holds instead, with no user or internal key costs.
@@ -299,6 +299,16 @@ export const chatTurnPurpose = "chat.turn";
  */
 export const chatTitlePurpose = "chat.title";
 
+/** What reading one of a chat's many files is called for (agent-read-alone.ts). */
+export const chatReadAlonePurpose = "chat.read_alone";
+
+/** What counts as chat in the month's spend. */
+const isChat = inArray(modelUsage.purpose, [
+  chatTurnPurpose,
+  chatTitlePurpose,
+  chatReadAlonePurpose,
+]);
+
 /**
  * What an App card's sample records are made for (app-picture-samples.ts):
  * counted in the month's total and its day, for the builder who asked,
@@ -359,13 +369,12 @@ const soulSpend = async (
       teammateId: teammates.id,
       name: teammates.name,
       role: teammates.role,
-      ownerName: users.name,
+      ownerName: sql<string | null>`${ownerName}`,
       amount: spent,
       replies: sql<number>`sum(case when ${eq(modelUsage.triggerType, "teammate")} then ${modelUsage.cost} else 0 end)`,
     })
     .from(modelUsage)
     .innerJoin(teammates, eq(teammates.id, modelUsage.agentId))
-    .leftJoin(users, eq(users.id, teammates.ownerId))
     .where(and(organizationIn(month), isNotNull(teammates.name)))
     .groupBy(teammates.id)
     .having(sql`${spent} > 0`)
@@ -409,7 +418,7 @@ export const monthSpend = async (
         day,
         amount: spent,
         // A chat with a Soul counts with that Soul, below.
-        chat: sql<number>`sum(case when ${inArray(modelUsage.purpose, [chatTurnPurpose, chatTitlePurpose])} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
+        chat: sql<number>`sum(case when ${isChat} and ${isNull(teammates.id)} then ${modelUsage.cost} else 0 end)`,
       })
       .from(modelUsage)
       .leftJoin(teammates, eq(teammates.id, modelUsage.agentId))
@@ -496,10 +505,6 @@ export const personalMonthSpend = async (
       eq(modelUsage.feature, "organization")
     )
   );
-  const isChat = inArray(modelUsage.purpose, [
-    chatTurnPurpose,
-    chatTitlePurpose,
-  ]);
   const [byDay, modelRows] = await Promise.all([
     db
       .select({

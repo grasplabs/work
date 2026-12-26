@@ -198,18 +198,20 @@ export const waitsOf = async (
 
 /**
  * What of `kind` waits for chat `chatId`'s person, as a page that follows
- * it on `chats` is sent it (`waitsOf`): what was found, or thrown as it
- * was refused, by its code.
+ * it on `chats` is sent it (`waitsOf`), once it was read: what was found, or
+ * thrown as it was refused, by its code.
  */
 const foundOf = async <K extends ChatWaitingKind>(
   chats: Watching,
   chatId: string,
   kind: K
 ): Promise<ChatWaitingKinds[K][]> => {
-  const read = waitingOf(await waitsOf(chats, chatId), kind);
+  const isRead = (waits: ChatWaits) =>
+    waits.refused.every((each) => each.kind !== kind || each.stop !== null);
+  const read = waitingOf(await waitsOf(chats, chatId, isRead), kind);
   if ("refused" in read) {
-    throw Object.assign(new Error(read.refused.message), {
-      code: read.refused.code,
+    throw Object.assign(new Error(read.refused?.message), {
+      code: read.refused?.code,
     });
   }
   return read.found;

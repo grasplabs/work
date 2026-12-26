@@ -1,7 +1,7 @@
 import { providerTroubles } from "@grasp-os/shared/ai-providers";
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { RunId } from "@grasp-os/shared/ids";
@@ -21,7 +21,7 @@ import {
   maxStepRetries,
   workflowErrors,
 } from "@grasp-os/shared/workflows";
-import type { InputShape, StepUse } from "@grasp-os/shared/workflows";
+import type { StepUse } from "@grasp-os/shared/workflows";
 import type {
   EventMatch,
   WorkflowDuration,
@@ -116,13 +116,6 @@ export interface RunStep {
     name: string,
     options: { match: readonly EventMatch[]; until: number }
   ) => Promise<{ payload: unknown; timestamp: Date }>;
-  /**
-   * Says the run busy outside the step API until the function returned is
-   * called (workerflow's `step.busy`): the engine doesn't suspend it
-   * meanwhile. The engine's step always can; a test's stand-in for it,
-   * which never suspends, needn't.
-   */
-  busy?: () => () => void;
 }
 
 /**
@@ -223,7 +216,7 @@ const busyMaxField = `${coreStepPrefix}busyMaxMs`;
  * the seconds to wait, so the run waits durably, holding no compute, and
  * runs the step again under a step of its own. The
  * refusal spends none of the step's attempts, and its wait none of the
- * run's steps (`uncountedWaitStep`): the load is others' as much as the
+ * run's steps (`uncountedWaits`): the load is others' as much as the
  * run's. Its rounds wait a day in all at most (`workflowQueuedStepMs`,
  * `LoadWait`), then fail (`workflow.queue_timeout`). Workflow code can't
  * return it (`do` refuses it).
@@ -256,7 +249,7 @@ const throttledField = `${coreStepPrefix}throttled`;
  * step again under a step of its own, as a busy step does. The wait spends
  * none of the step's retries, which a pause longer than their backoff
  * would otherwise use up on calls that never reach the vendor, and none
- * of the run's steps (`uncountedWaitStep`): the vendor ends it, not the
+ * of the run's steps (`uncountedWaits`): the vendor ends it, not the
  * run's code. Each round sleeps the wait named or a busy step's backoff,
  * whichever is longer (`askAgainSeconds`), so a vendor that asks for a
  * second again and again costs a round a minute at most; a step's rounds,
@@ -570,7 +563,6 @@ const doOptionsSchema = z.object({
     })
     .optional(),
   timeout: z.int().positive().max(maxAttemptTimeoutMs).optional(),
-  input: z.json().optional(),
 });
 
 /** A time, in ms since the epoch, as a sleep until it takes it. */
@@ -775,14 +767,64 @@ type WaitKind = "busy" | "key" | "throttled" | "retry";
 
 /**
  * The prefix of the steps of round `round` of the wait of the step keyed
- * `key` (`waitKeyOf`) for `kind`: the one builder of a wait's step names,
- * which `uncountedWaitStep` reads back.
+ * `key` (`waitKeyOf`) for `kind`, which `waitStepOf` reads back.
  */
 export const waitStep = (key: string, kind: WaitKind, round: number): string =>
   `${waitStepPrefix}${key}:${kind}:${round}`;
 
+/** A step of a wait, its name read back (`waitStepOf`). */
+interface WaitStepName {
+  /** The key of the step it is of (`waitKeyOf`). */
+  readonly key: string;
+  /**
+   * What it is: a round of a wait (`WaitKind`); a decision's or an event's
+   * wait first reached, or entered; a decision's wait again (`again`), its
+   * look after a wake (`woken`), or its recorded outcome.
+   */
+  readonly kind:
+    | WaitKind
+    | "again"
+    | "woken"
+    | "reached"
+    | "entered"
+    | "outcome";
+  /** Which round, for a step that has them; 0 for any other. */
+  readonly round: number;
+  /**
+   * Which step of its round, as the host named it: none for its sleep;
+   * its record of waiting, of its end (`ended`) or of its time running out
+   * (`timed_out`), or its step's run again (`run`); for a retry, its
+   * decision (`decide`), its backoff (`wait`) and its step's run again.
+   * Any other is read too, so a step the host adds to a round still
+   * counts as the round's (`uncountedWaits`).
+   */
+  readonly part: string | undefined;
+}
+
+const waitStepName =
+  /^\$grasp:wait:(?<key>[0-9a-f]{16}):(?<kind>busy|key|throttled|retry|again|woken|reached|entered|outcome)(?::(?<round>\d+)(?::(?<part>.+))?)?$/u;
+
 /**
- * The steps of a wait (`waitStep`) that are not the run's own:
+ * The step of a wait `name` is, read back: the one reader of the names
+ * the run host gives them. Undefined for any other step.
+ */
+export const waitStepOf = (name: string): WaitStepName | undefined => {
+  const groups = waitStepName.exec(name)?.groups;
+  if (groups === undefined) {
+    return undefined;
+  }
+  // SAFETY: the pattern takes these kinds alone, and a key and a kind
+  // always.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const { key, kind, part } = groups as Pick<
+    WaitStepName,
+    "key" | "kind" | "part"
+  >;
+  return { key, kind, part, round: Number(groups.round ?? 0) };
+};
+
+/**
+ * The kinds of a wait's steps (`waitStepOf`) that are not the run's own:
  *
  * - a wait for load (`busy`): its sleep, its record of waiting and the
  *   step's run again. Others' load causes it, so it counts against no
@@ -803,19 +845,21 @@ export const waitStep = (key: string, kind: WaitKind, round: number): string =>
  *   run (`RunKind.decisionsKept`), its own looks every so often too,
  *   bounded by its decision's deadline and its test's lifetime.
  */
-const uncountedWaitStep =
-  /^\$grasp:wait:[0-9a-f]{16}:(?:busy:\d+(?::|$)|key:\d+(?::|$)|throttled:\d+(?::|$)|again:[1-9]\d*$|woken:\d+$)/u;
+const uncountedWaits: ReadonlySet<string | undefined> = new Set([
+  "again",
+  "busy",
+  "key",
+  "throttled",
+  "woken",
+]);
 
 /**
  * A short, stable key for the step `name` a wait holds, as the wait's own
  * step names take it: a step's name can be as long as a step name may be.
  */
 export const waitKeyOf = async (name: unknown): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(String(name))
-  );
-  return toHex(new Uint8Array(digest)).slice(0, 16);
+  const hash = await sha256Hex(String(name));
+  return hash.slice(0, 16);
 };
 
 /** The first wait between checks for this deployment; tests shorten it. */
@@ -1004,7 +1048,7 @@ export const modelCallLimitOf = (env: Env): number =>
  * causes without bound: {@link waitStepPrefix}) and the SDK's first
  * `$params` step are outside the allowance: a run of one step fits an
  * allowance of one. So are the steps of a wait that aren't the run's own
- * (`uncountedWaitStep`),
+ * (`uncountedWaits`),
  * and a step run again after one has no place of its own: it is the step
  * that already took its place, which its attempts are told
  * (`roundsOf`), so the policy's steps hold every round of it. A
@@ -1020,7 +1064,7 @@ export const countedStep = (step: RunStep, stepLimit: number) => {
   const take = (name: string): number | undefined => {
     const core =
       (name.startsWith(coreStepPrefix) && !name.startsWith(waitStepPrefix)) ||
-      uncountedWaitStep.test(name);
+      uncountedWaits.has(waitStepOf(name)?.kind);
     const sdk = name === paramsStep && !params;
     params ||= sdk;
     if (core || sdk) {
@@ -1069,7 +1113,6 @@ export const countedStep = (step: RunStep, stepLimit: number) => {
       take(name);
       return await step.waitForMatch(name, options);
     },
-    ...(step.busy === undefined ? {} : { busy: step.busy }),
   } satisfies RunStep & { roundsOf: typeof roundsOf };
 };
 
@@ -1145,10 +1188,9 @@ export const settle = async <T>(run: () => Promise<T>): Promise<Settled<T>> => {
  * settings, only when trying again may fix it (`isRetryable`: a rate
  * limit, a server that took nothing, a timeout); anything else is
  * non-retryable, and stops the run. The engine knows a non-retryable error
- * by its name, so it keeps that name; the step's own error is reported
- * from what the isolate sent (`do`). Either keeps the error's code, which
- * the engine journals with its attempt, so a run's history tells what
- * failed by the same code the run's report does.
+ * by its name, so it keeps that name. Either keeps the error's code, which
+ * the engine journals with its attempt, so a run's history tells by it
+ * what failed.
  */
 export const toStepError = (error: StepError): Error =>
   namedError(
@@ -1157,65 +1199,8 @@ export const toStepError = (error: StepError): Error =>
     error.code
   );
 
-/** Most fields of a step's input a failure report names. */
-const maxShapeFields = 20;
-
-/**
- * A field name a failure report may show: letters, `_` and `-` only, and
- * short, like the names code gives fields; so never an email address, an
- * ID or other data used as a key.
- */
-const fieldNamePattern = /^[A-Za-z_][A-Za-z_-]{0,31}$/u;
-
-const typeOf = (value: Json | undefined): string => {
-  if (value === null) {
-    return "null";
-  }
-  return Array.isArray(value) ? "array" : typeof value;
-};
-
-/**
- * What a failure report keeps of a step's input (`InputShape`): its type,
- * and for an object the names and types of the fields `fieldNamePattern`
- * lets through, no values. The input can hold anything the run read (a
- * message's text, a person's details), and the report outlives the run.
- */
-const inputShape = (input: Json | undefined): InputShape | null => {
-  if (input === undefined) {
-    return null;
-  }
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return typeOf(input);
-  }
-  const shape: Record<string, string> = {};
-  let shown = 0;
-  let others = 0;
-  for (const [field, value] of Object.entries(input)) {
-    if (shown < maxShapeFields && fieldNamePattern.test(field)) {
-      shape[field] = typeOf(value);
-      shown += 1;
-    } else {
-      others += 1;
-    }
-  }
-  // No field name takes this form, so it can't stand for a field.
-  if (others > 0) {
-    shape["…"] = `${others} more`;
-  }
-  return shape;
-};
-
-/** A step that failed in an execution, as its failure report names it. */
-export interface FailedStep {
-  step: string;
-  input: InputShape | null;
-  error: StepError;
-}
-
 /** How a host reaches back into the dispatcher (dispatcher.ts). */
 export interface HostHooks {
-  /** Hears of each step that failed, with the error it failed with. */
-  stepFailed: (failure: FailedStep) => void;
   /**
    * Hears of each call of an attempt's function into the run's isolate as
    * it starts, with a promise that settles once the attempt's step ends in
@@ -1767,14 +1752,14 @@ export class RunHost extends RpcTarget {
   /**
    * Runs `fn` (in the isolate) as a durable step, with the SDK's retries
    * and timeout. A replay answers the recorded result, or throws the
-   * recorded error, without calling it. Its outcome is audited, and a
-   * failure reported (`stepFailed`), only when it was attempted in this
-   * activation: a failure workflow code caught is replayed on every later
-   * activation, and was recorded when it happened. A step the engine
-   * fenced (a pause, a cancel, a newer activation) never settles here, so
-   * nothing is recorded for it in an activation that is over. A step that fails
-   * before it starts (options that don't parse, a person who has left) is
-   * neither: the run's own failure records it.
+   * recorded error, without calling it. Its outcome is audited only
+   * when it was attempted in this activation: a failure workflow code
+   * caught is replayed on every later activation, and was recorded when it
+   * happened. A step the engine fenced (a pause, a cancel, a newer
+   * activation) never settles here, so nothing is recorded for it in an
+   * activation that is over. Nor is a step that fails before it starts
+   * (options that don't parse, a person who has left): the run's own
+   * failure records it.
    */
   async do(
     name: unknown,
@@ -1814,12 +1799,10 @@ export class RunHost extends RpcTarget {
     call: (host: AttemptHost, attempt: StepAttempt) => Promise<unknown>,
     retry?: (error: Json) => Promise<unknown>
   ): Promise<Settled<unknown>> {
-    let failed: StepError | undefined;
     let attempted = false;
     // Whether its kind let it start: only such a step's end is its to hear.
     let started = false;
     let step = "";
-    let input: InputShape | null = null;
     // Its wait for its AI provider, over its rounds in a row: ended however
     // the step ends, a throw included, so no run reads as waiting on.
     let keyWait = keyWaitStart();
@@ -1830,7 +1813,6 @@ export class RunHost extends RpcTarget {
       await this.#requireStep(step, use);
       started = true;
       const parsed = checked(doOptionsSchema, options);
-      input = inputShape(parsed.input);
       const config = stepConfig(parsed, this.#kind.limitsOf(step));
       await this.#kind.requirePerson();
       // The step's wait for load since its last admission (`LoadWait`).
@@ -1842,8 +1824,6 @@ export class RunHost extends RpcTarget {
       let named: NamedWaits = { rounds: 0, sleptMs: 0 };
       const attemptStep = async (context?: unknown): Promise<unknown> => {
         attempted = true;
-        // Only the last attempt's error counts: an earlier one was retried.
-        failed = undefined;
         // Who this attempt is, as the engine claimed it: its number, its
         // step's key and its lease, which an activation that is over no
         // longer has. Its code acts only through the host minted for it.
@@ -1867,8 +1847,7 @@ export class RunHost extends RpcTarget {
             })
         );
         if (!admitted.ok) {
-          failed = admitted.error;
-          throw toStepError(failed);
+          throw toStepError(admitted.error);
         }
         const { value: admission } = admitted;
         if ("busyFor" in admission) {
@@ -1899,11 +1878,10 @@ export class RunHost extends RpcTarget {
         // A call its review doesn't show fails the step for good, even
         // when its code caught the refusal and carried on.
         if (attempt.refused !== undefined) {
-          failed = forIsolate(attempt.refused);
-          throw toStepError(failed);
+          throw toStepError(forIsolate(attempt.refused));
         }
         if (attempt.final !== undefined) {
-          failed = forIsolate(attempt.final);
+          const failed = forIsolate(attempt.final);
           throw namedError("NonRetryableError", failed.message, failed.code);
         }
         // Its model call was refused for the organization's AI provider
@@ -1922,35 +1900,31 @@ export class RunHost extends RpcTarget {
           }
         }
         if (!result.ok) {
-          failed = result.error;
           if (current) {
             this.#kind.attemptFailed(attempt, result.error);
           }
           throw toStepError(result.error);
         }
         if (isCoreMarker(result.value)) {
-          failed = {
+          throw toStepError({
             name: "Error",
             message: `Step "${step}" returned a value core keeps for itself`,
-          };
-          throw toStepError(failed);
+          });
         }
         if (!z.json().optional().safeParse(result.value).success) {
-          failed = {
+          throw toStepError({
             name: "Error",
             message: `Step "${step}" returned something that isn't JSON`,
-          };
-          throw toStepError(failed);
+          });
         }
         const recorded = JSON.stringify(result.value) ?? "";
         if (
           new TextEncoder().encode(recorded).byteLength > maxStepResultBytes
         ) {
-          failed = {
+          throw toStepError({
             name: "Error",
             message: `Step "${step}" returned more than 1 MiB`,
-          };
-          throw toStepError(failed);
+          });
         }
         // Audited here, before the engine stores the result, so a stop
         // between the two can't lose it: at least once, as a stop before
@@ -1964,7 +1938,6 @@ export class RunHost extends RpcTarget {
             (await this.#kind.stepRecording(attempt, stillHolds)) ??
             (stillHolds() ? undefined : staleAttempt());
           if (refused !== undefined) {
-            failed = refused;
             this.#kind.attemptFailed(attempt, refused);
             throw toStepError(refused);
           }
@@ -1991,7 +1964,6 @@ export class RunHost extends RpcTarget {
       // its names `base`'s, so every execution replays the same steps.
       const rounds = async (base: string): Promise<unknown> => {
         load = loadWaitStart;
-        failed = undefined;
         const run = this.#step.roundsOf(base, config, attemptStep);
         let value = await run();
         let round = 0;
@@ -2016,8 +1988,7 @@ export class RunHost extends RpcTarget {
             };
           }
           if (marker.kind === "busy" && load.sleepMs <= 0) {
-            failed = queueTimedOut(step, marker.maxWaitMs);
-            throw toStepError(failed);
+            throw toStepError(queueTimedOut(step, marker.maxWaitMs));
           }
           let prefix: string;
           if (marker.kind === "key") {
@@ -2037,7 +2008,6 @@ export class RunHost extends RpcTarget {
               await this.#keyWaitEnded(step, keyWait);
               keyWait = keyWaitStart();
               const waitedOut = keyTimedOut(step, marker.trouble);
-              failed = waitedOut;
               // Its failure a step of its own (`<round>:timed_out`), failed
               // as the engine fails any step: journaled with its error, as
               // a trace reads a step's failure, and failed again on replay.
@@ -2102,24 +2072,21 @@ export class RunHost extends RpcTarget {
       // The step ran again after its wait and threw: it waits no more.
       await this.#keyWaitEndedQuietly(step, keyWait);
       // The kind hears, and its code is answered, what the step failed with
-      // as the engine journaled it, fresh or replayed alike: never `failed`,
-      // which an attempt the engine gave up on may still set.
-      const journaled = journaledFailure(error);
-      const reported = journaled ?? failed ?? forIsolate(error);
-      if (started && journaled !== undefined) {
-        this.#kind.stepEnded(step, { ok: false, error: journaled });
+      // as the engine journaled it, fresh or replayed alike.
+      const failed = journaledFailure(error);
+      if (started) {
+        this.#kind.stepEnded(step, { ok: false, error: failed });
       }
       if (attempted) {
-        this.#hooks.stepFailed({ step, input, error: reported });
         await this.#audited(
           step,
           "failed",
-          reported.code ?? "workflow.step_failed"
+          failed.code ?? "workflow.step_failed"
         );
       }
       return {
         ok: false,
-        error: this.#kind.failureForCode(step, reported),
+        error: this.#kind.failureForCode(step, failed),
       };
     } finally {
       stepDone.resolve(null);

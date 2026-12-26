@@ -11,7 +11,16 @@ import type {
 } from "@grasp-os/ui/components/side-panel";
 import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  radius,
+  duration,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import {
   createContext,
@@ -247,17 +256,35 @@ const styles = stylex.create({
     marginBlockEnd: `calc(-1 * ${size.appShellBar})`,
     paddingInlineEnd: space["3"],
   },
+  // What scrolls under the close doesn't show through it.
+  ground: {
+    display: "flex",
+    borderRadius: radius.full,
+    backgroundColor: colors.sidebarCard,
+  },
   // Before the chat's button, when the frame lays it at the card's end.
   inCardCloseBesideChat: {
     insetInlineEnd: `calc(${cornerInsetEnd} + ${size.sidebarIconButton} + ${space["1"]})`,
   },
-  // In the page's card, at its end, flush with its end and foot: a hairline
-  // at its start, on the card's ground.
-  panel: {
+  // The panel's place beside the page: it opens and closes as the panel
+  // slides in from the card's end, the page making room as it comes.
+  place: {
     flexShrink: 0,
-    boxSizing: "border-box",
-    width: `${PANEL_FIRST}px`,
+    width: 0,
     maxWidth: "100%",
+    minHeight: 0,
+    overflow: "clip",
+    transitionProperty: "width",
+    transitionDuration: { default: duration.open, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: duration.easeDrawer,
+  },
+  placeOpen: { width: `${PANEL_FIRST}px` },
+  // In the page's card, at its end, flush with its end and foot: a hairline
+  // at its start, on the card's ground. As wide in a place still opening.
+  panel: {
+    boxSizing: "border-box",
+    height: "100%",
+    width: `${PANEL_FIRST}px`,
     minHeight: 0,
     borderInlineStartWidth: size.hairline,
     borderInlineStartStyle: "solid",
@@ -354,6 +381,44 @@ const useSeat = (host: HTMLElement) => {
     />
   );
   return { seat, seated };
+};
+
+/**
+ * The place beside a page, there while its panel is closed too, so that it
+ * can open. The panel stands in it from when it is `open` until it has slid
+ * out again; on another page it is another place, which stands open from the
+ * first.
+ */
+const Beside = ({ open, children }: { open: boolean; children: ReactNode }) => {
+  const reduced = useReducedMotion();
+  const [stood, setStood] = useState(open);
+  if (stood !== open && (open || reduced)) {
+    setStood(open);
+  }
+  const leaves = stood && !open;
+  useEffect(() => {
+    if (!leaves) {
+      return holdNothing;
+    }
+    const timer = setTimeout(() => {
+      setStood(false);
+    }, durations.open);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [leaves]);
+  return (
+    <div
+      inert={!open}
+      {...stylex.props(styles.place, open && styles.placeOpen)}
+    >
+      {open || stood ? (
+        <div data-slot="app-shell-page-panel" {...stylex.props(styles.panel)}>
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
 };
 
 /** What a keyboard reaches in the panel, but for what is disabled, hidden or out of reach. */
@@ -600,11 +665,11 @@ export const PageWithPanel = ({
         >
           {children}
         </div>
-        {open && !narrow ? (
-          <div data-slot="app-shell-page-panel" {...stylex.props(styles.panel)}>
+        {claim === undefined || narrow ? null : (
+          <Beside key={claim.page} open={open}>
             {seat}
-          </div>
-        ) : null}
+          </Beside>
+        )}
         {inCard ? (
           <InCard
             cardRef={card}
@@ -695,11 +760,46 @@ export const PagePanelClose = ({ onClose }: { onClose: () => void }) => {
   const { close } = useI18n().sidePanel;
   return use(SeatContext)?.placement === "beside" ? (
     <div {...stylex.props(styles.headless)}>
-      <Button aria-label={close} onClick={onClose} size="icon" variant="ghost">
-        <Icon icon={XIcon} />
-      </Button>
+      <span {...stylex.props(styles.ground)}>
+        <Button
+          aria-label={close}
+          onClick={onClose}
+          size="icon"
+          variant="ghost"
+        >
+          <Icon icon={XIcon} />
+        </Button>
+      </span>
     </div>
   ) : null;
+};
+
+/**
+ * What the panel in `host` shows: as it closes what it last showed, until it
+ * is gone. A page has nothing more to put in it by then: what was open in it
+ * isn't. Focus leaves it at once, as if it were gone already, so that the page
+ * can tell and give it back.
+ */
+const Shown = ({
+  host,
+  open,
+  children,
+}: {
+  host: HTMLElement;
+  open: boolean;
+  children: ReactNode;
+}): ReactNode => {
+  const [last, setLast] = useState(children);
+  if (open && last !== children) {
+    setLast(children);
+  }
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (!open && active instanceof HTMLElement && host.contains(active)) {
+      active.blur();
+    }
+  }, [host, open]);
+  return open ? children : last;
 };
 
 /**
@@ -776,7 +876,9 @@ export const PagePanel = ({
   // portal's context is the page's, not the seat's.
   return createPortal(
     <SidePanelPlacementProvider value={seat.placement}>
-      {children}
+      <Shown host={seat.host} open={open !== false}>
+        {children}
+      </Shown>
     </SidePanelPlacementProvider>,
     seat.host
   );

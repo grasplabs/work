@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
-import { appIdSchema, identifierMaxLength } from "./ids.ts";
+import { sha256Schema, appIdSchema, identifierMaxLength } from "./ids.ts";
 import type { GraspLock } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 
@@ -195,7 +195,7 @@ export interface DependencyStatus {
 /** A builder's decision, and the graph they reviewed as they made it. */
 export const dependencyDecisionSchema = z.strictObject({
   approved: z.boolean(),
-  graphHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  graphHash: sha256Schema,
   reason: z.string().trim().min(1).max(identifierMaxLength).optional(),
 });
 export type DependencyDecision = z.input<typeof dependencyDecisionSchema>;

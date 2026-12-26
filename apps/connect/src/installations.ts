@@ -1,7 +1,8 @@
 import type { McpManifest } from "@grasp-os/runtime/connector";
 import { readAtMost } from "@grasp-os/shared/http";
-import { isRecord } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
+
+import { valueAt } from "./oauth-client.ts";
 
 // Installing Grasp's app at a vendor, as connecting leads to it. Some
 // vendors' apps reach only what an owner there installed them on, and
@@ -23,18 +24,6 @@ export const installationsDeadlineMs = 5000;
 
 /** The most of an answer read for its count: a page of installations. */
 const maxAnswerBytes = 1024 * 1024;
-
-/** The value at `pointer` (RFC 6901, names alone) in `value`, if any. */
-const valueAt = (value: unknown, pointer: string): unknown => {
-  let at = value;
-  for (const name of pointer.split("/").slice(1)) {
-    if (!isRecord(at) || !Object.hasOwn(at, name)) {
-      return undefined;
-    }
-    at = at[name];
-  }
-  return at;
-};
 
 /**
  * How a count is timed: its clock, and how long it may take in all, the

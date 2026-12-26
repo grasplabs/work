@@ -1,3 +1,4 @@
+import type { HomeWriter } from "@grasp-os/shared/home-preferences";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { focusRingInset } from "@grasp-os/ui/lib/styles";
 import {
@@ -99,10 +100,12 @@ export interface Disclosure {
 const MailHead = ({
   item,
   word,
+  writer,
   disclosure,
 }: {
   item: MailItem;
   word: string | undefined;
+  writer: HomeWriter | undefined;
   disclosure: Disclosure | undefined;
 }) =>
   disclosure === undefined ? (
@@ -129,6 +132,7 @@ const MailHead = ({
           end={<Chevron turned={disclosure.open} />}
           item={item}
           word={disclosure.open ? undefined : word}
+          writer={disclosure.open ? undefined : writer}
         />
       </button>
     </h3>
@@ -142,6 +146,7 @@ const MailHead = ({
 export const MailRow = ({
   item,
   word,
+  writer,
   disclosure,
   receipt,
   ref,
@@ -150,6 +155,8 @@ export const MailRow = ({
   item: MailItem;
   /** What it still needs, for its folded lines. */
   word: string | undefined;
+  /** The Soul that wrote its reply, for its folded lines too. */
+  writer: HomeWriter | undefined;
   disclosure: Disclosure | undefined;
   receipt: ReceiptProps | undefined;
   ref: Ref<HTMLLIElement>;
@@ -165,7 +172,12 @@ export const MailRow = ({
       {...stylex.props(surface.block, surface.raised)}
     >
       {receipt === undefined ? (
-        <MailHead disclosure={disclosure} item={item} word={word} />
+        <MailHead
+          disclosure={disclosure}
+          item={item}
+          word={word}
+          writer={writer}
+        />
       ) : (
         <Receipt {...receipt} heading={alone} />
       )}

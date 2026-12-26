@@ -17,7 +17,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { AppLogo } from "../connections/app-logo.tsx";
-import { groupOf, kindLabel, statementWords } from "./brain.ts";
+import { groupOf, kindLabel } from "./brain.ts";
 import type { Note, NoteKind } from "./brain.ts";
 import { graph } from "./graph.stylex.ts";
 
@@ -31,7 +31,6 @@ const hue = {
   vision: graph.vision,
   teams: graph.teams,
   tools: graph.tools,
-  statements: graph.statements,
   candidates: graph.candidates,
   gaps: graph.gaps,
   sources: graph.sources,
@@ -51,16 +50,12 @@ const dots = stylex.create({
   vision: { backgroundColor: hue.vision },
   teams: { backgroundColor: hue.teams },
   tools: { backgroundColor: hue.tools },
-  statements: { backgroundColor: hue.statements },
   candidates: { backgroundColor: hue.candidates },
   gaps: { boxShadow: `inset 0 0 0 ${size.hairline} ${hue.gaps}` },
   sources: { backgroundColor: hue.sources },
-  // An application nobody named is hollow too.
-  app: { boxShadow: `inset 0 0 0 ${size.hairline} ${hue.tools}` },
 });
 
-const dotOf = (kind: NoteKind) =>
-  kind === "app" ? dots.app : dots[groupOf[kind]];
+const dotOf = (kind: NoteKind) => dots[groupOf[kind]];
 
 /** The colour dot of a note's kind. */
 export const KindDot = ({ kind }: { kind: NoteKind }) => (
@@ -149,9 +144,9 @@ export const Capped = ({ children }: { children: ReactNode[] }) => {
   );
 };
 
-/** What marks a note in a chip: the logo of a tool or application, else the colour dot of its kind. */
+/** What marks a note in a chip: the logo of a tool, else the colour dot of its kind. */
 const NoteMark = ({ note }: { note: Note }) => {
-  if (note.kind === "tool" || note.kind === "app") {
+  if (note.kind === "tool") {
     return <AppLogo name={note.title} size="xs" />;
   }
   return <KindDot kind={note.kind} />;
@@ -188,11 +183,7 @@ export const NoteChip = ({
               {i18n._(kindLabel[note.kind])}
             </span>
           </Text>
-          <HoverCardTitle>
-            {note.kind === "statement"
-              ? statementWords(note.id, note.title)
-              : note.title}
-          </HoverCardTitle>
+          <HoverCardTitle>{note.title}</HoverCardTitle>
           <HoverCardDescription>{note.summary}</HoverCardDescription>
           {/* Why the note is linked from where it is shown, where the place says. */}
           {reason === undefined ? null : (

@@ -24,6 +24,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  toolStep,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -203,6 +204,85 @@ describe("the profile a chat starts with", setUpTime, () => {
     expect(profile.split("\n")).toHaveLength(4);
     expect(profile).not.toContain("Older");
     expect(tokensOf(profile)).toBeLessThanOrEqual(400);
+  });
+
+  // A wish about every answer has no words a later question would recall it
+  // by: only the profile holds it there. An instruction is for its own work.
+  it("keeps a wish about every answer in the person's later chats, as the kind the tool names for it", async () => {
+    const { personId } = await member();
+    const wish = "Always wants answers in Dutch";
+    const work = "Send every report to finance first";
+    const quoted = ["From now on, answer in Dutch", "Send every report"];
+    const chats = await personalChatsOf(
+      personId,
+      toolStep("remember", {
+        about: "me",
+        type: "preference",
+        statement: wish,
+        quote: quoted[0],
+      }),
+      says(JSON.stringify({ theirs: true })),
+      toolStep("remember", {
+        about: "me",
+        type: "instruction",
+        statement: work,
+        quote: quoted[1],
+      }),
+      says(JSON.stringify({ theirs: true })),
+      says("Noted."),
+      says("Hello.")
+    );
+    const { ask } = await chats.newChat();
+    await ask(`${quoted[0]}. ${quoted[1]} to finance first.`);
+    expect(sentOf(chats.provider.requests.slice(0, 1))).toContain(
+      'the language, length and form of address of every answer included (\\"preference\\")'
+    );
+
+    // More than the profile holds, all newer than the wish.
+    for (let depot = 10; depot < 40; depot += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await aboutThemselves(personId, `Leads the depot at gate ${depot}`);
+    }
+
+    const later = await chats.newChat();
+    await later.ask(`What is ${word()}?`);
+    const profile = profileIn(chats.provider.requests.at(-1)?.body);
+    expect(profile).toContain(wish);
+    expect(profile).toContain("gate 39");
+    expect(profile).not.toContain("gate 10");
+    expect(profile).not.toContain(work);
+  });
+
+  // A wish they take back without naming the old one leaves both current.
+  it("says which of two wishes is the newer, also when they go back to the first", async () => {
+    const { personId } = await member();
+    const chats = await personalChatsOf(personId, says("Hello."), says("Hoi."));
+    const profileNow = async () => {
+      const { ask } = await chats.newChat();
+      await ask(`What is ${word()}?`);
+      return profileIn(chats.provider.requests.at(-1)?.body);
+    };
+    const wish = async (language: string) => {
+      await rememberAs(env, personId, {
+        change: crypto.randomUUID(),
+        about: { kind: "person", own: true },
+        type: "preference",
+        statement: `Always wants answers in ${language}`,
+        quote: `Answer in ${language} from now on`,
+      });
+    };
+    const newestFirst =
+      /the first is the newer[\s\S]*?answers in (?<newest>\w+)/u;
+
+    await wish("Dutch");
+    await wish("English");
+    const switched = await profileNow();
+    await wish("Dutch");
+    const back = await profileNow();
+
+    expect(switched).toContain("answers in Dutch");
+    expect(newestFirst.exec(switched)?.groups?.newest).toBe("English");
+    expect(newestFirst.exec(back)?.groups?.newest).toBe("Dutch");
   });
 
   // P3: never where others read the answer.

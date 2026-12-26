@@ -83,7 +83,11 @@ const createSettledOrder = (sql: SqlStorage): void => {
       AND new.nested = 0
     BEGIN
       UPDATE steps
-        SET settled = (SELECT COALESCE(MAX(settled), 0) + 1 FROM steps)
+        SET settled = (
+          -- Says what the index holds, or SQLite reads every step instead.
+          SELECT COALESCE(MAX(settled), 0) + 1 FROM steps
+            WHERE settled IS NOT NULL
+        )
         WHERE ordinal = new.ordinal;
     END;
   `);
@@ -176,10 +180,10 @@ export interface RunRow extends Record<string, SqlStorageValue> {
    * after the activation's start or its latest write for a step (a claim,
    * an outcome, a wait's end). The alarm is moved after each such write,
    * so it may come a little later than this. Null while the run waits and
-   * once it has ended. Nothing reads it to decide anything; it records
-   * when recovery would start. An object gets no alarm while its alarm
-   * handler still runs, so a step that hangs is ended by its own timeout,
-   * in the activation, not by the watchdog.
+   * once it has ended. A run object setting its shared alarm beside a
+   * running activation keeps the watchdog by it (run.ts). An object gets
+   * no alarm while its alarm handler still runs, so a step that hangs is
+   * ended by its own timeout, in the activation, not by the watchdog.
    */
   lease_until: number | null;
   /**
@@ -187,7 +191,8 @@ export interface RunRow extends Record<string, SqlStorageValue> {
    * on, or the earliest time one of its parked steps is due (a retry, or
    * an attempt left for a fresh activation, due at once), or the time an
    * event its wait can take was accepted. Written with the alarm it sets,
-   * in the same synchronous turn, and read by nothing.
+   * in the same synchronous turn, and read to set that alarm again and to
+   * tell whether the run is due (run.ts).
    */
   wake_at: number | null;
   /**
@@ -693,22 +698,39 @@ export const expireTombstones = (
   return oldest.at;
 };
 
+/** Whether the object holds a run's journal in the layout this engine reads. */
+export const hasCurrentJournal = (sql: SqlStorage): boolean =>
+  hasJournal(sql) && storedSchema(sql) === journalSchemaVersion;
+
 /**
  * When the run's notifications are next due for its host, or null when it
  * has taken them all, or there is no run, or one of a layout this engine
  * doesn't read (which notifies no one).
  */
 export const notifyDue = (sql: SqlStorage): number | null => {
-  if (!hasJournal(sql)) {
-    return null;
-  }
-  if (storedSchema(sql) !== journalSchemaVersion) {
+  if (!hasCurrentJournal(sql)) {
     return null;
   }
   return sql
     .exec<{ notify_at: number | null }>("SELECT notify_at FROM run")
     .one().notify_at;
 };
+
+/**
+ * Who holds the run and where it is, for a fence: checked several times a
+ * step, so without the run's params and output. Undefined once the run is
+ * deleted, its tables with it. For an activation, whose run `readRun` read.
+ */
+export const readFence = (
+  sql: SqlStorage
+): Pick<RunRow, "generation" | "run_uid" | "status"> | undefined =>
+  hasJournal(sql)
+    ? sql
+        .exec<Pick<RunRow, "generation" | "run_uid" | "status">>(
+          "SELECT generation, run_uid, status FROM run"
+        )
+        .toArray()[0]
+    : undefined;
 
 export const readRun = (sql: SqlStorage): RunRow | undefined => {
   // A run deleted (its tables with it) is no run: a stale activation of it

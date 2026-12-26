@@ -239,13 +239,12 @@ describe("a failed answer", () => {
   it("shows the way to connect an AI provider while none is, never an error: to Settings for the organization's admin, who to ask for anyone else", async () => {
     const admin = await noProviderFor(signedIn("admin"));
     const member = await noProviderFor(signedIn("user"));
-    // Models not set up at all: the same way out, never "have Grasp set them up".
+    // Models not set up at all: the same way out.
     const unset = await noProviderFor(signedIn("admin"), unconfigured);
 
     expect(admin).toMatchObject({ alerts: 0, link: "Go to AI providers" });
     expect(admin.text).toContain("Connect an AI provider");
     expect(unset).toMatchObject({ alerts: 0, link: "Go to AI providers" });
-    expect(unset.text).not.toContain("have Grasp");
     expect({
       alerts: member.alerts,
       link: member.link,

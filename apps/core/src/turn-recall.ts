@@ -1,6 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import { withinTime } from "@grasp-os/shared/deadline";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 
@@ -19,11 +20,12 @@ import {
   handOver,
   ownReadsAs,
   readsOf,
+  soulsAskedIn,
   turnRecallMethod,
 } from "./brain/search.ts";
 import type { Reads } from "./brain/search.ts";
 import { questionText, withheldSummary } from "./chat-agent.ts";
-import { describeRun, sourceHash } from "./code-mode.ts";
+import { describeRun } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { models } from "./models.ts";
 import type { AdmittedSession } from "./models.ts";
@@ -265,7 +267,7 @@ export const recallForTurn = async (
     const source = JSON.stringify({ tool: turnRecallTool, input: { query } });
     const runId = await turn.runs.open({
       toolCallId: callId,
-      sourceHash: await sourceHash(source),
+      sourceHash: await sha256Hex(source),
       sourceChars: source.length,
     });
     return { query, callId, runId, deadline, scope: { ...turn.scope, runId } };
@@ -307,12 +309,17 @@ export const recallForTurn = async (
     // Hand over only the search's evidence. Every personal result still
     // marks the chat, even if the same fact also appears in the prompt.
     const { pack } = searched;
-    const call = await withinTime(
-      async () => await handOver(env, scope, reads, searched),
-      timeLeftOf(deadline)
+    const left = timeLeftOf(deadline);
+    const [souls, call] = await withinTime(
+      async () =>
+        await Promise.all([
+          soulsAskedIn(env, scope, pack, left),
+          handOver(env, scope, reads, searched),
+        ]),
+      left
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(pack));
+    result = JSON.stringify(forModel(pack, souls));
     await searched.noteOutcome();
     status = "completed";
   } catch (error) {

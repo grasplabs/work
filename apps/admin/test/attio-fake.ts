@@ -123,14 +123,26 @@ export const fakeAttio = (key: string) => {
         return notFound();
       }
       const companyId = searchParams.get("linked_record_id");
+      // As Attio: the oldest first unless asked otherwise, 50 a page.
+      const newestFirst = searchParams.get("sort") === "start_desc";
+      const before = searchParams.get("starts_before");
+      const limit = Number(searchParams.get("limit") ?? "50");
       return Response.json({
         data: state.meetings
           .filter(
             (meeting) =>
               searchParams.get("linked_object") === "companies" &&
               companyId !== null &&
-              meeting.companyIds.includes(companyId)
+              meeting.companyIds.includes(companyId) &&
+              (before === null ||
+                Date.parse(meeting.start) < Date.parse(before))
           )
+          .toSorted(
+            (one, other) =>
+              (Date.parse(one.start) - Date.parse(other.start)) *
+              (newestFirst ? -1 : 1)
+          )
+          .slice(0, limit)
           .map((meeting) => ({
             id: { workspace_id: "workspace", meeting_id: crypto.randomUUID() },
             title: meeting.title,
