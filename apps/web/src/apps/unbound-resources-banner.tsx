@@ -4,10 +4,7 @@ import type {
   DeclaredResource,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   Alert,
@@ -30,20 +27,18 @@ import { useCoreAction } from "../use-core-action.ts";
 import { buildsApp } from "./app-role.ts";
 import {
   catalogOrNone,
-  connectBrainResource,
-  connectConnectorResource,
   connectionsOrEmpty,
   connectorDisplay,
   eligibleConnections,
   isReadOnlyBrainResource,
   parseConnectorContract,
-  requestBrainResource,
-  requestConnectorResource,
 } from "./binding-connect.ts";
 import type {
+  CatalogEntry,
   ConnectorDisplay,
   ParsedConnectorContract,
 } from "./binding-connect.ts";
+import { useResourceAccess } from "./resource-access.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
 // Actionable banner shown over a published app's frame for org admins and
@@ -55,8 +50,6 @@ import { useCoreRead } from "./use-core-read.ts";
 // - `contract_changed`, personal-only connections, Brain write declarations,
 //   or multiple choices: sends the reviewer straight to Connections settings
 //   so they inspect the change or scope warning explicitly.
-
-type CatalogEntry = OfferedCatalog["entries"][number];
 
 interface UnboundState {
   version: number;
@@ -213,31 +206,24 @@ const ConnectionsLink = ({
   </Button>
 );
 
-type RunAction = (action: (session: Session) => Promise<void>) => void;
+/** What an action does, answering what to say once it went through. */
+type Act = (session: Session) => Promise<string>;
 
-/** Banner actions for an org admin: 1-click connect when safe and unambiguous, else Review access. */
-const AdminBannerActions = ({
-  appId,
-  version,
-  single,
-  within,
-  busy,
-  runAction,
-  onDone,
-  size = "xs",
-}: {
-  size?: ActionSize | undefined;
-  appId: string;
-  version: number;
-  single: SingleResolution;
-  within: "workspace" | "page";
-  busy: boolean;
-  runAction: RunAction;
-  onDone: (message: string) => void;
-}) => {
-  const { t } = useLingui();
-  const main = mainVariant(size);
-  const {
+/** An action the banner offers itself: one it does, or connecting an integration first. */
+type FirstAction =
+  | { label: string; act: Act }
+  | { label: string; integration: string };
+
+/**
+ * What gives App `appId` the one resource it misses in one click: for an
+ * admin (`decides`) connecting it, for a builder asking for it. Undefined
+ * where that isn't safe and unambiguous: the App's connections say more.
+ */
+const useFirstAction = (
+  appId: string,
+  version: number,
+  decides: boolean,
+  {
     only,
     canQuickConnect,
     parsed,
@@ -245,275 +231,68 @@ const AdminBannerActions = ({
     eligible,
     singleSharedConnection,
     singleModelOffer,
-  } = single;
-
-  if (!canQuickConnect || only === undefined) {
-    return (
-      <ConnectionsLink
-        app={appId}
-        label={t`Review access`}
-        variant={main}
-        size={size}
-        within={within}
-      />
-    );
-  }
-
-  if (
-    only.kind === "connector" &&
-    parsed !== null &&
-    display !== null &&
-    only.actions.length > 0
-  ) {
-    const providerLabel = display.label;
-    if (singleSharedConnection !== undefined) {
-      return (
-        <>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              runAction(async (session) => {
-                await connectConnectorResource(session, {
-                  appId,
-                  version,
-                  alias: only.alias,
-                  contract: parsed.contract,
-                  actions: only.actions,
-                  connectionId: singleSharedConnection.id,
-                });
-                onDone(t`Connected ${providerLabel}`);
-              });
-            }}
-            size={size}
-            variant="default"
-          >
-            {t`Connect ${providerLabel}`}
-          </Button>
-          <ConnectionsLink
-            app={appId}
-            label={t`Review access`}
-            variant="ghost"
-            size={size}
-            within={within}
-          />
-        </>
-      );
-    }
-    if (eligible.length === 0) {
-      return (
-        <>
-          <Button size={size} variant={main} asChild>
-            <Link
-              params={{ integration: parsed.integrationKey }}
-              to="/connectors/$integration"
-            >
-              {t`Connect ${providerLabel}`}
-            </Link>
-          </Button>
-          <ConnectionsLink
-            app={appId}
-            label={t`Review access`}
-            variant="ghost"
-            size={size}
-            within={within}
-          />
-        </>
-      );
-    }
-  }
-
-  if (isReadOnlyBrainResource(only)) {
-    return (
-      <>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            runAction(async (session) => {
-              await connectBrainResource(session, {
-                appId,
-                version,
-                alias: only.alias,
-              });
-              onDone(t`Connected the Brain`);
-            });
-          }}
-          size={size}
-          variant="default"
-        >
-          {t`Connect the Brain`}
-        </Button>
-        <ConnectionsLink
-          app={appId}
-          label={t`Review access`}
-          variant="ghost"
-          size={size}
-          within={within}
-        />
-      </>
-    );
-  }
-
-  if (only.kind === "model" && singleModelOffer !== undefined) {
-    return (
-      <>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            runAction(async (session) => {
-              await session.bindingApprovals.approve(
-                { type: "app", id: appId },
-                {
-                  alias: only.alias,
-                  target: singleModelOffer.target,
-                  reviewed: { version, approval: null },
-                }
-              );
-              onDone(t`Approved AI access`);
-            });
-          }}
-          size={size}
-          variant="default"
-        >
-          {t`Approve AI`}
-        </Button>
-        <ConnectionsLink
-          app={appId}
-          label={t`Review access`}
-          variant="ghost"
-          size={size}
-          within={within}
-        />
-      </>
-    );
-  }
-
-  return (
-    <ConnectionsLink
-      app={appId}
-      label={t`Review access`}
-      variant={main}
-      size={size}
-      within={within}
-    />
-  );
-};
-
-/** Banner actions for a non-admin builder: 1-click Request access when safe and unambiguous, else Open Connections. */
-const BuilderBannerActions = ({
-  appId,
-  single,
-  within,
-  busy,
-  runAction,
-  size = "xs",
-}: {
-  size?: ActionSize | undefined;
-  appId: string;
-  single: SingleResolution;
-  within: "workspace" | "page";
-  busy: boolean;
-  runAction: RunAction;
-}) => {
+  }: SingleResolution
+): FirstAction | undefined => {
   const { t } = useLingui();
-  const main = mainVariant(size);
-  const { only, canQuickConnect, parsed, display, singleSharedConnection } =
-    single;
+  const access = useResourceAccess(appId);
   if (!canQuickConnect || only === undefined) {
-    return (
-      <ConnectionsLink
-        app={appId}
-        label={t`Open Connections`}
-        variant={main}
-        size={size}
-        within={within}
-      />
-    );
+    return undefined;
   }
-  if (
-    only.kind === "connector" &&
-    parsed !== null &&
-    display !== null &&
-    only.actions.length > 0 &&
-    singleSharedConnection !== undefined
-  ) {
-    const providerLabel = display.label;
-    return (
-      <>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            runAction(async (session) => {
-              const outcome = await requestConnectorResource(session, {
-                appId,
-                alias: only.alias,
-                contract: parsed.contract,
-                actions: only.actions,
-                connectionId: singleSharedConnection.id,
-              });
-              toast.success(
-                outcome.alreadyExists
-                  ? t`Access for ${providerLabel} is already waiting for approval.`
-                  : t`Requested access to ${providerLabel}`
-              );
-            });
-          }}
-          size={size}
-          variant={main}
-        >
-          {t`Request access`}
-        </Button>
-        <ConnectionsLink
-          app={appId}
-          label={t`Open Connections`}
-          variant="ghost"
-          size={size}
-          within={within}
-        />
-      </>
-    );
+  if (parsed !== null && display !== null && only.actions.length > 0) {
+    const { label: providerLabel } = display;
+    if (singleSharedConnection === undefined) {
+      return decides && eligible.length === 0
+        ? {
+            label: t`Connect ${providerLabel}`,
+            integration: parsed.integrationKey,
+          }
+        : undefined;
+    }
+    const connector = {
+      contract: parsed.contract,
+      connectionId: singleSharedConnection.id,
+      label: providerLabel,
+    };
+    return decides
+      ? {
+          label: t`Connect ${providerLabel}`,
+          act: async (session) =>
+            await access.connect(session, version, only, connector),
+        }
+      : {
+          label: t`Request access`,
+          act: async (session) =>
+            await access.request(session, only, connector),
+        };
   }
   if (isReadOnlyBrainResource(only)) {
-    return (
-      <>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            runAction(async (session) => {
-              const outcome = await requestBrainResource(session, {
-                appId,
-                alias: only.alias,
-              });
-              toast.success(
-                outcome.alreadyExists
-                  ? t`Brain access is already waiting for approval.`
-                  : t`Requested access to the Brain`
-              );
-            });
-          }}
-          size={size}
-          variant={main}
-        >
-          {t`Request access`}
-        </Button>
-        <ConnectionsLink
-          app={appId}
-          label={t`Open Connections`}
-          variant="ghost"
-          size={size}
-          within={within}
-        />
-      </>
-    );
+    return decides
+      ? {
+          label: t`Connect the Brain`,
+          act: async (session) => await access.connect(session, version, only),
+        }
+      : {
+          label: t`Request access`,
+          act: async (session) => await access.request(session, only),
+        };
   }
-  return (
-    <ConnectionsLink
-      app={appId}
-      label={t`Open Connections`}
-      variant={main}
-      size={size}
-      within={within}
-    />
-  );
+  if (decides && singleModelOffer !== undefined) {
+    return {
+      label: t`Approve AI`,
+      act: async (session) => {
+        await session.bindingApprovals.approve(
+          { type: "app", id: appId },
+          {
+            alias: only.alias,
+            target: singleModelOffer.target,
+            reviewed: { version, approval: null },
+          }
+        );
+        return t`Approved AI access`;
+      },
+    };
+  }
+  return undefined;
 };
 
 /** What `app`'s live version declares and isn't given, and connecting it. */
@@ -537,18 +316,19 @@ const useUnbound = ({
   );
 
   const read = loaded?.state === "ready" ? loaded.data : null;
-  const runAction: RunAction = (action) => {
-    void run(action);
-  };
   return {
     state: read === null || read.unserved.length === 0 ? null : read,
     busy,
     failure,
-    runAction,
-    onDone: (message: string): void => {
-      toast.success(message);
-      setRechecks((count) => count + 1);
-      onConnected();
+    onAct: (act: Act): void => {
+      void run(async (session) => {
+        toast.success(await act(session));
+        // An admin's gives the access at once; a builder's only asks.
+        if (decides) {
+          setRechecks((count) => count + 1);
+          onConnected();
+        }
+      });
     },
   };
 };
@@ -559,41 +339,58 @@ const AccessActions = ({
   state,
   busy,
   decides,
-  runAction,
-  onDone,
+  onAct,
   within,
-  size,
+  size = "xs",
 }: {
   app: ViewedApp;
   state: UnboundState;
   busy: boolean;
   decides: boolean;
-  runAction: RunAction;
-  onDone: (message: string) => void;
+  onAct: (act: Act) => void;
   within: "workspace" | "page";
   size?: ActionSize | undefined;
 }) => {
-  const single = resolveSingle(state);
-  return decides ? (
-    <AdminBannerActions
-      appId={app.id}
-      busy={busy}
-      onDone={onDone}
-      runAction={runAction}
-      single={single}
-      size={size}
-      version={state.version}
-      within={within}
-    />
-  ) : (
-    <BuilderBannerActions
-      appId={app.id}
-      busy={busy}
-      runAction={runAction}
-      single={single}
-      size={size}
-      within={within}
-    />
+  const { t } = useLingui();
+  const main = mainVariant(size);
+  const first = useFirstAction(
+    app.id,
+    state.version,
+    decides,
+    resolveSingle(state)
+  );
+  return (
+    <>
+      {first !== undefined && "act" in first ? (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            onAct(first.act);
+          }}
+          size={size}
+          variant={decides ? "default" : main}
+        >
+          {first.label}
+        </Button>
+      ) : null}
+      {first !== undefined && "integration" in first ? (
+        <Button size={size} variant={main} asChild>
+          <Link
+            params={{ integration: first.integration }}
+            to="/connectors/$integration"
+          >
+            {first.label}
+          </Link>
+        </Button>
+      ) : null}
+      <ConnectionsLink
+        app={app.id}
+        label={decides ? t`Review access` : t`Open Connections`}
+        size={size}
+        variant={first === undefined ? main : "ghost"}
+        within={within}
+      />
+    </>
   );
 };
 

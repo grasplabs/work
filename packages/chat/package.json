@@ -14,7 +14,6 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
-    "axios": "catalog:",
     "vite-plus": "catalog:",
     "workerd": "catalog:",
     "wrangler": "catalog:"

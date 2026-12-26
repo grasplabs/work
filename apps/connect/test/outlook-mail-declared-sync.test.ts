@@ -35,10 +35,10 @@ import type { Mailbox, Message } from "./outlook-mailbox.ts";
 // (mail-items.ts), read through connect against a mailbox mocked at
 // Graph's host (outlook-mailbox.ts): its places, a poll of each folder in
 // a fresh isolate of the connector and the egress, and each item's
-// content read by ID as core reads it. It replaced the native sync of the
-// same name, whose items the Brain kept under their keys, so the ways it
-// can go wrong come first: a folder, an item, a version, a reader or a
-// content other than the native sync said; a message deleted or moved out of a folder that
+// content read by ID as core reads it. The Brain keeps an item under its
+// ID and version, so the ways it can go wrong come first: a folder, an
+// item, a version, a reader or a content written another way than it is
+// pinned below; a message deleted or moved out of a folder that
 // stays, or a moved one erased where it went; a lost token taken for a
 // failure, or a failure taken for a lost token; a page past what a page
 // holds; an ID that steps out of its path segment; a file's bytes read
@@ -239,7 +239,7 @@ const declaredWords = async (
 };
 
 /**
- * An item of `mailbox` as the native sync said it, `<folder>/<message>`
+ * An item of `mailbox` as the Brain keeps it, `<folder>/<message>`
  * (a file `partOf` its message, its version the message's), changed at
  * the time `message` gives.
  */
@@ -362,7 +362,7 @@ const numbered = (prefix: string, count: number): string[] =>
   );
 
 describe("a person's own mailbox, declared", () => {
-  it("lists the folders the native sync listed as places, and leaves out one whose ID steps out of a path segment", async () => {
+  it("lists the mail folders as places, and leaves out one whose ID steps out of a path segment", async () => {
     const { connectionId, mailbox } = await connected();
     mailbox.parents = {
       ...mailbox.parents,
@@ -456,7 +456,7 @@ describe("a person's own mailbox, declared", () => {
     );
   });
 
-  it("lists a folder as the native sync did, with its items, readers and content, files with their message and no draft", async () => {
+  it("lists a folder with its items, readers and content, files with their message and no draft", async () => {
     const { connectionId, mailbox } = await connected();
     mailbox.feeds.inbox = feedOf([
       message(mailbox, "offer", { hasAttachments: true }),

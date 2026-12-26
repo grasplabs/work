@@ -30,8 +30,8 @@ import type { JWK, JWTPayload } from "jose";
 import * as oauth from "oauth4webapi";
 import { z } from "zod";
 
+import { expiringCache } from "./expiring-cache.ts";
 import { relayHeaders, relayPage } from "./relay-pages.ts";
-import { routeCache } from "./route-cache.ts";
 
 // The sign-in broker (@grasp-os/shared/sign-in-broker) on the relay host.
 // How it could fail, and what holds it:
@@ -366,7 +366,7 @@ const endpointsOf = (upstream: BrokerUpstream): IdentityProviderEndpoints =>
  * doesn't fetch them again. Bounded, since any tenant id can be asked
  * for: past the cap the oldest goes.
  */
-const authorizationServers = routeCache<oauth.AuthorizationServer>(
+const authorizationServers = expiringCache<oauth.AuthorizationServer>(
   100,
   60 * 60 * 1000
 );
@@ -710,9 +710,9 @@ const tokenAnswer = (body: object, status = 200): Response =>
 const tokenError = (error: string, status = 400): Response =>
   tokenAnswer({ error }, status);
 
-/** Whether `given` is `expected`, in constant time. */
 const encoder = new TextEncoder();
 
+/** Whether `given` is `expected`, in constant time. */
 const sameSecret = async (
   expected: string,
   given: string

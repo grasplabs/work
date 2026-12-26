@@ -331,7 +331,8 @@ const AiReview = ({ interview, refresh }: DetailProps) => {
           : `AI review of how Stephen interviewed, graded by ${interview.grader}.`
       }
       action={
-        reviewStatus === "failed" || reviewStatus === "unavailable" ? (
+        interview.status !== "revoked" &&
+        (reviewStatus === "failed" || reviewStatus === "unavailable") ? (
           <Button variant="outline" size="sm" onClick={retry}>
             Run review again
           </Button>
@@ -339,11 +340,7 @@ const AiReview = ({ interview, refresh }: DetailProps) => {
       }
     >
       {review === null ? (
-        <PartNote>
-          {interview.completedAt === null
-            ? "AI review runs once the interview is completed."
-            : reviewStates[reviewStatus]}
-        </PartNote>
+        <PartNote>{reviewStates[reviewStatus]}</PartNote>
       ) : (
         <>
           <div {...stylex.props(styles.row)}>

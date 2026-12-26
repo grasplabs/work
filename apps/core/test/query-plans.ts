@@ -82,3 +82,25 @@ export const planOf = async ({
     .all<{ detail: string }>();
   return results.map(({ detail }) => detail);
 };
+
+/**
+ * The rows D1 reads for the statements sent to it while `run` runs, as it
+ * counts them: each is asked again on its own, as drizzle's reads drop the
+ * count. So `run` leaves nothing that asking again would change, and tables
+ * filled well past what it needs show a statement that reads them whole.
+ * `only` narrows which statements are counted.
+ */
+export const rowsReadBy = async (
+  run: () => Promise<unknown>,
+  only = /./u
+): Promise<number> => {
+  const recorded = await recordedQueries(run);
+  const asked = recorded.filter(({ query }) => only.test(query));
+  if (asked.length === 0) {
+    throw new Error("No such statement was sent");
+  }
+  const answers = await env.DB.batch(
+    asked.map(({ query, values }) => env.DB.prepare(query).bind(...values))
+  );
+  return answers.reduce((sum, { meta }) => sum + meta.rows_read, 0);
+};
