@@ -362,11 +362,10 @@ const checkReach = async (
  * it (core's connections.ts `addConnector`). Connect reads its manifest by
  * loading its code, and keeps it only as the platform generated it: the
  * source must be exactly `mcpConnectorSource` of the manifest's own fields,
- * so no source a person or an agent wrote is kept or run (GRA-2325, until
- * GRA-1378). Its code is taken as core built it, not built again here:
- * it is run only to read that manifest, in an isolate that reaches
- * nothing, and must be built again from its source, or checked against
- * it, before GRA-1378 runs it for anything else. Then its server is
+ * so no source a person or an agent wrote is kept or run (GRA-2325);
+ * what they write is proposed instead (client-connectors.ts). Its code is
+ * taken as core built it, not built again here: it is run only to read
+ * that manifest, in an isolate that reaches nothing. Then its server is
  * checked: inside the company's network as its manifest says, through the
  * company network's route, or else its name resolved to public addresses
  * only. Then its sign-in learned and connect registered there (or the

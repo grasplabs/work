@@ -54,41 +54,38 @@ import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */
-  view?: "company" | "new" | "work";
+  view?: "company" | "new" | "work" | undefined;
   /** The team whose people's Souls the company's page lists. */
-  team?: string;
-  for?: string;
-  item?: string;
+  team?: string | undefined;
+  for?: string | undefined;
+  item?: string | undefined;
   /** The piece of `item`'s work that is open. */
-  draft?: string;
-  invalid?: boolean;
+  draft?: string | undefined;
 }
 const idOf = (prefix: string) =>
-  z
-    .string()
-    .regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"))
-    .optional();
-const searchSchema = z.strictObject({
-  view: z.enum(["company", "new", "work"]).optional(),
-  team: z.string().min(1).optional(),
-  for: z.string().min(1).optional(),
-  item: idOf("tm"),
-  draft: idOf("tmdraft"),
-});
-const validateSearch = (value: Record<string, unknown>): Search => {
-  const { success, data } = searchSchema.safeParse(value);
-  if (
-    !success ||
-    (data.view === "work"
-      ? data.item === undefined
-      : data.view !== undefined && data.item !== undefined) ||
-    (data.draft !== undefined && data.item === undefined) ||
-    (data.view !== "company" && data.team !== undefined) ||
-    (data.view !== "new" && data.for !== undefined)
-  ) {
-    return { invalid: true };
-  }
-  return data;
+  z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
+const views = z.enum(["company", "new", "work"]);
+const named = z.string().min(1);
+/**
+ * What the address asks for, where a Soul it names comes first. A value it
+ * doesn't know, or one of another of these pages, is left out: every key is
+ * named, or the router would keep what the address said.
+ */
+const validateSearch = (search: Record<string, unknown>): Search => {
+  const item = idOf("tm").safeParse(search.item).data;
+  const asked = views.safeParse(search.view).data;
+  // "work" is a Soul's own, and the only page beside its own that names one.
+  const view = (asked === "work") === (item !== undefined) ? asked : undefined;
+  return {
+    view,
+    item,
+    draft:
+      item === undefined
+        ? undefined
+        : idOf("tmdraft").safeParse(search.draft).data,
+    team: view === "company" ? named.safeParse(search.team).data : undefined,
+    for: view === "new" ? named.safeParse(search.for).data : undefined,
+  };
 };
 
 /** With more Souls of their own than this a person looks for one, on a phone too. */
@@ -192,8 +189,9 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
   const { teammate, key, works } = await readTeammate(api, item);
   const { rights, ownerId } = teammate;
   const own = ownerId === you;
-  const [threads, requests, books, all] = await Promise.all([
+  const [threads, closed, requests, books, all] = await Promise.all([
     works ? listed(api.threads(key)) : null,
+    works ? listed(api.threads({ ...key, state: "closed", limit: 1 })) : null,
     // Whoever sees its work sees what they asked among it.
     works ? null : listed(api.requests({ limit: 20 })),
     rights.includes("playbook")
@@ -211,6 +209,7 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     view: "one",
     teammate,
     threads,
+    earlier: closed !== null && closed.items.length > 0,
     requests,
     playbook: books?.items.at(0)?.body,
     playbookUnread: books?.unread === true,
@@ -237,10 +236,11 @@ const readView = async (
   if (item !== undefined) {
     return work ? await readWork(api, item) : await readOne(api, item, you);
   }
-  const all = async () =>
-    await listed(api.list({ view: "directory", limit: 100 }));
   if (view === "company") {
-    const [directory, teams] = await Promise.all([all(), teamsOfPeople(api)]);
+    const [directory, teams] = await Promise.all([
+      listed(api.list({ view: "directory", limit: 100 })),
+      teamsOfPeople(api),
+    ]);
     return { view, directory, teams } as const;
   }
   if (view === "new") {
@@ -249,12 +249,11 @@ const readView = async (
       admin && owner !== undefined ? await personNamed(api, owner) : undefined;
     return { view, owner: person } as const;
   }
-  const [mine, directory, requests] = await Promise.all([
+  const [mine, requests] = await Promise.all([
     listed(api.list({ view: "mine", limit: 100 })),
-    all(),
     listed(api.requests({ limit: 20 })),
   ]);
-  return { view: "overview", mine, directory, requests } as const;
+  return { view: "overview", mine, requests } as const;
 };
 
 const read = async (session: Session, asked: Asked) => {
@@ -407,6 +406,7 @@ const OpenOne = ({
   open: {
     teammate,
     threads,
+    earlier,
     requests: first,
     playbook,
     playbookUnread,
@@ -478,6 +478,7 @@ const OpenOne = ({
     <SoulPage
       blueprint={canCreate && !own ? shared?.id : undefined}
       details={details}
+      earlier={earlier}
       moreRequests={requests.button}
       others={
         others.length === 0 ? null : (
@@ -536,12 +537,10 @@ const Everyone = ({
   canCreate,
   you,
   sought,
-  field,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
   canCreate: boolean;
   sought: string;
-  field: ReactNode;
 }) => {
   const directory = useDirectory(open.directory);
   const { moodOf } = useWaiting();
@@ -549,7 +548,6 @@ const Everyone = ({
   const navigate = useNavigate();
   return (
     <Company
-      field={field}
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
@@ -590,7 +588,6 @@ const First = ({
     async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
   );
   const requests = useRequests(open.requests);
-  const directory = useDirectory(open.directory);
   const { feed, failed, items, moodOf } = useWaiting();
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
@@ -599,11 +596,7 @@ const First = ({
       mine={mine.items}
       moodOf={moodOf}
       moreMine={mine.button}
-      moreOthers={directory.unread ? directory.button : null}
       moreRequests={requests.button}
-      others={directory.items.filter(
-        ({ teammateId, ownerId }) => !own.has(teammateId) && ownerId !== you
-      )}
       requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
       sought={sought}
       waiting={{
@@ -646,23 +639,28 @@ const Views = ({
     />
   );
   const { length } = (company ? open.directory : open.mine).items;
+  // While something is looked for the field stays, also as the window gets narrow.
+  const seeks = phone ? length > MANY || sought !== "" : length > 0;
   return (
     <CalmPage>
       <PageHeader
+        // No empty row where there are none: the tabs would stand lower.
         actions={
-          <>
-            {length > 0 && !phone && !company ? (
-              <span {...stylex.props(pageStyles.search)}>{field}</span>
-            ) : null}
-            {canCreate && !company ? (
-              <Button asChild>
-                <Link search={{ view: "new" }} to="/teammates">
-                  <Icon icon={PlusIcon} />
-                  {t`New Soul`}
-                </Link>
-              </Button>
-            ) : null}
-          </>
+          canCreate || (seeks && !phone) ? (
+            <>
+              {seeks && !phone ? (
+                <span {...stylex.props(pageStyles.search)}>{field}</span>
+              ) : null}
+              {canCreate ? (
+                <Button asChild>
+                  <Link search={{ view: "new" }} to="/teammates">
+                    <Icon icon={PlusIcon} />
+                    {t`New Soul`}
+                  </Link>
+                </Button>
+              ) : null}
+            </>
+          ) : undefined
         }
         style={calmPageStyles.heading}
         title={t`Souls`}
@@ -683,15 +681,10 @@ const Views = ({
       >
         <div {...stylex.props(pageStyles.view)}>
           {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && !company && length > MANY ? field : null}
+          {phone && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
-              field={
-                length > 0 && !(phone && length <= MANY) ? (
-                  <span {...stylex.props(pageStyles.search)}>{field}</span>
-                ) : null
-              }
               open={open}
               sought={sought}
               you={you}
@@ -727,9 +720,6 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
   const { userId: you, role } = Route.useRouteContext().identity;
   const admin = role === "admin";
-  if (search.invalid === true) {
-    return <Nowhere />;
-  }
   if (open.view === "one") {
     return (
       <OpenOne
@@ -768,13 +758,19 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   return <Views canCreate={canCreate} open={open} you={you} />;
 };
 
-/** What on the page core may still be writing or sending; `waiting`, what waits on the person, stands on the first page alone. */
+/** What on the page core may still be writing, sending or learning from; `waiting`, what waits on the person, stands on the first page alone. */
 const workOn = (
   open: Data["open"],
   waiting: readonly WaitingDraft[]
 ): readonly Piece[] => {
   if (open.view === "work") {
-    return open.threads?.items ?? open.requests?.items ?? [];
+    const { threads, requests } = open;
+    const learning = threads !== null && "learning" in threads;
+    return [
+      ...(threads?.items ?? requests?.items ?? []),
+      // What it asks its owner comes a moment after the reply it learned from went out.
+      ...(learning ? [{ state: "writing" }] : []),
+    ];
   }
   return open.view === "overview" ? [...open.requests.items, ...waiting] : [];
 };

@@ -9,7 +9,7 @@ import {
 } from "./dependencies.ts";
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { appIdSchema } from "./ids.ts";
+import { sha256Schema, appIdSchema } from "./ids.ts";
 import { canonicalJson } from "./json.ts";
 
 // npm packages as the registry has them. Core asks connect for a
@@ -874,7 +874,8 @@ export const packageFileName = (entry: string): string =>
  */
 export const packageBuilderContract = 7;
 
-export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
+/** The header each answer names the version of the builder that made it in. */
+export const builderVersionHeader = "x-builder-version";
 
 /**
  * What a file of an approved package's build may be, by its extension,

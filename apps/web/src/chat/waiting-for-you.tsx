@@ -4,10 +4,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
-import { failureText } from "../error-words.ts";
 import { useApprovals } from "./approvals.tsx";
 import { ConnectionRequests } from "./connection-requests.tsx";
-import { FailureLine } from "./failure-line.tsx";
+import { FailureLine, unreadText } from "./failure-line.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 import { RoutineRequest } from "./routine-request.tsx";
 import type { SourceName } from "./sources.tsx";
@@ -85,7 +84,7 @@ export const useWaitingForYou = ({
       {approvals.view}
       {searches &&
         ("refused" in searches ? (
-          <FailureLine>{failureText(searches.refused, "own")}</FailureLine>
+          <FailureLine>{unreadText(searches.refused)}</FailureLine>
         ) : (
           searches.found.map((search) => (
             <WebSearchRequest
@@ -98,7 +97,7 @@ export const useWaitingForYou = ({
         ))}
       {routines &&
         ("refused" in routines ? (
-          <FailureLine>{failureText(routines.refused, "own")}</FailureLine>
+          <FailureLine>{unreadText(routines.refused)}</FailureLine>
         ) : (
           routines.found.map((ask) => (
             <RoutineRequest

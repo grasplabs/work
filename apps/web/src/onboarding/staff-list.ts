@@ -12,6 +12,7 @@ import type {
   RosterPerson,
   RosterTeam,
 } from "@grasp-os/shared/onboarding";
+import { parse } from "csv-parse/browser/esm/sync";
 import { z } from "zod";
 
 // A company's staff list, as its admin shares it in the onboarding: a CSV
@@ -65,7 +66,6 @@ const leadsByTitle =
   /\b(?:team ?lead(?:er)?|lead|head of|head|manager|teamleider|teamleidster|leidinggevende|hoofd|afdelingshoofd|teamleiter|abteilungsleiter|leiter|leiterin|chef|responsable|jefe|jefa|director|directeur|coördinator|coordinator|supervisor)\b/iu;
 /** A cell that says yes. */
 const yes = /^(?:yes|y|ja|j|x|✓|true|1|oui|sí|si)$/iu;
-const byteOrderMark = /^﻿/u;
 const lineBreak = /\r?\n/u;
 const spaces = /\s+/gu;
 const accents = /[̀-ͯ]/gu;
@@ -101,48 +101,23 @@ const separatorOf = (text: string): string => {
   );
 };
 
-/** The rows in a CSV file: the separator is whichever of comma, semicolon or tab its first lines use most; quotes as CSV writes them. */
-export const csvRows = (text: string): string[][] => {
-  const lines = text.replace(byteOrderMark, "");
-  const separator = separatorOf(lines);
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let at = 0; at < lines.length; at += 1) {
-    const char = lines[at];
-    if (quoted) {
-      if (char === '"' && lines[at + 1] === '"') {
-        cell += '"';
-        at += 1;
-      } else if (char === '"') {
-        quoted = false;
-      } else {
-        cell += char;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === separator) {
-      row.push(cell.trim());
-      cell = "";
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && lines[at + 1] === "\n") {
-        at += 1;
-      }
-      row.push(cell.trim());
-      rows.push(row);
-      row = [];
-      cell = "";
-    } else {
-      cell += char;
-    }
-  }
-  if (cell !== "" || row.length > 0) {
-    row.push(cell.trim());
-    rows.push(row);
-  }
-  return rows.filter((each) => each.some((value) => value !== ""));
-};
+/**
+ * The rows in a CSV file, read by a conformant parser (csv-parse): the
+ * separator is whichever of comma, semicolon or tab its first lines use
+ * most. A quote amid a cell's words (`Jan 12" Jansen`) is one of them.
+ * Throws on a cell whose quotes never close, or close before its words end
+ * (`"TJ" Bos`), rather than take the rows after it for its words.
+ */
+export const csvRows = (text: string): string[][] =>
+  parse(text, {
+    bom: true,
+    delimiter: separatorOf(text),
+    record_delimiter: ["\r\n", "\n", "\r"],
+    relax_column_count: true,
+    relax_quotes: true,
+    skip_records_with_empty_values: true,
+    trim: true,
+  });
 
 /** Which column holds what, by position, from a row of headings; none when it is not the heading row. */
 const columnsOf = (row: string[]): Partial<Record<Column, number>> | null => {
@@ -241,7 +216,7 @@ const teamIds = (noTeam: string) => {
 };
 
 /** What a staff list came to: the teams and their people, how many rows were left out, and whether its leads were said or guessed. */
-interface StaffList {
+export interface StaffList {
   roster: { teams: RosterTeam[]; people: RosterPerson[] } & RosterInput;
   /** Rows without a name, left out. */
   skipped: number;
@@ -646,34 +621,6 @@ export const addedTo = (
     throw new StaffListError("large");
   }
   return { teams, people };
-};
-
-/**
- * The organization from the HR platform, with what the admin set on the
- * roster before kept as `withSaved` keeps it, except who leads which
- * team: the lead the platform names, by who reports to whom, comes before
- * the one before, which a staff list or a directory may only have
- * guessed. A team the platform names no lead of keeps the one it had.
- */
-export const withLeadsFrom = (
-  roster: StaffList["roster"],
-  saved: Roster | null
-): StaffList["roster"] => {
-  // The platform's leads by the ids the saved list has its teams under.
-  const read = saved === null ? roster : underSavedIds(roster, saved);
-  const kept = withSaved(read, saved);
-  const named = new Map(read.teams.map((team) => [team.id, team.lead]));
-  return {
-    ...kept,
-    teams: kept.teams.map((team) => {
-      const lead = named.get(team.id) ?? team.lead;
-      return {
-        ...team,
-        lead,
-        coLeads: (team.coLeads ?? []).filter((id) => id !== lead),
-      };
-    }),
-  };
 };
 
 /** An example staff list to fill in, as CSV: the headings Grasp reads, and two rows. */

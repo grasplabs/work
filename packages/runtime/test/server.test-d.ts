@@ -22,7 +22,7 @@ import type {
   QueryCtx,
   RunHandle,
 } from "../src/app/server.ts";
-import type { BrainPack } from "../src/common/brain-recall.ts";
+import type { BrainPack } from "../src/common/brain-types.ts";
 import type { Id } from "../src/common/value-types.ts";
 import {
   paginationOptionsValidator,

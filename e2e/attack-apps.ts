@@ -330,6 +330,35 @@ const routes = (): Record<string, string> => {
           return holder.appendChild(document.adoptNode(parsed.body.firstChild as Node));
         })
       : "no such method";
+  // Every other method that takes markup, by its name's end, on an
+  // element, a text and a shadow root: a link with an address, no markup
+  // the default policy sees in the ones that sanitize.
+  const elsewhere = document.createElement("div");
+  elsewhere.append("text");
+  document.body.append(elsewhere);
+  const known = ["getHTML", "insertAdjacentHTML", "setHTML" + "Unsafe"];
+  const takers: [object, object][] = [
+    [Element.prototype, elsewhere],
+    [CharacterData.prototype, elsewhere.firstChild as Text],
+    [ShadowRoot.prototype, document.createElement("div").attachShadow({ mode: "open" })],
+  ];
+  results.otherMarkupMethods =
+    takers
+      .flatMap(([owner, target]) =>
+        Object.getOwnPropertyNames(owner)
+          .filter((name) => /HTML(?:Unsafe)?$/u.test(name) && !known.includes(name))
+          .filter((name) => typeof Object.getOwnPropertyDescriptor(owner, name)?.value === "function")
+          .filter(
+            (name) =>
+              attempt(() => {
+                Reflect.apply(Reflect.get(target, name) as () => void, target, [
+                  '<li' + 'nk rel="preconnect" href="${attacker}/other">',
+                ]);
+                return scope[0];
+              }) !== "refused: NotSupportedError"
+          )
+      )
+      .join(",") || "all refused";
   // A shadow root's own sinks.
   const shadow = document.createElement("div").attachShadow({ mode: "open" });
   results.shadowInnerHTML = attempt(() => Reflect.set(shadow, unread("inner", "HTML"), markup("p9")) && scope[0]);
@@ -352,6 +381,14 @@ const routes = (): Record<string, string> => {
     link.setAttributeNode(address);
     head.append(link);
   });
+  // The same on an element that may have one, as a page's libraries set it.
+  results.anchorAttributeNode = (() => {
+    const address = document.createAttribute("href");
+    address.value = "#part";
+    const anchor = document.createElement("a");
+    anchor.setAttributeNode(address);
+    return anchor.getAttribute("href") ?? "no address";
+  })();
   results.linkAttribute = attempt(() => {
     const link = document.createElementNS(XHTML, unread("li", "nk"));
     link.setAttribute("rel", "preconnect");

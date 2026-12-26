@@ -22,6 +22,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef } from "react";
+import type { ComponentProps } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatSince } from "../format.ts";
@@ -29,6 +30,7 @@ import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { useMinute } from "../use-minute.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
+import { RunMark } from "./run-mark.tsx";
 import type { OpenedRun } from "./run-panel.tsx";
 import { runSourceLabels, runStatusLabels } from "./run-status.ts";
 import { durationWords, ranWhen, tookMs } from "./runs-view.ts";
@@ -188,62 +190,6 @@ const look = stylex.create({
     fontSize: { default: null, [narrow]: font.textXs },
   },
   wide: { display: { default: null, [narrow]: "none" } },
-  // The status mark: a small dot, filled where the run has ended, a ring
-  // while it goes on or was stopped.
-  mark: {
-    display: "block",
-    boxSizing: "border-box",
-    width: size.severityDot,
-    height: size.severityDot,
-    borderRadius: "50%",
-    borderStyle: "solid",
-    borderWidth: size.hairline,
-    forcedColorAdjust: "none",
-  },
-  done: {
-    backgroundColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
-    },
-    borderColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
-    },
-  },
-  failed: {
-    backgroundColor: {
-      default: colors.destructive,
-      [media.forcedColors]: "CanvasText",
-    },
-    borderColor: {
-      default: colors.destructive,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  waiting: {
-    backgroundColor: {
-      default: colors.warning,
-      [media.forcedColors]: "CanvasText",
-    },
-    borderColor: {
-      default: colors.warning,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  going: {
-    backgroundColor: "transparent",
-    borderColor: {
-      default: colors.mutedForeground,
-      [media.forcedColors]: "CanvasText",
-    },
-  },
-  stopped: {
-    backgroundColor: "transparent",
-    borderColor: {
-      default: colors.subtleForeground,
-      [media.forcedColors]: "GrayText",
-    },
-  },
   // A row waiting for its run: as tall as a row, its lines its words' height.
   waitingRow: {
     display: "grid",
@@ -263,7 +209,7 @@ const look = stylex.create({
 
 /** Each status's mark. */
 const marks: Readonly<
-  Record<RunStatus, "going" | "waiting" | "done" | "failed" | "stopped">
+  Record<RunStatus, ComponentProps<typeof RunMark>["look"]>
 > = {
   queued: "going",
   running: "going",
@@ -294,10 +240,7 @@ const RunRow = ({
   const stands = useId();
   return (
     <li {...stylex.props(look.row, open && look.opened)}>
-      <span
-        aria-hidden="true"
-        {...stylex.props(look.mark, look[marks[run.status]])}
-      />
+      <RunMark look={marks[run.status]} />
       <span {...stylex.props(look.name)}>
         <Link
           aria-current={open ? "true" : undefined}

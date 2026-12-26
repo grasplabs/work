@@ -7,7 +7,6 @@ import {
   toldSnapshot,
 } from "../../../deployer/test/snapshots.ts";
 import { act, companies, settle } from "../../test/app.tsx";
-import { allowanceUse } from "./words.ts";
 
 // An organization's AI use and hours, as the browser shows them from the
 // snapshot its core answers, which the Worker passes through unchanged
@@ -28,8 +27,7 @@ const calls = (tokensIn: number, tokensOut: number, seconds = 0) => ({
  * thousand written: €15) and interviewing with the quick one (1 million
  * read, 200 thousand written: €6), his voice (20 minutes: €1.44), and
  * core's own default model, which has no price (500 thousand read, 100
- * thousand written: its tokens count, not its cost). €22.44 in all, with
- * its contract not known.
+ * thousand written: its tokens count, not its cost). €22.44 in all.
  */
 const usedSnapshot = (includeUnpriced = true): AdminSnapshot => {
   const empty = emptyAdminSnapshot("Acme");
@@ -239,7 +237,7 @@ describe("an organization's AI use and hours", () => {
     };
   };
 
-  it("shows what core counted: the month against the one before and the contract, everything so far, what it took and each use and model", async () => {
+  it("shows what core counted: the month against the one before, everything so far, what it took and each use and model", async () => {
     const snapshot = usedSnapshot();
     const base = await liveClient(snapshot);
 
@@ -258,8 +256,6 @@ describe("an organization's AI use and hours", () => {
         "Costs exclude unpriced models. Token counts include them. Earlier usage is inferred from activity."
       ),
       month: figure(monthName(snapshot.now)),
-      // Core doesn't send the contract yet: not known, never unsigned.
-      contract: figure("Contract allowance"),
       inAll: figure("Total to date"),
       tokens: figure("Tokens"),
       voice: figure("Voice minutes"),
@@ -276,8 +272,6 @@ describe("an organization's AI use and hours", () => {
       workedOut: false,
       euros: true,
       month: `${monthName(snapshot.now)}€22Excludes unpriced usage`,
-      contract:
-        "Contract allowanceNot knownContract not recorded in workspace yet",
       inAll: "Total to date€22Excludes unpriced usage",
       tokens: "Tokens4M3.5M input, 500K output",
       voice: "Voice minutes2020 spoken, 0 transcribed",
@@ -504,8 +498,6 @@ describe("an organization's AI use and hours", () => {
       hours: figure("Hours per week"),
       without: figure("Missing estimates"),
       rows: table("Weekly hours by workflow"),
-      // Nothing runs yet: no hours freed are said, never as none.
-      freed: figure("Freed per week"),
       leads: markup.includes(`href="${base}/workflows"`),
     };
     await choose("Team", "Sales");
@@ -531,7 +523,6 @@ describe("an organization's AI use and hours", () => {
             "Still mapping",
           ],
         ],
-        freed: "",
         leads: true,
       },
       sales: [
@@ -545,25 +536,5 @@ describe("an organization's AI use and hours", () => {
         ],
       ],
     });
-  });
-});
-
-describe("monthly AI allowance", () => {
-  it("only signals an overage when priced requests alone exceed the allowance", () => {
-    expect(allowanceUse(100, 100, true)).toStrictEqual({
-      over: false,
-      value: "Incomplete",
-      detail: "Unpriced usage prevents comparison with €100",
-    });
-    expect(allowanceUse(100.25, 100, true)).toStrictEqual({
-      over: true,
-      value: "Over allowance",
-      detail: "Priced usage alone exceeds €100",
-    });
-    expect(allowanceUse(100.25, 100, false).detail).toBe("€0.25 over €100");
-    expect(allowanceUse(100.001, 100, false).detail).toBe(
-      "Less than one cent above €100"
-    );
-    expect(allowanceUse(75, 100, false).value).toBe("75%");
   });
 });

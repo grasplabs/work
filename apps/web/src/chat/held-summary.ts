@@ -1,6 +1,7 @@
 import { shownVisibly } from "@grasp-os/shared/chat";
 import type { ActionDescription } from "@grasp-os/shared/connect";
 import { editablePath } from "@grasp-os/shared/held-edits";
+import { isRecord } from "@grasp-os/shared/json";
 
 import { toolWords } from "../connections/tool-choices.ts";
 import type { ChatDraft } from "./held-drafts.ts";
@@ -77,10 +78,6 @@ const labelOf = (key: string): string => toolWords(shownVisibly(key), "");
  * and counted there.
  */
 const namesById = /(?:^|[_-])(?:ids?|IDs?)$|[a-z\d](?:Ids?|IDs?)$/u;
-
-/** Whether `value` is a plain object, not a list. */
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** A list item's words, when it is a text or a number; else nothing. */
 const itemWords = (item: unknown): string | undefined => {

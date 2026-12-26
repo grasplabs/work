@@ -6,7 +6,7 @@ import type { DocumentReading } from "./document-reading.ts";
 import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import { PHASES, TAGS } from "./interviews.ts";
 import type { PersonState, Phase } from "./interviews.ts";
-import type { Member, Unknown } from "./onboarding-admin.ts";
+import type { Member } from "./onboarding-admin.ts";
 import { present } from "./present.ts";
 
 /**
@@ -750,8 +750,6 @@ export interface StaffSnapshot {
   known?: number;
   /** Grasp's staff paused the interviews, where the organization holds that itself, as a client's core does. */
   paused?: boolean;
-  /** What the organization's own record doesn't hold yet, as a client's core holds no contract or drawn work: not a draft, not nothing, but not known. */
-  unknown?: Unknown;
   /**
    * What a client's core says its interview reviews come to (`AdminSnapshot.reviews`): totals
    * only, never one interview's; none while too few are reviewed, or where core doesn't say.
@@ -851,12 +849,12 @@ export const addDays = (day: string, count: number): string => {
   return date.toISOString().slice(0, 10);
 };
 
-/** The ISO day `count` working days after `day`: weekends do not count. */
+/** The ISO day `count` working days after `day`, or before it for a count below zero: weekends do not count. */
 export const addWorkingDays = (day: string, count: number): string => {
   let at = day.slice(0, 10);
-  let left = count;
+  let left = Math.abs(count);
   while (left > 0) {
-    at = addDays(at, 1);
+    at = addDays(at, Math.sign(count));
     const weekday = new Date(`${at}T12:00:00Z`).getUTCDay();
     if (weekday !== 0 && weekday !== 6) {
       left -= 1;

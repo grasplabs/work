@@ -1959,7 +1959,7 @@ describe("readers copied from the source", () => {
   // Every write naming a person, or an address or account of theirs,
   // computed before their erasure began and run after it: none lands.
   // One each, the same shape: the write's inputs, then the erasure, then
-  // the write (source-readers.ts `erasureBegan`).
+  // the write (auth/membership-sql.ts `erasureBegan`).
 
   it(
     "claims no token for an erased person by the accounts a connection callback read before",
