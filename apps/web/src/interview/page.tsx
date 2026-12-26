@@ -6,13 +6,7 @@ import { interviewerName } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import {
-  isValidElement,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { formatDateTime, formatDay } from "../format.ts";
@@ -1022,13 +1016,71 @@ const Talking = ({
   />
 );
 
-/** Every screen but the conversation stands on Stephen's field; the conversation keeps its own room. */
-const poseOf = (stage: ReactNode): Pose | undefined =>
-  isValidElement(stage) && stage.type === Talking ? undefined : beside;
+/**
+ * Which screen the page is on; the header and the pose follow it. `paused`
+ * is the conversation, asleep where it was; `research-pause` a screen of
+ * its own, with the way to delete on it.
+ */
+type Stage =
+  | { at: "ended"; as: ReactNode }
+  | { at: "held"; by: ReactNode }
+  | { at: "research-pause" }
+  | { at: "gone"; how: "notThem" | "stopped" }
+  | { at: "paused" }
+  | { at: "thanks" }
+  | { at: "talking" }
+  | { at: "before" };
 
-/** The language is still to be picked, on the start: the header offers none yet. */
-const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
-  picking && isValidElement(stage) && stage.type === BeforeTalk;
+/** The first of the screens that holds, the most final first. */
+const stageOf = ({
+  ended,
+  held,
+  research,
+  gone,
+  stopped,
+  progress,
+}: {
+  ended: ReactNode;
+  held: ReactNode;
+  research: Research | null;
+  gone: ReturnType<typeof useGone>;
+  stopped: boolean;
+  progress: InterviewProgress;
+}): Stage => {
+  if (ended !== null) {
+    return { at: "ended", as: ended };
+  }
+  if (held !== null) {
+    return { at: "held", by: held };
+  }
+  if (
+    research !== null &&
+    gone !== "notThem" &&
+    (stopped || gone === "stopped")
+  ) {
+    return { at: "research-pause" };
+  }
+  if (gone !== null) {
+    return { at: "gone", how: gone };
+  }
+  if (stopped) {
+    return { at: "paused" };
+  }
+  // Not started, or core doesn't hold that they agreed to take part, to
+  // what this is as it says now: they read it, and agree, first.
+  if (
+    !progress.told ||
+    progress.person === "invited" ||
+    progress.person === "opened"
+  ) {
+    return { at: "before" };
+  }
+  return { at: progress.person === "completed" ? "thanks" : "talking" };
+};
+
+/** Every screen but the conversation stands on Stephen's field; the conversation keeps its own room. */
+const poseOf = ({ at }: Stage): Pose | undefined =>
+  at === "talking" || at === "paused" ? undefined : beside;
 
 /**
  * The header's end: on a local stack the jump menu, then the page's own
@@ -1273,12 +1325,6 @@ const ResearchPause = ({
   );
 };
 
-const showResearchPause = (
-  research: Research | null,
-  gone: ReturnType<typeof useGone>,
-  stopped: boolean
-) => research !== null && gone !== "notThem" && (stopped || gone === "stopped");
-
 /** During a research call Pause is the only exit. Delete is on the paused screen. */
 const InterviewActions = ({
   talking,
@@ -1287,7 +1333,7 @@ const InterviewActions = ({
   onPause,
   onDelete,
   canDelete,
-  stage,
+  paused,
   onWithdraw,
 }: {
   talking: boolean;
@@ -1296,12 +1342,12 @@ const InterviewActions = ({
   onPause: () => void;
   onDelete: () => void;
   canDelete: boolean;
-  stage: ReactNode;
+  /** On the paused screen of a research interview. */
+  paused: boolean;
   onWithdraw: (() => void) | undefined;
 }) => {
   const research = useResearch();
   const active = talking && research !== null;
-  const paused = isValidElement(stage) && stage.type === ResearchPause;
   return (
     <>
       {talking ? (
@@ -1425,7 +1471,6 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const deleteAll = () => {
     void remove();
   };
-  const started = progress.person !== "invited" && progress.person !== "opened";
   const ended = endedAs({
     name: session.name,
     deleted: deleted === "yes" || erased,
@@ -1439,75 +1484,87 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     feedback,
     onFeedbackKept: setFeedback,
   });
-  let stage: ReactNode;
-  if (ended !== null) {
-    stage = <AfterVoiceStops>{ended}</AfterVoiceStops>;
-  } else if (held !== null) {
-    stage = held;
-  } else if (showResearchPause(research, gone, stopped)) {
-    stage = (
-      <ResearchPause
-        onContinue={resume}
-        onFinish={async () => {
-          await doneNow();
-          if (progressNow().person === "completed") {
-            setStopped(false);
-          }
-        }}
-        onDelete={deleteAll}
-        canDelete={canDelete}
-        stoppedByVoice={gone === "stopped"}
-      />
-    );
-  } else if (gone !== null) {
-    stage = <Gone closes={closes} how={gone} name={session.name} />;
-  } else if (stopped) {
-    // Paused where they were, on the same stage: his orb falls asleep, and the box is a button to go on.
-    stage = (
-      <Talking
-        alone={alone}
-        guiding={false}
-        onResume={resume}
-        paused
-        transcript={floating}
-      />
-    );
-  } else if (progress.person === "completed" && progress.told) {
-    stage = (
-      <Thanks
-        feedback={feedback}
-        name={session.name}
-        onFeedbackKept={setFeedback}
-        readOnly={false}
-      />
-    );
-  } else if (started && progress.told) {
-    stage = (
-      <Talking
-        alone={alone}
-        guiding={guiding}
-        onPause={pause}
-        transcript={floating}
-      />
-    );
-  } else {
-    // Not started, or core doesn't hold that they agreed to take part, to
-    // what this is as it says now: they read it, and agree, first.
-    stage = (
-      <BeforeTalk
-        closes={closes}
-        onAgreed={() => {
-          setAgreed(true);
-        }}
-        onLanguage={() => {
-          setPicking(false);
-        }}
-        session={session}
-      />
-    );
-  }
+  const stage = stageOf({ ended, held, research, gone, stopped, progress });
+  const screen = (): ReactNode => {
+    switch (stage.at) {
+      case "ended": {
+        return <AfterVoiceStops>{stage.as}</AfterVoiceStops>;
+      }
+      case "held": {
+        return stage.by;
+      }
+      case "research-pause": {
+        return (
+          <ResearchPause
+            onContinue={resume}
+            onFinish={async () => {
+              await doneNow();
+              if (progressNow().person === "completed") {
+                setStopped(false);
+              }
+            }}
+            onDelete={deleteAll}
+            canDelete={canDelete}
+            stoppedByVoice={gone === "stopped"}
+          />
+        );
+      }
+      case "gone": {
+        return <Gone closes={closes} how={stage.how} name={session.name} />;
+      }
+      case "paused": {
+        // Paused where they were, on the same stage: his orb falls asleep, and the box is a button to go on.
+        return (
+          <Talking
+            alone={alone}
+            guiding={false}
+            onResume={resume}
+            paused
+            transcript={floating}
+          />
+        );
+      }
+      case "thanks": {
+        return (
+          <Thanks
+            feedback={feedback}
+            name={session.name}
+            onFeedbackKept={setFeedback}
+            readOnly={false}
+          />
+        );
+      }
+      case "talking": {
+        return (
+          <Talking
+            alone={alone}
+            guiding={guiding}
+            onPause={pause}
+            transcript={floating}
+          />
+        );
+      }
+      case "before": {
+        return (
+          <BeforeTalk
+            closes={closes}
+            onAgreed={() => {
+              setAgreed(true);
+            }}
+            onLanguage={() => {
+              setPicking(false);
+            }}
+            session={session}
+          />
+        );
+      }
+      default: {
+        return stage satisfies never;
+      }
+    }
+  };
   // On the screen where the language is picked, the header doesn't offer one yet (Ruben).
-  const choosing = onLanguageScreen(stage, picking);
+  const choosing = picking && stage.at === "before";
 
   return (
     <Frame
@@ -1525,7 +1582,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
               onPause={pause}
               onDelete={deleteAll}
               canDelete={canDelete}
-              stage={stage}
+              paused={stage.at === "research-pause"}
               onWithdraw={withdrawOffered(withdrawn, progress.told, withdraw)}
             />
           }
@@ -1539,7 +1596,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       }
       pose={poseOf(stage)}
     >
-      {stage}
+      {screen()}
       <Failed message={deleteFailed ?? withdrawFailed} />
     </Frame>
   );

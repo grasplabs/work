@@ -60,11 +60,22 @@ let reaching: Promise<boolean> | null = null;
  */
 let generation = 0;
 
+/** Lets go of what listened to the microphone, open or closed already. */
+const closeContext = async (context: AudioContext): Promise<void> => {
+  try {
+    await context.close();
+  } catch {
+    // Already closed.
+  }
+};
+
 /** Asks the browser for the microphone, and listens to it once given. */
 const reachNow = async (): Promise<boolean> => {
   const asked = generation;
+  let got: MediaStream | null = null;
+  let context: AudioContext | null = null;
   try {
-    const got = await navigator.mediaDevices.getUserMedia({
+    got = await navigator.mediaDevices.getUserMedia({
       audio: micWanted(),
     });
     // Let go of while the browser asked (paused, or the page went): never held.
@@ -77,7 +88,7 @@ const reachNow = async (): Promise<boolean> => {
     for (const track of got.getAudioTracks()) {
       track.enabled = !muted;
     }
-    const context = new AudioContext();
+    context = new AudioContext();
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
     const source = context.createMediaStreamSource(got);
@@ -92,7 +103,16 @@ const reachNow = async (): Promise<boolean> => {
     problem = null;
     return true;
   } catch (error) {
+    // Given, but nothing can listen to it: never left on.
+    for (const track of got?.getTracks() ?? []) {
+      track.stop();
+    }
+    if (context !== null) {
+      void closeContext(context);
+    }
     if (asked === generation) {
+      stream = null;
+      ears = null;
       problem = problemOf(error);
     }
     return false;
@@ -146,13 +166,7 @@ export const hangUp = (): void => {
   ears = null;
   level = 0;
   if (context !== undefined) {
-    void (async () => {
-      try {
-        await context.close();
-      } catch {
-        // Already closed.
-      }
-    })();
+    void closeContext(context);
   }
   for (const watcher of changeWatchers) {
     watcher();

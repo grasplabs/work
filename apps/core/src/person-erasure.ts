@@ -179,8 +179,7 @@ interface ErasureStep {
 }
 
 /** Where one area of a person's erasure stands, as its schema stores it. */
-export type ErasureAreaState =
-  (typeof personErasureAreas.$inferSelect)["state"];
+type ErasureAreaState = (typeof personErasureAreas.$inferSelect)["state"];
 
 /**
  * Marks area `area` of `userId`'s erasure `state`, done one way or

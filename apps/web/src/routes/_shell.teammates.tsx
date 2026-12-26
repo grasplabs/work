@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type {
   Card,
   Public,
@@ -17,7 +18,6 @@ import { z } from "zod";
 
 import { readWithin } from "../core-connection.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
@@ -449,7 +449,7 @@ const OpenOne = ({
         void tellDesks();
       }
     } catch (error) {
-      const code = codeOf(error);
+      const code = errorCodeOf(error);
       if (code !== undefined && staleWork.has(code)) {
         void tellDesks();
       }

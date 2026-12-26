@@ -49,6 +49,7 @@ import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent, saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -762,7 +763,7 @@ describe("what a chat writes for others once it used something only its person m
           binding: "NOTES",
         });
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
-        const chat = await stub.createChat("Questions", builder.userId);
+        const chat = await chatIn(stub, "Questions", builder.userId);
         const before = provider.requests.length;
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
         await askIn(stub, chat.id, {

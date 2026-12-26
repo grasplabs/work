@@ -1,29 +1,24 @@
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 import { readTeams } from "../settings/teams-read.ts";
 import { TeamsPanel } from "../settings/teams.tsx";
+import { useReread } from "../use-reread.ts";
 
 // Settings › Teams, for the organization's admins: their teams, and
 // whom the directory leaves to place (settings/teams.tsx). Core refuses the
 // teams to anyone else.
 
 const Teams = () => {
-  const router = useRouter();
+  const reread = useReread(Route.id);
   const { identity } = Route.useRouteContext();
   return (
     <TeamsPanel
       canChange={!identity.staff}
       loaded={Route.useLoaderData()}
-      reread={async () => {
-        // This page alone, waited for: a change shows once it is read again.
-        await router.invalidate({
-          filter: (match) => match.routeId === Route.id,
-          sync: true,
-        });
-      }}
+      reread={reread}
     />
   );
 };

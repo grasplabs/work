@@ -223,17 +223,6 @@ export const inView = (view: View, row: Row): boolean => {
   }
 };
 
-/** Whether `row` is found by what was typed: its name, its id or its address, any case. */
-export const matches = (row: Row, query: string): boolean => {
-  const words = query.trim().toLocaleLowerCase("en");
-  return (
-    words === "" ||
-    [row.name, row.id, row.hostname ?? ""].some((field) =>
-      field.toLocaleLowerCase("en").includes(words)
-    )
-  );
-};
-
 /** The orders the directory lists them in. */
 export const sorts = ["pressing", "name", "runs", "failed"] as const;
 export type Sort = (typeof sorts)[number];

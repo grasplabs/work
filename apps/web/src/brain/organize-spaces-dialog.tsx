@@ -4,6 +4,7 @@ import {
   teamGroupTeamsMax,
 } from "@grasp-os/shared/brain";
 import type { Team, TeamGroup, Workspace } from "@grasp-os/shared/brain";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -36,7 +37,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ErrorText } from "../error-text.tsx";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 interface DraftSpace {
@@ -307,7 +307,7 @@ const SpacesEditor = ({
           payload
         );
       } catch (error) {
-        changed = codeOf(error) === "brain.spaces_changed";
+        changed = errorCodeOf(error) === "brain.spaces_changed";
         throw error;
       }
     });

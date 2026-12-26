@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { isRudeName, nameTrouble } from "@grasp-os/shared/soul-names";
 import type {
@@ -30,7 +31,6 @@ import { useEffect, useState } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
-import { codeOf } from "../error-words.ts";
 import {
   PagePanel,
   PagePanelClose,
@@ -111,7 +111,7 @@ const useListed = <T,>(
         if (signal.aborted) {
           return;
         }
-        if (codeOf(error) !== "teammate.conflict") {
+        if (errorCodeOf(error) !== "teammate.conflict") {
           setList(
             (before) => before ?? { items: [], next: null, unread: true }
           );
