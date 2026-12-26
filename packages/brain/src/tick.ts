@@ -222,7 +222,7 @@ const repackTick = async (
 
 /**
  * One batch of the rebuild of the word indexes, while they are behind
- * the rules words are indexed by (words.ts `reindexWords`: at most
+ * the rules words are indexed by (word-index.ts `reindexWords`: at most
  * `reindexPerTick` chunks), in one transaction with the place it
  * reached, so a failure or a stop leaves every chunk whole and the next
  * tick goes on from there. A failure never reaches the queue: it is
@@ -344,7 +344,7 @@ export const tick = async (
  * - files.ts `sweepDueAt`: old vector files or a file nothing holds
  *   past its grace, and the sweep's own wait after a failure;
  * - vectors.ts `repackDue`: removed codes or tails to pack;
- * - words.ts `wordsRebuilding`: word indexes behind their rules;
+ * - word-index.ts `wordsRebuilding`: word indexes behind their rules;
  * - catch-up.ts `catchUpDue`: a source not judged against its current
  *   version, or memories above the mark of those judged;
  * - embedding.ts `embeddingDue`: a walk not over, or a replaced build

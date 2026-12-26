@@ -96,7 +96,7 @@ const changesOf = (sql: SqlStorage): number =>
 /** Exclude inaccessible sources before ranking, limits and term counts.
  * Check only indexed ranges for the host's revocable producers. Any
  * new keys or groups that arrived during the check must wait for the next read. */
-export const searchRanges = async <T>(
+const searchRanges = async <T>(
   { access, erased, sql }: LiveStore,
   read: (withheld?: ReadonlySet<string>) => T
 ): Promise<T> => {
