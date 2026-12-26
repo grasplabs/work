@@ -58,7 +58,7 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 // `@server/_generated/api`. They aren't the App's functions: core serves
 // them itself, from the independent workflow the App's binding of
 // `<alias>` names now. `run` and `canStart` are `useWorkflow`'s, read
-// only for a page (app-functions.ts, `FunctionCallOptions.page`), and
+// only for a page (app-functions.ts, `callPageFunction`), and
 // their threat model is page-workflows.ts's. The others' (also on
 // GRA-673), and how each is closed:
 //
@@ -99,13 +99,12 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 //   contract. It tells nothing past the row: the caller already
 //   sees the run, and the list is read again as bindings and grants change.
 // - Another person's decision, or an App's view of runs it didn't start
-//   (GRA-419): `decisions` lists, and `decision` reads, only decisions
-//   the caller may answer now, by the decision service's own rule
-//   (decisions.ts, `answerableByNow`: never a run's starter it excludes),
-//   of runs this App started (their start receipt), of
-//   the workflow the release binds, while the binding names it.
-//   Both checks are in the statement that reads, so a decision nobody
-//   asks of them never shapes a page or a cursor.
+//   (GRA-419): `decisions` lists, and `decision` reads, only decisions the
+//   caller may answer now, by the decision service's own rule (decisions.ts,
+//   `answerableByNow`: never the run's starter), of runs this App started
+//   (their start receipt), of the workflow the release binds, while the
+//   binding names it. Both checks are in the statement that reads, so a
+//   decision nobody asks of them never shapes a page or a cursor.
 // - A decision's ID as an oracle: `decision` refuses alike
 //   (`workflow.decision_unavailable`) whatever makes it unreadable, before
 //   anything of it leaves; it answers null only for one the caller may

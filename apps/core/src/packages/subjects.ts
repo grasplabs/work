@@ -8,14 +8,11 @@ import type {
   NamedDependencySubject,
 } from "@grasp-os/shared/dependencies";
 import { eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appFor, editableApp } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { activeMember } from "../auth/membership-sql.ts";
 import { appMembers, apps, members, teamMembers } from "../db/core/schema.ts";
-import { rowsOf } from "../sharing.ts";
 
 // Whose packages a request is (an App), and who builds it: who may ask
 // for its packages, decide them, and is told when the clock finds
@@ -47,24 +44,6 @@ export const subjectForBuilder = async (
     ? await editableApp(env, by, subject.id)
     : await appFor(env, by, subject.id, "builder");
   return { type: "app", id, name };
-};
-
-/**
- * That `by` builds `subject` as the statement runs, as SQL: an active
- * admin of the organization, or an active member whose role builds and
- * who owns it or with whom it is shared as a builder (as a person or a
- * team), as `subjectForBuilder` decides it. What a decision's write
- * requires, so a role taken away while it waited decides nothing.
- */
-export const buildsNowSql = (
-  env: Pick<Env, "SIGN_IN">,
-  subject: DependencySubject,
-  by: Acting
-): SQL => {
-  const owned = sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${subject.id} AND ${apps.ownerId} = ${by.userId} AND ${apps.removedAt} IS NULL)`;
-  const shared = sql`EXISTS (SELECT 1 FROM ${appMembers} WHERE ${appMembers.appId} = ${subject.id} AND ${appMembers.role} = 'builder' AND ${rowsOf(appMembers, by)})`;
-  return sql`(${activeMember(env, by.userId, ["admin"])}
-    OR (${activeMember(env, by.userId, ["builder", "admin"])} AND (${owned} OR ${shared})))`;
 };
 
 /**

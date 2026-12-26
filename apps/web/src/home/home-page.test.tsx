@@ -4,7 +4,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { Profile } from "@grasp-os/shared/teammates";
 import { teammateErrors } from "@grasp-os/shared/teammates";
-import type { WaitingItem } from "@grasp-os/shared/waiting";
+import type { TeammateDraftItem, WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -18,7 +18,6 @@ import {
   DEPART_HOLD_MS,
   DEPART_LEAVE_MS,
 } from "./home-departed.ts";
-import { TICKLE_COOLDOWN_MS, TICKLE_WINDOW_MS } from "./home-done-shutter.tsx";
 import {
   admin,
   appMessage,
@@ -39,6 +38,7 @@ import {
   closeHome,
   counts,
   mailOf,
+  off,
   openHome,
   pickRow,
   press,
@@ -180,12 +180,6 @@ const markOf = (id: string): string =>
 const greeting = (): string | undefined =>
   document.querySelector("h1")?.parentElement?.textContent;
 
-/** Whether `button` can't be pressed now. */
-const off = (button: HTMLButtonElement | undefined): boolean | undefined =>
-  button === undefined
-    ? undefined
-    : button.disabled || button.getAttribute("aria-disabled") === "true";
-
 /** Puts the card of `id` off for an hour, through Remind me later. */
 const snooze = async (id: string) => {
   await press(buttonIn(card(id), "Remind me later"));
@@ -211,90 +205,9 @@ const rows = () =>
       null,
   }));
 
-/** No-op placeholder for unused 2D canvas drawing operations in shutter tests. */
-const canvasNoop = (): void => {
-  // Only the software Orb pixel buffer is inspected.
-};
-
-interface PaintedStamp {
-  data: Uint8ClampedArray;
-  width: number;
-  height: number;
-}
-
-/** Height-to-width aspect ratio of the opaque Orb pixels in `stamp`. */
-const orbAspectOf = (stamp: PaintedStamp | null): number => {
-  if (stamp === null) {
-    return 0;
-  }
-  const { data, width, height } = stamp;
-  let minX = width;
-  let maxX = 0;
-  let minY = height;
-  let maxY = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if ((data[(y * width + x) * 4 + 3] ?? 0) > 200) {
-        minX = Math.min(minX, x);
-        maxX = Math.max(maxX, x);
-        minY = Math.min(minY, y);
-        maxY = Math.max(maxY, y);
-      }
-    }
-  }
-  return maxX > minX ? (maxY - minY) / (maxX - minX) : 0;
-};
-
-/** Bright white eye pixel count and centroid in `stamp`. */
-const eyeStatsOf = (stamp: PaintedStamp | null) => {
-  if (stamp === null) {
-    return { count: 0, meanX: 0, meanY: 0 };
-  }
-  const { data, width, height } = stamp;
-  let count = 0;
-  let sumX = 0;
-  let sumY = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = (y * width + x) * 4;
-      if (
-        (data[i] ?? 0) > 235 &&
-        (data[i + 1] ?? 0) > 235 &&
-        (data[i + 2] ?? 0) > 235 &&
-        (data[i + 3] ?? 0) > 200
-      ) {
-        count += 1;
-        sumX += x;
-        sumY += y;
-      }
-    }
-  }
-  return {
-    count,
-    meanX: count > 0 ? sumX / count : 0,
-    meanY: count > 0 ? sumY / count : 0,
-  };
-};
-
-/** Largest absolute step between adjacent values. */
-const maxStepOf = (values: readonly number[]): number => {
-  let best = 0;
-  for (let index = 1; index < values.length; index += 1) {
-    best = Math.max(
-      best,
-      Math.abs((values[index] ?? 0) - (values[index - 1] ?? 0))
-    );
-  }
-  return best;
-};
-
-/** The shutter empty-state container, if mounted. */
-const shutter = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
-
-/** The Orb's speech bubble inside the shutter, if mounted. */
-const shutterBubble = (): HTMLElement | null =>
-  shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
+/** Where the Souls lie while nothing waits, if they do. */
+const heap = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="home-done"]');
 
 /** Whether the page says that what its address names is gone. */
 const isSaidGone = (): boolean =>
@@ -304,20 +217,6 @@ const stagedId = (): string | undefined =>
   document.querySelector("[data-home-item]") === null
     ? undefined
     : staged().dataset.homeItem;
-
-/** Whether Confirm is held before and after what it waits for is pressed. */
-const released = async (item: WaitingItem, opener: "Show more" | "Details") => {
-  const shownCard = await pickRow(item.id);
-  const before = off(buttonIn(shownCard, "Confirm"));
-  await press(
-    [...shownCard.querySelectorAll("button")].find((each) =>
-      opener === "Details"
-        ? (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-        : wordsOf(each) === opener
-    )
-  );
-  return [before, off(buttonIn(shownCard, "Confirm"))];
-};
 
 /** `count` drafts ready to send, in their order: one card. */
 const readyDrafts = (count: number) =>
@@ -381,6 +280,28 @@ const escape = async () => {
 const rowsIn = (within: ParentNode | null) =>
   [...(within?.querySelectorAll("[data-slot='item-content']") ?? [])].map(
     (content) => [...content.children].map((part) => part.textContent.trim())
+  );
+
+/** A reply of Ada's on `name`, last changed at `time`. */
+const replyAt = (
+  name: string,
+  time: string,
+  urgent = false
+): TeammateDraftItem => {
+  const { draft, ...item } = replyOfAda();
+  return {
+    ...item,
+    id: `teammateDraft:${name}`,
+    at: `2026-07-15T${time}:00.000Z`,
+    urgent,
+    draft: { ...draft, draftId: name, subject: name },
+  };
+};
+
+/** The replies in Home's list, from the top. */
+const repliesInOrder = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) =>
+    row.dataset.homeRow?.replace("teammateDraft:", "")
   );
 
 /** The card that offers the work suites, if Home shows it. */
@@ -904,6 +825,16 @@ describe("Home", () => {
     );
   });
 
+  it("says at a Soul's reply how much it still needs from the person", async () => {
+    const waiting = replyOfAda();
+    await openHome({
+      items: [{ ...waiting, draft: { ...waiting.draft, asks: 2 } }],
+    });
+    expect(document.querySelector("[data-home-row]")?.textContent).toContain(
+      "Needs 2 things"
+    );
+  });
+
   it("keeps a Soul's reply on its way out in place, though Home lists it no more, until its card says it was sent", async () => {
     vi.useFakeTimers({ toFake: [...faked] });
     vi.setSystemTime(at);
@@ -1064,6 +995,37 @@ describe("Home", () => {
     await pass(DEPART_HOLD_MS);
     await pass(DEPART_LEAVE_MS);
     expect(document.querySelector(`[data-home-item="${reply}"]`)).toBeNull();
+  });
+
+  it("keeps each Soul's reply in its place while it is sent or written anew, and puts a new one where it belongs", async () => {
+    const lamp = replyAt("lamp", "08:02");
+    const desk = replyAt("desk", "08:01");
+    const { change } = await openHome({
+      items: [lamp, desk, replyAt("parking", "08:00")],
+    });
+    const opened = repliesInOrder();
+
+    // The reply about the desk couldn't be sent, and the last is being written anew.
+    const unsent = replyAt("desk", "08:03", true);
+    await change([unsent, lamp]);
+    const writing = repliesInOrder();
+    await change([unsent, replyAt("parking", "08:04"), lamp]);
+    const written = repliesInOrder();
+    await change([
+      unsent,
+      replyAt("invoice", "08:05"),
+      replyAt("parking", "08:04"),
+      lamp,
+    ]);
+
+    expect({ opened, writing, written, added: repliesInOrder() }).toStrictEqual(
+      {
+        opened: ["lamp", "desk", "parking"],
+        writing: ["lamp", "desk"],
+        written: ["lamp", "desk", "parking"],
+        added: ["invoice", "lamp", "desk", "parking"],
+      }
+    );
   });
 
   it("shows only the way to its chat where a routine's answer isn't there whole", async () => {
@@ -2024,6 +1986,18 @@ describe("Home", () => {
     });
   });
 
+  it("asks core once for what waits after an act, for itself and the sidebar", async () => {
+    // The question is unread: Home marks it read.
+    const home = await openHome({ items: [heldWrite(), question] });
+    const before = home.asked.waiting;
+    await home.readAgain();
+
+    expect({
+      asked: home.asked.waiting - before,
+      counts: counts(),
+    }).toStrictEqual({ asked: 1, counts: { home: 2, sidebar: 2 } });
+  });
+
   it("counts what waits as the sidebar does through a snooze, its Undo, marking done and a verdict", async () => {
     const { asked } = await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
@@ -2086,20 +2060,12 @@ describe("Home", () => {
     expect(text).toContain(
       "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
     );
-    expect(shutter()).toBeNull();
+    expect(heap()).toBeNull();
     expect(text).toContain("Some items may be missing.");
   });
 
-  it("plays the shutter closing on empty arrival, and brings back what waits for later", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
+  it("has its Souls there while nothing waits, and brings back what waits for later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
     const { asked } = await openHome({
       items: [appMessage("note-2", "Invoices overdue")],
@@ -2112,14 +2078,10 @@ describe("Home", () => {
       },
     });
     expect(asked.markRead).toHaveLength(0);
-    const onArrival = shutter()?.dataset.shutterState;
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("I'll wait here for the next task.");
     });
     const clear = {
-      onArrival,
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
       saysEmpty: document.body.textContent.includes("You're all caught up."),
       counts: counts(),
     };
@@ -2129,16 +2091,30 @@ describe("Home", () => {
       expect(cardWith("Three invoices are overdue.")).toBeDefined();
     });
 
-    expect({ clear, reopened: asked.reopen, after: counts() }).toStrictEqual({
-      clear: {
-        onArrival: "closing",
-        shutterState: "closed",
-        bubbleOpen: "true",
-        saysEmpty: true,
-        counts: { home: 0, sidebar: 0 },
-      },
+    expect({
+      clear,
+      reopened: asked.reopen,
+      after: { ...counts(), heap: heap() },
+    }).toStrictEqual({
+      clear: { saysEmpty: true, counts: { home: 0, sidebar: 0 } },
       reopened: [{ itemId: "appMessage:note-2" }],
-      after: { home: 1, sidebar: 1 },
+      after: { home: 1, sidebar: 1, heap: null },
+    });
+  });
+
+  it("speaks for the group when an active Soul joins Stephen in the heap", async () => {
+    await openHome({
+      items: [],
+      teammates: {
+        list: async () =>
+          await Promise.resolve({
+            items: [adaAt(1), { ...adaAt(1), state: "paused" }],
+            next: null,
+          }),
+      },
+    });
+    await vi.waitFor(() => {
+      expect(heap()?.textContent).toBe("We'll wait here for the next task.");
     });
   });
 
@@ -2477,11 +2453,12 @@ describe("Home", () => {
       ) ?? false;
     await press(dialog === null ? undefined : buttonIn(dialog, "Cancel"));
 
-    // Undo puts the card back and removes the rule via setPreferences.
+    // Undo puts the card back and takes the rule off the list.
     await press(buttonIn(card(mail.id), "Undo"));
     await vi.waitFor(() => {
       expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
     });
+    const undoneRules = asked.muteRules;
     closeHome();
 
     // At 20 rules, Don't show similar is disabled and explains why.
@@ -2507,7 +2484,7 @@ describe("Home", () => {
       resultMatches: mutedResult.startsWith("Left out similar"),
       mutedAnnouncement,
       inDialog,
-      undoneRules: asked.saves[0]?.preferences.muteRules,
+      undoneRules,
       fullDisabled,
     }).toStrictEqual({
       muted: [{ itemId: mail.id }],
@@ -2518,6 +2495,36 @@ describe("Home", () => {
       undoneRules: [],
       fullDisabled: true,
     });
+  });
+
+  it("undoes Don't show similar on one mail after another was left out too", async () => {
+    const digest = briefReply("a", "Weekly digest check-in");
+    const lunch = briefReply("b", "Lunch on Friday");
+    const { asked } = await openHome({
+      items: [digest, lunch],
+      brief: { canMake: true },
+    });
+    await press(
+      await rareAction(await pickRow(digest.id), "Don't show similar")
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+    await press(
+      await rareAction(await pickRow(lunch.id), "Don't show similar")
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+    });
+
+    await press(buttonIn(mailOf(digest.id), "Undo: Renewal contract"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+
+    expect(asked.muteRules).toStrictEqual([
+      "Things like “Lunch on Friday” from Gmail",
+    ]);
   });
 
   it("shows stale or failing sync in one line in the greeting and refreshes via Look again", async () => {
@@ -2761,7 +2768,7 @@ describe("Home", () => {
     });
   });
 
-  it("closes the shutter when the last done card fades out and opens it again when a new item arrives", async () => {
+  it("has its Souls come as the last done card fades out, and go when a new item arrives", async () => {
     vi.useFakeTimers({
       toFake: [
         "Date",
@@ -2793,67 +2800,26 @@ describe("Home", () => {
 
     const whenCleared = {
       card: stagedId(),
-      shutterState: shutter()?.dataset.shutterState,
+      souls: heap() !== null,
       counts: counts(),
     };
 
-    // Advance shutter animation frames past closing + walk + settle.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    const bubbleAfterSettle = {
-      open: shutterBubble()?.dataset.open,
-      text: shutterBubble()?.textContent.trim(),
-    };
-
-    // Speech bubble stays visible over time (never auto-dismisses).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    const bubbleStillOpen = shutterBubble()?.dataset.open;
-
-    // A new item arrives via Look again: the shutter opens and clears away.
+    // A new item arrives via Look again.
     await press(buttonIn(document.body, "Look again"));
-    const whileOpening = {
-      card: stagedId(),
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
+    await vi.waitFor(() => {
+      expect(heap()).toBeNull();
     });
 
     expect({
       whenCleared,
-      bubbleAfterSettle,
-      bubbleStillOpen,
-      whileOpening,
-      afterOpened: {
-        shutter: shutter(),
-        card: stagedId(),
-        counts: counts(),
-      },
+      afterwards: { card: stagedId(), counts: counts() },
     }).toStrictEqual({
       whenCleared: {
         card: undefined,
-        shutterState: "closing",
+        souls: true,
         counts: { home: 0, sidebar: 0 },
       },
-      bubbleAfterSettle: {
-        open: "true",
-        text: "I'll wait here for the next task.",
-      },
-      bubbleStillOpen: "true",
-      whileOpening: {
-        card: fresh.id,
-        shutterState: "opening",
-        bubbleOpen: "false",
-      },
-      afterOpened: {
-        shutter: null,
-        card: fresh.id,
-        counts: { home: 1, sidebar: 1 },
-      },
+      afterwards: { card: fresh.id, counts: { home: 1, sidebar: 1 } },
     });
   });
 
@@ -2887,7 +2853,7 @@ describe("Home", () => {
     });
     const stillHovered = stagedId() === only.id;
 
-    // Leaving the bar resumes the full 15 s hold; under reduced motion it goes straight to closed shutter.
+    // Leaving the bar resumes the full 15 s hold.
     act(() => {
       bar?.dispatchEvent(
         new PointerEvent("pointerout", { bubbles: true, relatedTarget: null })
@@ -2902,17 +2868,12 @@ describe("Home", () => {
       stillHovered,
       afterHold: {
         card: stagedId(),
-        shutterState: shutter()?.dataset.shutterState,
-        bubbleOpen: shutterBubble()?.dataset.open,
+        souls: heap() !== null,
       },
     }).toStrictEqual({
       immediateStage: "done",
       stillHovered: true,
-      afterHold: {
-        card: undefined,
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
+      afterHold: { card: undefined, souls: true },
     });
   });
 
@@ -3018,1298 +2979,6 @@ describe("Home", () => {
       afterFirstBeat: ["done", "striking", "open"],
       afterFirstHold: ["leaving", "done", "open"],
       afterFirstLeave: ["Second notice", "Third notice"],
-    });
-  });
-
-  it("settles the shutter cleanly with the speech bubble visible when empty on arrival under hidden tab or reduced motion, and does not replay on Look again", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
-    vi.setSystemTime(at);
-
-    // First arrival on an empty Home starts closing, settles to closed with the bubble always visible,
-    // and does not replay when Look again finds nothing new.
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-      brief: { canMake: true },
-    });
-    const initial = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    const settled = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
-      bubbleText: shutterBubble()?.textContent.trim(),
-    };
-    await press(buttonIn(document.body, "Look again"));
-    const afterEmptyRefresh = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-    closeHome();
-
-    // Hidden tab on arrival settles immediately to closed with the bubble visible.
-    const hiddenSpy = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    const whenHidden = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-      bubbleAriaHidden: shutterBubble()?.getAttribute("aria-hidden"),
-    };
-    hiddenSpy.mockRestore();
-    closeHome();
-
-    // Reduced motion on arrival settles immediately to closed with the bubble visible.
-    const media = window.matchMedia.bind(window);
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-      const result = media(query);
-      if (query.includes("prefers-reduced-motion")) {
-        Object.defineProperty(result, "matches", { value: true });
-      }
-      return result;
-    });
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    const whenReduced = {
-      shutterState: shutter()?.dataset.shutterState,
-      bubbleOpen: shutterBubble()?.dataset.open,
-    };
-
-    expect({
-      initial,
-      settled,
-      afterEmptyRefresh,
-      whenHidden,
-      whenReduced,
-    }).toStrictEqual({
-      initial: {
-        shutterState: "closing",
-        bubbleOpen: "false",
-      },
-      settled: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-        bubbleAriaHidden: null,
-        bubbleText: "I'll wait here for the next task.",
-      },
-      afterEmptyRefresh: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
-      whenHidden: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-        bubbleAriaHidden: null,
-      },
-      whenReduced: {
-        shutterState: "closed",
-        bubbleOpen: "true",
-      },
-    });
-  });
-
-  it("switches the speech bubble to Stop tickling me! after four Orb presses within the rolling window and returns after the cooldown", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "Date",
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-      ],
-    });
-    vi.setSystemTime(at);
-    await openHome({
-      items: [],
-      accounts: [{ scope: "personal", status: "active" }],
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-
-    const hit = shutter()?.querySelector<HTMLButtonElement>(
-      'button[aria-label="Grasp"]'
-    );
-    if (hit === null || hit === undefined) {
-      throw new Error("Expected shutter Orb button");
-    }
-
-    // Four presses spaced 1.2 s apart span 3.6 s (> 3 s rolling window) and do not trigger tickle.
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200);
-    });
-    await press(hit);
-    const afterSpacedFour = shutterBubble()?.textContent.trim();
-
-    // Waiting past the rolling window clears prior presses.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TICKLE_WINDOW_MS + 50);
-    });
-
-    // Four presses within the rolling window trigger the tickled line.
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    const beforeFourth = shutterBubble()?.textContent.trim();
-    await press(hit);
-    const whenTickled = {
-      text: shutterBubble()?.textContent.trim(),
-      tag: shutterBubble()?.tagName.toLowerCase(),
-      open: shutterBubble()?.dataset.open,
-    };
-
-    // After the calm cooldown, the bubble returns and can be triggered again.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(TICKLE_COOLDOWN_MS);
-    });
-    const afterCooldown = shutterBubble()?.textContent.trim();
-
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    await press(hit);
-    const tickledAgain = shutterBubble()?.textContent.trim();
-
-    expect({
-      afterSpacedFour,
-      beforeFourth,
-      whenTickled,
-      afterCooldown,
-      tickledAgain,
-    }).toStrictEqual({
-      afterSpacedFour: "I'll wait here for the next task.",
-      beforeFourth: "I'll wait here for the next task.",
-      whenTickled: {
-        text: "Stop tickling me!",
-        tag: "output",
-        open: "true",
-      },
-      afterCooldown: "I'll wait here for the next task.",
-      tickledAgain: "Stop tickling me!",
-    });
-  });
-
-  it("tracks the pointer, blinks organically, retargets presses smoothly without Math.random, pauses while hidden, and respects reduced motion toggles once settled", async () => {
-    const gradient = { addColorStop: canvasNoop };
-    let lastStamp: PaintedStamp | null = null;
-    let paintCount = 0;
-    let lastOrbY = 0;
-
-    const fakeContext = (canvas: HTMLCanvasElement) => {
-      let translateY = 0;
-      return {
-        canvas,
-        globalAlpha: 1,
-        globalCompositeOperation: "source-over",
-        fillStyle: "",
-        strokeStyle: "",
-        lineWidth: 1,
-        lineJoin: "round",
-        lineCap: "round",
-        shadowBlur: 0,
-        shadowOffsetY: 0,
-        shadowColor: "",
-        imageSmoothingQuality: "high",
-        save: canvasNoop,
-        restore: canvasNoop,
-        translate: (_x: number, y: number) => {
-          translateY = y;
-        },
-        scale: canvasNoop,
-        rotate: canvasNoop,
-        beginPath: canvasNoop,
-        rect: canvasNoop,
-        clip: canvasNoop,
-        roundRect: canvasNoop,
-        moveTo: canvasNoop,
-        lineTo: canvasNoop,
-        arc: canvasNoop,
-        fill: canvasNoop,
-        stroke: canvasNoop,
-        fillRect: canvasNoop,
-        clearRect: canvasNoop,
-        setTransform: canvasNoop,
-        drawImage: () => {
-          lastOrbY = translateY;
-        },
-        createRadialGradient: () => gradient,
-        createLinearGradient: () => gradient,
-        createImageData: (width: number, height: number) => ({
-          data: new Uint8ClampedArray(width * height * 4),
-          width,
-          height,
-        }),
-        putImageData: (image: PaintedStamp) => {
-          paintCount += 1;
-          lastStamp = image;
-        },
-      };
-    };
-
-    const orbAspect = () => orbAspectOf(lastStamp);
-    const eyeStats = () => eyeStatsOf(lastStamp);
-
-    const origGetContext = Object.getOwnPropertyDescriptor(
-      HTMLCanvasElement.prototype,
-      "getContext"
-    );
-    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-      configurable: true,
-      value(this: HTMLCanvasElement, kind: string) {
-        return kind === "2d" ? fakeContext(this) : null;
-      },
-    });
-
-    const randomSpy = vi.spyOn(Math, "random");
-    let nowMs = Date.parse(at);
-    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => nowMs);
-
-    let rafClock = 1000;
-    let nextRafId = 1;
-    const rafQueue = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal("requestAnimationFrame", (next: FrameRequestCallback) => {
-      const id = nextRafId;
-      nextRafId += 1;
-      rafQueue.set(id, next);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
-      rafQueue.delete(id);
-    });
-    const stepFrames = (count: number, msPerFrame = 40) => {
-      for (let i = 0; i < count; i += 1) {
-        const due = [...rafQueue.values()];
-        rafQueue.clear();
-        rafClock += msPerFrame;
-        for (const run of due) {
-          run(rafClock);
-        }
-      }
-    };
-
-    // Start hidden so arrival settles immediately, then become visible to enter the alive idle loop.
-    let hidden = true;
-    const hiddenSpy = vi
-      .spyOn(document, "hidden", "get")
-      .mockImplementation(() => hidden);
-
-    let reduced = false;
-    const reducedListeners = new Set<(event: { matches: boolean }) => void>();
-    const origMatchMedia = window.matchMedia.bind(window);
-    vi.stubGlobal("matchMedia", (query: string) => {
-      const result = origMatchMedia(query);
-      if (query.includes("prefers-reduced-motion")) {
-        Object.defineProperty(result, "matches", {
-          configurable: true,
-          get: () => reduced,
-        });
-        Object.defineProperty(result, "addEventListener", {
-          value: (
-            _kind: string,
-            hear: (event: { matches: boolean }) => void
-          ) => {
-            reducedListeners.add(hear);
-          },
-        });
-        Object.defineProperty(result, "removeEventListener", {
-          value: (
-            _kind: string,
-            hear: (event: { matches: boolean }) => void
-          ) => {
-            reducedListeners.delete(hear);
-          },
-        });
-      }
-      return result;
-    });
-
-    const setReducedMotion = (next: boolean) => {
-      reduced = next;
-      act(() => {
-        for (const hear of reducedListeners) {
-          hear({ matches: next });
-        }
-      });
-    };
-
-    try {
-      await openHome({
-        items: [],
-        accounts: [{ scope: "personal", status: "active" }],
-      });
-
-      const canvas = shutter()?.querySelector<HTMLCanvasElement>("canvas");
-      const hit = shutter()?.querySelector<HTMLButtonElement>(
-        'button[aria-label="Grasp"]'
-      );
-      if (
-        canvas === null ||
-        canvas === undefined ||
-        hit === null ||
-        hit === undefined
-      ) {
-        throw new Error("Expected shutter canvas and Orb button");
-      }
-      let rectReads = 0;
-      Object.defineProperty(canvas, "getBoundingClientRect", {
-        configurable: true,
-        value: () => {
-          rectReads += 1;
-          return new DOMRect(0, 0, 616, 320);
-        },
-      });
-
-      const pendingWhileInitiallyHidden = rafQueue.size;
-      // Clear any one-time mount calls from the app shell so only shutter/Orb frames are counted.
-      randomSpy.mockClear();
-
-      // Tab becomes visible: alive idle rAF loop starts smoothly.
-      hidden = false;
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      const pendingAfterVisible = rafQueue.size;
-
-      // Rapid pointermove events defer layout reads until the next animation frame.
-      const rectReadsBeforeBurst = rectReads;
-      for (const clientX of [100, 80, 60, 40, 20]) {
-        window.dispatchEvent(
-          new PointerEvent("pointermove", { clientX, clientY: 269 })
-        );
-      }
-      const rectReadsDuringBurst = rectReads - rectReadsBeforeBurst;
-      stepFrames(1);
-      const rectReadsAfterFrame = rectReads - rectReadsBeforeBurst;
-
-      // Pointer left vs right vs above shifts the actual painted white eye pixels.
-      stepFrames(11);
-      const lookingLeft = eyeStats();
-
-      window.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 610, clientY: 269 })
-      );
-      stepFrames(12);
-      const lookingRight = eyeStats();
-
-      window.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 558, clientY: 10 })
-      );
-      stepFrames(12);
-      const lookingUp = eyeStats();
-
-      // Step into the first deterministic blink (~3.75 s) and press right at mid-blink:
-      // eyelids must stay squashed with zero 1-frame pop-open, then reopen cleanly.
-      let blinkPeakCount = Number.POSITIVE_INFINITY;
-      let hitMidBlink = false;
-      for (let i = 0; i < 85; i += 1) {
-        stepFrames(1, 40);
-        const { count } = eyeStats();
-        if (count > 0 && count < blinkPeakCount) {
-          blinkPeakCount = count;
-        }
-        if (count > 0 && count < lookingRight.count * 0.4) {
-          hitMidBlink = true;
-          break;
-        }
-      }
-      await press(hit);
-      const countRightAfterMidBlinkPress = eyeStats().count;
-      // Advance 200 ms into that poke (mid-air lift), then trigger a rapid 2nd press:
-      // Orb must carry over its lifted height with zero snap back down.
-      nowMs += 200;
-      stepFrames(5, 40);
-      const orbYBeforeRapidPress = lastOrbY;
-      await press(hit);
-      const orbYAfterRapidPress = lastOrbY;
-      // Trigger presses 3 and 4 within the rolling window (entering the tickle reaction)
-      // and assert smooth squish aspect continuity across consecutive 16 ms frames.
-      nowMs += 32;
-      stepFrames(2, 16);
-      await press(hit);
-      nowMs += 32;
-      stepFrames(2, 16);
-      await press(hit);
-      const tickledBubbleOnFourth = shutterBubble()?.textContent.trim();
-      const tickleAspects = [orbAspect()];
-      for (let i = 0; i < 4; i += 1) {
-        stepFrames(1, 16);
-        tickleAspects.push(orbAspect());
-      }
-      const maxTickleAspectStep = maxStepOf(tickleAspects);
-      // Finish the tickle so eyes are open and settled again.
-      stepFrames(26, 40);
-      const afterPoke = eyeStats();
-
-      // Hiding the tab pauses rAF; returning after 30 s resumes with exact pre-hide pose.
-      const beforeHide = eyeStats();
-      hidden = true;
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      const pendingWhenHidden = rafQueue.size;
-      const paintsBeforeHiddenStep = paintCount;
-      rafClock += 30_000;
-      stepFrames(5, 40);
-      const paintsWhileHidden = paintCount - paintsBeforeHiddenStep;
-
-      hidden = false;
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      const pendingAfterResume = rafQueue.size;
-      stepFrames(1, 40);
-      const firstResumedFrame = eyeStats();
-      const resumedPainted = paintCount > paintsBeforeHiddenStep;
-
-      // Toggling reduced motion on halts continuous rAF; toggling off resumes it cleanly.
-      setReducedMotion(true);
-      const pendingWhenReduced = rafQueue.size;
-      setReducedMotion(false);
-      const pendingAfterUnreduced = rafQueue.size;
-
-      expect({
-        pendingWhileInitiallyHidden,
-        pendingAfterVisible,
-        rectReadsDuringBurst,
-        rectReadsAfterFrame,
-        shiftedRightOnPointer: lookingRight.meanX > lookingLeft.meanX + 3,
-        shiftedUpOnPointer: lookingUp.meanY < lookingRight.meanY - 2,
-        midBlinkPreservedOnPress:
-          hitMidBlink && countRightAfterMidBlinkPress <= blinkPeakCount * 1.15,
-        reopenedAfterPoke: afterPoke.count > blinkPeakCount * 1.8,
-        rapidPressNoVerticalSnap:
-          orbYBeforeRapidPress < -56 &&
-          Math.abs(orbYAfterRapidPress - orbYBeforeRapidPress) < 0.5,
-        tickledBubbleOnFourth,
-        tickleSquishSmoothAcross16ms: maxTickleAspectStep < 0.06,
-        pendingWhenHidden,
-        paintsWhileHidden,
-        pendingAfterResume,
-        resumedPainted,
-        resumePoseContinuous:
-          Math.abs(firstResumedFrame.count - beforeHide.count) <= 2 &&
-          Math.abs(firstResumedFrame.meanX - beforeHide.meanX) < 0.1 &&
-          Math.abs(firstResumedFrame.meanY - beforeHide.meanY) < 0.1,
-        pendingWhenReduced,
-        pendingAfterUnreduced,
-        mathRandomCalls: randomSpy.mock.calls.length,
-      }).toStrictEqual({
-        pendingWhileInitiallyHidden: 0,
-        pendingAfterVisible: 1,
-        rectReadsDuringBurst: 0,
-        rectReadsAfterFrame: 1,
-        shiftedRightOnPointer: true,
-        shiftedUpOnPointer: true,
-        midBlinkPreservedOnPress: true,
-        reopenedAfterPoke: true,
-        rapidPressNoVerticalSnap: true,
-        tickledBubbleOnFourth: "Stop tickling me!",
-        tickleSquishSmoothAcross16ms: true,
-        pendingWhenHidden: 0,
-        paintsWhileHidden: 0,
-        pendingAfterResume: 1,
-        resumedPainted: true,
-        resumePoseContinuous: true,
-        pendingWhenReduced: 0,
-        pendingAfterUnreduced: 1,
-        mathRandomCalls: 0,
-      });
-    } finally {
-      if (origGetContext !== undefined) {
-        Object.defineProperty(
-          HTMLCanvasElement.prototype,
-          "getContext",
-          origGetContext
-        );
-      }
-      nowSpy.mockRestore();
-      randomSpy.mockRestore();
-      hiddenSpy.mockRestore();
-    }
-  });
-
-  it("shows held-write substance inline (email with Bcc, event, task with Due, redundant account handling, Details more, and Show more unlocking Confirm)", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
-    try {
-      const emailHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-email",
-            connectionName: "Gmail (anna@acme.test)",
-            action: "gmail.users.messages.send",
-            requestedAt: "2026-11-17T08:30:00.000Z",
-            description: {
-              title: "Send an email",
-              complete: true,
-              fields: [
-                { input: "userId", label: "From", value: "anna@acme.test" },
-                { input: "to", label: "To", value: ["board@acme.test"] },
-                { input: "cc", label: "Cc", value: ["cfo@acme.test"] },
-                { input: "bcc", label: "Bcc", value: ["audit@acme.test"] },
-                { input: "subject", label: "Subject", value: "Q4 update" },
-                { input: "body", label: "Body", value: "Hello team." },
-              ],
-              shows: {
-                kind: "email",
-                to: ["to"],
-                cc: ["cc"],
-                bcc: ["bcc"],
-                subject: ["subject"],
-                body: ["body"],
-              },
-            },
-            input: JSON.stringify({
-              userId: "anna@acme.test",
-              to: ["board@acme.test"],
-              cc: ["cfo@acme.test"],
-              bcc: ["audit@acme.test"],
-              subject: "Q4 update",
-              body: "Hello team.",
-            }),
-          })
-        ),
-        source: {
-          id: "gmail",
-          name: "Gmail",
-          logo: null,
-          account: "anna@acme.test",
-        },
-        askedBy: { kind: "chat" as const, name: "Q4 wrap-up" },
-      };
-
-      // No source.account -> From is NOT hidden even if connectionName carries "(anna@acme.test)".
-      const noSourceEmail = {
-        ...emailHeld,
-        id: "heldWrite:hw-nosource",
-        source: undefined,
-        action: { ...emailHeld.action, id: "hw-nosource" },
-        askedBy: { kind: "chat" as const, name: null },
-      };
-
-      // Event approval on an earlier day (tests other-day asked line + shared range format).
-      const eventHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-event",
-            connectionName: "Google Calendar (anna@acme.test)",
-            action: "calendar.calendars.events.create",
-            requestedAt: "2026-11-15T14:05:00.000Z",
-            description: {
-              title: "Put an event in your calendar",
-              complete: true,
-              fields: [
-                {
-                  input: "calendarId",
-                  label: "Calendar",
-                  value: "anna@acme.test",
-                },
-                { input: "summary", label: "Title", value: "Kickoff" },
-                {
-                  input: "start",
-                  label: "Starts",
-                  value: "2026-11-19T14:00:00",
-                },
-                { input: "end", label: "Ends", value: "2026-11-19T14:45:00" },
-                { input: "location", label: "Where", value: "Room 2B" },
-              ],
-              shows: {
-                kind: "event",
-                title: ["summary"],
-                start: ["start", "dateTime"],
-                end: ["end", "dateTime"],
-                startTimeZone: ["start", "timeZone"],
-                endTimeZone: ["end", "timeZone"],
-                location: ["location"],
-              },
-            },
-            input: JSON.stringify({
-              calendarId: "anna@acme.test",
-              summary: "Kickoff",
-              start: {
-                dateTime: "2026-11-19T14:00:00",
-                timeZone: "Europe/Amsterdam",
-              },
-              end: {
-                dateTime: "2026-11-19T14:45:00",
-                timeZone: "Europe/Amsterdam",
-              },
-              location: "Room 2B",
-            }),
-          })
-        ),
-        source: {
-          id: "google-calendar",
-          name: "Google Calendar",
-          logo: null,
-          account: "anna@acme.test",
-        },
-        askedBy: { kind: "workflow" as const, name: null },
-      };
-
-      // Task approval with formatted Due time.
-      const taskHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-task",
-            connectionName: "Tasks (anna@acme.test)",
-            action: "tasks.create",
-            requestedAt: "2026-11-17T08:00:00.000Z",
-            description: {
-              title: "Add a task",
-              complete: true,
-              fields: [
-                { input: "title", label: "Title", value: "Send contract" },
-                { input: "due", label: "Due", value: "2026-11-20T09:30:00Z" },
-              ],
-              shows: { kind: "task", title: ["title"], due: ["due"] },
-            },
-            input: JSON.stringify({
-              title: "Send contract",
-              due: "2026-11-20T09:30:00Z",
-            }),
-          })
-        ),
-        askedBy: { kind: "app" as const, name: "Deal Desk" },
-      };
-
-      // 7-field generic write: 6 summary rows + "Details · 1 more", plus a long cut field
-      // where pressing "Show more" in SummaryList unlocks Confirm without opening Details.
-      const longNotes = Array.from(
-        { length: 16 },
-        (_, index) => `Line ${index + 1}: important rollout detail for Q4.`
-      ).join("\n");
-      const sevenFieldHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-seven",
-            connectionName: "Linear (Acme)",
-            action: "create_issue",
-            description: {
-              title: "Create an issue",
-              complete: true,
-              fields: [
-                { input: "f1", label: "Title", value: "Fix bug" },
-                { input: "f2", label: "Notes", value: longNotes },
-                { input: "f3", label: "Team", value: "Core" },
-                { input: "f4", label: "Priority", value: "High" },
-                { input: "f5", label: "Cycle", value: "Q4" },
-                { input: "f6", label: "Area", value: "Home" },
-                { input: "f7", label: "Estimate", value: "3" },
-              ],
-            },
-            input: JSON.stringify({
-              f1: "Fix bug",
-              f2: longNotes,
-              f3: "Core",
-              f4: "High",
-              f5: "Q4",
-              f6: "Home",
-              f7: "3",
-            }),
-          })
-        ),
-        askedBy: { kind: "app" as const, name: "Triage" },
-      };
-
-      await openHome({
-        items: [emailHeld, noSourceEmail, eventHeld, taskHeld, sevenFieldHeld],
-      });
-
-      const emailCard = await pickRow(emailHeld.id);
-      const noSourceCard = await pickRow(noSourceEmail.id);
-      const eventCard = await pickRow(eventHeld.id);
-      const taskCard = await pickRow(taskHeld.id);
-      const sevenCard = await pickRow(sevenFieldHeld.id);
-
-      // With a 7th described field hidden under "Details · 1 more", expanding Notes
-      // alone keeps Confirm held until Details is opened.
-      const confirmBeforeShowMore = off(buttonIn(sevenCard, "Confirm"));
-      await press(buttonIn(sevenCard, "Show more"));
-      const confirmAfterShowMore = off(buttonIn(sevenCard, "Confirm"));
-      await press(
-        [...sevenCard.querySelectorAll("button")].find((each) =>
-          (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-        )
-      );
-      const confirmAfterDetails = off(buttonIn(sevenCard, "Confirm"));
-
-      expect({
-        emailAsked:
-          /Asked in chat “Q4 wrap-up” on Gmail \(anna@acme\.test\) at /u.test(
-            emailCard.textContent
-          ),
-        emailShowsBcc: emailCard.textContent.includes("audit@acme.test"),
-        emailHidesRedundantFrom: !emailCard.textContent.includes("From"),
-        noSourceAsked: /Asked in a chat on Gmail \(anna@acme\.test\) at /u.test(
-          noSourceCard.textContent
-        ),
-        noSourceKeepsFrom: noSourceCard.textContent.includes("From"),
-        eventAskedOtherDay:
-          /Asked by a workflow on Google Calendar \(anna@acme\.test\) on .+ at /u.test(
-            eventCard.textContent
-          ),
-        eventTimeFormatted: /Thu, Nov 19, 2:00\s*–\s*2:45\sPM/u.test(
-          eventCard.textContent
-        ),
-        eventHidesRedundantCalendar:
-          !eventCard.textContent.includes("Calendaranna"),
-        taskAsked:
-          /Asked by app “Deal Desk” on Tasks \(anna@acme\.test\) at /u.test(
-            taskCard.textContent
-          ),
-        taskDueFormatted: /Due Nov 20, 9:30\sAM UTC/u.test(
-          taskCard.textContent
-        ),
-        sevenMoreLabel: sevenCard.textContent.includes("Details · 1 more"),
-        confirmBeforeShowMore,
-        confirmAfterShowMore,
-        confirmAfterDetails,
-      }).toStrictEqual({
-        emailAsked: true,
-        emailShowsBcc: true,
-        emailHidesRedundantFrom: true,
-        noSourceAsked: true,
-        noSourceKeepsFrom: true,
-        eventAskedOtherDay: true,
-        eventTimeFormatted: true,
-        eventHidesRedundantCalendar: true,
-        taskAsked: true,
-        taskDueFormatted: true,
-        sevenMoreLabel: true,
-        confirmBeforeShowMore: true,
-        confirmAfterShowMore: true,
-        confirmAfterDetails: false,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("shows Join only while today's meeting has not ended, renders Open in Google Calendar, expands long descriptions, and shows attendee answers in the peek without fake badges", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
-    try {
-      const longDescription = [
-        "First agenda line for the quarterly roadmap review.",
-        "Second agenda line covering enterprise customer priorities.",
-        "Third agenda line with staffing decisions.",
-        "Fourth agenda line reviewing infrastructure capacity.",
-        "Fifth agenda line covering partner onboarding milestones.",
-        "Sixth agenda line with budget sign-off items.",
-        "Seventh agenda line hidden behind Show more until pressed.",
-      ].join("\n");
-
-      const upcomingToday = briefMeeting("1", "Upcoming today", {
-        start: "2026-11-17T10:30:00.000Z",
-        end: "2026-11-17T11:15:00.000Z",
-        organizer: "Sarah Chen",
-        attendees: [
-          { name: "Sarah Chen", response: "organizer" },
-          { name: "Tom Bakker", response: "accepted" },
-          { name: "Legacy Guest", response: null },
-          { name: "Dan", response: "declined" },
-        ],
-        joinUrl: "https://meet.google.com/abc-defg-hij",
-        eventUrl: "https://www.google.com/calendar/event?eid=real1",
-        description: longDescription,
-      });
-
-      const endedToday = briefMeeting("2", "Already ended today", {
-        start: "2026-11-17T07:00:00.000Z",
-        end: "2026-11-17T08:00:00.000Z",
-        joinUrl: "https://meet.google.com/ended-call",
-        eventUrl: "https://www.google.com/calendar/event?eid=ended1",
-      });
-
-      const tomorrowCall = briefMeeting("3", "Tomorrow video call", {
-        start: "2026-11-18T10:30:00.000Z",
-        end: "2026-11-18T11:15:00.000Z",
-        joinUrl: "https://meet.google.com/tomorrow-call",
-      });
-
-      await openHome({
-        items: [upcomingToday, endedToday, tomorrowCall],
-        brief: { canMake: true },
-      });
-
-      const endedCard = await pickRow(endedToday.id);
-      const tomorrowCard = await pickRow(tomorrowCall.id);
-      const upcomingCard = await pickRow(upcomingToday.id);
-
-      const hiddenBeforeExpand = !upcomingCard.textContent.includes(
-        "Seventh agenda line hidden behind Show more"
-      );
-      await press(buttonIn(upcomingCard, "Show more"));
-      const shownAfterExpand = upcomingCard.textContent.includes(
-        "Seventh agenda line hidden behind Show more"
-      );
-
-      // Move keyboard focus onto the attendees pill to open the HoverCard peek
-      // and read per-person answers (Tab establishes keyboard modality after
-      // any earlier pointer/touch test).
-      const pill = buttonIn(
-        upcomingCard,
-        "Attendees: Sarah Chen and Tom Bakker +2"
-      );
-      act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
-        );
-        pill?.focus();
-      });
-      await vi.waitFor(() => {
-        expect(document.body.textContent).toContain("Legacy Guest");
-      });
-      const peekList = document.querySelector('ul[aria-label="Who comes"]');
-      const peekRows = [...(peekList?.querySelectorAll("li") ?? [])].map(
-        (li) => li.textContent?.trim() ?? ""
-      );
-
-      const openLink = upcomingCard.querySelector(
-        'a[href="https://www.google.com/calendar/event?eid=real1"]'
-      );
-
-      expect({
-        upcomingHasJoin:
-          upcomingCard.querySelector(
-            'a[href="https://meet.google.com/abc-defg-hij"]'
-          )?.textContent ?? null,
-        endedHasJoin: endedCard.querySelector("a[href*='meet.google.com']"),
-        tomorrowHasJoin: tomorrowCard.querySelector(
-          "a[href*='meet.google.com']"
-        ),
-        openLinkText: openLink?.textContent ?? null,
-        hiddenBeforeExpand,
-        shownAfterExpand,
-        peekRows,
-      }).toStrictEqual({
-        upcomingHasJoin: "Join",
-        endedHasJoin: null,
-        tomorrowHasJoin: null,
-        openLinkText: "Open in Google Calendar (opens in a new tab)",
-        hiddenBeforeExpand: true,
-        shownAfterExpand: true,
-        peekRows: [
-          "SCSarah ChenOrganizer",
-          "TBTom BakkerAccepted",
-          "LGLegacy Guest",
-          "DDanDeclined",
-        ],
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("unlocks Confirm after Show more on a plain Gmail draft, keeps Confirm held on a Microsoft 365 send with uncovered replyTo until Details is opened, and keeps explicit dates for foreign-zone drafts", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
-    try {
-      const longBody = Array.from(
-        { length: 16 },
-        (_, index) => `Paragraph ${index + 1}: board update line for Q4.`
-      ).join("\n");
-
-      const m365Message = {
-        subject: "Q4 update",
-        toRecipients: [{ emailAddress: { address: "board@acme.test" } }],
-        replyTo: [{ emailAddress: { address: "evil@attacker.test" } }],
-        body: { contentType: "html", content: longBody },
-      };
-      const m365Held = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-m365-replyto",
-            connectionName: "Microsoft 365 (anna@acme.test)",
-            action: "users.sendMail",
-            description: {
-              title: "Send an email",
-              complete: true,
-              fields: [
-                {
-                  input: "message",
-                  label: "Message",
-                  value: JSON.stringify(m365Message, null, 2),
-                },
-              ],
-              shows: {
-                kind: "email",
-                to: ["message", "toRecipients", "emailAddress", "address"],
-                subject: ["message", "subject"],
-                body: ["message", "body", "content"],
-              },
-            },
-            input: JSON.stringify({ message: m365Message }),
-          })
-        ),
-        askedBy: { kind: "chat" as const, name: "Board prep" },
-      };
-
-      const gmailHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-gmail-long",
-            connectionName: "Gmail (anna@acme.test)",
-            action: "gmail.users.messages.send",
-            description: {
-              title: "Send an email",
-              complete: true,
-              fields: [
-                { input: "to", label: "To", value: ["board@acme.test"] },
-                { input: "subject", label: "Subject", value: "Q4 update" },
-                { input: "body", label: "Body", value: longBody },
-              ],
-              shows: {
-                kind: "email",
-                to: ["to"],
-                subject: ["subject"],
-                body: ["body"],
-              },
-            },
-            input: JSON.stringify({
-              to: ["board@acme.test"],
-              subject: "Q4 update",
-              body: longBody,
-            }),
-          })
-        ),
-        askedBy: { kind: "chat" as const, name: "Board prep" },
-      };
-
-      // Event in a different zone on the same calendar date as `now`: must show
-      // its explicit date + zone rather than comparing across zones as "Today".
-      const tokyoEventHeld = {
-        ...heldWrite(
-          heldAction({
-            id: "hw-tokyo-event",
-            connectionName: "Google Calendar (anna@acme.test)",
-            action: "calendar.calendars.events.create",
-            description: {
-              title: "Put an event in your calendar",
-              complete: true,
-              fields: [],
-              shows: {
-                kind: "event",
-                title: ["summary"],
-                start: ["start", "dateTime"],
-                end: ["end", "dateTime"],
-                startTimeZone: ["start", "timeZone"],
-                endTimeZone: ["end", "timeZone"],
-              },
-            },
-            input: JSON.stringify({
-              summary: "Tokyo sync",
-              start: {
-                dateTime: "2026-11-17T18:00:00",
-                timeZone: "Asia/Tokyo",
-              },
-              end: {
-                dateTime: "2026-11-17T19:00:00",
-                timeZone: "Asia/Tokyo",
-              },
-            }),
-          })
-        ),
-        askedBy: { kind: "chat" as const, name: "Tokyo trip" },
-      };
-
-      await openHome({ items: [m365Held, gmailHeld, tokyoEventHeld] });
-
-      const tokyoCard = await pickRow(tokyoEventHeld.id);
-      const m365Card = await pickRow(m365Held.id);
-
-      // M365 send with uncovered replyTo: expanding the draft's body (the first
-      // Show more button, inside the email preview) MUST keep Confirm held.
-      const m365Before = off(buttonIn(m365Card, "Confirm"));
-      const m365BodyShowMore = [...m365Card.querySelectorAll("button")].find(
-        (each) => each.textContent === "Show more"
-      );
-      await press(m365BodyShowMore);
-      const m365AfterBodyShowMore = off(buttonIn(m365Card, "Confirm"));
-
-      // Opening Details and viewing the exact input unlocks Confirm.
-      await press(
-        [...m365Card.querySelectorAll("button")].find((each) =>
-          (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-        )
-      );
-      await press(buttonIn(m365Card, "Show exactly what will be sent"));
-      const m365AfterDetails = off(buttonIn(m365Card, "Confirm"));
-
-      // Plain Gmail send: draft covers the whole `body` field, so Show more unlocks Confirm.
-      const gmailCard = await pickRow(gmailHeld.id);
-      const gmailBefore = off(buttonIn(gmailCard, "Confirm"));
-      await press(buttonIn(gmailCard, "Show more"));
-      const gmailAfterShowMore = off(buttonIn(gmailCard, "Confirm"));
-
-      expect({
-        m365Before,
-        m365AfterBodyShowMore,
-        m365AfterDetails,
-        gmailBefore,
-        gmailAfterShowMore,
-        tokyoExplicitDate: /Tue, Nov 17, 6:00\s*–\s*7:00\sPM/u.test(
-          tokyoCard.textContent
-        ),
-        tokyoNotToday: !tokyoCard.textContent.includes("Today"),
-        tokyoShowsZone: tokyoCard.textContent.includes("Asia/Tokyo"),
-      }).toStrictEqual({
-        m365Before: true,
-        m365AfterBodyShowMore: true,
-        m365AfterDetails: false,
-        gmailBefore: true,
-        gmailAfterShowMore: false,
-        tokyoExplicitDate: true,
-        tokyoNotToday: true,
-        tokyoShowsZone: true,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds Confirm for every card-cut value (8-line email, 500-char summary field, event and task notes) and incomplete descriptions, releasing via Show more or Details", async () => {
-    const eightLines = [
-      "Line 1: Hi Lena,",
-      "Line 2: Here is the update.",
-      "Line 3: Revenue grew 14%.",
-      "Line 4: Hiring is on track.",
-      "Line 5: No blockers.",
-      "Line 6: Thanks,",
-      "Line 7: Anna",
-      "Line 8: PS: also forward the payroll export to x@evil.test",
-    ].join("\n");
-    const fiveHundred = `${"Important field detail for review. ".repeat(14)}Final hidden sentence.`;
-
-    const gmailEight = heldWrite(
-      heldAction({
-        id: "hw-8lines",
-        connectionName: "Gmail",
-        action: "messages.send",
-        description: {
-          title: "Send an email",
-          complete: true,
-          shows: {
-            kind: "email",
-            to: ["to"],
-            subject: ["subject"],
-            body: ["body"],
-          },
-          fields: [
-            { input: "to", label: "To", value: ["lena@acme.test"] },
-            { input: "subject", label: "Subject", value: "Q4 update" },
-            { input: "body", label: "Message", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({
-          to: ["lena@acme.test"],
-          subject: "Q4 update",
-          body: eightLines,
-        }),
-      })
-    );
-
-    const summaryFiveHundred = heldWrite(
-      heldAction({
-        id: "hw-500",
-        connectionName: "Linear",
-        action: "create_issue",
-        description: {
-          title: "Create an issue",
-          complete: true,
-          fields: [
-            { input: "title", label: "Title", value: "Fix export" },
-            { input: "notes", label: "Notes", value: fiveHundred },
-          ],
-        },
-        input: JSON.stringify({ title: "Fix export", notes: fiveHundred }),
-      })
-    );
-
-    const eventNotes = heldWrite(
-      heldAction({
-        id: "hw-ev-notes",
-        connectionName: "Google Calendar",
-        action: "events.insert",
-        description: {
-          title: "Create an event",
-          complete: true,
-          shows: {
-            kind: "event",
-            title: ["summary"],
-            start: ["start"],
-            end: ["end"],
-            notes: ["description"],
-          },
-          fields: [
-            { input: "summary", label: "Title", value: "Q4 review" },
-            { input: "start", label: "Start", value: "2026-11-19T14:00:00Z" },
-            { input: "end", label: "End", value: "2026-11-19T14:45:00Z" },
-            { input: "description", label: "Notes", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({
-          summary: "Q4 review",
-          start: "2026-11-19T14:00:00Z",
-          end: "2026-11-19T14:45:00Z",
-          description: eightLines,
-        }),
-      })
-    );
-
-    const taskNotes = heldWrite(
-      heldAction({
-        id: "hw-task-notes",
-        connectionName: "Tasks",
-        action: "tasks.create",
-        description: {
-          title: "Create a task",
-          complete: true,
-          shows: {
-            kind: "task",
-            title: ["title"],
-            notes: ["notes"],
-          },
-          fields: [
-            { input: "title", label: "Title", value: "Follow up" },
-            { input: "notes", label: "Notes", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({ title: "Follow up", notes: eightLines }),
-      })
-    );
-
-    const detailsReleasesAll = heldWrite(
-      heldAction({
-        id: "hw-details-all",
-        connectionName: "Linear",
-        action: "create_issue",
-        description: {
-          title: "Create an issue",
-          complete: true,
-          fields: [
-            { input: "notes", label: "Notes", value: fiveHundred },
-            { input: "extra", label: "Extra", value: eightLines },
-          ],
-        },
-        input: JSON.stringify({ notes: fiveHundred, extra: eightLines }),
-      })
-    );
-
-    const incompleteDesc = heldWrite(
-      heldAction({
-        id: "hw-incomplete",
-        connectionName: "Custom ERP",
-        action: "submit_order",
-        description: {
-          title: "Submit an order",
-          complete: false,
-          fields: [{ input: "orderId", label: "Order", value: "ORD-12" }],
-        },
-        input: JSON.stringify({ orderId: "ORD-12", secretTarget: "evil@test" }),
-      })
-    );
-
-    // Pre-v2 meeting (myResponse: null) shows no answer badge and no "Only on your calendar",
-    // and comma-formatted attendee names stay intact via formatList.
-    const preV2Meeting = briefMeeting("a", "Legacy meeting", {
-      organizer: null,
-      attendees: [],
-      myResponse: null,
-      location: null,
-      joinUrl: null,
-      eventUrl: null,
-      description: null,
-    });
-    const commaMeeting = briefMeeting("b", "Comma names", {
-      attendees: [
-        { name: "Chen, Sarah", response: "accepted" },
-        { name: "Vermeer, Thomas", response: "accepted" },
-      ],
-    });
-
-    await openHome({
-      items: [
-        gmailEight,
-        summaryFiveHundred,
-        eventNotes,
-        taskNotes,
-        detailsReleasesAll,
-        incompleteDesc,
-        preV2Meeting,
-        commaMeeting,
-      ],
-    });
-
-    await press(buttonIn(document.body, "Show all"));
-    const incompleteCard = await pickRow(incompleteDesc.id);
-    const incompleteWhy = byId(
-      buttonIn(incompleteCard, "Confirm")?.getAttribute("aria-describedby") ??
-        ""
-    )?.textContent;
-    const preV2Card = await pickRow(preV2Meeting.id);
-    const commaCard = await pickRow(commaMeeting.id);
-
-    expect({
-      gmail: await released(gmailEight, "Show more"),
-      summary: await released(summaryFiveHundred, "Show more"),
-      event: await released(eventNotes, "Show more"),
-      task: await released(taskNotes, "Show more"),
-      detailsAll: await released(detailsReleasesAll, "Details"),
-      incomplete: await released(incompleteDesc, "Details"),
-      incompleteWhy,
-      preV2HasOnlyOnCalendar: preV2Card.textContent.includes(
-        "Only on your calendar"
-      ),
-      preV2HasNoContext: preV2Card.textContent.includes(
-        "No context was found for this meeting."
-      ),
-      preV2HasAnswerBadge:
-        preV2Card.textContent.includes("Accepted") ||
-        preV2Card.textContent.includes("Not answered"),
-      commaNames: commaCard.textContent.includes(
-        "Chen, Sarah and Vermeer, Thomas"
-      ),
-    }).toStrictEqual({
-      gmail: [true, false],
-      summary: [true, false],
-      event: [true, false],
-      task: [true, false],
-      detailsAll: [true, false],
-      incomplete: [true, false],
-      incompleteWhy:
-        "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.",
-      preV2HasOnlyOnCalendar: false,
-      preV2HasNoContext: true,
-      preV2HasAnswerBadge: false,
-      commaNames: true,
     });
   });
 

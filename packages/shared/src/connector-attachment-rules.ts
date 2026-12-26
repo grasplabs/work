@@ -25,9 +25,6 @@ export const attachmentLimits = {
   totalBytes: 2.75 * mib,
 } as const;
 
-/** A SHA-256 as lowercase hex. */
-export const sha256Pattern = /^[0-9a-f]{64}$/u;
-
 /** The name of an input property that carries a write's attachments. */
 export const attachmentsProperty = "attachments";
 

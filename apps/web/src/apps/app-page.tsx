@@ -285,18 +285,16 @@ export const OpenedApp = ({
 }) => {
   // As the person came: reading the page again, once the draft changed or
   // was published, never turns it to the other under them.
-  const [opened, setOpened] = useState({ app: app.id, on: opensOn });
-  if (opened.app !== app.id) {
-    setOpened({ app: app.id, on: opensOn });
-  }
+  // oxlint-disable-next-line react/hook-use-state -- as it was when it came, never set
+  const [openedOn] = useState(opensOn);
   return Workspace === undefined ? (
     <LiveApp app={app} back={back} identity={identity} pages={pages} />
   ) : (
-    <OpensOn value={opened.on}>
+    <OpensOn value={openedOn}>
       <Workspace
         app={app}
         back={back}
-        env={env ?? opened.on}
+        env={env ?? openedOn}
         handedOver={handedOver}
         identity={identity}
         {...at}

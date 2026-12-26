@@ -29,7 +29,7 @@ export const mailSha256Header = "x-grasp-mail-sha256";
 export const mailSizeHeader = "x-grasp-mail-size";
 /** When the sender signed it, ISO 8601. */
 export const mailSentAtHeader = "x-grasp-mail-sent-at";
-/** The signature: lowercase hex HMAC-SHA256 of `mailSigned`. */
+/** The signature: lowercase hex HMAC-SHA256 of what `signed` makes. */
 export const mailSignatureHeader = "x-grasp-mail-signature";
 
 /** Every header the ingress reads, which the router never forwards from the public. */
@@ -46,10 +46,10 @@ export const mailIngressHeaders: readonly string[] = [
 export const mailIngressPurpose = "grasp-os mail ingress key";
 
 /**
- * The most bytes a message may have on its way in: Email Routing's own
- * limit. Core bounces what's over its own, lower one.
+ * The largest message a client's core takes, in bytes. A larger one
+ * bounces, before a byte of it is read where its size is known.
  */
-export const mailIngressMaxBytes = 25 * 1024 * 1024;
+export const inboundMailMaxBytes = 10 * 1024 * 1024;
 
 /** How old, or how far ahead of core's clock, a signed delivery may be. */
 export const mailIngressMaxSkewMs = 5 * 60 * 1000;

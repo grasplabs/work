@@ -4,8 +4,16 @@ import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { accounts, members, users } from "../db/core/schema.ts";
+import {
+  accounts,
+  members,
+  personErasures,
+  teamMembers,
+  teams,
+  users,
+} from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import type { MemberColumns } from "../sharing.ts";
 import { staffAccessOnSql } from "../staff-access.ts";
 import { providerIds, signInConfig } from "./config.ts";
 
@@ -130,8 +138,9 @@ export const staffNow = (
  * That `userId` is a member of the organization who may act now
  * (`mayAct`), with one of `roles` if given, as a SQL condition: one of
  * its own people, never Grasp's staff. For what is a person's own
- * presence in the company rather than an admin's power: who writes from
- * a chat app, who links an account of theirs there.
+ * presence in the company rather than an admin's power (who writes from
+ * a chat app, who links an account of theirs there), and for what only
+ * the company's own admins decide (organization-admin.ts, `companyAdmin`).
  */
 export const memberMayAct = (
   userId: string | SQLiteColumn | SQL,
@@ -162,6 +171,36 @@ export const activeMember = (
 };
 
 /**
+ * That a member row of something shared (sharing.ts) is `userId`'s as the
+ * statement runs: their own, or a team's they are in then, whatever teams
+ * their session said.
+ */
+export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
+  sql`((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
+    OR (${columns.memberType} = 'team' AND ${columns.memberId} IN (
+      SELECT ${teamMembers.teamId} FROM ${teamMembers}
+      INNER JOIN ${teams} ON ${teams.id} = ${teamMembers.teamId}
+      WHERE ${teamMembers.userId} = ${userId}
+        AND ${teams.organizationId} = ${organizationId})))`;
+
+/**
+ * That `userId` builds something shared as the statement runs, as SQL: an
+ * admin of the organization, or someone whose role there builds and who
+ * owns it (`owns`) or is shared with as a builder (`shared`, whose rows
+ * are theirs by `rowsOfNow`). The one rule for Apps (app-access.ts,
+ * `stillBuiltBy`) and workflows (workflow-roles.ts,
+ * `stillBuildsWorkflow`): role, teams and shares all read by the write it
+ * guards, so any of them lost since the caller was let in stops it.
+ */
+export const buildsNow = (
+  env: Pick<Env, "SIGN_IN">,
+  userId: string,
+  { owns, shared }: { owns: SQL; shared: SQL }
+): SQL =>
+  sql`(${activeMember(env, userId, ["admin"])}
+    OR (${memberMayAct(userId, ["builder"])} AND (${owns} OR ${shared})))`;
+
+/**
  * That `userId` is a member an admin hasn't removed, whether or not they
  * may act now, as a SQL condition: for the directory's tie, which holds a
  * suspended member too. A removal bans first, then deletes the
@@ -180,3 +219,15 @@ export const keptMember = (userId: string | SQLiteColumn | SQL): SQL =>
  */
 export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
   memberWhile(userId, [guestRole], notBanned);
+
+/**
+ * That the erasure of the person `userId` began (`person_erasures`, kept
+ * from the request on), as SQL. Every write that names a person, or an
+ * address or account of theirs, carries `NOT` it in its own statement:
+ * computed from what was read before the erasure, it writes nothing once
+ * the erasure began, and nothing is left after its `identity` area ran
+ * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
+ * a trigger (migration 0272).
+ */
+export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;

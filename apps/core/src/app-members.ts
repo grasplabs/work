@@ -23,7 +23,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
-import { appsBuiltBy } from "./app-access.ts";
+import { appsBuiltBy, stillBuiltBy } from "./app-access.ts";
 import {
   guestRefusalOf,
   hasSources,
@@ -32,7 +32,12 @@ import {
   sourcesOf,
   unreadableBy,
 } from "./app-provenance.ts";
-import { appFor, editableApp } from "./apps.ts";
+import {
+  appFor,
+  editableApp,
+  stillBuiltApp,
+  stillEditableSql,
+} from "./apps.ts";
 import {
   auditedBatch,
   outboxed,
@@ -41,6 +46,7 @@ import {
 } from "./audit-outbox.ts";
 import { activeMember, guestNow, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
+import { actingNow } from "./auth/identity.ts";
 import { apps, appMembers, teams, users } from "./db/core/schema.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -323,9 +329,10 @@ export const addMember = async (
     appMemberEntry(by, "app.member.added", found, member),
     "core"
   );
-  // Only while the App isn't archived when the batch runs: an archive
-  // that landed since `editableApp` let the change in stops it.
-  const ifNotArchived = db
+  // Only while `by` may still change the App when the batch runs: an
+  // archive, or a role taken away, since `editableApp` let the change in
+  // stops it.
+  const whileEditable = db
     .select({
       appId: sql<string>`${row.appId}`.as("app_id"),
       memberType: sql<Row["memberType"]>`${row.memberType}`.as("member_type"),
@@ -335,11 +342,11 @@ export const addMember = async (
       addedAt: sql<Date>`${row.addedAt.getTime()}`.as("added_at"),
     })
     .from(apps)
-    .where(and(eq(apps.id, found.id), isNull(apps.archivedAt)));
+    .where(and(eq(apps.id, found.id), stillEditableSql(env, found.id, by)));
   const results = await auditedBatch(env, db, [
     db
       .insert(appMembers)
-      .select(ifNotArchived)
+      .select(whileEditable)
       .onConflictDoUpdate({
         target: [appMembers.appId, appMembers.memberType, appMembers.memberId],
         set: { role: row.role, addedBy: row.addedBy, addedAt: row.addedAt },
@@ -375,9 +382,10 @@ export const addMember = async (
       : []),
   ]);
   await tellKept(env, results[2]);
-  // Archived before the batch ran: it wrote nothing (`ifNotArchived`).
+  // Archived, or their role taken away, before the batch ran: it wrote
+  // nothing (`whileEditable`).
   if (results[0].meta.changes === 0) {
-    await editableApp(env, by, found.id);
+    await editableApp(env, await actingNow(env, by), found.id);
   }
   const [added] = await namedMembers(env, rowOf(found, member), true);
   // Unshared since the batch above: nothing of it stands.
@@ -429,7 +437,13 @@ export const removeMember = async (
   const [[removed], , revocations] = await auditedBatch(env, db, [
     db
       .delete(appMembers)
-      .where(and(rowOf(found, member), eq(appMembers.role, before.role)))
+      .where(
+        and(
+          rowOf(found, member),
+          eq(appMembers.role, before.role),
+          stillBuiltBy(env, by, found.id)
+        )
+      )
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     revocationsOf(
@@ -448,8 +462,10 @@ export const removeMember = async (
     .from(appMembers)
     .where(rowOf(found, member))
     .get();
-  // Their role changed meanwhile; unshared meanwhile is what was asked.
+  // Their role changed meanwhile, or `by` no longer builds the App;
+  // unshared meanwhile is what was asked.
   if (kept) {
+    await stillBuiltApp(env, by, found.id);
     throw appErrors.create("app.conflict");
   }
 };

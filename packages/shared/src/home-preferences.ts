@@ -16,6 +16,7 @@ import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./members.ts";
 import { runFileLimits } from "./run-file-limits.ts";
 import { syncResponses } from "./sync-limits.ts";
+import type { Card, Public, Reason } from "./teammates.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
@@ -44,13 +45,13 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.connection_not_accessible":
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
+  // A first save undone because whether the person was erased couldn't
+  // be read after it (core's home-rpc.ts): nothing of it was kept.
+  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   // Kept choices that can't be read: refused, never read as every
   // connection (as before a first save) nor as any other choice, and
   // carrying the version kept (`details.version`), so the person's next
   // save replaces them.
-  // A first save undone because whether the person was erased couldn't
-  // be read after it (core's home-rpc.ts): nothing of it was kept.
-  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
   "home.brief_running":
@@ -512,6 +513,13 @@ const homeOfferedActionSchema = homeFollowUpActionSchema.extend({
 });
 export type HomeOfferedAction = z.output<typeof homeOfferedActionSchema>;
 
+/** A Soul that writes replies on Home, with its face. */
+export type HomeSoul = Pick<Public, "teammateId" | "name" | "hue" | "shape">;
+
+/** The Soul that wrote a reply, and what its desk warns of beside one: words to look at first, and why. */
+export type HomeWriter = HomeSoul &
+  Pick<Card, "notes"> & { reasons: Extract<Reason, "conflict" | "lookup">[] };
+
 /**
  * What was prepared for a card (core's home-drafts.ts): what the person may
  * send with one press, and to whom. A model's words, so nothing of it is
@@ -555,6 +563,8 @@ export const homePreparedSchema = z.strictObject({
   sender: z.string().min(3).max(254).nullable(),
   /** What the company knows that it was written with, by title, or a fact's own words. */
   sources: z.array(z.string().min(1).max(homeBriefLimits.maxSourceTitle)),
+  /** The person's own Soul that wrote it; none for Home's own. What it learns, it learns on its page. */
+  writer: z.custom<HomeWriter>().optional(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 
@@ -567,8 +577,14 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
   (prepared.confidence === "low" || prepared.confidence === "conflict") &&
   !hasDraft(prepared);
 
-/** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
-const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
+/**
+ * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
+ * digits, derived inside the person's own Workspace object via HMAC-SHA256
+ * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
+ * stores only the keyed digest.
+ */
+export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
+const briefItemId = z.string().regex(briefItemIdPattern);
 
 /**
  * Prepares cards of the person's own brief, each in a model call of its own.
@@ -708,12 +724,15 @@ export const muteSimilarSchema = z.strictObject({
   itemId: briefItemId,
 });
 
-/** What `muteSimilar` returns: the server-built rule, updated preferences, whether newly added, and dismissed state. */
+/** Takes one rule off the "Don't show me" list again, as `muteSimilar` said it. */
+export const removeMuteRuleSchema = z.strictObject({
+  rule: homePreferencesSchema.shape.muteRules.element,
+});
+
+/** What `muteSimilar` returns: the server-built rule, whether newly added, and dismissed state. */
 export interface HomeMutedSimilar {
   /** The visible rule built on core from the verified brief entry and added to `muteRules`. */
   rule: string;
-  preferences: HomePreferences;
-  version: number;
   /** False when a matching rule (case-insensitive) was already in `muteRules`. */
   added: boolean;
   /** The dismissed state recorded for the card. */
@@ -774,6 +793,13 @@ export interface HomeApi {
   muteSimilar: (
     input: z.input<typeof muteSimilarSchema>
   ) => Promise<HomeMutedSimilar>;
+  /**
+   * Takes one rule off the "Don't show me" list, whatever else was saved
+   * since it was added. A rule that is no longer there is no failure.
+   */
+  removeMuteRule: (
+    input: z.input<typeof removeMuteRuleSchema>
+  ) => Promise<void>;
   /**
    * Prepares mail cards of their brief: the reply, the options of a
    * decision, why it matters and who it would go to. One already prepared
