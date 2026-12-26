@@ -1,5 +1,6 @@
 import { clientOfAppLabel } from "@grasp-os/shared/app-addresses";
 import { channelsApiPath } from "@grasp-os/shared/channels";
+import { clientAddress } from "@grasp-os/shared/client-address";
 import { requestErrors } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import { eventSourcePath } from "@grasp-os/shared/event-source-path";
@@ -9,12 +10,11 @@ import {
   strictTransportSecurity,
 } from "@grasp-os/shared/http";
 import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
-import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   mailIngressHeaders,
-  mailIngressMaxBytes,
+  inboundMailMaxBytes,
   mailIngressPath,
   mailIngressRequest,
   mailRejectedStatus,
@@ -37,6 +37,7 @@ import {
 } from "@grasp-os/shared/oauth-relay";
 import {
   deriveRouterSecret,
+  newClientIdSchema,
   reservedClientIds,
   routerHostKey,
   routerClientIpHeader,
@@ -45,11 +46,10 @@ import {
 } from "@grasp-os/shared/router";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 
-import { clientAddress } from "./client-address.ts";
+import { expiringCache } from "./expiring-cache.ts";
 import { answerFont, approvalFontAt } from "./microsoft-approval-fonts.ts";
 import { answerApproval, isApprovalPath } from "./microsoft-approval.ts";
 import { limitPeriodS, relayHeaders, relayPage } from "./relay-pages.ts";
-import { routeCache } from "./route-cache.ts";
 import { answerBroker, brokerEndpointOf } from "./sign-in-broker.ts";
 import type { SignInBroker } from "./sign-in-broker.ts";
 
@@ -62,7 +62,8 @@ interface Route {
    * keeping the old one as its previous, before the map takes the new
    * generation, and a router sees that only once this cache and KV's
    * propagation catch up: until then core already signs in to the
-   * sign-in broker with the next one (`brokerOf`).
+   * sign-in broker (`brokerOf`) and signs its relay states with the next
+   * one.
    */
   nextSecret: string;
 }
@@ -79,7 +80,7 @@ const routeCacheMs = 30_000;
 /** Hostnames remembered per isolate. */
 const maxCachedHosts = 1000;
 
-const routes = routeCache<Route | null>(maxCachedHosts, routeCacheMs);
+const routes = expiringCache<Route | null>(maxCachedHosts, routeCacheMs);
 
 /**
  * Reads a host's entry from the map and derives its secret. An entry that
@@ -186,17 +187,14 @@ const routeFor = async (host: string, env: Env): Promise<Route | null> => {
   return route;
 };
 
-/** A client id as its hostname's one label: a lowercase DNS label. */
-const clientLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-
 /**
  * The host of the client whose inbox `to` is for in `stage`: an address
  * at the stage's inbound mail domain whose inbox's local part
  * (@grasp-os/shared/inbound-mail: before any `+`, in lower case) is a
- * client id, `<id>.<clientDomain>`, which the hostname map is then asked
- * for. Undefined for any other domain, a local part that is no client's
- * label, or a reserved one (`reservedClientIds`), which no client is, so
- * no mail reaches the admin's, the auth relay's or another platform host
+ * client id (`newClientIdSchema`), `<id>.<clientDomain>`, which the
+ * hostname map is then asked for. Undefined for any other domain, or a
+ * local part no client can have as its id, a reserved one included, so no
+ * mail reaches the admin's, the auth relay's or another platform host
  * whatever the map holds; and for a router whose STAGE names no stage.
  * Only the recipient is read, and only its inbox chooses the client.
  */
@@ -211,8 +209,7 @@ const clientHostOfMail = (
   const at = recipient.inbox.lastIndexOf("@");
   const id = recipient.inbox.slice(0, at);
   return recipient.inbox.slice(at + 1) === inboundMailDomain(stage) &&
-    clientLabel.test(id) &&
-    !reservedClientIds.has(id)
+    newClientIdSchema.safeParse(id).success
     ? `${id}.${clientDomain(stage)}`
     : undefined;
 };
@@ -337,9 +334,8 @@ const rateLimited = (url: URL, host: string): Response => {
 
 /**
  * The voice's endpoints: where a line is said (core's
- * src/onboarding/speech.ts), and where what someone says is written down
- * (src/onboarding/transcription.ts, once per socket opened), in an
- * interview or a member's dictation.
+ * src/onboarding/speech.ts), and where a member's dictation is written
+ * down (src/onboarding/transcription.ts, once per socket opened).
  */
 const voicePaths: ReadonlySet<string> = new Set([
   speechPath,
@@ -373,10 +369,9 @@ const limitFor = (pathname: string): LimitBinding | undefined => {
   if (pathname.startsWith(`${channelsApiPath}/`)) {
     return "CHANNELS_RATE_LIMIT";
   }
-  // An interview's recording, written down (core's src/onboarding/hear.ts),
-  // and its page's farewell (src/onboarding/leave.ts), the same; core
-  // checks the session of the account it belongs to.
-  if (pathname === interviewHearPath || pathname === interviewLeavePath) {
+  // An interview page's farewell (core's src/onboarding/leave.ts), the
+  // same; core checks the session of the account it belongs to.
+  if (pathname === interviewLeavePath) {
     return "INTERVIEW_RATE_LIMIT";
   }
   // Core's connection (src/entry.ts), which anyone can open; core reads
@@ -551,7 +546,10 @@ const oauthRelay = async (
     });
     return relayPage(url, "unknownClient");
   }
-  if (!(await relayStateValid(route.secret, relayed))) {
+  if (
+    !(await relayStateValid(route.secret, relayed)) &&
+    !(await relayStateValid(route.nextSecret, relayed))
+  ) {
     log.warn("router.relay_refused", {
       host: relayed.host,
       reason: "bad_state",
@@ -682,9 +680,9 @@ export default {
       return;
     }
     const raw =
-      message.rawSize > mailIngressMaxBytes
+      message.rawSize > inboundMailMaxBytes
         ? undefined
-        : await readAtMost(message.raw, mailIngressMaxBytes);
+        : await readAtMost(message.raw, inboundMailMaxBytes);
     if (raw === undefined) {
       log.info("router.mail_too_large", { host, size: message.rawSize });
       message.setReject("The message is too large.");

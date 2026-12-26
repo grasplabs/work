@@ -251,6 +251,29 @@ describe("an organization's company in Attio, with Attio's key", () => {
     });
   });
 
+  it("lists the newest calls of a company with more than it reads, past those planned", async () => {
+    const clientId = await liveClient();
+    const { companyId } = noordkade();
+    // One a day, from 50 days ago to 30 days from now.
+    attio.meetings.push(
+      ...Array.from({ length: 81 }, (_, at) => ({
+        title: `Call ${at}`,
+        start: daysAgo(at - 30),
+        participants: [],
+        companyIds: [companyId],
+      }))
+    );
+
+    await link(clientId, companyId);
+    const crm = await crmOf(clientId);
+
+    expect(
+      crm?.state === "read"
+        ? crm.records.calls?.calls.map(({ title }) => title)
+        : crm
+    ).toStrictEqual(Array.from({ length: 20 }, (_, at) => `Call ${at + 30}`));
+  });
+
   it("lists its notes as the calls when the workspace has no meetings", async () => {
     const clientId = await liveClient();
     const { companyId } = noordkade();

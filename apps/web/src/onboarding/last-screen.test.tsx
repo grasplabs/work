@@ -97,8 +97,6 @@ const data: SetupData = {
   documents: [],
   directory: null,
   suites: [],
-  places: null,
-  sendingDomain: "mail.example.test",
   onGo: true,
   choices: noChoices,
   signIn: ["microsoft"],
@@ -274,9 +272,20 @@ const button = (name: string, inside: ParentNode = document) =>
       (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
   );
 
-const press = async (name: string, inside: ParentNode = document) => {
+/** Presses the button named `name`, as the `nth` press of one double click. */
+const press = async (
+  name: string,
+  inside: ParentNode = document,
+  nth = 1
+): Promise<void> => {
+  const found = button(name, inside);
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    button(name, inside)?.click();
+    found.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: nth })
+    );
     await Promise.resolve();
   });
   await settled();
@@ -442,13 +451,33 @@ describe("the setup's last screen where Grasp opens on its go", () => {
     });
   });
 
+  it("tells the plan's story and stays with it when a double click lands on its Skip or its Continue", async () => {
+    const page = await opened("/setup?step=about", ["welcome", "about"], []);
+    // The second press of a double click on the Continue before the story.
+    await press("Skip", stage(), 2);
+    const told = button("Skip", stage()) !== undefined;
+    await press("Skip", stage());
+    await press("Continue", stage(), 2);
+    const stayed = page.asked.finishes;
+    await press("Continue", stage());
+
+    expect({ told, stayed, finishes: page.asked.finishes }).toStrictEqual({
+      told: true,
+      stayed: 0,
+      finishes: 1,
+    });
+  });
+
   it("says a finish core didn't keep over the plan's story, whose ways come back, and goes on once Try again finishes", async () => {
     const page = await opened(
       "/setup?step=about",
       ["welcome", "about"],
       [outOfReach, outOfReach]
     );
-    await press("Skip", stage());
+    // The story is told once in a visit: not again if a test before this one had it told.
+    if (button("Skip", stage()) !== undefined) {
+      await press("Skip", stage());
+    }
     await press("Continue", stage());
     const failed = {
       said: saysNotKept(stage()),

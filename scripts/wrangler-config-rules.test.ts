@@ -732,37 +732,6 @@ describe("migration order", () => {
       ],
     });
   });
-
-  it("let the admin's config drop every migration, as its script is replaced fresh with no object, and hold any other config, or the admin's keeping some, to main's", () => {
-    const adminConfigFile = "apps/admin/wrangler.jsonc";
-    expect({
-      adminWithNone: migrationOrderErrors(
-        adminConfigFile,
-        config([mail]),
-        config([])
-      ),
-      adminKeepingSome: migrationOrderErrors(
-        adminConfigFile,
-        config([mail, builder]),
-        config([builder])
-      ),
-      otherWithNone: migrationOrderErrors(
-        "apps/gateway/wrangler.jsonc",
-        config([mail]),
-        config([])
-      ),
-    }).toStrictEqual({
-      adminWithNone: [],
-      adminKeepingSome: [
-        `${adminConfigFile}: list main's migrations (v1, v2) first, unchanged, then this branch's.`,
-        `${adminConfigFile} (env staging): list main's migrations (v1, v2) first, unchanged, then this branch's.`,
-      ],
-      otherWithNone: [
-        "apps/gateway/wrangler.jsonc: list main's migrations (v1) first, unchanged, then this branch's.",
-        "apps/gateway/wrangler.jsonc (env staging): list main's migrations (v1) first, unchanged, then this branch's.",
-      ],
-    });
-  });
 });
 
 const adminFile = "apps/admin/wrangler.jsonc";

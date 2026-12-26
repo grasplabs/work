@@ -1,7 +1,6 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { checkedTurn, notesSchema } from "@grasp-os/shared/interview-turn";
 import type {
-  InterviewPhase,
   LeftOutFact,
   LeftOutWhy,
   SaidAnswer,
@@ -60,35 +59,26 @@ const itemsOf = <T>(value: unknown, schema: z.ZodType<T>): T[] =>
 /**
  * What of `noted`, as the agent sent it, may be kept: checked against
  * `said`, the conversation as the page heard it, with the IDs of the facts
- * there (`known`) and the part the interview is in. The facts left out,
- * and why, come with it.
+ * there (`known`). The facts left out, and why, come with it.
  */
 export const checkedNotes = (
   noted: unknown,
   said: readonly VoiceLine[],
-  known: readonly string[],
-  phase: InterviewPhase
-): {
-  turn: Pick<StephenTurn, "facts" | "changes" | "phase">;
-  left: LeftOutFact[];
-} => {
+  known: readonly string[]
+): { turn: StephenTurn; left: LeftOutFact[] } => {
   const body = z.record(z.string(), z.unknown()).safeParse(noted).data ?? {};
   // The live tool records answers. It has no shared file to quote from
   // and cannot start writing or changing facts before anyone answers.
   if (!said.some((line) => line.from === "person" && line.text.trim() !== "")) {
-    return { turn: { facts: [], changes: [], phase }, left: [] };
+    return { turn: { facts: [], changes: [] }, left: [] };
   }
-  const { turn, left } = checkedTurn(
+  return checkedTurn(
     {
       facts: itemsOf(body.facts, notesSchema.shape.facts.element),
       changes: itemsOf(body.changes, notesSchema.shape.changes.element),
     },
-    { answers: answersIn(said), known, phase }
+    { answers: answersIn(said), known }
   );
-  return {
-    turn: { facts: turn.facts, changes: turn.changes, phase: turn.phase },
-    left,
-  };
 };
 
 /**

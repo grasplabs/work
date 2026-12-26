@@ -58,8 +58,6 @@ const typeRules: readonly {
   // A connector call that changed something at the provider, or only read.
   { action: "connection.call", sideEffect: true, type: "action" },
   { action: "connection.call", type: "read" },
-  { action: "connection.secret.sealed", type: "config" },
-  { action: "connection.connect", type: "config" },
   // A disconnected account's access revoked at its provider by connect,
   // kept for one connected again, or given up on; an admin looking at what
   // is left to remove by hand; and a release removing the retired HTTP
@@ -75,59 +73,23 @@ const typeRules: readonly {
   // erasing an erased member's own connections.
   { action: "connection.app_requested", type: "action" },
   { action: "connection.person_erased", type: "action" },
-  // An admin adding a connector by its MCP server's URL (GRA-1375).
-  { action: "connector.added", type: "config" },
-  // An admin removing one again, with how many revokes were given up and
-  // held actions dropped; each connection it ended has its own event.
-  { action: "connector.removed", type: "config" },
-  // An admin suggesting one to Grasp's catalog, which then reaches Grasp's
-  // admin with its address and name, or withdrawing that (GRA-2641).
-  { action: "connector.suggested", type: "config" },
-  { action: "connector.suggestion_withdrawn", type: "config" },
   // An admin asking what adding a server needs, which connect asks of the
   // host the event names. Nothing changes.
   { action: "connector.checked", type: "read" },
   // An admin having Grasp look for an app's server by its website: the
   // event names its domain and the address found under it. Nothing changes.
   { action: "connector.looked_up", type: "read" },
-  // An admin entering the client their company registered for a built-in
-  // that signs in with one (`registration: "client"` or `"grasp"`).
-  { action: "connector.client_entered", type: "config" },
-  // A connector's server changing a connection's tool list (counts of
-  // tools added, removed and changed), and an admin blocking some of a
-  // connector's or a suite's tools or letting them through again, at once
-  // (counts of each).
-  { action: "connector.tools.changed", type: "config" },
-  { action: "connector.tool_blocks.changed", type: "config" },
-  // A client connector's version proposed, approved (and so live) or
-  // withdrawn (GRA-2455).
-  { action: "connector.version.proposed", type: "config" },
-  { action: "connector.version.approved", type: "config" },
-  { action: "connector.version.withdrawn", type: "config" },
-  // An admin, or a personal connection's owner, choosing what one of its
-  // tools may do in chats: Never, Read or Write (GRA-2383).
-  { action: "connection.tool.chosen", type: "config" },
-  { action: "connector.moved", type: "config" },
-  // An admin picking which places of a shared connection sync into the
-  // Brain (shared drives, document libraries).
-  { action: "connection.sync_places", type: "config" },
   // Connect sending, editing or deleting a message as the client's own bot
   // on a chat platform, or refusing a request core's chat adapters sent.
   { action: "channel.call", type: "action" },
-  // A connection whose grant ran out given a new one, by signing in again.
-  { action: "connection.reconnected", type: "config" },
-  { action: "connection.disconnect", type: "config" },
-  // An admin changing which connectors are offered.
-  { action: "connection.offer_changed", type: "config" },
-  // An admin turning a class of tools on or off, and for whom, and
-  // changing who reaches Stephen, in every chat app or one place
+  // An admin changing who reaches Stephen, in every chat app or one place
   // (Settings › Chat apps).
-  { action: "connection.class.changed", type: "config" },
   { action: "stephen.reach.changed", type: "config" },
   { action: "stephen.place.changed", type: "config" },
   { action: "teammate.created", type: "config" },
   { action: "teammate.changed", type: "config" },
   { action: "teammate.playbook.saved", type: "config" },
+  { action: "teammate.fact.changed", type: "config" },
   { action: "teammate.erased", type: "config" },
   { action: "teammate.assigned", type: "action" },
   { action: "teammate.draft.copied", type: "action" },
@@ -166,19 +128,8 @@ const typeRules: readonly {
   { action: "agent.wake.made", type: "config" },
   { action: "agent.wake.paused", type: "config" },
   { action: "agent.wake.deleted", type: "config" },
-  // An admin pointing Stephen at a shared mailbox, and for whom.
-  { action: "connection.mailbox.pointed", type: "config" },
-  // A connection's tokens stopped working: it needs signing in again.
-  { action: "connection.needs_reauth", type: "config" },
-  // Connect logging a session login's connection in again, because its
-  // session ran out or the vendor refused it (connect's tokens.ts).
-  { action: "connection.session_renewed", type: "config" },
-  // A renewal of a connection's tokens found its account's address changed,
-  // or no longer confirmed (connect's tokens.ts, GRA-1761).
-  { action: "connection.account_changed", type: "config" },
   // Connect reading what changed at a connection for workflows' event
-  // triggers, dropping an event it couldn't deliver, and starting or
-  // stopping listening there, being refused it, or failing to read it.
+  // triggers.
   { action: "connection.events.read", type: "read" },
   // Connect dropping events no workflow will start on: a poll's events its
   // connector left out, each not what its event declares (`not_declared`,
@@ -188,7 +139,6 @@ const typeRules: readonly {
   // was disconnected (`disconnected`, with their `count`); and one event
   // core refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
-  { action: "connection.events", type: "config" },
   // Event sources (core's src/event-sources.ts): an admin reading the
   // payload of a delivery one kept and sending one a test event (core's
   // src/workflows/source-deliveries.ts), then creating one, rotating or
@@ -326,13 +276,15 @@ const typeRules: readonly {
   { action: "admin.kickoff.read", type: "read" },
   { action: "admin.opportunity_deck.read", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
-  // skill's name, never its text. A person asking; an admin's decision
+  // skill's name, never its text. A person asking, or withdrawing what waits
+  // by deleting the skill (how many, without an ID); an admin's decision
   // (approving or declining a share, retiring a company skill); and each
   // decision's one outcome, as core's reconciler recorded it from the
   // Brain: added or retired (with the version), or superseded by a later
   // decision before it could be. A decision without an outcome yet is on
   // its way: the clock reconciles it.
   { action: "skill.share.requested", type: "action" },
+  { action: "skill.share.withdrawn", type: "action" },
   { action: "skill.share.added", type: "action" },
   { action: "skill.share.superseded", type: "action" },
   { action: "skill.share", type: "decision" },
@@ -365,6 +317,8 @@ const typeRules: readonly {
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },
   { action: "web.search_failed", type: "read" },
+  { action: "web.open", type: "read" },
+  { action: "web.open_failed", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
   // A staff member signing in to the deployment.
@@ -382,8 +336,7 @@ const typeRules: readonly {
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
   // Code refused an App's data (core's src/page-delivery.ts): a page
-  // of a revoked release, or a call with no build mark while the App's data
-  // isn't `ordinary`.
+  // of a revoked release, or a call with no build mark.
   { action: "app.artifact.refused", type: "action" },
   // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
@@ -463,7 +416,6 @@ const typeRules: readonly {
   { action: "app.notification.refused", type: "config" },
   { action: "app.notification.abandoned", type: "config" },
   { action: "app.notify_intent.unreadable", type: "config" },
-  { action: "app.output.classified", type: "config" },
   { action: "app.webhook.added", type: "config" },
   { action: "app.webhook.removed", type: "config" },
   { action: "app.resource_binding.approved", type: "config" },
@@ -481,7 +433,7 @@ const typeRules: readonly {
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
-  // key (core's and connect's ai-providers.ts).
+  // key (core's ai-providers.ts, connect's ai-provider-keys.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
@@ -542,9 +494,10 @@ const typeRules: readonly {
   // resetting it (core's src/workflow-state.ts).
   { action: "workflow.state", type: "action" },
   // An independent workflow's own settings (core's workflow-resources.ts,
-  // workflow-params.ts, workflow-pause.ts): made, named, described, who may
-  // ask for it, its parameters, paused or resumed, its name released, its
-  // contract published, and deleted, or refused one of those.
+  // workflow-deletion.ts, workflow-params.ts, workflow-pause.ts): made,
+  // named, described, who may ask for it, its parameters, paused or resumed,
+  // its name released, its contract published, and deleted, or refused one
+  // of those.
   { action: "workflow.created", type: "config" },
   { action: "workflow.create_refused", type: "config" },
   { action: "workflow.title_set", type: "config" },
@@ -741,15 +694,6 @@ export interface AuditPage {
 export const auditExportFormatSchema = z.enum(["json", "csv"]);
 export type AuditExportFormat = z.infer<typeof auditExportFormatSchema>;
 
-/**
- * How an export reads: `archive` takes in what retention moved to the
- * archive, as `export` describes. Without it, what the log holds alone.
- */
-export const auditExportOptionsSchema = z
-  .strictObject({ archive: z.boolean().optional() })
-  .optional();
-export type AuditExportOptions = z.input<typeof auditExportOptionsSchema>;
-
 /** Why the chain breaks at a position: see core's src/audit-chain.ts. */
 export type ChainBreak = "missing" | "unlinked" | "altered";
 
@@ -793,64 +737,12 @@ export type FullVerification = {
 
 /**
  * The audit log, over `/rpc`, for admins only. Every search that returns
- * records, every first page of a search, every export, and every
- * verification that finishes or finds a break is itself recorded in the log.
+ * records, every first page of a search, and every verification that finishes
+ * or finds a break is itself recorded in the log.
  */
 export interface AuditApi {
   /** The events that match `filter`, newest first, from before `before`. */
   search: (filter?: AuditFilter, before?: number) => Promise<AuditPage>;
-  /**
-   * Every event that matches `filter`, oldest first, up to the head the log
-   * had when the export began, as a download.
-   *
-   * `json`: one document, `{ exportedAt, filter, chain, records,
-   * recordCheck, lastFullVerification, openObligations }`. `chain` is the
-   * log's head when the export began. `recordCheck` says whether each
-   * exported record verified on its own and against the entry before it;
-   * that is not a verification of the whole chain, which
-   * `lastFullVerification` (the last full `verify` pass, or `null`)
-   * reports. `openObligations` is every person's calls of unknown outcome
-   * as the export ends, `{ listedAt, complete, obligations }`: the
-   * export's filter doesn't apply to it, only to `records`. Each obligation
-   * is an `UnknownOutcomeListing` without its `cursor`; its
-   * `effectKeyHash` is the one the call's events and its
-   * resolution's carry. It holds at most 1,000, and `complete` says whether
-   * that is all of them; it is `null` for anyone but an admin (Grasp staff
-   * reach it as admins, while their access lasts, as they do the log).
-   * It is read page by page from `listedAt`, not as one snapshot: a call
-   * that becomes of unknown outcome while it is read may be missing, and
-   * one resolved meanwhile may still be listed.
-   *
-   * `csv`: a header and a row per record; its `verified`, `prev_hash` and
-   * `hash` columns are the record check. A cell that a spreadsheet would
-   * read as a formula starts with `'`, so the CSV is for reading. The
-   * `event` column is the stored event, which starts with `{`, except for a
-   * stored row that isn't an event (`verified` false): it gets the `'` too
-   * when it starts with a formula character. JSON is the exact form.
-   *
-   * Either way each record carries `eventJson`, its event byte for byte as
-   * stored and hashed, so anyone can recompute its hash (see core's
-   * src/audit-chain.ts) and compare it with the live chain. An export stops
-   * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
-   * with `audit.export_interrupted` if retention archives events it hasn't
-   * read yet.
-   *
-   * With `{ archive: true }` (`archive=1` on the download), it takes in
-   * the archive too: every record, archived or held, in one order, by its
-   * position in the chain, oldest first, so archived ones come before the
-   * ones the log holds. Retention archiving under it is no interruption:
-   * what moved is read from the archive. A stretch purged by archive
-   * retention has nothing left: it is passed over, and JSON names it in
-   * `archive.purged` (`[{ from, through }]`, positions). An archived
-   * stretch that can't be read stops it with `audit.archive_unreadable`.
-   * The export is recorded with `archive: true` and `purged`, how many
-   * purged stretches it passes over as it begins.
-   */
-  export: (
-    filter: AuditFilter | undefined,
-    format: AuditExportFormat,
-    options?: AuditExportOptions
-  ) => Promise<ReadableStream<Uint8Array>>;
   /** One step of verifying the whole chain, archived stretches included. */
   verify: (after?: number) => Promise<ChainVerification>;
   /**
@@ -883,10 +775,53 @@ export interface AuditRetention {
 }
 
 /**
- * Where a browser downloads an export: `GET` with `format` (`json` or
- * `csv`) and the filter's fields as query parameters, on the admin's
- * session cookie. The same export as `AuditApi.export`, written to disk as
- * it arrives.
+ * Where an admin's browser downloads an export: `GET` with `format` (`json`
+ * or `csv`) and the filter's fields as query parameters, on their session
+ * cookie. It holds every event that matches the filter, oldest first, up to
+ * the head the log had when the export began, written to disk as it arrives.
+ * Every export is itself recorded in the log.
+ *
+ * `json`: one document, `{ exportedAt, filter, chain, records,
+ * recordCheck, lastFullVerification, openObligations }`. `chain` is the
+ * log's head when the export began. `recordCheck` says whether each
+ * exported record verified on its own and against the entry before it;
+ * that is not a verification of the whole chain, which
+ * `lastFullVerification` (the last full `verify` pass, or `null`)
+ * reports. `openObligations` is every person's calls of unknown outcome
+ * as the export ends, `{ listedAt, complete, obligations }`: the
+ * export's filter doesn't apply to it, only to `records`. Each obligation
+ * is an `UnknownOutcomeListing` without its `cursor`; its
+ * `effectKeyHash` is the one the call's events and its
+ * resolution's carry. It holds at most 1,000, and `complete` says whether
+ * that is all of them; it is `null` for anyone but an admin (Grasp staff
+ * reach it as admins, while their access lasts, as they do the log).
+ * It is read page by page from `listedAt`, not as one snapshot: a call
+ * that becomes of unknown outcome while it is read may be missing, and
+ * one resolved meanwhile may still be listed.
+ *
+ * `csv`: a header and a row per record; its `verified`, `prev_hash` and
+ * `hash` columns are the record check. A cell that a spreadsheet would
+ * read as a formula starts with `'`, so the CSV is for reading. The
+ * `event` column is the stored event, which starts with `{`, except for a
+ * stored row that isn't an event (`verified` false): it gets the `'` too
+ * when it starts with a formula character. JSON is the exact form.
+ *
+ * Either way each record carries `eventJson`, its event byte for byte as
+ * stored and hashed, so anyone can recompute its hash (see core's
+ * src/audit-chain.ts) and compare it with the live chain. An export stops
+ * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
+ * with `audit.export_interrupted` if retention archives events it hasn't
+ * read yet.
+ *
+ * With `archive=1` it takes in the archive too: every record, archived or
+ * held, in one order, by its position in the chain, oldest first, so
+ * archived ones come before the ones the log holds. Retention archiving under
+ * it is no interruption: what moved is read from the archive. A stretch purged
+ * by archive retention has nothing left: it is passed over, and JSON names it
+ * in `archive.purged` (`[{ from, through }]`, positions). An archived stretch
+ * that can't be read stops it with `audit.archive_unreadable`. The export is
+ * recorded with `archive: true` and `purged`, how many purged stretches it
+ * passes over as it begins.
  */
 export const auditExportPath = "/api/audit/export";
 

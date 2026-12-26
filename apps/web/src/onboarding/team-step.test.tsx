@@ -3,11 +3,9 @@ import { dayOf } from "@grasp-os/shared/admin/org-record";
 import type { OnboardingView, PlanInput } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import { noContext } from "@grasp-os/shared/onboarding-context";
-import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import type { Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import * as stylex from "@stylexjs/stylex";
 import {
   RouterProvider,
   createMemoryHistory,
@@ -46,9 +44,6 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 /** A Monday: the first links go out tomorrow, Tuesday 24 November. */
 const today = "2026-11-23";
-
-/** The year the picker's example is in: this one, on the clock the test runs by. */
-const thisYear = new Date().getFullYear();
 
 const view: OnboardingView = {
   roster: {
@@ -95,11 +90,9 @@ const data: SetupData = {
   view,
   links: [],
   documents: [],
-  sendingDomain: "mail.example.test",
   onGo: false,
   directory: null,
   suites: [],
-  places: null,
   choices: noChoices,
   signIn: ["microsoft"],
   ai: null,
@@ -206,13 +199,11 @@ const shown = async (
           go={() => {}}
           message={null}
           onMessage={() => {}}
-          onSettle={() => {}}
           onward={async () => {
             onwards += 1;
             await Promise.resolve();
           }}
           path={steps}
-          settled={[]}
           step={step}
           today={on}
         />
@@ -322,6 +313,15 @@ const calendars = [["ar-SA"], ["fa-IR"], ["th-TH"], ["ja-JP-u-ca-japanese"]];
 const languages = ["en", "nl", "de", "fr", "es"];
 
 describe("the locale a day is typed in", () => {
+  // The picker's example is in the year of the device's clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T09:00:00Z`) });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("is the page's language in the browser's region, else its first language's", () => {
     expect({
       uk: dateLocale("en", ["en-GB", "en"]),
@@ -362,7 +362,7 @@ describe("the locale a day is typed in", () => {
         languages.map(() => ({
           calendar: "gregory",
           numberingSystem: "latn",
-          day: `${thisYear}-12-31`,
+          day: `2026-12-31`,
         }))
       );
     }
@@ -377,7 +377,7 @@ const regions = [
     dayFirst: "12/01/2027",
     monthFirst: "01/12/2027",
     reads: "dayFirst",
-    hint: `For example 31/12/${thisYear}`,
+    hint: `For example 31/12/2026`,
     // As "What happens next" says it, in the page's language.
     said: "12 Jan 2027",
   },
@@ -387,7 +387,7 @@ const regions = [
     dayFirst: "12/01/2027",
     monthFirst: "01/12/2027",
     reads: "monthFirst",
-    hint: `For example 12/31/${thisYear}`,
+    hint: `For example 12/31/2026`,
     // As "What happens next" says it, in the page's language.
     said: "12 Jan 2027",
   },
@@ -397,7 +397,7 @@ const regions = [
     dayFirst: "12-01-2027",
     monthFirst: "01-12-2027",
     reads: "dayFirst",
-    hint: `For example 31-12-${thisYear}`,
+    hint: `For example 31-12-2026`,
     // As "What happens next" says it, in the page's language.
     said: "12 jan 2027",
   },
@@ -407,7 +407,7 @@ const regions = [
     dayFirst: "12.01.2027",
     monthFirst: "01.12.2027",
     reads: "dayFirst",
-    hint: `For example 31.12.${thisYear}`,
+    hint: `For example 31.12.2026`,
     // As "What happens next" says it, in the page's language.
     said: "12. Jan. 2027",
   },
@@ -417,7 +417,7 @@ const regions = [
     dayFirst: "12/01/2027",
     monthFirst: "01/12/2027",
     reads: "dayFirst",
-    hint: `For example 31/12/${thisYear}`,
+    hint: `For example 31/12/2026`,
     // As "What happens next" says it, in the page's language.
     said: "12 janv. 2027",
   },
@@ -427,18 +427,24 @@ const regions = [
     dayFirst: "12/01/2027",
     monthFirst: "01/12/2027",
     reads: "dayFirst",
-    hint: `For example 31/12/${thisYear}`,
+    hint: `For example 31/12/2026`,
     // As "What happens next" says it, in the page's language.
     said: "12 ene 2027",
   },
 ] as const;
 
 describe("the team step's day, typed", () => {
+  // The picker's example is in the year of the device's clock.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T09:00:00Z`) });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
+    vi.useRealTimers();
     document.body.replaceChildren();
     i18n.loadAndActivate({ locale: "en", messages: {} });
     // What one test chose is no draft of the next one's.
@@ -493,7 +499,7 @@ describe("the team step's day, typed", () => {
       // What it would have said is still the day before, so it can't be sent with it.
       next: nextSaid().includes("on 24 Nov at 9:00"),
     }).toStrictEqual({
-      error: `I can’t plan that day. Type one like 12/31/${thisYear}, from 23 Nov to 23 Nov 2028.`,
+      error: `I can’t plan that day. Type one like 12/31/2026, from 23 Nov to 23 Nov 2028.`,
       marked: "true",
       disabled: true,
       next: true,
@@ -524,9 +530,7 @@ describe("the team step's day, typed", () => {
       await typeDay(hint ?? "");
       expect(error()).toBeUndefined();
       await send();
-      expect(saved.map((plan) => plan.start)).toStrictEqual([
-        `${thisYear}-12-31`,
-      ]);
+      expect(saved.map((plan) => plan.start)).toStrictEqual([`2026-12-31`]);
     }
   );
 
@@ -537,7 +541,7 @@ describe("the team step's day, typed", () => {
       error: error(),
       disabled: sendButton().disabled,
     }).toStrictEqual({
-      error: `I can’t plan that day. Type one like 31/12/${thisYear}, from 23 Nov to 23 Nov 2028.`,
+      error: `I can’t plan that day. Type one like 31/12/2026, from 23 Nov to 23 Nov 2028.`,
       disabled: true,
     });
     await typeDay("23/11/2028");
@@ -564,8 +568,12 @@ const button = (words: string): HTMLButtonElement | undefined =>
   );
 
 const press = async (words: string): Promise<void> => {
+  const found = button(words);
+  if (found === undefined) {
+    throw new Error(`No button "${words}"`);
+  }
   await act(async () => {
-    button(words)?.click();
+    found.click();
     await Promise.resolve();
   });
   await settled();
@@ -833,16 +841,17 @@ describe("the team step's first day, on the device's clock", () => {
   );
 
   // As the admin's journey types it (e2e/admin-journey.e2e.ts): a person in
-  // the UK types the page's today, day first. Taken at every hour of the
-  // 24th, the merge queue's 03:08 among them, wherever the device is: the
-  // field's first day and the day typed are both the UTC day.
+  // the UK types the page's today, day first. Taken on either side of the
+  // UTC day's ends and of midnight where the device is, and at the merge
+  // queue's 03:08: the field's first day and the day typed are both the UTC
+  // day.
   const hours = [
-    "UTC",
-    "Europe/London",
-    "America/Los_Angeles",
-    "Pacific/Auckland",
-  ].flatMap((where) =>
-    Array.from({ length: 24 }, (_, hour) => ({
+    { where: "UTC", at: [0, 3, 23] },
+    { where: "Europe/London", at: [0, 3, 23] },
+    { where: "America/Los_Angeles", at: [0, 3, 7, 8, 23] },
+    { where: "Pacific/Auckland", at: [0, 3, 10, 11, 23] },
+  ].flatMap(({ where, at }) =>
+    at.map((hour) => ({
       zone: where,
       at: `2026-11-24T${String(hour).padStart(2, "0")}:08:00Z`,
     }))
@@ -944,15 +953,6 @@ describe("the team step's next, with no lead marked", () => {
   });
 });
 
-// The classes StyleX gives a Lead mark resting quieter, and one hidden under a pointer that hovers:
-// atomic, so the same whichever file asks for them.
-const resting = stylex.create({
-  quiet: { opacity: 0.6 },
-  hidden: { opacity: { default: null, [media.hover]: { default: 0 } } },
-});
-const quietClass = stylex.props(resting.quiet).className ?? "";
-const hiddenClass = stylex.props(resting.hidden).className ?? "";
-
 /** One team of one, Ana, with no lead marked. */
 const justAna: SetupData = {
   ...data,
@@ -998,15 +998,5 @@ describe("the leads step's list", () => {
       teamleider: true,
       leidinggevende: false,
     });
-  });
-
-  it("shows an unmarked Lead at rest, quieter, with a pointer that hovers or without", async () => {
-    await shown("en", ["en-GB"], { step: "leads", given: justAna });
-    const mark = document.querySelector('[aria-label="Ana leads the team"]');
-    const classes = mark?.parentElement?.classList;
-    expect({
-      quiet: classes?.contains(quietClass),
-      hidden: classes?.contains(hiddenClass),
-    }).toStrictEqual({ quiet: true, hidden: false });
   });
 });

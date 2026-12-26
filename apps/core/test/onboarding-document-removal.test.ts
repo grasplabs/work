@@ -28,7 +28,7 @@ import {
 } from "./interview-link.ts";
 import { d1ColumnsWith, onboardingTablesWith } from "./kept-where.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
-import { alikeReply, intakeAlike } from "./onboarding-team.ts";
+import { alikeReply, intakeAlike, turnOf } from "./onboarding-team.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { wordFile } from "./word-file.ts";
 
@@ -373,7 +373,7 @@ const leftOf = async (admin: SessionApi, ids: Ids, word: string) => {
   const events = await allEvents();
   const brief = await store.documentsBrief("Ops");
   const contexts = await Promise.all(
-    [ids.lea, ids.max].map(async (person) => await store.contextOf(person))
+    [ids.lea, ids.max].map(async (person) => await turnOf(person))
   );
   return {
     store: await onboardingTablesWith(word),

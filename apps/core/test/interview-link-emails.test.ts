@@ -26,6 +26,7 @@ import { holdAlarm, interviewOf, participate } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
 import { captureMail, deliverUntil, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
+import { interviewed } from "./onboarding-state.ts";
 import { openLink } from "./onboarding-team.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -173,23 +174,13 @@ describe("the interview link emails", () => {
     const afterLead = mail.sent.length;
     // Lea talks on Tuesday; nobody has drawn her team's map, so Sales
     // waits out the lead's three working days.
-    await store.noteInterview({
-      person: "lea",
-      kind: "lead",
-      startedAt: morning(start, 1),
-      completedAt: morning(start, 1),
-    });
+    await interviewed(store, "lea", morning(start, 1));
     const later = {
       thursday: await on(morning(start, 3)),
       nextMonday: await on(morning(start, 7)),
     };
     // Sid finishes; Sam doesn't.
-    await store.noteInterview({
-      person: "sid",
-      kind: "own",
-      startedAt: morning(start, 7),
-      completedAt: morning(start, 7),
-    });
+    await interviewed(store, "sid", morning(start, 7));
     const last = {
       nextTuesday: await on(morning(start, 8)),
       nextWednesday: await on(morning(start, 9)),
@@ -262,12 +253,7 @@ describe("the interview link emails", () => {
     const store = await plannedStore(start);
     const mail = await captureMail(store);
     await store.releaseDue(morning(start));
-    await store.noteInterview({
-      person: "lea",
-      kind: "lead",
-      startedAt: morning(start, 1),
-      completedAt: morning(start, 1),
-    });
+    await interviewed(store, "lea", morning(start, 1));
     const sends = [];
     // From the start day to the next Monday's, twice on Thursday, each
     // day's mail going that day.
@@ -428,12 +414,7 @@ describe("the interview link emails", () => {
     await store.releaseDue(morning(start));
     await store.deliverMail(Date.parse(morning(start)));
     const afterLinks = await told();
-    await store.noteInterview({
-      person: "uli",
-      kind: "own",
-      startedAt: morning(start, 1),
-      completedAt: morning(start, 1),
-    });
+    await interviewed(store, "uli", morning(start, 1));
     const reminded = await store.remindDue(morning(start, 3));
     await store.deliverMail(Date.parse(morning(start, 3)));
     const afterReminder = await told();
@@ -587,12 +568,7 @@ describe("the interview link emails", () => {
     )?.remindedAt;
 
     const now = new Date().toISOString();
-    await store.noteInterview({
-      person: pam,
-      kind: "own",
-      startedAt: now,
-      completedAt: now,
-    });
+    await interviewed(store, pam, now);
     await interviewOf(patLink).withdraw();
     await interviewOf(piaLink).delete();
     const notOwed = [
@@ -603,12 +579,7 @@ describe("the interview link emails", () => {
     // Peg's goes back in the outbox, is tried once, and waits.
     const pegAgain = await outcome(adminCommands().sendMailAgain(peg));
     await store.deliverMail();
-    await store.noteInterview({
-      person: peg,
-      kind: "own",
-      startedAt: now,
-      completedAt: now,
-    });
+    await interviewed(store, peg, now);
     await store.deliverMail(Date.now() + 2 * dayMs);
     const polAgain = await outcome(adminCommands().sendMailAgain(pol));
     await store.deliverMail(Date.now() + 2 * dayMs);
@@ -713,12 +684,7 @@ describe("the interview link emails", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       const lead = await store.releaseDue(morning(start));
-      await store.noteInterview({
-        person: "lea",
-        kind: "lead",
-        startedAt: morning(start, 1),
-        completedAt: morning(start, 1),
-      });
+      await interviewed(store, "lea", morning(start, 1));
       const team = await store.releaseDue(morning(start, 3));
       // Thursday: an update day.
       const update = await store.sendUpdate(morning(start, 3));
@@ -762,12 +728,7 @@ describe("the interview link emails", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.releaseDue(morning(start));
-      await store.noteInterview({
-        person: "lea",
-        kind: "lead",
-        startedAt: morning(start, 1),
-        completedAt: morning(start, 1),
-      });
+      await interviewed(store, "lea", morning(start, 1));
       await store.releaseDue(morning(start, 3));
       // The admin sent Sam's themselves; then the deployment gets a sender.
       await store.linksTaken(["sam"], by);
@@ -927,12 +888,7 @@ describe("the interview link emails", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.releaseDue(morning(start));
-      await store.noteInterview({
-        person: "lea",
-        kind: "lead",
-        startedAt: morning(start, 1),
-        completedAt: morning(start, 1),
-      });
+      await interviewed(store, "lea", morning(start, 1));
       await store.releaseDue(morning(start, 3));
       // The admin sent Sam's themselves; Sid's they never did.
       await store.linksTaken(["sam"], by);

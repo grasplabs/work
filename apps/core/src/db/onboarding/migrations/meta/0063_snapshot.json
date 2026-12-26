@@ -1,8 +1,8 @@
 {
+  "id": "05008b16-78c9-4c96-8689-e4b5146541e9",
+  "prevId": "cef68b6d-c3a1-4116-83d1-4436ef9d2fcb",
   "version": "6",
   "dialect": "sqlite",
-  "id": "8117efd2-1b17-4f5b-b9ad-6c64e467dfa4",
-  "prevId": "cef68b6d-c3a1-4116-83d1-4436ef9d2fcb",
   "tables": {
     "approvals": {
       "name": "approvals",
@@ -483,6 +483,51 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "checked_differences": {
+      "name": "checked_differences",
+      "columns": {
+        "work": {
+          "name": "work",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "drawn_at": {
+          "name": "drawn_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "way": {
+          "name": "way",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "other": {
+          "name": "other",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "at": {
+          "name": "at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false
         }
       },
@@ -1757,6 +1802,37 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "settled_works": {
+      "name": "settled_works",
+      "columns": {
+        "work": {
+          "name": "work",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "holds": {
+          "name": "holds",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "at": {
+          "name": "at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "spoken_keys": {
       "name": "spoken_keys",
       "columns": {
@@ -2220,9 +2296,9 @@
   "views": {},
   "enums": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   },
   "internal": {
     "indexes": {}

@@ -1,5 +1,4 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type { OutputClass } from "@grasp-os/shared/data-policy";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -13,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { currentVersionSql } from "./apps.ts";
-import { pagePolicies, sdkReleaseManifests } from "./db/core/schema.ts";
+import { sdkReleaseManifests } from "./db/core/schema.ts";
 import { appHost } from "./durable-objects.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import type { Revocation } from "./release-in-force.ts";
@@ -41,8 +40,8 @@ import type { Revocation } from "./release-in-force.ts";
 // still signal through what the tab shares, such as its history's
 // length, and pass it on only through the second App's own grants). The
 // one way out its App declares, a link to its own listed sites, opens
-// only once the person confirmed it with the whole URL shown, unless an
-// admin classified the App's data `ordinary` (page-links.ts). What a
+// only once the person confirmed it with the whole URL shown
+// (page-links.ts). What a
 // page puts on the clipboard (a copy behind a click) or in a drag can
 // carry data the person doesn't see, but only if the person then pastes
 // or drops it elsewhere themselves: accepted, as no browser offers a
@@ -55,8 +54,7 @@ import type { Revocation } from "./release-in-force.ts";
 //   pages get nothing more.
 // - Code core didn't serve: a request at the App's published address
 //   with no mark of the build its document runs (app-hosts.ts
-//   `frameRunOf`). It gets the App's data only once an admin classified
-//   it `ordinary` (data-policy.ts), which a grant to the App takes back.
+//   `frameRunOf`). It never gets the App's data.
 //
 // What could go wrong, and what stops it:
 //
@@ -116,8 +114,6 @@ export const runKey = (run: FrameRun | undefined): Json => {
 
 /** What core holds for one build of an App's page, read in one statement. */
 export interface DeliveryState {
-  /** What the App's data is to code core didn't serve (data-policy.ts). */
-  output: OutputClass;
   /** Whether core marked the caller's build: code it served. */
   served: boolean;
   /**
@@ -130,7 +126,6 @@ export interface DeliveryState {
 
 /** What `deliveryStateQuery` reads, in one row. */
 interface DeliveryStateRow {
-  output: OutputClass | null;
   opened: Revocation | null;
   current: Revocation | null;
 }
@@ -153,7 +148,6 @@ export const deliveryStateQuery = (
 ) =>
   db
     .select({
-      output: sql<OutputClass | null>`(SELECT ${pagePolicies.output} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app})`,
       opened: revocationOf(app, sql`${build?.version ?? null}`),
       current: revocationOf(app, currentVersionSql(app)),
     })
@@ -164,7 +158,6 @@ export const deliveryStateFrom = (
   [row]: readonly DeliveryStateRow[],
   build: FrameBuild | undefined
 ): DeliveryState => ({
-  output: row?.output ?? "sensitive",
   served: build !== undefined,
   revocation: row?.opened ?? row?.current ?? null,
 });
@@ -187,11 +180,9 @@ export const deliveryStateOf = async (
  * Whether code in that state gets its App's data: never once the
  * release it runs, or the App's current one, is out of force (`revoked`
  * by an admin, `blocked` for a package graph revoked as malware);
- * otherwise always when core served it, and when it didn't, only once an
- * admin classified the App's data `ordinary`.
+ * otherwise exactly when core served it.
  */
 export const deliveryOf = ({
-  output,
   served,
   revocation,
 }: DeliveryState): PageDelivery => {
@@ -201,7 +192,7 @@ export const deliveryOf = ({
   if (revocation === "dependency") {
     return "blocked";
   }
-  return served || output === "ordinary" ? "open" : "unreviewed";
+  return served ? "open" : "unreviewed";
 };
 
 /** Where a page was refused: what it asked, and at which check. */
@@ -308,8 +299,7 @@ export const requireDelivery = async (
  * `run`'s answer for a page running `build` of `app`: its delivery is
  * read before `run`, so code refused starts nothing, and again before
  * whatever `run` ends with is handed over, its answer or its error, so a
- * release revoked, or data made `sensitive` again, while it ran keeps
- * both here. An error counts: the
+ * release revoked while it ran keeps both here. An error counts: the
  * App's own message travels in it (`app.failed`), and can hold what it
  * read. What `run` already changed stays changed. `admittedState` is
  * the delivery state the call was admitted on, when its admission read

@@ -154,52 +154,23 @@ const keepFromBucket = async (
 const contentsPattern = /<Contents>(?<entry>[\s\S]*?)<\/Contents>/gu;
 const modelKeyPattern =
   /<Key>blobs\/models\/(?<sha256>[0-9a-f]{64})<\/Key>[\s\S]*<Size>(?<size>\d+)<\/Size>/u;
-const truncatedPattern = /<IsTruncated>true<\/IsTruncated>/u;
-const tokenPattern =
-  /<NextContinuationToken>(?<token>[^<]+)<\/NextContinuationToken>/u;
 
 /**
- * One page of an S3 ListObjectsV2 of the releases bucket's model files:
- * each file by its key's SHA-256 and its size, and the next page's token.
+ * The model files a page of the releases bucket's listing names: each by
+ * its key's SHA-256 and its size.
  */
-export const parseModelListing = (
-  xml: string
-): { files: ModelFile[]; next: string | undefined } => ({
-  files: [...xml.matchAll(contentsPattern)].flatMap(({ groups }) => {
+export const modelFilesOn = (xml: string): ModelFile[] =>
+  [...xml.matchAll(contentsPattern)].flatMap(({ groups }) => {
     const found = modelKeyPattern.exec(groups?.entry ?? "")?.groups;
     return found?.sha256 === undefined || found.size === undefined
       ? []
       : [{ sha256: found.sha256, size: Number(found.size) }];
-  }),
-  next: truncatedPattern.test(xml)
-    ? tokenPattern.exec(xml)?.groups?.token
-    : undefined,
-});
+  });
 
 /** Every model file in the releases bucket. */
 const modelFilesIn = async (bucket: ReleasesBucket): Promise<ModelFile[]> => {
-  const prefix = path.posix.dirname(modelBlobKey("x"));
-  const files: ModelFile[] = [];
-  let token: string | undefined;
-  do {
-    const query = new URLSearchParams({
-      "list-type": "2",
-      prefix: `${prefix}/`,
-      ...(token === undefined ? {} : { "continuation-token": token }),
-    });
-    // oxlint-disable-next-line no-await-in-loop -- each page names the next
-    const response = await bucket.fetch(
-      `${bucket.url("").replace(/\/$/u, "")}?${query.toString()}`
-    );
-    if (!response.ok) {
-      throw new Error(`LIST ${prefix}: ${response.status}`);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- each page names the next
-    const page = parseModelListing(await response.text());
-    files.push(...page.files);
-    token = page.next;
-  } while (token !== undefined);
-  return files;
+  const pages = await bucket.list(`${path.posix.dirname(modelBlobKey("x"))}/`);
+  return pages.flatMap(modelFilesOn);
 };
 
 if (import.meta.main) {

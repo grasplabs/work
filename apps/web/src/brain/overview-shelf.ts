@@ -187,9 +187,7 @@ export const shelvesOf = (
         each.notes.filter(isPage)
       )
     );
-  const tools = brain.notes.filter(
-    (note) => note.kind === "tool" || note.kind === "app"
-  );
+  const tools = brain.notes.filter((note) => note.kind === "tool");
   return [
     ...spaces,
     ...(tools.length === 0

@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { wait as waitMs } from "../core.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking, useVoice } from "../voice/voice.ts";
 import { wait } from "./pixel-cursor.tsx";
@@ -55,11 +56,9 @@ const data: SetupData = {
   view,
   links: [],
   documents: [],
-  sendingDomain: "mail.example.test",
   onGo: false,
   directory: null,
   suites: [],
-  places: null,
   choices: noChoices,
   signIn: ["microsoft"],
   ai: null,
@@ -102,6 +101,8 @@ const shown = async (
     readDirectory = async () =>
       await Promise.reject(new Error("No directory here")),
     connect = async () => await Promise.reject(new Error("No sign-in here")),
+    speechMs = 0,
+    saveRoster = async () => await Promise.resolve(view),
   }: {
     /** Where the page opens: back from a sign-in, the connection in its address. */
     at?: string;
@@ -109,11 +110,17 @@ const shown = async (
     readDirectory?: () => Promise<never>;
     /** What core answers when asked for a directory sign-in's address, by its suite. */
     connect?: (suite: string) => Promise<{ url: string }>;
+    /** How long the voice takes to answer. */
+    speechMs?: number;
+    /** What core answers when asked to keep a staff list. */
+    saveRoster?: () => Promise<OnboardingView>;
   } = {}
 ): Promise<{
   kept: RosterInput[];
   onward: () => number;
   drawAgain: () => Promise<void>;
+  address: () => string;
+  held: () => number;
 }> => {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "performance", "Date"],
@@ -121,20 +128,25 @@ const shown = async (
   // The voice refused, as when it can't be reached: each line read silently.
   vi.stubGlobal(
     "fetch",
-    vi.fn(
-      async () =>
-        await Promise.resolve(
-          Response.json(
-            { code: "speech.failed", message: "Not here" },
-            { status: 503 }
-          )
-        )
-    )
+    vi.fn(async () => {
+      await waitMs(speechMs);
+      return Response.json(
+        { code: "speech.failed", message: "Not here" },
+        { status: 503 }
+      );
+    })
   );
   i18n.loadAndActivate({ locale: "en", messages: {} });
   const kept: RosterInput[] = [];
   let onwards = 0;
+  let held = 0;
   const core = {
+    holdHeartbeat: () => {
+      held += 1;
+      return () => {
+        held -= 1;
+      };
+    },
     withSession: async <T,>(
       action: (session: {
         onboarding: {
@@ -150,7 +162,7 @@ const shown = async (
         onboarding: {
           saveRoster: async (roster) => {
             kept.push(roster);
-            return await Promise.resolve(view);
+            return await saveRoster();
           },
           readDirectory,
           readDirectoryAccount: async () => await readDirectory(),
@@ -166,13 +178,11 @@ const shown = async (
       go={() => {}}
       message={null}
       onMessage={() => {}}
-      onSettle={() => {}}
       onward={async () => {
         onwards += 1;
         await Promise.resolve();
       }}
       path={steps}
-      settled={[]}
       step="company"
       today="2026-11-23"
     />
@@ -206,6 +216,8 @@ const shown = async (
         await router.invalidate();
       });
     },
+    address: () => router.state.location.href,
+    held: () => held,
   };
 };
 
@@ -246,6 +258,40 @@ const chooseList = async (): Promise<void> => {
   });
 };
 
+/** Google connected, its directory still to be read. */
+const backFromGoogle: SetupData = {
+  ...data,
+  suites: ["google"],
+  directoryAccounts: [
+    {
+      id: "connection-1",
+      suite: "google",
+      tenant: "acme-tenant",
+      own: true,
+      status: "active",
+    },
+  ],
+};
+
+/** A directory that takes five seconds to say it can't be read. */
+const unreadable = async (): Promise<never> => {
+  await wait(5000, new AbortController().signal);
+  throw new Error("No directory here");
+};
+
+/** A staff list that takes five seconds to go out, and isn't kept. */
+const notKept = async (): Promise<never> => {
+  await wait(5000, new AbortController().signal);
+  throw new Error("Not kept");
+};
+
+/** The admin leaves the step. */
+const leave = (): void => {
+  act(() => {
+    root?.unmount();
+  });
+};
+
 describe("the staff step's voice", () => {
   afterEach(() => {
     act(() => {
@@ -271,6 +317,18 @@ describe("the staff step's voice", () => {
       said,
       onward: step.onward(),
     }).toStrictEqual({ kept: [2], said: [gotIt], onward: 1 });
+  });
+
+  it("goes on once the list is kept though the voice takes a minute to answer, its line read silently", async () => {
+    const step = await shown(data, { speechMs: 60_000 });
+    await after(50);
+    await chooseList();
+    await after(20_000);
+    const onward = step.onward();
+    // The answer comes, for nobody.
+    await after(60_000);
+
+    expect({ said, onward }).toStrictEqual({ said: [gotIt], onward: 1 });
   });
 
   it("brings its way on back when going on from it didn't leave, as on a last screen whose finish wasn't kept, and stays silent", async () => {
@@ -323,22 +381,9 @@ describe("the staff step's voice", () => {
   it("shows what went wrong back from a sign-in whose directory can't be read, and never says the step's own line after it", async () => {
     // Google's: a line Stephen said on arrival isn't said again in the visit, and the test
     // before has him say Microsoft's.
-    const step = await shown(
-      {
-        ...data,
-        suites: ["google"],
-        directoryAccounts: [
-          {
-            id: "connection-1",
-            suite: "google",
-            tenant: "acme-tenant",
-            own: true,
-            status: "active",
-          },
-        ],
-      },
-      { at: "/?connection=connection-1" }
-    );
+    const step = await shown(backFromGoogle, {
+      at: "/?connection=connection-1",
+    });
     await after(10_000);
     await step.drawAgain();
     await after(10_000);
@@ -350,6 +395,57 @@ describe("the staff step's voice", () => {
       said,
       onward: step.onward(),
     }).toStrictEqual({ shows: true, said: [], onward: 0 });
+  });
+
+  it("offers no way on while the directory is being read, and brings it back when it can't be", async () => {
+    await shown(backFromGoogle, {
+      at: "/?connection=connection-1",
+      readDirectory: unreadable,
+    });
+    await after(1000);
+    const reading = ways();
+    await after(5000);
+
+    expect({ reading, failed: ways() }).toStrictEqual({
+      reading: [],
+      failed: ["Skip for now"],
+    });
+  });
+
+  it("holds the connection's check off while the list goes out, however that ends", async () => {
+    const step = await shown(data, { saveRoster: notKept });
+    await after(50);
+    await chooseList();
+    await after(1000);
+    const sending = step.held();
+    await after(5000);
+
+    expect({ sending, after: step.held() }).toStrictEqual({
+      sending: 1,
+      after: 0,
+    });
+  });
+
+  it("moves an admin who left the step nowhere: not once the list is kept, nor when the directory can't be read", async () => {
+    const list = await shown(data);
+    await after(50);
+    await chooseList();
+    leave();
+    await after(10_000);
+    const directory = await shown(backFromGoogle, {
+      at: "/?connection=connection-1",
+      readDirectory: unreadable,
+    });
+    await after(1000);
+    const before = directory.address();
+    leave();
+    await after(5000);
+
+    expect({
+      kept: list.kept.length,
+      onward: list.onward(),
+      moved: directory.address() !== before,
+    }).toStrictEqual({ kept: 1, onward: 0, moved: false });
   });
 });
 
@@ -374,7 +470,13 @@ const pressWords = async (words: string): Promise<void> => {
   });
 };
 
-describe("the staff step's sign-in that came back refused", () => {
+/** A sign-in whose address takes core a second. */
+const signIn = async (): Promise<{ url: string }> => {
+  await wait(1000, new AbortController().signal);
+  return { url: "https://sign-in.test/" };
+};
+
+describe("the staff step's sign-in", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -388,7 +490,32 @@ describe("the staff step's sign-in that came back refused", () => {
     vi.unstubAllGlobals();
   });
 
-  it("names the suite the admin went to, not the company's own, and tries that one again", async () => {
+  it("takes the admin there once core has its address, unless they left the step meanwhile", async () => {
+    const assign = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {});
+    const company = { ...data, suites: ["google" as const] };
+    await shown(company, { connect: signIn });
+    await after(50);
+    await pressWords("Continue with Google");
+    leave();
+    await after(2000);
+    const left = assign.mock.calls.length;
+    document.body.replaceChildren();
+    await shown(company, { connect: signIn });
+    await after(50);
+    await pressWords("Continue with Google");
+    await after(2000);
+    const went = assign.mock.calls;
+    assign.mockRestore();
+
+    expect({ left, went }).toStrictEqual({
+      left: 0,
+      went: [["https://sign-in.test/"]],
+    });
+  });
+
+  it("back refused, names the suite the admin went to, not the company's own, and tries that one again", async () => {
     // A Microsoft company; the admin goes to sign in to Google.
     const asked: string[] = [];
     // Each sign-in's address is still on its way until the test ends; then none comes.

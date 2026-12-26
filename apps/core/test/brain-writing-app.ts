@@ -8,19 +8,17 @@ import {
 } from "@grasp-os/shared/ids";
 import type { PermissionId, StoreId } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { sealRelease } from "../src/app-releases.ts";
-import { appFor, createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { admitCall } from "../src/call-admission.ts";
 import type { AdmittedCall } from "../src/call-admission.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TableSpec } from "./app-definitions.ts";
@@ -30,6 +28,7 @@ import { makeLive } from "./live-version.ts";
 import type { person } from "./sealed-apps.ts";
 import { appWith } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
+import { rolesOf } from "./workflow-calls.ts";
 
 // An App whose code remembers and forgets in the Brain (GRA-1883), as
 // brain-writes-code.test.ts and the leak harness (brain-surfaces.ts)
@@ -37,17 +36,6 @@ import { unique } from "./sign-in.ts";
 // its own grant, called as a page, an agent or Code Mode would.
 
 export type Member = Awaited<ReturnType<typeof person>>;
-
-export const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
 
 /** A team of `members`, as core keeps one: its ID. */
 export const teamOf = async (...members: Member[]): Promise<string> => {

@@ -62,7 +62,8 @@ import m0059 from './0059_interview_reviews.sql';
 import m0060 from './0060_retired_onboarding_keys_dropped.sql';
 import m0061 from './0061_evidence_weeks.sql';
 import m0062 from './0062_intake_verification.sql';
-import m0063 from './0063_settling_dropped.sql';
+import m0063 from './0063_usage_cached_once.sql';
+import m0064 from './0064_settling_dropped.sql';
 
   export default {
     journal,
@@ -130,7 +131,8 @@ m0059,
 m0060,
 m0061,
 m0062,
-m0063
+m0063,
+m0064
     }
   }
   

@@ -3,7 +3,6 @@ import type {
   OnboardingDirectory,
   OnboardingDirectoryAccount,
 } from "@grasp-os/shared/directory";
-import type { OnboardingPlaces } from "@grasp-os/shared/document-places";
 import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
@@ -13,12 +12,7 @@ import { useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
-import type {
-  AiReadiness,
-  ReviewItemId,
-  SetupPath,
-  SetupStep,
-} from "./setup.ts";
+import type { AiReadiness, SetupPath, SetupStep } from "./setup.ts";
 
 // What every step of the setup is given, and the few things more than
 // one step uses (setup-steps.tsx and the *-step.tsx files).
@@ -37,12 +31,8 @@ export interface SetupData {
   directory: OnboardingDirectory | null;
   /** Every account's directory connected for the roster, the company's own first; none before one is. */
   directoryAccounts?: OnboardingDirectoryAccount[];
-  /** The suites this deployment signs in with, whose directory and documents can be connected. */
+  /** The suites this deployment signs in with, whose directory can be connected. */
   suites: DirectorySuite[];
-  /** Where the documents live, connected for the onboarding; null before it is. */
-  places: OnboardingPlaces | null;
-  /** Grasp's sending domain (core's `MAIL_FROM`), which the admin lets through their mail filter; null while unset. */
-  sendingDomain: string | null;
   /** Whether the company's Grasp opens only on Grasp's go: past the last screen, the admin waits for it too. */
   onGo: boolean;
   /** What the admin chose about what Grasp may connect. */
@@ -61,9 +51,6 @@ export interface StepProps {
   /** The message to the team, as the admin left it; null for the one drafted. */
   message: string | null;
   onMessage: (message: string) => void;
-  /** What the admin settled of what needs them. */
-  settled: ReviewItemId[];
-  onSettle: (item: ReviewItemId, settled: boolean) => void;
   go: (step: SetupStep) => void;
   /** Goes on to the screen after this one on the company's path; past its last, into the platform, or to wait for Grasp's go. Over once that screen is there. */
   onward: () => Promise<void>;
@@ -72,10 +59,6 @@ export interface StepProps {
   /** The step the admin asked for, by its place on the path: further on than this one when the setup held them here on the way. */
   askedFor: number;
 }
-
-/** Whether the admin has Grasp's mail to let through: it sends, from a sender core names. */
-export const mailToLetThrough = (data: SetupData): boolean =>
-  data.view.mailSends && data.sendingDomain !== null;
 
 /** How each suite is named. Product names: not translated. */
 export const suiteNames: Record<DirectorySuite, string> = {

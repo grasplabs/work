@@ -15,6 +15,7 @@ import { CalmStep } from "./calm-frame.tsx";
 import { CompanyStep } from "./company-step.tsx";
 import { DocumentsStep } from "./documents-step.tsx";
 import { ForgetKickoff } from "./forget-kickoff.tsx";
+import { ForgetTeams } from "./forget-teams.tsx";
 import { LanguageCards } from "./language-cards.tsx";
 import { LeadsStep } from "./leads-step.tsx";
 import { PlanStory } from "./plan-story.tsx";
@@ -69,7 +70,8 @@ const ownKey = msg`Sure—paste your key and I’ll check that it works.`;
 /**
  * The welcome: the language, chosen from five cards; a press chooses it
  * and goes on. Coming back, the language in use is marked. The admin can
- * also forget the kickoff here, the first conversation Grasp had.
+ * also forget the kickoff here, the first conversation Grasp had, and
+ * erase the company's teams from the Brain.
  */
 const Welcome = ({ data, onward }: StepProps) => {
   const { t, i18n } = useLingui();
@@ -104,6 +106,7 @@ const Welcome = ({ data, onward }: StepProps) => {
           }}
         />
         <ForgetKickoff kickoff={data.view.kickoff} onForgotten={refresh} />
+        <ForgetTeams onErased={refresh} teamsInBrain={data.view.teamsInBrain} />
       </div>
     </CalmStep>
   );

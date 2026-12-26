@@ -329,7 +329,7 @@ export default defineConfig({
       {
         // Seen once per person, so they may take longer to delight: the
         // onboarding, the interview and setup. How a Soul first arrives is
-        // seen once per Soul in a window, and what flies while one is made
+        // seen once per Soul in a window, and how it goes up into its chat
         // once per Soul.
         files: [
           "apps/web/src/onboarding/**",
@@ -338,7 +338,7 @@ export default defineConfig({
           "apps/web/src/routes/interview*",
           "apps/web/src/routes/setup*",
           "apps/web/src/frame/onboarding-frame.tsx",
-          "apps/web/src/teammates/flying-words.ts",
+          "apps/web/src/teammates/go-up.ts",
           "apps/web/src/teammates/soul-arrival.tsx",
         ],
         rules: { "grasp/no-slow-motion": "off" },
@@ -454,8 +454,9 @@ export default defineConfig({
         },
       },
       {
-        // Connect reaches the runtime through its connector entry and that
-        // entry's reader of mail addresses alone, which carry no React,
+        // Connect reaches the runtime through its connector entry, that
+        // entry's reader of mail addresses and, for its build and tests,
+        // its recorded vendor answers alone, which carry no React,
         // TanStack or App code (scripts/check-runtime-boundary.ts), and
         // nothing of the SDK, which is App code's. Its sample connectors
         // are connectors.
@@ -475,12 +476,13 @@ export default defineConfig({
                     "@grasp-os/runtime",
                     "@grasp-os/runtime/**",
                     "!@grasp-os/runtime/connector",
+                    "!@grasp-os/runtime/connector/fixtures",
                     "!@grasp-os/runtime/connector/mail-addresses",
                     "@grasp-os/sdk",
                     "@grasp-os/sdk/**",
                   ],
                   message:
-                    "Connect imports @grasp-os/runtime/connector and @grasp-os/runtime/connector/mail-addresses of the runtime, and nothing of the SDK.",
+                    "Connect imports @grasp-os/runtime/connector and its entries fixtures and mail-addresses of the runtime, and nothing of the SDK.",
                 },
               ],
             },
@@ -527,7 +529,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [...brainPrivateImports, adminSourceImports] },
+            { patterns: [...brainInternals, adminSourceImports] },
           ],
         },
       },
@@ -926,6 +928,9 @@ export default defineConfig({
             "apps/connect/build.test.ts",
           ],
           environment: "node",
+          // They run beside core's tests on the same CI runner. The same
+          // default as core's (apps/core/vite.config.ts).
+          testTimeout: 60_000,
         },
       },
     ],
