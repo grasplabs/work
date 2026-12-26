@@ -90,12 +90,7 @@ import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
 import { partValue, useSettledNow } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";
-import {
-  actorWords,
-  entryWords,
-  errorOf,
-  shownEntries,
-} from "./setup-history.ts";
+import { actorWords, entryWords, errorOf } from "./setup-history.ts";
 import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";
 import { formatDate } from "./words.ts";
@@ -1431,7 +1426,7 @@ const EntryWhat = ({ entry }: { entry: HistoryEntry }) => {
  * what happened.
  */
 export const History = ({ setup }: { setup: ClientSetup }) => {
-  const entries = shownEntries(setup.history);
+  const entries = setup.history;
   if (entries.length === 0) {
     return (
       <Empty>

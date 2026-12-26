@@ -165,9 +165,3 @@ export const entryWords = (entry: HistoryEntry): string => {
 /** Who did it: a staff member by email, or the admin by itself. */
 export const actorWords = (actor: string): string =>
   actor === "system" ? "Grasp, by itself" : actor;
-
-/** What the log notes as a setting up goes: its steps say the same. */
-export const shownEntries = (
-  history: readonly HistoryEntry[]
-): HistoryEntry[] =>
-  history.filter(({ action }) => action !== "provision.progress");
