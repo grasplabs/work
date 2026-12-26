@@ -448,6 +448,8 @@ export const cloudflareApi = ({
         method: call.method,
         headers,
         body,
+        // The API never redirects: another host never gets the token.
+        redirect: "manual",
         signal: stop,
       });
     } catch {

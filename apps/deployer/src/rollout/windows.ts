@@ -63,23 +63,29 @@ export const nextWindowOpening = (
 const searchMarginMs = 2 * 60 * 60 * 1000;
 
 /**
- * Whether `window` is open at `now`: one of its openings is at or before
- * `now` and its length isn't over yet, `now` itself included and its
- * closing moment not.
+ * The opening of `window` that isn't over at `now`: the one it's open
+ * from, else the next. Undefined if it never opens. Open includes `now`
+ * itself, and not its closing moment.
  */
-export const isWindowOpen = (window: MaintenanceWindow, now: Date): boolean => {
+const currentOpening = (
+  window: MaintenanceWindow,
+  now: Date
+): Date | undefined => {
   const length = windowLengthMs(window);
   let opening = nextWindowOpening(
     window,
     new Date(now.getTime() - length - searchMarginMs)
   );
-  while (opening !== undefined && opening.getTime() <= now.getTime()) {
-    if (now.getTime() < opening.getTime() + length) {
-      return true;
-    }
+  while (opening !== undefined && opening.getTime() + length <= now.getTime()) {
     opening = nextWindowOpening(window, opening);
   }
-  return false;
+  return opening;
+};
+
+/** Whether `window` is open at `now`. */
+export const isWindowOpen = (window: MaintenanceWindow, now: Date): boolean => {
+  const opening = currentOpening(window, now);
+  return opening !== undefined && opening.getTime() <= now.getTime();
 };
 
 /**
@@ -92,20 +98,10 @@ export const windowClosing = (
   window: MaintenanceWindow,
   now: Date
 ): Date | undefined => {
-  const length = windowLengthMs(window);
-  let opening = nextWindowOpening(
-    window,
-    new Date(now.getTime() - length - searchMarginMs)
-  );
-  while (opening !== undefined && opening.getTime() <= now.getTime()) {
-    if (now.getTime() < opening.getTime() + length) {
-      return new Date(opening.getTime() + length);
-    }
-    opening = nextWindowOpening(window, opening);
-  }
+  const opening = currentOpening(window, now);
   return opening === undefined
     ? undefined
-    : new Date(opening.getTime() + length);
+    : new Date(opening.getTime() + windowLengthMs(window));
 };
 
 /**

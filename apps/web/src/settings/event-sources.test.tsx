@@ -83,13 +83,15 @@ const paid: EventSourceDelivery = {
  * The page listing `listed`, its changes failing when `fails`, and every
  * read of the list after the first refused when `readsFail`, as its
  * route reads it again after each change: what core was asked. A new
- * source is answered only once `created` settles, when given.
+ * source is answered only once `created`, called for each, settles.
  */
 const shown = async (
   listed: readonly EventSource[] = [shop],
   fails = false,
   readsFail = false,
-  created: Promise<unknown> = Promise.resolve()
+  created: (name: string) => Promise<unknown> = async () => {
+    await Promise.resolve();
+  }
 ): Promise<unknown[]> => {
   const asked: unknown[] = [];
   const answer = async <T,>(call: unknown, value: T): Promise<T> => {
@@ -101,8 +103,8 @@ const shown = async (
     return value;
   };
   const sources = {
-    create: async (input: unknown) => {
-      await created;
+    create: async (input: { name: string }) => {
+      await created(input.name);
       return await answer({ create: input }, { source: shop, secret });
     },
     rotateSecret: async (id: string) =>
@@ -355,9 +357,25 @@ describe("the Webhooks page", () => {
     });
   });
 
+  it("asks for a source afresh after one was refused and its form closed", async () => {
+    await shown([], true);
+    await openAdd();
+    await typeName("Stripe");
+    await submit();
+    const refused = document.querySelector("form")?.textContent;
+    await press("Cancel");
+    await openAdd();
+
+    expect({
+      refused: refused?.includes("Core couldn't make the change."),
+      again: document.querySelector("form")?.textContent,
+      name: document.querySelector<HTMLInputElement>("form input")?.value,
+    }).toStrictEqual({ refused: true, again: "Name", name: "" });
+  });
+
   it("shows a new source's secret only in the form that asked for it: never in one opened after that form was closed", async () => {
     const answered = Promise.withResolvers<boolean>();
-    await shown([], false, false, answered.promise);
+    await shown([], false, false, async () => await answered.promise);
     await openAdd();
     await typeName("Stripe");
     await submit();
@@ -373,6 +391,48 @@ describe("the Webhooks page", () => {
       inPage: document.body.textContent.includes(secret),
       asksName: document.querySelector("form input") !== null,
     }).toStrictEqual({ secret: undefined, inPage: false, asksName: true });
+  });
+
+  it("keeps a new source's secret shown when one asked for in a form closed since is answered after it", async () => {
+    const stripe = Promise.withResolvers<boolean>();
+    await shown([], false, false, async (name) => {
+      await (name === "Stripe" ? stripe.promise : Promise.resolve());
+    });
+    await openAdd();
+    await typeName("Stripe");
+    await submit();
+    await press("Cancel");
+    await openAdd();
+    await typeName("Mollie");
+    await submit();
+    stripe.resolve(true);
+    await act(async () => {
+      await settled();
+    });
+
+    expect(copyValue("Copy the secret")).toBe(secret);
+  });
+
+  it("starts the next new source without why one asked for in a form closed since was refused", async () => {
+    const answered = Promise.withResolvers<boolean>();
+    await shown([], true, false, async () => await answered.promise);
+    await openAdd();
+    await typeName("Stripe");
+    await submit();
+    await press("Cancel");
+    await openAdd();
+    answered.resolve(true);
+    await act(async () => {
+      await settled();
+    });
+    const input = document.querySelector<HTMLInputElement>("form input");
+
+    expect({
+      name: input?.value,
+      refused: document.body.textContent.includes(
+        "Core couldn't make the change."
+      ),
+    }).toStrictEqual({ name: "", refused: false });
   });
 
   it("keeps a new source's secret shown when reading the list again after it fails, and says why in the list's place", async () => {

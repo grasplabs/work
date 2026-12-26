@@ -21,7 +21,7 @@ interface __BaseEnv_Env {
   DURABLE_OBJECT_JURISDICTION?: string;
   /**
    * Local dev only: the staff member every forwarded token stands for, in
-   * a development build alone, as the admin's (src/access-token.ts).
+   * a development build alone, as the admin's (`@grasp-os/shared/access-token`).
    */
   DEV_ACCESS_EMAIL?: string;
   /**

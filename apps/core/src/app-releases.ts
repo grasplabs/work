@@ -49,6 +49,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { lazyPromise } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import {
   isPackageAssetType,
   packageFileOf,
@@ -93,6 +94,7 @@ import {
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
+import { keepRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -123,7 +125,7 @@ import {
   storeArtifacts,
   verifiedArtifactBytes,
 } from "./sealed-artifacts.ts";
-import { packageFilesReader, readEachAtOnce } from "./server-packages.ts";
+import { packageFilesReader, readsAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 import { readAppVersion, storedDefinition } from "./versions.ts";
@@ -619,7 +621,7 @@ const verifiedRelease = async (
   // path's text set later keeps its place.
   const texts = new Map(wanted.map(({ path }): [string, string] => [path, ""]));
   // As a package load reads its files: a failure stops the rest.
-  await readEachAtOnce(wanted, async (entry) => {
+  await mapConcurrently(wanted, readsAtOnce, async (entry) => {
     texts.set(entry.path, await artifactText(read, entry));
   });
   const contractsText = texts.get(generatedPaths.contracts);
@@ -915,13 +917,7 @@ export const releaseFrom = async (
         // A load that ran on past being taken for abandoned keeps what is
         // there already: the same release, as the hash is the same.
         if (!verified.has(hash)) {
-          verified.set(hash, loaded);
-          if (verified.size > verifiedMax) {
-            const [oldest] = verified.keys();
-            if (oldest !== undefined) {
-              verified.delete(oldest);
-            }
-          }
+          keepRecent(verified, verifiedMax, hash, loaded);
         }
         return loaded;
       }
@@ -1381,7 +1377,7 @@ const sealedSource = (
  * (`inspectForSeal`, `checkedCode`), with the modules generated for it
  * and the workflows it binds: passed, with nothing to say, as nothing
  * that doesn't check is sealed. What a draft's server check takes for its
- * own once the draft sealed (save-builds.ts `checkedDraftCode`), rather
+ * own once the draft sealed (draft-check-builds.ts `checkedDraftCode`), rather
  * than check the same code again.
  */
 export const sealedCheck = { ok: true } as const;

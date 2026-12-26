@@ -2,8 +2,9 @@ import { describe, expect, test } from "vite-plus/test";
 
 import { defineSchema } from "../src/app/define-schema.ts";
 import { defineTable } from "../src/app/define-table.ts";
-import { managedFields, schemaLimits } from "../src/app/host.ts";
+import { managedFields } from "../src/app/host.ts";
 import type { IndexDefinition } from "../src/app/schema-types.ts";
+import { schemaLimits } from "../src/common/schema-limits.ts";
 import { v } from "../src/common/values.ts";
 
 // `defineSchema` and `defineTable`: what a declaration may say, refused as

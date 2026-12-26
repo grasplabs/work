@@ -19,7 +19,7 @@ import {
   stephenRequestCalls,
   stephenRequestReplies,
 } from "./model-provider.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { signedInApi, unique } from "./sign-in.ts";
 import {
   member,
   memberAnsweredBy,
@@ -699,31 +699,6 @@ describe("a request a card's press belongs to", setUpTime, () => {
     expect(request).toStrictEqual({
       kind: "workflow",
       tools: JSON.stringify([{ id: "workflow:wf-1", ok: true }]),
-    });
-  });
-});
-
-describe("the month billed", setUpTime, () => {
-  afterEach(cleanUp);
-
-  it("counts what he finished this calendar month, never the day before it began, for admins only", async () => {
-    const owner = await signedInApi(idp, "admin");
-    const builder = await signedInApi(idp, "builder");
-    const today = await companyDay(env);
-    await seed(today, [
-      ...people(5, { kind: "workflow" }),
-      ...people(5, { kind: "answered", outcome: "notPossible" }),
-    ]);
-    // Finished on the last day of the month before (records keep the
-    // company's day): last month's bill, not this one's.
-    await seed(dayFrom(`${today.slice(0, 7)}-01`, -1), people(3, {}));
-
-    expect({
-      billed: await owner.api.stephenRequests.billed(),
-      builderBilled: await outcome(builder.api.stephenRequests.billed()),
-    }).toStrictEqual({
-      billed: { billed: 5 },
-      builderBilled: "role.forbidden",
     });
   });
 });

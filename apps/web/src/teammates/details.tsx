@@ -1,4 +1,5 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { isRudeName, nameTrouble } from "@grasp-os/shared/soul-names";
 import type {
   Input,
   List,
@@ -35,14 +36,18 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { codeOf } from "../error-words.ts";
-import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
+import {
+  PagePanel,
+  PagePanelClose,
+  PagePanelHeader,
+} from "../frame/page-panel.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { isAddress } from "../home/home-recipients.ts";
@@ -54,11 +59,11 @@ import { Why } from "../why-tooltip.tsx";
 import { forget, ofTeammate, useKept } from "./kept.ts";
 import { LookPicker } from "./look-picker.tsx";
 import { look } from "./look-styles.ts";
-import type { Look } from "./look.ts";
 import { usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
+import { OwnWords } from "./plain-parts.tsx";
 import { Running } from "./running.tsx";
 import { letGoOf } from "./sending.ts";
 import { Share } from "./share.tsx";
@@ -384,7 +389,7 @@ const Checks = ({
   );
 };
 
-/** How it works, in its own words: one text, saved from the version it was read at. */
+/** How it works, in its own words: one text, saved over the version the person had in front of them. */
 const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   const { t } = useLingui();
   const now = useMinute();
@@ -396,7 +401,10 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
     async (api, cursor) =>
       await api.playbook({ teammateId, generation, cursor })
   );
-  const [begun, setBegun] = useKept<string>(ofTeammate(teammateId, "how"));
+  /** What the person wrote, and the version they began from. */
+  const [begun, setBegun] = useKept<Pick<Book, "body" | "version">>(
+    ofTeammate(teammateId, "how")
+  );
   const [editing, setEditing] = useState(begun !== undefined);
   const [current, ...earlier] = pages.items;
   if (current === undefined) {
@@ -406,8 +414,11 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
       </SidePanelSection>
     ) : null;
   }
-  const text = begun ?? current.body;
+  const text = begun?.body ?? current.body;
   const same = text.trim() === current.body.trim();
+  /** Another was saved since; not while the person's own is on its way, which is read before it is done. */
+  const moved =
+    !busy && !same && begun !== undefined && begun.version !== current.version;
   const save = async (body: string) => {
     const saved = await change(
       async (session) =>
@@ -448,12 +459,31 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
               aria-label={t`How ${name} works`}
               autoFocus
               onValueChange={(next) => {
-                setBegun(next === current.body ? undefined : next);
+                setBegun(
+                  next === current.body
+                    ? undefined
+                    : {
+                        body: next,
+                        // Text core has already begins again from there.
+                        version:
+                          begun === undefined || same
+                            ? current.version
+                            : begun.version,
+                      }
+                );
               }}
               readOnly={busy}
               rows={6}
               value={text}
             />
+            {moved ? (
+              <output {...stylex.props(look.small, look.muted)}>
+                <Trans>
+                  This changed since you began. Saving puts your text in its
+                  place, and keeps the other under Earlier versions.
+                </Trans>
+              </output>
+            ) : null}
             <div {...stylex.props(look.row)}>
               <Why
                 why={same ? t`You haven’t changed anything yet.` : undefined}
@@ -484,7 +514,7 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
             </div>
           </>
         ) : (
-          <p {...stylex.props(look.small, styles.book)}>{current.body}</p>
+          <OwnWords small>{current.body}</OwnWords>
         )}
         <Failed why={failure} />
         {earlier.length === 0 ? null : (
@@ -702,21 +732,34 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
   const { t } = useLingui();
   const { busy, failure, change } = useChange();
   const { teammateId, name, role, shape, hue } = teammate;
-  const [begun, setBegun] = useKept<Look & { name: string; role: string }>(
+  const was = { name, role, shape, hue };
+  /** Only what the person changed: the rest is saved as it is by then. */
+  const [begun, setBegun] = useKept<Partial<typeof was>>(
     ofTeammate(teammateId, "look")
   );
-  const now = begun ?? { name, role, shape, hue };
+  const now = { ...was, ...begun };
+  /** Core has all of it already: saved, though its answer was lost, or changed alike elsewhere. */
+  const saved =
+    begun !== undefined &&
+    now.name === name &&
+    now.role === role &&
+    now.shape === shape &&
+    now.hue === hue;
+  useEffect(() => {
+    if (saved) {
+      setBegun(undefined);
+    }
+  });
   /** Keeps what is changed; nothing once it is as it was, which leaving the page then doesn't ask about. */
-  const begin = (changed: Partial<typeof now>) => {
+  const begin = (changed: Partial<typeof was>) => {
     const next = { ...now, ...changed };
-    setBegun(
-      next.name === name &&
-        next.role === role &&
-        next.shape === shape &&
-        next.hue === hue
-        ? undefined
-        : next
-    );
+    const differs = {
+      ...(next.name === name ? {} : { name: next.name }),
+      ...(next.role === role ? {} : { role: next.role }),
+      ...(next.shape === shape ? {} : { shape: next.shape }),
+      ...(next.hue === hue ? {} : { hue: next.hue }),
+    };
+    setBegun(Object.keys(differs).length === 0 ? undefined : differs);
   };
   const same =
     now.name.trim() === name &&
@@ -726,6 +769,12 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
   const held = (): string | undefined => {
     if (now.name.trim() === "") {
       return t`Give it a name first.`;
+    }
+    if (
+      isRudeName(now.name) ||
+      (now.name.trim() !== name && nameTrouble(now.name) !== undefined)
+    ) {
+      return t`Give it a name people can call it by.`;
     }
     if (now.role.trim() === "") {
       return t`Say what it does first.`;
@@ -740,19 +789,18 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
           if (held() !== undefined || busy) {
             return;
           }
+          // Shown as it is saved.
+          const trimmed = { name: now.name.trim(), role: now.role.trim() };
+          begin(trimmed);
           void (async () => {
-            const saved = await change(
+            const changed = await change(
               async (session) =>
                 await session.teammates.update({
                   ...keyOf(teammate),
-                  profile: profileOf(teammate, {
-                    ...now,
-                    name: now.name.trim(),
-                    role: now.role.trim(),
-                  }),
+                  profile: profileOf(teammate, { ...now, ...trimmed }),
                 })
             );
-            if (saved !== undefined) {
+            if (changed !== undefined) {
               setBegun(undefined);
             }
           })();
@@ -951,7 +999,7 @@ const Customers = ({ teammate }: { teammate: Profile }) => {
         </Field>
         {isAddress(whom) ? (
           <Asks
-            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again.`}
+            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there.`}
             ask={<Trans>Remove this customer</Trans>}
             onYes={async (session) => {
               await session.teammates.eraseContact({
@@ -1012,8 +1060,8 @@ interface Behind {
   open: boolean;
 }
 
-/** The parts of the panel the person may use. */
-const Parts = ({ teammate, you, admin, open }: Behind) => {
+/** The parts of the panel the person may use; beside a chat with it too (chat/soul-bar.tsx). */
+export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
   const { ownerId, rights, management } = teammate;
   const owns = ownerId === you;
   // For choosing its owner, and for its owner its backup.
@@ -1028,12 +1076,12 @@ const Parts = ({ teammate, you, admin, open }: Behind) => {
       {admin && ownerId === null ? (
         <Owner people={people} teammate={teammate} />
       ) : null}
-      {management === null ? null : (
-        <Checks owns={owns} people={people} teammate={teammate} />
-      )}
       {rights.includes("playbook") ? (
         <Works open={open} teammate={teammate} />
       ) : null}
+      {management === null ? null : (
+        <Checks owns={owns} people={people} teammate={teammate} />
+      )}
       {rights.includes("calendar") && ownerId !== null ? (
         <Calendars open={open} owns={owns} teammate={teammate} />
       ) : null}
@@ -1069,9 +1117,14 @@ export const Details = ({
   return (
     <PagePanel byRequest label={label} onOpenChange={onOpen} open={open}>
       <SidePanel aria-label={label}>
+        <PagePanelClose
+          onClose={() => {
+            onOpen(false);
+          }}
+        />
         <PagePanelHeader title={t`Details`} />
         <SidePanelContent key={teammateId}>
-          {opened ? <Parts {...behind} /> : null}
+          {opened ? <DetailParts {...behind} /> : null}
         </SidePanelContent>
       </SidePanel>
     </PagePanel>

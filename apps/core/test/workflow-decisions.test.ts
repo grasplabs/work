@@ -350,7 +350,7 @@ const endOf = (run: WorkflowResourceRun) => ({
 /** The decisions run `runId` opened, as their rows have them. */
 const decisionsOf = async (runId: string) => {
   const { results } = await env.DB.prepare(
-    "SELECT id, deciders, description, status, input, starter_excluded FROM workflow_decisions WHERE resource_run_id = ?"
+    "SELECT id, deciders, description, status, input FROM workflow_decisions WHERE resource_run_id = ?"
   )
     .bind(runId)
     .all<{
@@ -359,7 +359,6 @@ const decisionsOf = async (runId: string) => {
       description: string;
       status: string;
       input: string | null;
-      starter_excluded: number;
     }>();
   return results;
 };
@@ -501,7 +500,7 @@ const seededDecisions = async (
     ).bind(runId, workflow, principal, now - ago),
     ...ids.map((id, index) =>
       env.DB.prepare(
-        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, starter_excluded, description, status, opened_at, expires_at, input) VALUES (?, ?, ?, ?, 1, 'Approve it?', 'open', ?, ?, '{}')"
+        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, ?, ?, 'Approve it?', 'open', ?, ?, '{}')"
       ).bind(
         id,
         runId,
@@ -726,7 +725,6 @@ describe("an invoice approval's decision", () => {
       },
       row: {
         deciders: row?.deciders,
-        starterExcluded: row?.starter_excluded,
       },
       end: endOf(run),
       // Replay preserves one preparation and one receipt per phase.
@@ -740,7 +738,7 @@ describe("an invoice approval's decision", () => {
         description: "Approve this invoice?",
         workflowResource: workflow.id,
       },
-      row: { deciders: `person:${reviewer.userId}`, starterExcluded: 1 },
+      row: { deciders: `person:${reviewer.userId}` },
       end: { status: "completed", output: { status: "approved" } },
       decisions: 1,
       preparations: 1,
@@ -1809,7 +1807,7 @@ describe("durability of a JSON workflow's decision", () => {
     // attempt run again builds.
     const planted = crypto.randomUUID();
     await env.DB.prepare(
-      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, starter_excluded, description, status, opened_at, expires_at, input) VALUES (?, ?, 'review:task', ?, 1, 'Approve this other invoice?', 'prepared', ?, ?, ?)"
+      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, 'review:task', ?, 'Approve this other invoice?', 'prepared', ?, ?, ?)"
     )
       .bind(
         planted,
