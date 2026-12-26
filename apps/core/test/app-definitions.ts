@@ -19,8 +19,8 @@ import type { WorkflowEventContract } from "@grasp-os/runtime/host";
 // it, exactly as Grasp's definition tools make it. Every App's version
 // holds its definition beside its files, and its config, schema and
 // `server/_generated/` as the definition and its code generate them
-// (core's apps.ts, apps/definition.ts), the tests' Apps (core's and e2e/'s)
-// too: a test publishes its files with the definition (`TestApp`,
+// (core's apps/apps.ts, apps/definition.ts), the tests' Apps (core's and
+// e2e/'s) too: a test publishes its files with the definition (`TestApp`,
 // `publishApp`), never what is generated, which no write may name.
 
 /** A row rule, as `setAccess` takes it. */

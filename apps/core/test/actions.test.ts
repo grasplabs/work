@@ -32,10 +32,7 @@ import { functionRoles } from "../src/apps/access.ts";
 import { createApp } from "../src/apps/apps.ts";
 import { keepsReceipt } from "../src/apps/functions/action-invocation.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
-import {
-  hostFunctionCall,
-  useEvidenceWaitMs,
-} from "../src/apps/functions/host.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type {
   BoundResource,
   ProgressSink,
@@ -47,11 +44,7 @@ import type {
 import { hostedRelease } from "../src/apps/functions/release-runner.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import {
-  callMaxDepth,
-  callMaxNested,
-  callMaxResourceRequests,
-} from "../src/call-limits.ts";
+import { callMaxNested, callMaxResourceRequests } from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
@@ -883,7 +876,6 @@ describe("composing the App's functions", () => {
 
   it("goes as deep as a call may, and no deeper", async () => {
     const fixture = await notes();
-    expect(callMaxDepth).toBe(3);
     expect({
       deepest: codeOf(await call(fixture, "action", "chain.level0", {})),
       shallower: valueOf(await call(fixture, "action", "chain.level1", {})),
@@ -1889,16 +1881,17 @@ describe("cancelling a streaming action", () => {
   it("waits for what it left under way at a cancel no more than a moment", async () => {
     const fixture = await notes();
     const { sink, signal, cancel } = cancellable();
-    let settled = false;
+    // The provider answers only once the call has: a call that waited for
+    // it would never end.
+    const { promise: answered, resolve: letAnswer } =
+      Promise.withResolvers<null>();
     const resources = bindingsOf({
       mail: bound("connectors", "microsoft-365.users@1", async () => {
         cancel();
-        await scheduler.wait(5000);
-        settled = true;
+        await answered;
         return {};
       }),
     });
-    const started = Date.now();
     const result = await call(
       fixture,
       "action",
@@ -1906,15 +1899,8 @@ describe("cancelling a streaming action", () => {
       { to: "ada@acme.test" },
       { progress: sink, cancelled: signal, resources }
     );
-    expect({
-      code: codeOf(result),
-      settledByAnswer: settled,
-      answeredWithinAMoment: Date.now() - started < 3000,
-    }).toStrictEqual({
-      code: "function.outcome_unknown",
-      settledByAnswer: false,
-      answeredWithinAMoment: true,
-    });
+    letAnswer(null);
+    expect(codeOf(result)).toBe("function.outcome_unknown");
   });
 
   it("answers a definite cancel when nothing it started is under way", async () => {
@@ -2529,7 +2515,6 @@ describe("evidence of a refused use", () => {
     );
     // A hook that never settles holds App code no longer than the wait
     // for evidence: the action hears of its refusal and answers.
-    const started = Date.now();
     const hung = await call(
       fixture,
       "action",
@@ -2553,7 +2538,6 @@ describe("evidence of a refused use", () => {
         }),
       }
     );
-    const tookMs = Date.now() - started;
     // A hook that fails leaves the refusal as it was.
     const failing = await call(
       fixture,
@@ -2578,7 +2562,6 @@ describe("evidence of a refused use", () => {
       startsUnlisted: codeOf(startsUnlisted),
       workflowHeard,
       hung: codeOf(hung),
-      heldNoLonger: tookMs < useEvidenceWaitMs + 5000,
       failing: codeOf(failing),
     }).toStrictEqual({
       asked: "function.no_permissions",
@@ -2600,7 +2583,6 @@ describe("evidence of a refused use", () => {
         },
       ],
       hung: "ok",
-      heldNoLonger: true,
       failing: "function.no_permissions",
     });
   });

@@ -1793,8 +1793,8 @@ const copiesAtOnce = 4;
 
 /**
  * Copies `copies`, the files of a release's approved packages, from the
- * builder's files into the artifacts seal `seal` references (
- * sealed-artifacts.ts `referencedArtifactKeys`), each by stream, storage to
+ * builder's files into the artifacts seal `seal` references
+ * (sealed-artifacts.ts `referencedArtifactKeys`), each by stream, storage to
  * storage, checked against its SHA-256 as it is put (packages/files.ts
  * `copyPackageFile`), a few at a time; every copy settles before a
  * failure is thrown. One gone there forgets every manifest that names it,

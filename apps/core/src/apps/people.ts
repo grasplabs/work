@@ -71,7 +71,7 @@ import { inList } from "../db/d1.ts";
 //   the directory who never signed in is null, and is never searched. A
 //   team is its ID and name.
 // - A read too large to bother with: arguments are checked by the SDK's
-//   declared contract (people.ts) before anything is read; a search is a
+//   declared contract (the runtime's people.ts) before anything is read; a search is a
 //   bounded substring, its `%`, `_` and `\` taken literally.
 
 /** Who calls and what they may read, as core resolved it for one call. */
@@ -147,7 +147,7 @@ export const answerPeople = async (
 
 /**
  * The read `name` names, for a page's call of `people.<read>`
- * (`peopleReferences`, people.ts): undefined for any other path. What it
+ * (`peopleReferences`, the runtime's people.ts): undefined for any other path. What it
  * takes is checked by the read's own contract (`checkedArgs`). The
  * reference names no App: the App is the one the call was made through.
  */

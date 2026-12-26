@@ -382,7 +382,7 @@ describe(
       expect(result.titles).toBe(deniedText);
     });
 
-    it("stops a running call's commit once its write grant is revoked", async () => {
+    it("refuses the next step of a running call once its write grant is revoked", async () => {
       const notes = await notesApp();
       const app = JSON.stringify(notes.app);
       const held = JSON.stringify(
@@ -404,8 +404,8 @@ describe(
           },
         }
       );
-      // Once the call is recorded, the action's write was tried and
-      // settled: it never committed.
+      // Once the call is recorded, the action ended: it never got to its
+      // write.
       await settled(chat);
       await expect(titlesOf(notes)).resolves.toStrictEqual({
         ok: true,
@@ -413,7 +413,7 @@ describe(
       });
     });
 
-    it("stops a running call's commit once its code run closes, its grant still held", async () => {
+    it("refuses the next step of a running call once its code run closes, its grant still held", async () => {
       const notes = await notesApp();
       const other = await notesApp(notes.builder);
       const app = JSON.stringify(notes.app);

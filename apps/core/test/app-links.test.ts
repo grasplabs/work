@@ -406,7 +406,8 @@ describe("an App's external links", { timeout: 120_000 }, () => {
 
     await expect(
       outcomeOf(page.channel.open("links", "https://help.example.com/"))
-    ).resolves.not.toBe("opened");
+    ).resolves.toBe("page.revoked");
+    await expect(linksOpened(app)).resolves.toStrictEqual([]);
   });
 
   it("refuses a person's checks past their burst of requests, before reading anything", async () => {
