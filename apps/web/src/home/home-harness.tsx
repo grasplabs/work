@@ -292,6 +292,10 @@ export const openHome = async ({
     starts,
     saves,
     muted,
+    /** The rules on their Don't show me list now. */
+    get muteRules() {
+      return kept.preferences.muteRules;
+    },
     prepares,
     replies,
     uploads,
@@ -666,13 +670,20 @@ export const openHome = async ({
           };
         }
         await keep(input.itemId, { status: "dismissed", updatedAt: at });
-        return {
-          rule,
-          preferences: kept.preferences,
-          version: kept.version,
-          added: !exists,
-          updatedAt: at,
-        };
+        return { rule, added: !exists, updatedAt: at };
+      },
+      removeMuteRule: async ({ rule }: { rule: string }) => {
+        await Promise.resolve();
+        const muteRules = kept.preferences.muteRules.filter(
+          (each) => each !== rule
+        );
+        // As core: a rule already gone changes nothing.
+        if (muteRules.length < kept.preferences.muteRules.length) {
+          kept = {
+            preferences: { ...kept.preferences, muteRules },
+            version: kept.version + 1,
+          };
+        }
       },
     },
     apps: { list: async () => await Promise.resolve([]) },
