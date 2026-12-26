@@ -388,33 +388,19 @@ export interface BrainSourcesApi {
    * run read through their own connection (a `capture` source): erases
    * that one source for good, every version of it, and keeps out every
    * later read of the same item by the same tool, through the same
-   * connection, for them, until they choose otherwise (`allowCapture`).
-   * Answers once it is erased; one that fails after it was recorded
+   * connection, for them. Final: only disconnecting the account and
+   * connecting it again, which makes a new connection, keeps the item
+   * again. Answers once it is erased; one that fails after it was recorded
    * serves nothing of the source meanwhile and is finished without being
-   * asked again. What another tool or another connection read of the
-   * item, and what Brain sync copied of it, are other sources and stay.
-   * Safe to repeat, also once the connection was disconnected. The key a
-   * choice to keep the item again opened (`allowCapture`) may be forgotten
-   * at once, before anything was read under it: that takes the choice
-   * back, and nothing more of the item is kept until they choose again.
+   * asked again. What another tool or another connection read of the item,
+   * and what Brain sync copied of it, are other sources and stay. Safe to
+   * repeat, also once the connection was disconnected.
    * `brain.forget_missing`, alike, for anything else, a source their own
-   * Brain doesn't hold and they never forgot (nor a choice opened)
-   * included, and a source they never forgot of a connection already
-   * disconnected (its disconnect erases it). No page calls this yet.
+   * Brain doesn't hold and they never forgot included, and a source they
+   * never forgot of a connection already disconnected (its disconnect
+   * erases it). No page calls this yet.
    */
   forgetCapture: (source: BrainSourceRef) => Promise<void>;
-  /**
-   * Lets later reads of a forgotten capture's item (`source`, the key it
-   * was kept under when they forgot it) by the same tool, through the
-   * same connection, be kept again: only while that connection is still
-   * their own and active (not disconnected, nor waiting to be signed in
-   * again), and only reads whose call starts after the choice is
-   * recorded. Nothing forgotten comes back. Safe to repeat; a key of a
-   * generation since let go and forgotten again opens nothing.
-   * `brain.forget_missing`, alike, for anything else. No page calls this
-   * yet.
-   */
-  allowCapture: (source: BrainSourceRef) => Promise<void>;
   /**
    * For an admin: a page of the uploads shared with a team or everyone,
    * newest first, after `after`, to erase one they may not read.
