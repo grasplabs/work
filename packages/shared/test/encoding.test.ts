@@ -14,7 +14,9 @@ describe("encoding", () => {
     await expect(sha256Hex("abc")).resolves.toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
-    await expect(sha256Hex("é")).resolves.toMatch(/^[0-9a-f]{64}$/u);
+    await expect(sha256Hex("é")).resolves.toBe(
+      "4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c"
+    );
   });
 
   it("round-trips bytes through unpadded base64url", () => {

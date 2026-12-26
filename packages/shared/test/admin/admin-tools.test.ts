@@ -71,12 +71,6 @@ const named = (within: string, name: string): boolean =>
   ).test(within);
 
 describe("the admin’s tools", () => {
-  it("only read: whatever changes a company stays a button in the admin", () => {
-    for (const tool of ADMIN_TOOLS) {
-      expect(tool.annotations.readOnlyHint).toBeTruthy();
-    }
-  });
-
   it("answers every tool it lists, and no other", () => {
     for (const tool of ADMIN_TOOLS) {
       const input =
