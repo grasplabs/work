@@ -85,7 +85,6 @@ import { hasMailHistory, mailBodyMax } from "../home-mail-text.ts";
 import { nativeBrainSyncs } from "../native-tool-classes.gen.ts";
 import { logErasureOwed } from "../owed-erasures.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
-import { brainCallsPerTick } from "../shared-reads.ts";
 import { inDomains, plainPrincipalOf } from "../source-readers.ts";
 import {
   addSource,
@@ -150,12 +149,19 @@ import type { SourceReaders, SourceRef } from "./index.ts";
 //   ID, title or readers.
 
 /**
- * Most subrequests one run of the clock spends on Brain sync: the same
- * as the shared store's erasures (shared-reads.ts `brainCallsPerTick`,
- * which states the limit the admin sets and how the share is sized).
- * What is left waits for the next run.
+ * Most subrequests one run of the clock spends on Brain sync: half of
+ * Cloudflare's default for an invocation, 10,000, which the erasures and
+ * the clock's other tasks share (shared-reads.ts `brainCallsPerTick`).
+ * A new mail takes about six, so a run keeps some 800 at most. What is
+ * left waits for the next run.
  */
-export const syncCallsPerTick = brainCallsPerTick;
+const syncCallsPerTick = 5000;
+
+/**
+ * Most of those its erasures take. They run before the pages, one call
+ * after another, so more of them would hold the pages up for minutes.
+ */
+const erasureCallsPerTick = 500;
 
 /**
  * How long a run holds a source: the clock's own lease on a task, past
@@ -167,12 +173,22 @@ const leaseMs = clockLeaseMs;
 /** The period of the clock's runs. */
 const pollMs = clockPeriods.minute;
 
+/**
+ * How long a run goes on applying pages, so it ends well within the clock's
+ * lease on its task (`leaseMs`), past which the clock would start it again.
+ */
+const applyMs = 3 * pollMs;
+
 /** A page of keys erased at once after a disconnect, or at a listing's end. */
 const erasedPerPage = 100;
 
-/** What one run may still spend: subrequests, each charged before it is made. */
+/**
+ * What one run may still spend: subrequests, each charged before it is
+ * made, and none once `until` has passed, where it says.
+ */
 export interface Budget {
   left: number;
+  until?: number;
 }
 
 /**
@@ -198,9 +214,12 @@ class SyncStoppedError extends Error {
 const stoppedFor = (error: unknown, why: SyncStoppedError["why"]): boolean =>
   error instanceof SyncStoppedError && error.why === why;
 
-/** Takes `calls` from `budget`, or throws when it hasn't that many left. */
+/** Takes `calls` from `budget`, or throws when it hasn't that many left, or its time is up. */
 const spend = (budget: Budget, calls: number): void => {
-  if (budget.left < calls) {
+  if (
+    budget.left < calls ||
+    (budget.until !== undefined && Date.now() >= budget.until)
+  ) {
     budget.left = 0;
     throw new SyncStoppedError("budget");
   }
@@ -4245,8 +4264,8 @@ const applyOutboxedBrainPages = async (
  * whose owner isn't its connection's (or its parts name different ones),
  * of a person's own connection at a place, of a shared connection as a
  * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
- * next take. Until no page is left, or `budget` is spent: what was
- * applied is settled first.
+ * next take. Until no page is left, `budget` is spent or `applyMs` has
+ * passed: what was applied is settled first.
  */
 const applyBrainPages = async (
   env: Env,
@@ -4255,6 +4274,7 @@ const applyBrainPages = async (
   leaseId: string,
   atConnect: AtConnect
 ): Promise<void> => {
+  budget.until = Date.now() + applyMs;
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
@@ -4356,18 +4376,22 @@ export const syncPersonalHomeDelta = async (
  * One run on core's clock. Finish owed erasures, reconcile sources and
  * picks with connect, then apply and acknowledge pages, each page that
  * changes a person's own mail or calendar marking their Home due as it
- * commits (`marksHomeDue`). Erasures take at most half of what the run may
- * spend, so one of a large drive, many runs long, never holds up the pages,
- * which also take away what people may no longer read. Answers how many
- * owed erasures failed, also when a budget ran out; waiting for a Brain
- * restore isn't one.
+ * commits (`marksHomeDue`). It asks connect once, and not again after a page
+ * that says more follow: connect reads on in the next run. Gmail gives one
+ * person 6,000 units a minute, and a new message takes 120: 60 read for its
+ * page and 60 for its content. A second page of 40 could have it refuse that
+ * person's own tools too. Erasures take a share of what the run may spend
+ * (`erasureCallsPerTick`, at most half), so one of a large drive, many runs
+ * long, never holds up the pages, which also take away what people may no
+ * longer read. Answers how many owed erasures failed, also when a budget
+ * ran out; waiting for a Brain restore isn't one.
  */
 export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
   const owed: FailedErasures = { failed: 0 };
   const budget = granted ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
-  let share = Math.floor(budget.left / 2);
+  let share = Math.min(Math.floor(budget.left / 2), erasureCallsPerTick);
   /** Runs an erasure on what is left of its share, charged to the run. */
   const erasing = async (
     work: (own: Budget) => Promise<void>
