@@ -72,6 +72,7 @@ import { triggerWorkflowNoticed } from "./notifications.ts";
 import { triggerRequests } from "./permissions.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
+  previousChanged,
   requireStillBuilds,
   requireWorkflowRole,
   workflowRoles,
@@ -1561,11 +1562,8 @@ export const updateTriggerResource = async (
               and(
                 eq(triggerSchedules.triggerId, trigger.id),
                 lt(triggerSchedules.failedStarts, maxFailedStarts),
-                // Only as configured here: not where the change above
-                // didn't land.
-                sql`EXISTS (SELECT 1 FROM trigger_resources
-                  WHERE id = ${trigger.id} AND deleted_at IS NULL
-                    AND config_hash = ${configHash})`
+                // Only with the change above, whose event was just stored.
+                previousChanged
               )
             ),
         ]),

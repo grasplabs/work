@@ -324,6 +324,37 @@ describe("a change of a workflow by someone whose rights were just taken away", 
     });
   });
 
+  it("leaves a schedule alone when the same change landed a moment earlier", async () => {
+    const { owner, off } = await workflowWithEverything();
+    const config = scheduleConfig("0 8 * * *");
+    const schedule = async () =>
+      await read("trigger_schedules", "trigger_id", off);
+    let before: unknown;
+    const racing: Env = {
+      ...env,
+      // The very change, one failed start since, and then their role gone,
+      // right before this one lands.
+      DB: racingDb(async (db) => {
+        await updateTriggerResource(env, owner, off, config);
+        await db
+          .prepare(
+            "UPDATE trigger_schedules SET failed_starts = 1, next_at = next_at + 1 WHERE trigger_id = ?"
+          )
+          .bind(off)
+          .run();
+        await setRole(owner.userId, "user");
+        before = await schedule();
+      }),
+    };
+    const refused = await failure(async () => {
+      await updateTriggerResource(racing, owner, off, config);
+    });
+    expect({ refused, schedule: await schedule() }).toStrictEqual({
+      refused: "role.forbidden",
+      schedule: before,
+    });
+  });
+
   it("records the role an unshared member had as they were unshared", async () => {
     const owner = await person("builder");
     const { id } = await createWorkflowResource(env, owner, `held-${unique()}`);
