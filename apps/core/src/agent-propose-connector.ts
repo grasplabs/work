@@ -20,8 +20,9 @@ import { z } from "zod";
 import { proposeAddMcpName, proposeConnectAppName } from "./agent-messages.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
-import { catalogListing, memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
+import { catalogListing } from "./offered-connections.ts";
 
 // Proposing a custom MCP server or an app connection from Grasp's web chat:
 // - `proposeAddMcp` (admins only, checked both when tools are offered and on

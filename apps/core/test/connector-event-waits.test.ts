@@ -29,7 +29,7 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { createEventSource } from "../src/event-sources.ts";

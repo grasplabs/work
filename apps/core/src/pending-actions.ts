@@ -20,7 +20,7 @@ import { z } from "zod";
 
 import { declineInConnect } from "./agent-connections.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import {
   callObject,

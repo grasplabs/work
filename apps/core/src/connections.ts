@@ -12,67 +12,48 @@ import type {
 } from "@grasp-os/shared/agents";
 import { isUnderAppsDomain } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
-import { deploymentConfig } from "@grasp-os/shared/config";
 import {
   addConnectorSchema,
-  builtInClientSchema,
-  blockConnectorToolsSchema,
-  catalogLogoPath,
-  catalogLogoRequestSchema,
-  catalogSourceSchema,
   appProviderSchema,
+  blockConnectorToolsSchema,
+  blockSuiteToolsSchema,
+  builtInClientSchema,
+  catalogSourceSchema,
   connectErrors,
   connectionErrors,
-  connectionCallbackPath,
   connectionScopeSchema,
-  connectorClientMetadataPath,
-  connectorIdSchema,
-  blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
+  connectorIdSchema,
   connectorRequestSchema,
   connectorSuggestionSchema,
   connectorToolsRequestSchema,
-  isInstallState,
   publicServerUrlSchema,
   suiteToolsRequestSchema,
-  releaseNameSchema,
-  returnPathMaxLength,
   websiteSchema,
 } from "@grasp-os/shared/connect";
 import type {
   AppRequest,
   AppRequestInput,
-  CatalogEntry,
   CatalogSource,
-  ConnectionScope,
   CatalogTool,
-  ConsentAsked,
+  ConnectionAudienceSetting,
   ConnectionPerson,
-  ConnectionSummary,
   ConnectionsApi,
   ConnectionToolChoices,
   ConnectorTools,
-  FlowFinished,
-  InstallReturn,
-  ServerCheck,
-  SuggestionState,
-  ServerSearch,
   ListedConnection,
-  RevocationToDo,
   OfferedCatalog,
+  RevocationToDo,
+  ServerCheck,
+  ServerSearch,
   SharedMailboxSetting,
   SharedSyncPlaces,
-  ConnectionAudienceSetting,
+  SuggestionState,
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
-import type { SignInConfig } from "@grasp-os/shared/deployment-config";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { permissionErrors } from "@grasp-os/shared/permissions";
-import { platformChangeSchema } from "@grasp-os/shared/platform-change";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -90,8 +71,7 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { providerIds, signInConfig } from "./auth/config.ts";
-import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
+import { signInConfig } from "./auth/config.ts";
 import { eraseCaptures } from "./brain/origins.ts";
 import { fenceDisconnect } from "./brain/sync.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
@@ -101,27 +81,26 @@ import {
   setConnectionAudience,
   sharedFor,
 } from "./connection-audiences.ts";
+import { onOrigin } from "./connection-callback.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
+import { personOf } from "./connection-person.ts";
 import { connectorBuildSchema } from "./connector-build.ts";
 import { adminReaches } from "./console-signed.ts";
-import { accounts, hiddenConnectors, users } from "./db/core/schema.ts";
+import { hiddenConnectors, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { errorResponse } from "./errors.ts";
-import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
+import { entryKey } from "./hidden-connectors.ts";
 import { memberNamesOf } from "./member-names.ts";
-import { nativeTenants } from "./native-tool-classes.gen.ts";
-import {
-  relayedAuthorizationUrl,
-  startOAuthConnection,
-} from "./oauth-relay.ts";
+import { startOAuthConnection } from "./oauth-relay.ts";
+import { catalogListing, requireOffered } from "./offered-connections.ts";
 import {
   requireStillAdmin,
   stillAdmin,
   stillAdminSql,
 } from "./organization-admin.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
+import { tenantOf } from "./provider-tenant.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 import { withPerson } from "./session-check.ts";
@@ -133,11 +112,6 @@ import {
   mayHoldReadsOf,
 } from "./shared-reads.ts";
 import {
-  claimConnectedTokens,
-  rememberPersonalAccount,
-} from "./source-readers.ts";
-import { routeMember } from "./staff-audit.ts";
-import {
   readStephenReach,
   setStephenPlace,
   setStephenReach,
@@ -145,20 +119,20 @@ import {
 import { pickSyncPlaces, readSyncPlaces } from "./sync-picks.ts";
 import {
   allowReadToolsAs,
-  anyMailboxPointed,
   classesOnIn,
   consentAsked,
   isSuiteProvider,
-  toSuite,
   readToolClasses,
   setToolChoicesAs,
   setToolClass,
+  toSuite,
   withClassesOff,
   withdrawReadsChangedSince,
 } from "./tool-classes.ts";
 
 // Connecting accounts, as core's part in it: the signed-in person's API
-// over `/rpc`, and the callback the provider sends the browser back to.
+// over `/rpc` (the callback a provider sends the browser back to is
+// connection-callback.ts, what is offered offered-connections.ts).
 // Everything else is connect's: the flow's state and PKCE verifier, and the
 // tokens, which never come to core (threat model R1). Core says who the
 // person is, read from their session on each request, and where the
@@ -221,73 +195,6 @@ const isOwnHost = (
   );
 };
 
-/**
- * The person as connect needs them: who, their role, and the accounts they
- * sign in with (a personal connection must be to one of them), read now.
- * Entra accounts by their object ID, which is the same for every app in
- * the tenant; Google ones by their subject.
- */
-export const personOf = async (
-  env: Env,
-  {
-    userId,
-    role,
-    staff,
-    email,
-  }: Pick<Identity, "userId" | "role" | "staff" | "email">
-): Promise<ConnectionPerson> => {
-  const signIns = await drizzle(env.DB)
-    .select({
-      providerId: accounts.providerId,
-      accountId: accounts.accountId,
-      oid: accounts.oid,
-    })
-    .from(accounts)
-    .where(eq(accounts.userId, userId));
-  const accountsOf: ConnectionPerson["accounts"] = [];
-  for (const { providerId, accountId, oid } of signIns) {
-    if (providerId === providerIds.entra && oid !== null) {
-      accountsOf.push({ provider: "microsoft", subject: oid });
-    } else if (providerId === providerIds.google) {
-      accountsOf.push({ provider: "google", subject: accountId });
-    }
-  }
-  return { userId, role, staff, email, accounts: accountsOf };
-};
-
-/**
- * The member `userId` as core's decisions take them (`identity`, as a
- * session would give it, with only what a decision reads) and as connect
- * names them (`person`), while they are a member; null otherwise.
- */
-export const memberOf = async (
-  env: Env,
-  userId: string
-): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
-  const [member, [user]] = await Promise.all([
-    memberOfUser(env, userId),
-    drizzle(env.DB)
-      .select({ email: users.email, name: users.name })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1),
-  ]);
-  if (member === undefined || user === undefined) {
-    return null;
-  }
-  const identity: Identity = {
-    userId,
-    email: user.email,
-    name: user.name,
-    role: member.role,
-    teams: [],
-    // Grasp's staff too, as the admin they are here (auth/identity.ts).
-    staff: member.staff,
-    expiresAt: new Date().toISOString(),
-  };
-  return { identity, person: await personOf(env, identity) };
-};
-
 /** Rechecks open pages in the background, retried by Connect's outbox. */
 const recheckPersonalDisconnect = async (
   env: Env,
@@ -328,62 +235,6 @@ const eraseCapturesSoon = async (
   }
 };
 
-/**
- * The organization's tenant at `provider`, from the sign-in config: its
- * own of the kind the provider's connector pins its sign-in to
- * (`nativeTenants`), its Entra tenant ID or its hosted domain; none for a
- * provider whose sign-in isn't pinned.
- */
-export const tenantOf = (
-  config: SignInConfig,
-  provider: string
-): string | undefined => {
-  const tenants = {
-    guid: config.entra?.tenantId,
-    domain: config.google?.hostedDomain,
-  };
-  const kind = Object.hasOwn(nativeTenants, provider)
-    ? nativeTenants[provider]
-    : undefined;
-  return kind === undefined ? undefined : tenants[kind];
-};
-
-/**
- * `path` as a URL on `origin`, or `undefined` when it would lead anywhere
- * else: another origin (`//evil.test`, `/\evil.test`, and tabs or newlines
- * the URL parser drops), another scheme, or a fragment. What the browser is
- * sent back to comes only from here, so the callback is no open redirect.
- */
-export const onOrigin = (origin: string, path: string): URL | undefined => {
-  if (!path.startsWith("/") || path.length > returnPathMaxLength) {
-    return undefined;
-  }
-  try {
-    const url = new URL(path, origin);
-    // `/.//evil.test` resolves to the path `//evil.test`, which a browser
-    // would take for another host if it were ever used as a path again.
-    const safe =
-      url.origin === origin &&
-      url.hash === "" &&
-      !url.pathname.startsWith("//");
-    return safe ? url : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-// Which catalog entries are offered: every one, but those an admin hid
-// (`hidden_connectors`). Core decides it, as the only caller that starts a
-// flow at connect: a hidden entry isn't listed to anyone but admins, and
-// starting to connect it is refused and recorded, whoever asks. Nobody uses
-// a connection to it either: core signs no call of one, whoever makes it
-// (`requireOfferedUse`, asked where every capability is signed, bindings.ts
-// `capabilityFor`), takes no events from one (workflows/connector-events.ts)
-// and has the Brain read none (brain/sync.ts `brainConnections`). Hiding
-// never touches the connection itself, its account, the permissions on it
-// or what the Brain has of it, so all of it works again once the entry is
-// offered again; disconnecting is separate.
-
 /** The connector a page names by its ID, as it came over the wire. */
 const connectorNamed = (connector: unknown): string =>
   connectionErrors.parse(
@@ -410,132 +261,6 @@ const offerSchema = z.discriminatedUnion("source", [
 ]);
 
 /**
- * Which catalog entries `role`'s catalog lists (`listedTo`): every one to
- * an admin, who chooses what is offered; to anyone else, those an admin
- * hasn't hidden. With the keys of those hidden (`hidden`), for an admin's
- * view of what is offered. The one rule for whatever names an entry to a
- * person: the catalog, an entry's tools, a workflow step's app.
- */
-export const catalogListing = async (
-  env: Env,
-  role: string
-): Promise<{
-  hidden: ReadonlySet<string>;
-  listedTo: (source: CatalogSource, id: string) => boolean;
-}> => {
-  const hidden = await hiddenEntries(env);
-  return {
-    hidden,
-    listedTo: (source, id) =>
-      isAdmin(role) || !hidden.has(entryKey(source, id)),
-  };
-};
-
-/**
- * The catalog's entries, each with whether an admin hid it: what isn't
- * hidden is what can be connected here, as everyone but an admin sees the
- * catalog.
- */
-export const catalogEntries = async (
-  env: Env
-): Promise<(CatalogEntry & { hidden: boolean })[]> => {
-  const [catalog, hidden] = await Promise.all([
-    env.CONNECT.catalog(),
-    hiddenEntries(env),
-  ]);
-  return catalog.entries.map((entry) => ({
-    ...entry,
-    hidden: hidden.has(entryKey(entry.source, entry.id)),
-  }));
-};
-
-/** Whether an admin hid the entry `source` `id`. */
-const isHidden = async (
-  env: Env,
-  source: CatalogSource,
-  id: string
-): Promise<boolean> => {
-  const hidden = await drizzle(env.DB)
-    .select({ id: hiddenConnectors.connectorId })
-    .from(hiddenConnectors)
-    .where(
-      and(
-        eq(hiddenConnectors.source, source),
-        eq(hiddenConnectors.connectorId, id)
-      )
-    )
-    .get();
-  return hidden !== undefined;
-};
-
-/**
- * Refuses (`connect.not_offered`) any use of the connection `connectionId`
- * while an admin hides its entry, whoever it is for, admins included.
- */
-export const requireOfferedUse = async (
-  env: Env,
-  connectionId: string
-): Promise<void> => {
-  const hidden = await hiddenAmong(env, [connectionId]);
-  if (hidden.has(connectionId)) {
-    throw connectErrors.create("connect.not_offered");
-  }
-};
-
-/**
- * The connections among `listed`, what connect lists for the person, with
- * one of `statuses`, of entries an admin hasn't hidden: `active` ones are
- * the `offeredConnections`; `needs_reauth` ones are those that can be
- * connected again, which a hidden entry's can't (above). For a caller
- * that needs that list itself too, so connect is asked once.
- */
-export const offeredAmong = async <C extends ConnectionSummary>(
-  env: Env,
-  listed: readonly C[],
-  statuses: readonly ("active" | "needs_reauth")[] = ["active"]
-): Promise<C[]> => {
-  const hidden = await hiddenEntries(env);
-  return listed.filter(
-    (connection) =>
-      connection.status !== "disconnected" &&
-      statuses.includes(connection.status) &&
-      !hidden.has(entryKey(connection.source, connection.provider))
-  );
-};
-
-/**
- * The connections `person` may have their chat's agent ask for
- * (chat-connections.ts): their own personal ones and the shared ones, as
- * connect lists them, active, of entries an admin hasn't hidden. Hiding an
- * entry stops new requests for it and grants of those waiting, as it stops
- * new connections and every use of those made, as above.
- */
-export const offeredConnections = async (
-  env: Env,
-  person: ConnectionPerson
-): Promise<ConnectionSummary[]> =>
-  await offeredAmong(env, await env.CONNECT.listConnections(person));
-
-/**
- * Refuses `connectionId` unless it is one of `person`'s
- * `offeredConnections`: what a chat's request for it needs to be granted.
- */
-export const requireOfferedConnection = async (
-  env: Env,
-  person: ConnectionPerson,
-  connectionId: string
-): Promise<void> => {
-  const offered = await offeredConnections(env, person);
-  if (!offered.some(({ id }) => id === connectionId)) {
-    throw permissionErrors.create("permission.invalid", {
-      issues: [
-        "object.connectionId: It is no longer connected, or no longer offered.",
-      ],
-    });
-  }
-};
-
-/**
  * Refuses `id` unless connect's catalog lists it under `source`, as
  * `connection.invalid`: a connector's name is shaped as an app's, and
  * connect keeps records of apps no person starts here; a suite whose
@@ -554,38 +279,6 @@ const requireListed = async (
     }
     throw error;
   }
-};
-
-/**
- * Refuses to start connecting the entry `source` `id`, as a `scope`
- * connection, while it is hidden, and records the refusal as connect
- * records its own (`provider`, `scope`, `outcome`, `reason`): someone went
- * around the catalog they were shown.
- */
-const requireOffered = async (
-  env: Env,
-  person: ConnectionPerson,
-  {
-    source,
-    id,
-    scope,
-  }: { source: CatalogSource; id: string; scope: ConnectionScope }
-): Promise<void> => {
-  if (!(await isHidden(env, source, id))) {
-    return;
-  }
-  await keepAuditEvent(env, drizzle(env.DB), {
-    actor: actorOf(person),
-    action: "connection.connect",
-    detail: {
-      source,
-      provider: id,
-      scope,
-      outcome: "refused",
-      reason: "connection.not_offered",
-    },
-  });
-  throw connectionErrors.create("connection.not_offered");
 };
 
 /**
@@ -1485,355 +1178,3 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 }
-
-/** Why a flow didn't finish, as the page the browser returns to reads it. */
-const errorCodeOf = (error: unknown): string => {
-  const code =
-    connectionErrors.codeOf(error) ??
-    connectErrors.codeOf(error) ??
-    roleErrors.codeOf(error);
-  if (code === undefined) {
-    log.error("connection.finish_failed", errorFields(error));
-  }
-  return code ?? "internal.unexpected";
-};
-
-/**
- * The pages besides the Integrations page that read `connectionError` and
- * say why a flow didn't finish: a flow that fails and started on one of
- * them goes back there.
- */
-const saysWhy: ReadonlySet<string> = new Set(["/setup"]);
-
-/**
- * Sends the browser on, never caching the answer, and never passing the
- * callback's URL (it carries the code) on as a referrer.
- */
-const redirect = (to: URL): Response =>
-  new Response(null, {
-    status: 303,
-    headers: {
-      location: to.href,
-      "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
-    },
-  });
-
-/**
- * The deployment's client metadata document (MCP 2026-07-28), where an
- * MCP server's authorization server reads who connect is when connect
- * signs in there without registering (connect's mcp-discovery.ts): a
- * public client that returns to this origin's callback alone. Public, as
- * the specification has it: it names no secret.
- */
-export const clientMetadataResponse = (
-  request: Request,
-  env: Env
-): Response | undefined => {
-  const config = signInConfig(env);
-  if (request.method !== "GET" || config === undefined) {
-    return undefined;
-  }
-  return Response.json({
-    client_id: new URL(connectorClientMetadataPath, config.origin).href,
-    client_name: "Grasp",
-    redirect_uris: [new URL(connectionCallbackPath, config.origin).href],
-    grant_types: ["authorization_code", "refresh_token"],
-    response_types: ["code"],
-    token_endpoint_auth_method: "none",
-  });
-};
-
-/**
- * Whether the connection a consent just stored waits to be connected
- * again for what was turned on since core read `asked`: a class an admin
- * turned on, or a shared mailbox pointed at, while connect checked the
- * grant and stored the connection. Turning it on asks the same of the
- * connections connect holds by then (tool-classes.ts, shared-mailboxes.ts),
- * which may be before this one was stored: read again after it was, one
- * of the two finds it, and it is then read back. Neither Worker reads D1
- * through a session or a replica, so the read after the store sees it.
- */
-const askedAgainSince = async (
-  env: Env,
-  person: ConnectionPerson,
-  connectionId: string,
-  asked: ConsentAsked
-): Promise<boolean> => {
-  const now = await consentAsked(env);
-  const mailboxSince = now.sharedMailbox && !asked.sharedMailbox;
-  // A shared mailbox's rights to send from it come with Reach others.
-  const since = now.classes.filter(
-    (each) =>
-      !asked.classes.includes(each) || (mailboxSince && each === "reach-others")
-  );
-  if (since.length === 0 && !mailboxSince) {
-    return false;
-  }
-  await env.CONNECT.requireClassRights({
-    classes: since,
-    sharedMailbox: now.sharedMailbox,
-  });
-  const listed = await env.CONNECT.listConnections(person);
-  return listed.some(
-    ({ id, status }) => id === connectionId && status === "needs_reauth"
-  );
-};
-
-/**
- * What a failed flow's redirect names for support, as its query has it:
- * the release this deployment runs (core's `PLATFORM_CHANGE`), as its
- * fixed form has it, never secret.
- */
-const supportParams = (env: Env): [string, string][] => {
-  const release = releaseNameSchema.safeParse(
-    deploymentConfig(
-      platformChangeSchema,
-      "PLATFORM_CHANGE",
-      env.PLATFORM_CHANGE
-    )?.release
-  );
-  return release.success ? [["connectionRelease", release.data]] : [];
-};
-
-/**
- * Where a flow that `finished` goes on to, rather than back: the page where
- * Grasp's app, which signed in, is installed, where connect counts no
- * installation of it the person can reach, with its state put through the
- * relay, so the person comes back through it as they came. None without a
- * relay that signs it, which the vendor's setup address is.
- */
-const installPageOf = async (
-  env: Env,
-  config: SignInConfig,
-  finished: FlowFinished
-): Promise<URL | undefined> => {
-  const { callbackOrigin } = config;
-  if (finished.install === undefined || callbackOrigin === undefined) {
-    return undefined;
-  }
-  try {
-    return new URL(
-      await relayedAuthorizationUrl(
-        env,
-        config.origin,
-        callbackOrigin,
-        finished.install
-      )
-    );
-  } catch {
-    // Connected all the same: back as any flow goes, uninstalled.
-    return undefined;
-  }
-};
-
-/**
- * The provider's redirect back, on the client's origin. The session cookie
- * comes along (a top-level navigation sends `SameSite=Lax` cookies), and
- * connect finishes the flow only for the person who started it, so a
- * callback URL opened by anyone else (sent by an attacker, say) attaches
- * nothing to anyone. Core forwards the code without logging it: the request
- * log has the path only.
- */
-export const handleConnectionCallback = async (
-  request: Request,
-  env: Env,
-  onConnected?: (userId: string) => void
-): Promise<Response | undefined> => {
-  const config = signInConfig(env);
-  if (request.method !== "GET" || config === undefined) {
-    return undefined;
-  }
-  // A flow that fails returns to the Integrations page, where people start
-  // connecting and can read why; one started on a page that says why too
-  // (`saysWhy`: the setup, so an onboarding step stays the onboarding)
-  // returns there. Only a live flow of the same person's says where it
-  // started, and only a path on this origin is followed (`onOrigin`).
-  const integrationsPage = new URL("/connectors", config.origin);
-  let startedFrom: string | undefined;
-  // What it names for support (`supportParams`) only once the person
-  // signed in is known: anyone may open this URL, and the release a
-  // deployment runs is not for anyone.
-  const failed = (code: string, signedIn = false): Response => {
-    const started =
-      startedFrom === undefined
-        ? undefined
-        : onOrigin(config.origin, startedFrom);
-    const back =
-      started !== undefined && saysWhy.has(started.pathname)
-        ? started
-        : integrationsPage;
-    back.searchParams.delete("connection");
-    back.searchParams.set("connectionError", code);
-    const support = signedIn ? supportParams(env) : [];
-    for (const [name, value] of support) {
-      back.searchParams.set(name, value);
-    }
-    return redirect(back);
-  };
-  const params = new URL(request.url).searchParams;
-  const state = params.get("state");
-  if (state === null || state === "") {
-    return failed("connection.flow_invalid");
-  }
-  // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
-  const identity = await routeMember(
-    env,
-    await identify(env, request.headers),
-    "connections.callback"
-  );
-  if (identity === undefined) {
-    // Spent, so the code in this URL can't be brought back to finish it.
-    await env.CONNECT.abandonFlow(state);
-    return failed(authErrors.create("auth.unauthenticated").code);
-  }
-  // Back from installing Grasp's app at the vendor, after signing in with
-  // it: connected already, and back to where they started, saying where
-  // the vendor still counts no installation that an owner there has to
-  // approve it. Nothing but the state is read of what came back.
-  if (isInstallState(state)) {
-    let returned: InstallReturn;
-    try {
-      const person = await personOf(env, identity);
-      startedFrom = await env.CONNECT.flowReturn({ person, state });
-      returned = await env.CONNECT.finishInstall({ person, state });
-    } catch (error) {
-      return failed(errorCodeOf(error), true);
-    }
-    const back = onOrigin(config.origin, returned.returnTo) ?? integrationsPage;
-    back.searchParams.set("connection", returned.connectionId);
-    if (returned.installed === false) {
-      back.searchParams.set("approval", "pending");
-    }
-    return redirect(back);
-  }
-  let finished: FlowFinished;
-  let askedAgain: boolean;
-  try {
-    const person = await personOf(env, identity);
-    // What a suite's grant must hold to be kept: the classes on now, as
-    // the consent comes back, not as it started. From the settings they
-    // are compared with once it is stored.
-    const [before, sharedMailbox] = await Promise.all([
-      readToolClasses(env),
-      anyMailboxPointed(env),
-    ]);
-    const asked = { classes: classesOnIn(before), sharedMailbox };
-    // Read before finishing, which spends the flow: where to go back to if it fails.
-    startedFrom = await env.CONNECT.flowReturn({ person, state });
-    finished = await env.CONNECT.finishConnection({
-      person,
-      state,
-      code: params.get("code") ?? undefined,
-      // Only whether there is one matters; the provider's text isn't kept.
-      error: params.get("error")?.slice(0, 64) ?? undefined,
-      // Which authorization server answered (RFC 9207), for connect to
-      // check against the one the sign-in started at.
-      iss: params.get("iss") ?? undefined,
-      ...asked,
-    });
-    await withdrawReadsChangedSince(env, finished, before, asked.classes);
-    askedAgain = await askedAgainSince(
-      env,
-      person,
-      finished.connectionId,
-      asked
-    );
-    // The accounts it proves are theirs, for the reader lists the Brain
-    // copies (GRA-1761): failed, the flow fails, and connecting again in
-    // place claims them.
-    const connectedAccounts = await env.CONNECT.personalAccounts(
-      identity.userId
-    );
-    await claimConnectedTokens(env, identity.userId, connectedAccounts);
-    const { connectionId } = finished;
-    if (
-      connectedAccounts.some(
-        (account) => account.connected && account.connectionId === connectionId
-      )
-    ) {
-      await rememberPersonalAccount(env, identity.userId, connectionId);
-    }
-  } catch (error) {
-    return failed(errorCodeOf(error), true);
-  }
-  // Stored, then asked again for what was turned on since: what the
-  // person must do now is give the consent again.
-  if (askedAgain) {
-    return failed("connection.consent_partial");
-  }
-  // A chat app may be waiting on it (channels/connect-own.ts).
-  onConnected?.(identity.userId);
-  const installing = await installPageOf(env, config, finished);
-  if (installing !== undefined) {
-    return redirect(installing);
-  }
-  const back = onOrigin(config.origin, finished.returnTo) ?? integrationsPage;
-  back.searchParams.set("connection", finished.connectionId);
-  return redirect(back);
-};
-
-/** A logo's address: `catalogLogoUrl`'s path, with the entry it names. */
-const catalogLogoPattern = new RegExp(
-  `^${catalogLogoPath}/connector/(?<id>[^/]+)$`,
-  "u"
-);
-
-/** Whether `pathname` is a catalog entry's logo's. */
-export const isCatalogLogoPath = (pathname: string): boolean =>
-  pathname.startsWith(`${catalogLogoPath}/`);
-
-/**
- * A catalog entry's logo, from the deployment's own origin, for anyone
- * signed in whose catalog lists the entry (`catalogListing`, the one rule
- * for whatever names an entry to a person): connect fetched it from the
- * entry's provider and checked that it is an image of the type it is sent
- * as (connect's logos.ts). An entry an admin hid is, to everyone else, as
- * one there isn't: 404, and connect is not asked, so no one learns of a
- * hidden connector, or makes connect look its logo up, by its ID. Every
- * answer on this path runs no script, even an SVG opened on its own, and
- * is read by this origin's pages alone (`setSecurityHeaders`).
- */
-export const catalogLogoResponse = async (
-  request: Request,
-  env: Env,
-  pathname: string,
-  requestId: string
-): Promise<Response> => {
-  const notFound = () =>
-    errorResponse(404, requestErrors.create("request.not_found"), requestId);
-  const named = catalogLogoPattern.exec(pathname)?.groups;
-  const logoRequest = catalogLogoRequestSchema.safeParse(named);
-  if (request.method !== "GET" || !logoRequest.success) {
-    return notFound();
-  }
-  // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
-  const person = await routeMember(
-    env,
-    await identify(env, request.headers),
-    "connections.catalog_logo"
-  );
-  if (person === undefined) {
-    return errorResponse(
-      401,
-      authErrors.create("auth.unauthenticated"),
-      requestId
-    );
-  }
-  const { listedTo } = await catalogListing(env, person.role);
-  if (!listedTo("connector", logoRequest.data.id)) {
-    return notFound();
-  }
-  const logo = await env.CONNECT.catalogLogo(logoRequest.data);
-  if (logo === null) {
-    return notFound();
-  }
-  return new Response(logo.bytes, {
-    headers: {
-      "content-type": logo.contentType,
-      "content-length": String(logo.bytes.byteLength),
-    },
-  });
-};

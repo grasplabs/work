@@ -3,7 +3,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { readSyncPlaces } from "../src/sync-picks.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectSharedGoogle } from "./brain-sync-world.ts";

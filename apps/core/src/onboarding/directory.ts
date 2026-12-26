@@ -21,7 +21,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { tenantOf } from "../connections.ts";
+import { tenantOf } from "../provider-tenant.ts";
 import { startOnboardingConnection } from "./connections.ts";
 
 // Who works where, from the organization's directory (GRA-369): the admin

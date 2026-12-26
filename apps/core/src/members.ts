@@ -55,7 +55,7 @@ import { banStatements } from "./auth/bans.ts";
 import { signInConfig } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import {
   channelAccounts,
   directoryPeople,

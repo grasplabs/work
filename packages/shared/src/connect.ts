@@ -4189,7 +4189,7 @@ export const connectionErrors = defineErrorFamily({
    * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
    * sign-in lists its rights by class, less than the classes on as the
    * consent came back need. Also a consent stored while a class was turned
-   * on, which then waits to be given again (core's connections.ts), and a
+   * on, which then waits to be given again (core's connection-callback.ts), and a
    * connection already there, which stays as it was. Mostly a right left
    * unticked on the provider's consent screen, which the person can fix
    * by consenting again; where their company's policy at the provider
