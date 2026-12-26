@@ -1195,8 +1195,8 @@ msgid "{liveLabel} is live"
 msgstr "{liveLabel} est en ligne"
 
 #: src/brain/interview-teams.tsx
-msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
-msgstr "{mailed, plural, one {Votre rappel est parti à # personne} other {Votre rappel est parti à # personnes}} {teams, plural, one {dans # équipe.} other {dans # équipes.}}"
+msgid "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
+msgstr "{mailed, plural, one {{teams, plural, one {Votre rappel est parti à {people} personne dans # équipe.} other {Votre rappel est parti à {people} personne dans # équipes.}}} other {{teams, plural, one {Votre rappel est parti à {people} personnes dans # équipe.} other {Votre rappel est parti à {people} personnes dans # équipes.}}}}"
 
 #: src/chat/call-foot.tsx
 msgid "{make}: {what}"
@@ -1813,6 +1813,10 @@ msgstr "{name} : {value}"
 #: src/frame/ui-words.tsx
 msgid "{name}: {value}, {share}"
 msgstr "{name} : {value}, {share}"
+
+#: src/brain/interview-teams.tsx
+msgid "{name}: {why}"
+msgstr "{name} : {why}"
 
 #: src/chat/approval-parts.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
