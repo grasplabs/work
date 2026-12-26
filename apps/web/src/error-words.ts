@@ -237,7 +237,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.event_unconsented": msg`This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it.`,
   "workflow.event_unheard": msg`This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again.`,
   "workflow.event_timeout": msg`This run stopped because what it was waiting for didn't arrive in time.`,
-  "workflow.run_paused": msg`This run is paused. Resume it to continue.`,
   "workflow.run_format_unsupported": msg`This run was stopped by a Grasp update. Start the workflow again.`,
   "workflow.start_unconfirmed": msg`The workflow didn't start, so nothing was done. Start it again.`,
   "workflow.start_invalid": msg`The workflow can't start with this input. Check what you entered and try again.`,

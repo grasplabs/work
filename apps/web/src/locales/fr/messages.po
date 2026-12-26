@@ -29110,6 +29110,10 @@ msgstr "Cette modification casserait une application qui utilise ce workflow. De
 msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
 msgstr "Cette modification casserait des workflows qui utilisent cette application. Demandez à Grasp dans le chat de conserver ce dont ils ont besoin."
 
+#: src/teammates/use-change.ts
+msgid "This changed in the meantime. Check it and try again."
+msgstr "Ceci a changé entre-temps. Vérifiez et réessayez."
+
 #: src/error-words.ts
 msgid "This changed in the meantime. Load the page again."
 msgstr "Ceci a changé entre-temps. Rechargez la page."
@@ -29117,6 +29121,10 @@ msgstr "Ceci a changé entre-temps. Rechargez la page."
 #: src/teammates/checking.tsx
 msgid "This changed just now. Read it again before you send it."
 msgstr "Cela vient de changer. Relisez avant d’envoyer."
+
+#: src/teammates/details.tsx
+msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
+msgstr "Ceci a changé depuis que vous avez commencé. En enregistrant, votre texte prend sa place et l’autre reste dans Versions précédentes."
 
 #: src/settings/chat-accounts.tsx
 msgid "This chat account is linked to someone else. They need to unlink it first."
@@ -29943,10 +29951,6 @@ msgstr "Cette exécution est déjà terminée."
 #: src/error-words.ts
 msgid "This run is already being paused, resumed or stopped. Wait a moment, then try again."
 msgstr "Cette exécution est déjà en cours de mise en pause, de reprise ou d’arrêt. Patientez un instant, puis réessayez."
-
-#: src/error-words.ts
-msgid "This run is paused. Resume it to continue."
-msgstr "Cette exécution est en pause. Reprenez-la pour continuer."
 
 #: src/error-words.ts
 msgid "This run is still busy with earlier steps. Try again when they finish."

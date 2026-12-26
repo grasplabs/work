@@ -95,7 +95,7 @@ import { organizationsOf, unansweredNote } from "./views.ts";
 /** Where the admin's MCP is served. */
 export const adminMcpPath = "/mcp";
 
-/** The most a request's body may be: a JSON-RPC message or a small batch. */
+/** The most a request's body may be: one JSON-RPC message. */
 const maxBodyBytes = 64 * 1024;
 
 /** The longest organization name or id a call's audit keeps. */

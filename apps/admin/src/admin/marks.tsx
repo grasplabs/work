@@ -1,9 +1,7 @@
 /**
  * Marks drawn with Damsko's tokens: words with a mark before them, what
  * needs someone (`Attention`, the warning's dot) and what is in place
- * (`Done`, a check in the success colour). The Damsko counterparts of
- * parts.tsx's, which the pages still on the kit keep until their area
- * moves.
+ * (`Done`, a check in the success colour).
  */
 import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
