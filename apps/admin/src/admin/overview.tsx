@@ -81,11 +81,12 @@ import { needAction, needSince, partyOf, partyWords } from "./org-status.ts";
 import type { Party } from "./org-status.ts";
 import type { AnsweredOrganization } from "./organization.tsx";
 import { useOrganization } from "./organization.tsx";
+import { nearLimit } from "./platform-spend-sums.ts";
 import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { needWhere, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { Ago, useSettled } from "./settled.tsx";
-import { actorWords, entryWords, shownEntries } from "./setup-history.ts";
+import { actorWords, entryWords } from "./setup-history.ts";
 import {
   dayCount,
   daysBetween,
@@ -97,6 +98,7 @@ import {
 import type { Standing } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import {
+  capitalized,
   dollars,
   formatDate,
   formatDay,
@@ -177,16 +179,10 @@ const graspAiOf = (
   };
 };
 
-/** From this share of its limit on, Grasp AI is worth a look. */
-const nearLimit = 0.8;
-
 const sum = (values: readonly number[]): number =>
   values.reduce((total, value) => total + value, 0);
 
 // ---- Next ---------------------------------------------------------------
-
-const capitalized = (words: string): string =>
-  `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
 /** The needs that only stand while an organization isn't open yet. */
 const beforeOpening: ReadonlySet<Need["kind"]> = new Set([
@@ -350,7 +346,7 @@ const GraspAiStat = ({
   let variant: StatVariant = "default";
   if (ai.reached) {
     variant = "destructive";
-  } else if (share >= nearLimit) {
+  } else if (nearLimit(ai)) {
     variant = "warning";
   }
   return (
@@ -942,7 +938,7 @@ const RecentEntries = ({ setup }: { setup: Promise<ClientSetup | null> }) => {
       </Empty>
     );
   }
-  const entries = shownEntries(read.history)
+  const entries = read.history
     .filter(({ actor, action }) => actor !== "system" || deployed.has(action))
     .slice(0, recentCount);
   if (entries.length === 0) {

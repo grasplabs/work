@@ -17,22 +17,20 @@ import type {
 } from "@grasp-os/shared/admin-summary";
 import { adminOrgOf } from "@grasp-os/shared/admin/admin-snapshot-adapter";
 import { adminViewOf } from "@grasp-os/shared/admin/admin-view";
-import { requestErrors } from "@grasp-os/shared/errors";
-import { log } from "@grasp-os/shared/log";
 import { and, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { snapshotOf } from "./admin-snapshot.ts";
 import { auditLog } from "./audit-log.ts";
 import { organizationId } from "./auth/auth.ts";
-import { adminSigned } from "./console-signed.ts";
+import { appsAskedCount } from "./catalog-requests.ts";
+import { adminAsked } from "./console-signed.ts";
 import {
   agents,
   apps,
   workflowResourceLifecycles,
   workflowResources,
 } from "./db/core/schema.ts";
-import { errorResponse } from "./errors.ts";
 import { summaryOf } from "./onboarding/summary.ts";
 import { staffAccessOn } from "./staff-access.ts";
 import { activityOf } from "./workflows/activity.ts";
@@ -221,16 +219,23 @@ export const adminSummaryOf = async (
   // While the company keeps Grasp's staff out, only what running the
   // service needs: how it uses Grasp isn't read at all.
   const shared = await staffAccessOn(env);
-  const [snapshot, activity] = await Promise.all([
+  const [snapshot, use] = await Promise.all([
     // Read as the admin reads it: what the admin's view is worked out from.
-    (async () => adminSnapshotSchema.parse(await snapshotOf(env, now)))(),
+    // How its Souls fare has no part in it, and would wake each of them.
+    (async () =>
+      adminSnapshotSchema.parse({
+        ...(await snapshotOf(env, now)),
+        souls: null,
+      }))(),
     shared
       ? (async () => {
-          const [running, activePeople] = await Promise.all([
+          const [running, activePeople, asked] = await Promise.all([
             runningOf(env, at),
             activePeopleOf(env, at),
+            // Counted, as the snapshot lists only the latest.
+            appsAskedCount(env),
           ]);
-          return { ...running, activePeople };
+          return { activity: { ...running, activePeople }, asked };
         })()
       : null,
   ]);
@@ -253,41 +258,30 @@ export const adminSummaryOf = async (
     needs: needsOf(snapshot),
     connectors: connectorsOf(snapshot.integrations),
     staffAccess: shared ? "on" : "off",
-    asked: shared ? snapshot.asked.length : null,
-    activity,
+    asked: use?.asked ?? null,
+    activity: use?.activity ?? null,
   };
 };
 
 /**
  * The admin's request for the summary: 200 with it, once the request is
- * signed, fresh and well formed; 403 for anything else, logged with why;
- * anything but a `POST` a path core doesn't serve.
+ * signed, fresh and well formed, or its refusal (`adminAsked`).
  */
 export const adminSummaryResponse = async (
   request: Request,
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: adminSummaryPurpose,
     schema: adminSummaryRequestSchema,
     maxBytes: adminSummaryMaxBytes,
     maxSkewMs: adminSummaryMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "admin.summary.refused",
   });
-  if (typeof asked === "string") {
-    log.info("admin.summary.refused", { reason: asked });
-    return errorResponse(
-      403,
-      requestErrors.create("request.forbidden"),
-      requestId
-    );
+  if (asked instanceof Response) {
+    return asked;
   }
   // Only what the schema names leaves core. No audit entry: see the top
   // of this file.

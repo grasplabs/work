@@ -93,12 +93,13 @@ import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { pipelineRead } from "./pipeline-read.ts";
-import { organizationsOf } from "./views.ts";
+import { organizationsOf, unansweredNote } from "./views.ts";
+import { plural } from "./words.ts";
 
 /** Where the admin's MCP is served. */
 export const adminMcpPath = "/mcp";
 
-/** The most a request's body may be: a JSON-RPC message or a small batch. */
+/** The most a request's body may be: one JSON-RPC message. */
 const maxBodyBytes = 64 * 1024;
 
 /** The longest organization name or id a call's audit keeps. */
@@ -227,16 +228,11 @@ const withUnanswered = (
   if (unanswered === 0) {
     return answer;
   }
-  const [organizations, are] =
-    unanswered === 1 ? ["organization", "is"] : ["organizations", "are"];
-  const missing =
+  const note =
     asked === undefined
-      ? `and ${are} not counted above.`
-      : "and may be the one meant: name it by its id to be sure.";
-  return {
-    ...answer,
-    text: `${answer.text}\n\n${unanswered} ${organizations} did not answer ${missing}`,
-  };
+      ? unansweredNote(unanswered)
+      : `${unanswered} ${plural(unanswered, "organization", "organizations")} did not answer and may be the one meant: name it by its id to be sure.`;
+  return { ...answer, text: `${answer.text}\n\n${note}` };
 };
 
 /**
@@ -334,7 +330,13 @@ const plain = (
 const bodyOf = async (
   request: Request
 ): Promise<{ body: unknown } | { refused: Response }> => {
-  const text = await boundedText(request, maxBodyBytes);
+  let text: string | undefined;
+  try {
+    text = await boundedText(request.body, maxBodyBytes);
+  } catch {
+    // It took too long to arrive, or broke off.
+    return { refused: plain(408, "The request took too long to arrive.") };
+  }
   if (text === undefined) {
     return { refused: plain(413, "Too large.") };
   }

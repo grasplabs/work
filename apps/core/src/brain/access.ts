@@ -24,13 +24,13 @@ import { z } from "zod";
 import { memberRole } from "../auth/identity.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
+import { connectionAccessOf } from "../connection-owners.ts";
 import { skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
-import { erasuresBegun } from "./handover-notes.ts";
+import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import {
@@ -70,7 +70,7 @@ const readableCapturesOf = async (
   connections: string[],
   failure: "deny" | "retry"
 ): Promise<Set<string>> => {
-  const owners = await connectionOwnersOf(env, connections).catch(
+  const owners = await connectionAccessOf(env, connections).catch(
     (error: unknown) => {
       // Do not commit an incomplete export on a temporary failure. For
       // interactive reads, keep unrelated sources available.
@@ -118,8 +118,10 @@ const owedCapturesOf = async (
 // Only three distinct live web chats of this owner, or one private skill.
 // Repeat at gateway send and at settlement, including pending deletions.
 const canPropose = async (env: Env, person: string, sources: string[]) => {
-  const erased = await erasuresBegun(env, [person]);
-  if (erased.has(person) || (await memberRole(env, person)) === undefined) {
+  if (
+    (await erasureBegun(env, person)) ||
+    (await memberRole(env, person)) === undefined
+  ) {
     return false;
   }
   if (sources.length === 1) {
@@ -260,7 +262,7 @@ export const checkedInParts = async <T, R>(
 };
 
 /** Of `versions` (keys), those `reader` may read in `store` now. */
-export const readableIn = async (
+const readableIn = async (
   store: Pick<Brain, "readableVersions">,
   reader: Reader,
   versions: readonly { source: string; version: number }[]
@@ -275,7 +277,7 @@ export const readableIn = async (
  * retired, each with the entities it is on now; with `about`, those
  * about that entity now, as the store answers it (`readableMemories`).
  */
-export const readableMemoriesIn = async (
+const readableMemoriesIn = async (
   store: Pick<Brain, "readableMemories">,
   reader: Reader,
   memories: Readonly<ReadableMemoriesRequest["memories"]>,
@@ -638,11 +640,17 @@ export interface PlacedMemory extends StoredMemoryPlace {
   object: string | null;
 }
 
+/** A readable memory of a store, with the name it gave its subject (`ReadableMemory`). */
+export interface ReadablePlacedMemory extends PlacedMemory {
+  aboutName: string | null;
+}
+
 /**
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once, with the entities the reader sees now. One a newer memory ended, or
+ * each once, with the entities the reader sees now and the name each
+ * memory gave its subject. One a newer memory ended, or
  * whose time is over, stays, as an older version of a source does. As
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is
@@ -664,7 +672,7 @@ export const readableMemoriesAs = async (
     about,
     history,
   }: { reach?: Reach; about?: EntityId; history?: HistoryRead } = {}
-): Promise<PlacedMemory[]> => {
+): Promise<ReadablePlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
@@ -749,11 +757,18 @@ export const recalledMemoryPin = (memory: RecalledMemory): PinnedMemory => ({
 /** A memory an answer rests on, with its source as core names it. */
 export const memoryPin = (
   store: MemoryStore,
-  { memory, source, ...basis }: ErasedMemory
+  { memory, source, writer, learnedAt, speaker, about, object }: ErasedMemory
 ): PinnedMemory => ({
   store,
   memory,
-  basis: { ...basis, source: source === null ? null : sourceRefOf(source) },
+  basis: {
+    source: source === null ? null : sourceRefOf(source),
+    writer,
+    learnedAt,
+    speaker,
+    about,
+    object,
+  },
 });
 
 export const pinnedMemorySchema = z.strictObject({

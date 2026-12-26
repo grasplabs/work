@@ -35,6 +35,7 @@ import { z } from "zod";
 
 import { personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
+import type { MemoryStore } from "./recall-contract.ts";
 import { memoryStoreSchema } from "./recall-contract.ts";
 import { sourceKeyOf, sourceRefOf, versionRefSchema } from "./source-keys.ts";
 import type { SourceRef } from "./source-keys.ts";
@@ -52,19 +53,16 @@ import { checked } from "./validation.ts";
 // one store's at a time, with that store's own place to go on from: what
 // they may not read takes no place in a page nor says more follow.
 
-/** Which store: the person's own (theirs alone), or the shared one. */
-export type MemoryStoreName = "own" | "shared";
-
 /** `store` as `reader` reaches it. */
 export const storeNamed = (
   env: BrainEnv,
   reader: PersonReader,
-  store: MemoryStoreName
+  store: MemoryStore
 ): Brain => (store === "own" ? ownBrain(env, reader.person) : brain(env));
 
 /** Where a listing goes on: in `store`, after `after` (from its start when absent). */
 export interface StorePlace<C> {
-  store: MemoryStoreName;
+  store: MemoryStore;
   after?: C;
 }
 
@@ -90,7 +88,7 @@ interface StorePage<T, C> {
  */
 const acrossStores = async <T, C>(
   from: StorePlace<C> | undefined,
-  read: (store: MemoryStoreName, after?: C) => Promise<StorePage<T, C>>
+  read: (store: MemoryStore, after?: C) => Promise<StorePage<T, C>>
 ): Promise<AcrossStores<T, C>> => {
   const place: StorePlace<C> = from ?? { store: "own" };
   const page =
@@ -119,7 +117,7 @@ const acrossStores = async <T, C>(
 
 /** An entity in one of the stores, as a listing names it. */
 export interface StoredEntity {
-  store: MemoryStoreName;
+  store: MemoryStore;
   id: EntityId;
   kind: EntityKind;
   name: string | null;
@@ -194,7 +192,7 @@ export const standingFor = async (
 const liveNamed = async (
   env: BrainEnv,
   reader: PersonReader,
-  store: MemoryStoreName,
+  store: MemoryStore,
   entity: Entity
 ): Promise<StoredEntity> => {
   const plain = { store, ...entity, unreadable: false, borrowed: false };
@@ -321,7 +319,7 @@ export const shelfAs = async (
   const reader = await personReaderOf(env, personId);
   const own = ownBrain(env, reader.person);
   const yours = await ownOr(async () => await own.ownEntity({ reader }), null);
-  const isYou = (store: MemoryStoreName, id: EntityId): boolean =>
+  const isYou = (store: MemoryStore, id: EntityId): boolean =>
     store === "own" && id === yours;
   // Unsearched, the person themselves stands first, alone of the listing.
   const pinned = search === undefined && yours !== null;
@@ -388,7 +386,7 @@ export const entityRefSchema = z.strictObject({
  * its earliest name the reader may see.
  */
 export interface StoredMemory extends Omit<Memory, "source" | "object"> {
-  store: MemoryStoreName;
+  store: MemoryStore;
   source: { source: SourceRef; version: number } | null;
   object: { id: EntityId; name: string | null } | null;
 }
@@ -396,7 +394,7 @@ export interface StoredMemory extends Omit<Memory, "source" | "object"> {
 /** `memories` of `store`, as the page shows them to `reader` (above). */
 export const storedMemories = async (
   store: Brain,
-  name: MemoryStoreName,
+  name: MemoryStore,
   reader: Reader,
   memories: readonly Memory[]
 ): Promise<StoredMemory[]> => {
@@ -452,7 +450,7 @@ export const memoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   wanted:
-    | { entity: { store: MemoryStoreName; id: string }; after?: MemoriesCursor }
+    | { entity: { store: MemoryStore; id: string }; after?: MemoriesCursor }
     | Readonly<Record<string, unknown>>
 ): Promise<StoredMemoryPage> => {
   const { entity, after } = checked(memoriesWantedSchema, wanted);
@@ -590,7 +588,7 @@ export const versionChangeAs = async (
     ...(after === undefined ? {} : { after }),
   };
   const shared = await brain(env).readVersionChange(request);
-  const name: MemoryStoreName = shared === null ? "own" : "shared";
+  const name: MemoryStore = shared === null ? "own" : "shared";
   const store = storeNamed(env, reader, name);
   const page = shared ?? (await store.readVersionChange(request));
   if (page === null) {

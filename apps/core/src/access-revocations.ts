@@ -31,10 +31,9 @@ import { appHost } from "./durable-objects.ts";
 // dropped (spec 11.4). Our own writes that can take a role in an App away
 // (unsharing it or lowering whom it is shared with, app-members.ts; a
 // member removed from the organization or given a lower role, members.ts)
-// and those that can take an App's data from code (its data classified
-// sensitive again, data-policy-rpc.ts; its release revoked,
+// and those that can take an App's data from code (its release revoked,
 // release-retention.ts) or from people it is shared with (what widens
-// what it may have read, data-policy.ts `reachWidened`; a shared connection's
+// what it may have read, reach-widened.ts; a shared connection's
 // audience narrowed or gone, connection-audiences.ts, shared-reads.ts), for
 // everyone of the App,
 // keep a revocation for each App they reached in their own batch
@@ -371,16 +370,18 @@ const expansionFailed = async (env: Env, id: string): Promise<void> => {
 };
 
 /**
- * Expands the every-App revocations `everyApp`, in order, a page after
- * the other, telling each page's hosts as it is written, within
- * `expansionBudget`: what is left is the clock's.
+ * Expands the every-App revocations `everyApp`, in order, a page after the
+ * other, telling each page's hosts as it is written, within
+ * `expansionBudget`: what is left is the clock's. Answers how many failed to
+ * expand.
  */
 const expandWithin = async (
   env: Env,
   everyApp: readonly KeptRevocation[]
-): Promise<void> => {
+): Promise<number> => {
   const started = Date.now();
   let told = 0;
+  let failed = 0;
   const spent = () =>
     told >= expansionBudget.apps || Date.now() - started >= expansionBudget.ms;
   for (const row of everyApp) {
@@ -391,6 +392,7 @@ const expandWithin = async (
         // oxlint-disable-next-line no-await-in-loop -- a page after the other
         page = await expandPage(env, row, cursor);
       } catch (error) {
+        failed += 1;
         log.warn("app.access_revocation_expand_failed", errorFields(error));
         // oxlint-disable-next-line no-await-in-loop -- once, then the next row
         await expansionFailed(env, row.id);
@@ -405,6 +407,7 @@ const expandWithin = async (
       ({ cursor } = page);
     }
   }
+  return failed;
 };
 
 /**
@@ -441,11 +444,11 @@ const retriedAtOnce = 100;
  */
 const keptForMs = 24 * 60 * 60 * 1000;
 
-/** Tells one kept revocation again: dropped once taken. */
+/** Tells one kept revocation again: dropped once taken. Answers whether it was. */
 const retryOne = async (
   env: Env,
   row: typeof accessRevocations.$inferSelect
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   try {
     await appHost(env, appIdSchema.parse(row.appId)).accessRevoked(row.userIds);
@@ -460,9 +463,10 @@ const retryOne = async (
       .update(accessRevocations)
       .set({ attempts: sql`${accessRevocations.attempts} + 1` })
       .where(eq(accessRevocations.id, row.id));
-    return;
+    return false;
   }
   await db.delete(accessRevocations).where(eq(accessRevocations.id, row.id));
+  return true;
 };
 
 /**
@@ -513,30 +517,32 @@ const expandedRowsAtOnce = 5;
 
 /**
  * Expands the every-App revocations still kept within `expansionBudget`,
- * least failed first and oldest first among them, so one that keeps
- * failing never holds the others back, telling the hosts of the rows
- * written: what isn't told now is kept, and told by a later run.
+ * least failed first and oldest first among them, so one that keeps failing
+ * never holds the others back, telling the hosts of the rows written: what
+ * isn't told now is kept, and told by a later run. Answers how many failed to
+ * expand.
  */
-const expandKept = async (env: Env): Promise<void> => {
+const expandKept = async (env: Env): Promise<number> => {
   const everyApp = await drizzle(env.DB)
     .select()
     .from(accessRevocations)
     .where(isNull(accessRevocations.appId))
     .orderBy(asc(accessRevocations.attempts), asc(accessRevocations.createdAt))
     .limit(expandedRowsAtOnce);
-  await expandWithin(env, everyApp);
+  return await expandWithin(env, everyApp);
 };
 
 /**
  * Tells the hosts of the revocations still kept: those a change kept that
  * weren't told yet (`revocationsOf`), and those a host couldn't be told of
- * (`keepForLater`), least tried first, once those a day old are dropped;
- * and a page more of each every-App revocation (`expandKept`). The clock
- * runs it every minute.
+ * (`keepForLater`), least tried first, once those a day old are dropped; and
+ * a page more of each every-App revocation (`expandKept`). The clock runs it
+ * every minute. Answers how many failed: hosts that couldn't be told, and
+ * every-App revocations that couldn't be expanded.
  */
-export const retryAccessRevocations = async (env: Env): Promise<void> => {
+export const retryAccessRevocations = async (env: Env): Promise<number> => {
   await dropExpired(env);
-  await expandKept(env);
+  let failed = await expandKept(env);
   const kept = await drizzle(env.DB)
     .select()
     .from(accessRevocations)
@@ -547,12 +553,14 @@ export const retryAccessRevocations = async (env: Env): Promise<void> => {
     .limit(retriedAtOnce);
   for (let at = 0; at < kept.length; at += toldAtOnce) {
     // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
-    await Promise.all(
-      kept.slice(at, at + toldAtOnce).map(async (row) => {
-        await retryOne(env, row);
-      })
+    const told = await Promise.all(
+      kept
+        .slice(at, at + toldAtOnce)
+        .map(async (row) => await retryOne(env, row))
     );
+    failed += told.filter((taken) => !taken).length;
   }
+  return failed;
 };
 
 /**

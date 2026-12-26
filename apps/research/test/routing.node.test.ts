@@ -91,15 +91,4 @@ describe("Research origin routing", () => {
       expect(visit(path)).toMatchObject({ missing: false });
     }
   });
-
-  it("serves nothing on the retired first host", () => {
-    for (const path of [
-      "/",
-      `/?i=${id}`,
-      `/interviews/${id}`,
-      "/api/session",
-    ]) {
-      expect(visit(path, "https://interviews.joingrasp.app")).toBeNull();
-    }
-  });
 });

@@ -6,8 +6,10 @@
  * and nothing more: numbers, days, and names (the company's, its teams',
  * its leads' and its works'), never anything someone wrote or said.
  */
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
 import type {
+  Agreed,
   LinkState,
   Need,
   OrgView,
@@ -15,6 +17,12 @@ import type {
   Stage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
+import {
+  orgSettingsErrors,
+  staffAccessOffCode,
+} from "@grasp-os/shared/org-settings";
+
+import { wordsOf } from "../shared-words.ts";
 
 const months = [
   "Jan",
@@ -207,6 +215,69 @@ export const formatList = (items: string[]): string =>
 export const plural = (count: number, one: string, other: string): string =>
   count === 1 ? one : other;
 
+/** `count` and the noun for it: "1 thing", "2 things". */
+export const counted = (count: number, one: string, other: string): string =>
+  `${count} ${plural(count, one, other)}`;
+
+/** `text` with its first letter a capital, as a sentence starts. */
+export const capitalized = (text: string): string =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+/** How long ago `at` was at `now`: "just now", "5 minutes ago", "yesterday". */
+export const agoWords = (at: number, now: number): string => {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return relative.format(-minutes, "minute");
+  }
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? relative.format(-hours, "hour")
+    : relative.format(-Math.floor(hours / 24), "day");
+};
+
+/** How long until `at` from `now`: "in 20 minutes", "in 3 hours", "in 2 days". */
+export const untilWords = (at: number, now: number): string => {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000));
+  if (minutes < 60) {
+    return `in ${counted(minutes, "minute", "minutes")}`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours < 36
+    ? `in ${counted(hours, "hour", "hours")}`
+    : `in ${Math.round(hours / 24)} days`;
+};
+
+/** Today in the browser's own calendar: YYYY-MM-DD. */
+export const localToday = (): string => {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+};
+
+/** Each agreement by name. */
+export const agreementWords: Record<keyof Agreed, string> = {
+  processing: "Data processing agreement",
+  assessment: "Risk assessment",
+  council: "Works council",
+};
+
+/** What staff read when an organization's core didn't take a request, by why. */
+export const coreRefusalWords = {
+  not_deployed:
+    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
+  // Core's own, in its English (@grasp-os/shared/org-settings): one wording.
+  shut_out: wordsOf(orgSettingsErrors)(staffAccessOffCode),
+  refused: "This organization’s Grasp rejected the request.",
+  not_answered:
+    "This organization’s Grasp didn’t respond. Try again in a moment.",
+} as const;
+
 /** The steps of an onboarding. */
 export const stageWords: Record<Stage, string> = {
   conversation: "First conversation",
@@ -274,15 +345,16 @@ export const needLine = (need: Need, view: OrgView): string => {
     }
     case "few": {
       const count = need.works.length;
-      return count === 1
-        ? "1 workflow had too few interviews before links closed."
-        : `${count} workflows had too few interviews before links closed.`;
+      return `${count} ${plural(count, "workflow", "workflows")} had too few interviews before links closed.`;
     }
     case "go": {
       return `${need.percent}% known, meeting the ${need.threshold}% opening threshold. Ready for Grasp to open access.`;
     }
     case "short": {
       return `Interviews closed at ${need.percent}%, below the ${need.threshold}% threshold. Decide whether to open with gaps marked.`;
+    }
+    case "jobs": {
+      return failingJobsLine(need.jobs);
     }
     case "overdue": {
       const amount = money(need.amount, need.currency);
@@ -321,6 +393,7 @@ export const needKindLines: Record<Need["kind"], string> = {
   few: "Workflows with too few interviews",
   go: "Ready to open",
   short: "Interviews closed below threshold",
+  jobs: "Background jobs failing",
   overdue: "Overdue invoices",
 };
 

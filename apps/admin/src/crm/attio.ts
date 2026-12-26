@@ -29,7 +29,7 @@
  * shows it as not known.
  */
 import "@tanstack/react-start/server-only";
-import { eachLimited } from "@grasp-os/shared/deployer/live-reads";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { z } from "zod";
 
 /** Attio's API, which only ever gets this key. */
@@ -467,13 +467,12 @@ const meetingsOf = async (
 ): Promise<AttioCall[] | null> => {
   const answer = await get(
     read,
-    `/meetings?linked_object=companies&linked_record_id=${encodeURIComponent(read.recordId)}&limit=${attioLimits.calls * 2}`
+    `/meetings?linked_object=companies&linked_record_id=${encodeURIComponent(read.recordId)}&sort=start_desc&starts_before=${encodeURIComponent(new Date().toISOString())}&limit=${attioLimits.calls}`
   );
   const parsed = meetingsSchema.safeParse(answer);
   if (answer === null || !parsed.success) {
     return null;
   }
-  const today = new Date().toISOString().slice(0, 10);
   const ours = (email: string): boolean =>
     people.has(email) ||
     domains.some((domain) => email.endsWith(`@${domain.toLowerCase()}`));
@@ -482,7 +481,7 @@ const meetingsOf = async (
     const linked = meeting.linked_records.some(
       (each) => each.record_id === read.recordId
     );
-    if (on === null || on > today || !linked) {
+    if (on === null || !linked) {
       return [];
     }
     const emails = meeting.participants.map((each) =>
@@ -580,12 +579,12 @@ export const readAttioCompany = async (
     const personIds = targets(about.team, "people", attioLimits.people);
     const dealIds = targets(about.associated_deals, "deals", attioLimits.deals);
     const [personRecords, deals, members] = await Promise.all([
-      eachLimited(
+      mapConcurrently(
         personIds,
         concurrency,
         async (id) => await record(read, "people", id, personSchema)
       ),
-      eachLimited(
+      mapConcurrently(
         dealIds,
         concurrency,
         async (id) => await record(read, "deals", id, dealSchema)

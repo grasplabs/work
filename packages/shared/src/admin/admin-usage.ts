@@ -46,7 +46,7 @@ export const MODEL_NAMES: Record<Model, string> = {
   mistralMedium: "Mistral Medium",
   mistralSmall: "Mistral Small",
   voice: "ElevenLabs Eleven v4",
-  ears: "OpenAI GPT-4o Transcribe",
+  ears: "Mistral Voxtral Realtime",
   conversation: "ElevenLabs agent",
   other: "Other models (not priced)",
 };
@@ -70,9 +70,7 @@ export const PRICES: Record<
   // ElevenLabs's list price for Eleven v4 (elevenlabs.io/pricing/api, October 2026): $0.08 a
   // thousand characters, about 900 characters a spoken minute.
   voice: { tokensIn: 0, tokensOut: 0, minute: 0.072 },
-  // OpenAI's list price (developers.openai.com/api/docs/pricing, October 2026). gpt-4o-transcribe:
-  // $6 a million audio tokens in ($2.50 a million text tokens in), $10 a million text tokens out,
-  // estimated on that page at $0.006 a minute.
+  // Mistral's list price for Voxtral Mini Transcribe Realtime (November 2026): $0.006 a minute.
   ears: { tokensIn: 0, tokensOut: 0, minute: 0.006 },
   // An interview held as one live conversation with Grasp's ElevenLabs agent, billed by the
   // minute, listening, answering and speaking together: $0.10 on ElevenLabs's Creator and Pro
@@ -262,7 +260,6 @@ const spendOf = (models: Record<Model, number>): number => {
  * The AI an organization used up to `day`: what the Worker counted, and before it counted, Stephen
  * reading the first conversation, every interview he held and the work drawn from it, worked out.
  */
-// oxlint-disable-next-line complexity -- ported as the prototype has it, every source of use in one place; the admin's tests pin what it counts
 export const usageOf = (view: OrgView, day: string): Usage => {
   const { org, state } = view;
   const months = new Map<string, Record<Purpose, Record<Model, Use>>>();
@@ -318,39 +315,34 @@ export const usageOf = (view: OrgView, day: string): Usage => {
 
   for (const interview of view.interviews) {
     const on = dateOn(org, interview.day);
-    const counted = countedFrom !== null && on >= countedFrom;
-    // How long it took is unknown for someone who came back after leaving: nothing is worked out from it then.
-    const { minutes } = interview;
-    if (!counted) {
-      // Every interview, the ones that stopped halfway too, and the drawing that follows one that was agreed to.
-      const length = minutes ?? 0;
-      for (const model of MODELS) {
-        const minute = INTERVIEW_MINUTE[model];
-        if (minute && length > 0) {
-          usedOn(on, "interviews", model, {
-            tokensIn: Math.round(length * minute.tokensIn),
-            tokensOut: Math.round(length * minute.tokensOut),
-          });
-        }
-      }
-      if (interview.approved) {
-        usedOn(
-          on,
-          "drawing",
-          "opus",
-          interview.kind === "lead" ? DRAW.map : DRAW.work
-        );
-      }
-    }
-    if (interview.typed || minutes === null) {
+    if (countedFrom !== null && on >= countedFrom) {
       continue;
     }
-    // By voice, Stephen speaks a fifth of the time. His voice is counted where the Worker counts; how long he listened is always worked out from how long people talked.
-    if (!counted) {
-      usedOn(on, "interviews", "voice", {
-        spoken: minutes * TALK_SHARE,
-      });
+    // Every interview, the ones that stopped halfway too, and the drawing that follows one that was agreed to.
+    // How long it took is unknown for someone who came back after leaving: nothing is worked out from it then.
+    const minutes = interview.minutes ?? 0;
+    for (const model of MODELS) {
+      const minute = INTERVIEW_MINUTE[model];
+      if (minute) {
+        usedOn(on, "interviews", model, {
+          tokensIn: Math.round(minutes * minute.tokensIn),
+          tokensOut: Math.round(minutes * minute.tokensOut),
+        });
+      }
     }
+    if (interview.approved) {
+      usedOn(
+        on,
+        "drawing",
+        "opus",
+        interview.kind === "lead" ? DRAW.map : DRAW.work
+      );
+    }
+    if (interview.typed) {
+      continue;
+    }
+    // By voice, Stephen speaks a fifth of the time and listens to the rest.
+    usedOn(on, "interviews", "voice", { spoken: minutes * TALK_SHARE });
     usedOn(on, "interviews", "ears", {
       heard: minutes * (1 - TALK_SHARE),
     });

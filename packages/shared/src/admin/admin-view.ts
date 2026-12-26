@@ -34,12 +34,14 @@ export interface AdminView extends OrgView {
 }
 
 /**
- * What needs Grasp first: interviews it paused, as nobody gets on until it resumes them, then a
- * go to give, then what holds people up, then the first conversation
- * that Stephen prepares from, then what can wait a day.
+ * What needs Grasp first: interviews it paused, as nobody gets on until it
+ * resumes them, then background jobs that fail, as erasures and revocations
+ * may wait on them, then a go to give, then what holds people up, then the
+ * first conversation that Stephen prepares from, then what can wait a day.
  */
 export const NEED_ORDER: readonly Need["kind"][] = [
   "paused",
+  "jobs",
   "go",
   "short",
   "overdue",
@@ -63,10 +65,14 @@ export const adminViewOf = (
   const view = viewOf(org, state);
   const day = asOf(view, today);
   const open = isOpen(view);
+  // Beside its onboarding: what its platform reported.
+  const { failingJobs = [] } = org.real;
+  const jobs: Need[] =
+    failingJobs.length > 0 ? [{ kind: "jobs", jobs: failingJobs }] : [];
 
   return {
     ...view,
-    needs: view.needs.toSorted(byUrgency),
+    needs: [...view.needs, ...jobs].toSorted(byUrgency),
     asOf: day,
     open,
     contacts: contactsOf(org),

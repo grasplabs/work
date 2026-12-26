@@ -7,6 +7,7 @@ import {
   adminOrgOf,
   staffSnapshotOf,
 } from "../../src/admin/admin-snapshot-adapter.ts";
+import { needText } from "../../src/admin/admin-tools.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
 import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
@@ -367,6 +368,26 @@ describe("an organization from core's admin snapshot", () => {
     expect(kindsOf(untold)).not.toContain("paused");
   });
 
+  it("wants Grasp to look at background jobs that don't do their work, naming each", () => {
+    const failing = adminOrgOf(
+      {
+        ...snapshot,
+        failingJobs: [
+          { name: "members.erasures", failures: 12 },
+          { name: "oauth.revocations", failures: 0 },
+        ],
+      },
+      client
+    );
+    const view = adminViewOf(failing.org, failing.state, "2026-10-14");
+    const [first] = view.needs;
+
+    expect(first === undefined ? null : needText(first, view)).toBe(
+      "2 background jobs aren’t doing their work: members.erasures (12 failures in a row), oauth.revocations (not running on time). The organization’s logs say why."
+    );
+    expect(kindsOf(adminOrgOf(snapshot, client))).not.toContain("jobs");
+  });
+
   it("runs the interviews as long as core's plan, past the samples' fourteen days", () => {
     // Six weeks planned; day 27 now. Tom finished on day 23 and Grasp's go came on day 20.
     const long = adminOrgOf(
@@ -436,9 +457,17 @@ describe("an organization from core's admin snapshot", () => {
 
   it("works out the interviews before core first counted, and takes core's count from that day on", () => {
     // Core counted only from Tom's day: Lisa's interview, before it, is
-    // worked out from its 40 minutes; Tom's, on it, is what core counted.
+    // worked out from its 40 minutes; Tom's, on it and spoken too, is what
+    // core counted.
     const late = adminOrgOf(
-      { ...snapshot, usage: snapshot.usage.slice(1) },
+      {
+        ...snapshot,
+        interviews: snapshot.interviews.map((interview) => ({
+          ...interview,
+          typed: false,
+        })),
+        usage: snapshot.usage.slice(1),
+      },
       client
     );
     const { days } = adminViewOf(late.org, late.state, "2026-10-14").usage;

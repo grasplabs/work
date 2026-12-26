@@ -4,6 +4,7 @@ import type {
   ModelSettings,
   PersonalDaySpend,
   PersonalMonthSpend,
+  SoulMonthSpend,
   SpendingWorkflow,
 } from "@grasp-os/shared/models";
 import {
@@ -132,6 +133,15 @@ const axisDollars = (value: string | number): string => {
 const weekly = (points: readonly { day: string }[]): string[] =>
   points.filter((_, at) => at % 7 === 0).map(({ day }) => day);
 
+/** A Soul's name; with its role and owner where another of `souls` has the same one. */
+const soulName = (
+  { name, role, ownerName }: SoulMonthSpend,
+  souls: readonly SoulMonthSpend[]
+): string =>
+  souls.filter((soul) => soul.name === name).length > 1
+    ? [name, role, ...(ownerName === null ? [] : [ownerName])].join(" · ")
+    : name;
+
 /** A workflow's name, with its App's for an App's workflow. */
 const workflowName = (of: SpendingWorkflow, i18n: I18n): string => {
   const workflow = of.name ?? of.workflowId;
@@ -143,11 +153,11 @@ const workflowName = (of: SpendingWorkflow, i18n: I18n): string => {
 };
 
 /**
- * Less than this many dollars reads as $0.00: nothing to chart or break
- * down, such as the tiny call that tests a key as it is connected. Drawn,
- * it would be a rising line over an axis of $0.00s.
+ * Less than this many dollars is nothing to chart or break down, such as
+ * the tiny call that tests a key as it is connected. Drawn, it would be a
+ * rising line over an axis of $0.00s.
  */
-const centMin = 0.005;
+const centMin = 0.01;
 
 /** Less than this many dollars is nothing left over: sums of floats round. */
 const leftOverMin = 0.0001;
@@ -174,12 +184,13 @@ const whereItWent = (
 ): SpendRow[] => {
   const rows = [
     { key: "chat", name: names.chat, spend: spend.chat },
-    ...spend.souls.map(({ teammateId, name, amount, replies: written }) => {
+    ...spend.souls.map((soul) => {
+      const { teammateId, amount, replies: written } = soul;
       const replies = formatDollars(written);
       const chats = formatDollars(amount - written);
       return {
         key: `soul/${teammateId}`,
-        name,
+        name: soulName(soul, spend.souls),
         detail: i18n._(msg`Replies ${replies}, chats and routines ${chats}`),
         spend: amount,
       };
@@ -212,13 +223,6 @@ const whereItWent = (
     .toSorted((a, b) => b.spend - a.spend);
 };
 
-/**
- * The month so far as a running total, day by day: one calm line that
- * ends at the key figure above it, never a spike for a busy day. Each day
- * is named by its number; a company's day in the month before or after
- * (its time zone's month is cut at the UTC month's edges) by its month and
- * day, so no two days read alike.
- */
 /** Day axis label for `date` (`YYYY-MM-DD`) inside or at the edge of `month`. */
 const dayLabelOf = (
   date: string,
@@ -229,6 +233,13 @@ const dayLabelOf = (
     ? String(Number(date.slice(8)))
     : outside.format(new Date(`${date}T00:00:00Z`));
 
+/**
+ * The month so far as a running total, day by day: one calm line that
+ * ends at the key figure above it, never a spike for a busy day. Each day
+ * is named by its number; a company's day in the month before or after
+ * (its time zone's month is cut at the UTC month's edges) by its month and
+ * day, so no two days read alike.
+ */
 const runningTotal = (
   days: readonly ModelDaySpend[],
   month: string,

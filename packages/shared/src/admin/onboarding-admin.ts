@@ -1,4 +1,4 @@
-import type { AdminConnection } from "../admin-snapshot.ts";
+import type { AdminConnection, AdminFailingJob } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
 import {
   needsSplit,
@@ -314,6 +314,8 @@ export interface RealHappened {
    * save what they said, as its core holds them. None where nothing pauses them.
    */
   paused?: boolean;
+  /** Its background jobs that don't do their work (`StaffSnapshot.failingJobs`). */
+  failingJobs?: AdminFailingJob[];
 }
 
 /**
@@ -366,16 +368,6 @@ export const timelinesOf = (org: Org): Map<string, Timeline> =>
 
 /** Where someone stands, as Grasp sees it: the company's six states; before those, no link yet; and away, for whom nothing waits. */
 export type LinkState = PersonState | "waiting" | "away";
-export const LINK_STATES: LinkState[] = [
-  "waiting",
-  "invited",
-  "opened",
-  "progress",
-  "incomplete",
-  "completed",
-  "expired",
-  "away",
-];
 
 /** One person on one day. */
 export interface PersonView {
@@ -839,6 +831,8 @@ export type Need =
   | { kind: "go"; percent: number; threshold: number }
   /** The interviews are over and too little is known: Grasp decides whether to open anyway. */
   | { kind: "short"; percent: number; threshold: number }
+  /** Background jobs of its platform keep failing, or don't run on time. */
+  | { kind: "jobs"; jobs: AdminFailingJob[] }
   /**
    * Invoices past their due date and not paid, as Stripe has them: how
    * many, what they come to together (in `currency`'s units, not cents),

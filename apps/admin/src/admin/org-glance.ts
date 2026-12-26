@@ -8,7 +8,7 @@
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 
-import type { Billing, Money } from "../billing/billing.ts";
+import type { Billing, BillingAccount, Money } from "../billing/billing.ts";
 import type { StripeReadError } from "../billing/stripe.ts";
 import type { AttioReadError } from "../crm/attio.ts";
 import type { Crm, CrmDeal } from "../crm/crm.ts";
@@ -44,6 +44,10 @@ export const attioUnreadWords: Record<AttioReadError, string> = {
 /** Amounts in one or more currencies, in a phrase. */
 export const moneyOf = (amounts: readonly Money[]): string =>
   formatList(amounts.map(({ amount, currency }) => money(amount, currency)));
+
+/** Its invoices once none is open. */
+export const settledWords = (invoices: BillingAccount["invoices"]): string =>
+  invoices.length === 0 ? "No invoices to show." : "No open invoices.";
 
 /** Its billing in a line: what is overdue or open, or why Stripe says nothing. */
 export const billingGlance = (billing: Billing): Glance => {
@@ -85,11 +89,11 @@ export const billingGlance = (billing: Billing): Glance => {
           mark: "Open",
         };
       }
-      return {
-        line: "All invoices paid.",
-        tone: "success",
-        mark: "Paid",
-      };
+      const { invoices } = billing.account;
+      const line = settledWords(invoices);
+      return invoices.length === 0
+        ? { line, tone: "default", mark: "None" }
+        : { line, tone: "success", mark: "None open" };
     }
     default: {
       return billing satisfies never;

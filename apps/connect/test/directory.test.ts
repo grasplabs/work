@@ -1173,6 +1173,19 @@ describe("a directory read", () => {
       empty: await answered(() => new Response("")),
       notJson: await answered(() => new Response("<html>Sign in</html>")),
       serverError: await answered(answeredWith(500)),
+      unanswered: await answered(() => {
+        throw new TypeError("Network connection lost.");
+      }),
+      cutOff: await answered(
+        () =>
+          new Response(
+            new ReadableStream({
+              pull: (body) => {
+                body.error(new TypeError("Network connection lost."));
+              },
+            })
+          )
+      ),
       paused: await whilePaused(
         connectionId,
         async () => await codeOf(readDeleted(connectionId))
@@ -1188,6 +1201,8 @@ describe("a directory read", () => {
       empty: "directory.deleted_unsupported",
       notJson: "directory.deleted_unsupported",
       serverError: "directory.provider_failed",
+      unanswered: "directory.provider_failed",
+      cutOff: "directory.provider_failed",
       paused: "directory.throttled",
       throttled: "directory.throttled",
     });

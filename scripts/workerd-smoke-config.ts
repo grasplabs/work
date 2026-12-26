@@ -21,11 +21,11 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import { parseJsonc } from "./jsonc.ts";
 import { assetsBinding, assetsOf, assetsServices } from "./workerd-assets.ts";
 import { connectNetworks } from "./workerd-connect-networks.ts";
 import { d1Bindings, d1DatabasesOf, d1Service } from "./workerd-d1.ts";
 import { r2Bindings, r2BucketsOf, r2Services } from "./workerd-r2.ts";
-import { parseJsonc } from "./wrangler-config-rules.ts";
 
 export const coreWranglerConfig = path.join(
   import.meta.dirname,

@@ -110,6 +110,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/combobox.tsx",
+    "reason": "A long list draws its first 50 rows as it opens, and the rest, 50 at a time, as the reader scrolls near them or the highlight comes to one, as UI SDK's virtualized lists do (items as data, onHighlight, each row's index). The room of rows not drawn is held as tall and as wide as they will be. Drawing a thousand people at once froze the page as the list opened.",
+    "since": "2026-12-25"
+  },
+  {
     "path": "src/components/command.stylex.ts",
     "reason": "Its list marker goes: a Command's rows take the regular weight of every menu's rows on their own, so they no longer read from the list whether one of them is the open one.",
     "since": "2026-12-14"
@@ -226,8 +231,13 @@
   },
   {
     "path": "src/components/message-scroller.tsx",
-    "reason": "MessageScrollerContent takes `hangs`: a conversation whose few rows stand at its foot, where a sent turn joins them, rather than at the top with room kept under it.",
+    "reason": "MessageScrollerContent takes `flows`: a conversation whose rows only follow each other from the top down, where a sent turn stands under the last one, with no room kept under it.",
     "since": "2026-12-24"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "A row can say where it is read from (`data-read-from`): taller than the view, it opens there and the log lets go, instead of at its foot.",
+    "since": "2026-12-25"
   },
   {
     "path": "src/components/message.stylex.ts",
@@ -238,6 +248,11 @@
     "path": "src/components/message.tsx",
     "reason": "Pace streamed answers and show their accompanying cards after the last word. Announce stopped answers to screen readers.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/message.tsx",
+    "reason": "MessageResponse turns on softBreaks so single line breaks inside a chat answer (such as an email sign-off in a quote) stay on separate lines.",
+    "since": "2026-12-25"
   },
   {
     "path": "src/components/model-selector.tsx",
@@ -310,6 +325,11 @@
     "since": "2026-12-22"
   },
   {
+    "path": "src/components/questionnaire.stylex.ts",
+    "reason": "A choice has a marker of its own: inside a Message, which has the default one too, one chosen choice filled the key of every other.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
     "since": "2026-12-15"
@@ -323,6 +343,16 @@
     "path": "src/components/questionnaire.tsx",
     "reason": "Show choices as round rows with a check mark and support stepping through questions in the chat.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "Questionnaire takes `bare`, to ask inside a Bubble with no card of its own, and `sendsOnChoice`, so one press answers a last question with one choice. While an answer is being sent, its RadioGroup and checkboxes are read-only and key picks and choice presses do nothing, so focus stays on the chosen choice instead of being lost if sending fails.",
+    "since": "2026-12-24"
+  },
+  {
+    "path": "src/components/questionnaire.tsx",
+    "reason": "The next question takes the focus in the moment it is drawn, not a frame after it was asked for: that frame could come first, and the focus was lost with the question that went.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/components/section-header.tsx",
@@ -380,6 +410,11 @@
     "since": "2026-12-15"
   },
   {
+    "path": "src/components/tabs.tsx",
+    "reason": "A row fades at a side only when a tab stands beyond it, not for the row's own padding, so the last tab scrolled into view shows its ×.",
+    "since": "2026-12-24"
+  },
+  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "Update the stale comment above iconXs that still referred to Button's squircle corner.",
     "since": "2026-12-13"
@@ -403,6 +438,11 @@
     "path": "src/components/trace.tsx",
     "reason": "The line joining a step's mark to the next is one hairline in the border's ink, the same under every step, rather than a column of square dots that turns to muted ink once the step is done: under an answer the steps read as quiet reasoning, and the line is there to be felt more than seen.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/tree-view.tsx",
+    "reason": "The filter opens a branch whose own words match when something in it matches too, so no match stays hidden in a folded branch.",
+    "since": "2026-12-24"
   },
   {
     "path": "src/lib/i18n.tsx",
@@ -466,8 +506,13 @@
   },
   {
     "path": "src/lib/word-beat.ts",
-    "reason": "Pace words from uneven streaming chunks for Message and Markdown.",
+    "reason": "Pace words from uneven streaming chunks for Message and Markdown. The words that waited through a slow frame come with it, so an answer never reads as cut off on a busy computer.",
     "since": "2026-12-15"
+  },
+  {
+    "path": "src/lib/word-beat.ts",
+    "reason": "On a device too slow to draw words one by one, the words due come together, with a rest after each drawing, so a streamed answer keeps up with what has come.",
+    "since": "2026-12-25"
   },
   {
     "path": "src/components/shimmer.tsx",
@@ -477,6 +522,11 @@
   {
     "path": "src/components/tooltip.tsx",
     "reason": "ControlTooltip takes the `side` its control asks for (Button's `tooltipSide`).",
+    "since": "2026-12-24"
+  },
+  {
+    "path": "src/lib/styles.ts",
+    "reason": "A modifier held on its own, or a shortcut with the Command or Windows key, isn't the keyboard moving focus: taking a screenshot with one no longer draws the focus ring round whatever was pressed last.",
     "since": "2026-12-24"
   },
   {

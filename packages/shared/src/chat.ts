@@ -12,6 +12,7 @@ import type {
 import type { DependencyRequest } from "./dependencies.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { sha256Schema } from "./ids.ts";
 import { lazy } from "./lazy.ts";
 import type {
   ChatQuestionCredential,
@@ -30,6 +31,12 @@ import type { Role } from "./roles.ts";
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
 import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
+import type {
+  NoteProposal,
+  SoulMade,
+  SoulProposal,
+  SoulYes,
+} from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
@@ -277,6 +284,19 @@ export const chatListOptionsSchema = z
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
 
+/** Which of the person's chats `ChatsApi.listForSubject` gives. */
+export const subjectChatsOptionsSchema = chatListOptionsSchema.extend({
+  /**
+   * Of their chats with a teammate, only those they asked something in
+   * themselves, or went on with (Continue, Try again): never one that only
+   * their routine or another chat of theirs asked in. Allow alone doesn't
+   * make such a chat theirs: a daily routine may ask for it every time.
+   */
+  asked: z.boolean().optional(),
+});
+
+export type SubjectChatsOptions = z.infer<typeof subjectChatsOptionsSchema>;
+
 /**
  * How a chat's questions are answered: `plan`, where its agent only reads
  * and plans until its person approves the plan or leaves Plan mode, or
@@ -372,10 +392,10 @@ export type ChatFileType = keyof typeof chatFileTypes;
 export const chatFileMaxBytes = 10 * 1024 * 1024;
 
 /** Most files one question carries. */
-export const chatFilesPerQuestionMax = 5;
+export const chatFilesPerQuestionMax = 50;
 
 /** Most files one chat keeps, sent or waiting for their question. */
-export const chatFilesMax = 20;
+export const chatFilesMax = 200;
 
 const fileExtension = /\.(?<extension>[A-Za-z]+)$/u;
 
@@ -1129,10 +1149,14 @@ export type ChatAsk = z.infer<typeof chatAskSchema>;
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`).
+ * the person says Build it (`ChatsApi.build`). Of a Soul it looks
+ * first at what the company has, asks {@link chatMakeLimits.soulQuestions}
+ * question at most, then proposes it whole (`proposeSoul`), and makes it on
+ * a yes (`ChatsApi.makeSoul`).
  */
 export const chatMakeLimits = {
   questions: 2,
+  soulQuestions: 1,
   nameLength: 100,
   sentenceLength: 300,
   whoLength: 100,
@@ -1146,9 +1170,12 @@ export const chatMakeLimits = {
 export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
+/** What a chat can be started to make: what a plan makes, or a Soul. */
+export const chatMakeKinds = [...chatPlanKinds, "soul"] as const;
+
 /** What a chat was started to make. Agent setup survives only in history. */
 export const chatMakeSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(chatPlanKinds) }),
+  z.strictObject({ kind: z.enum(chatMakeKinds) }),
   z.strictObject({
     kind: z.literal("agent"),
     toolClasses: z
@@ -1296,10 +1323,61 @@ export const chatAppPlanSchema = z.strictObject({
 });
 export type ChatAppPlan = z.infer<typeof chatAppPlanSchema>;
 
+/** The bounds of the steps a turn shows of its work (`showSteps`). */
+export const chatStepsLimits = { steps: 12, textLength: 120 } as const;
+
+/**
+ * The steps of work that takes a while, as the agent shows them while it
+ * does them (`showSteps`): all of them each time, in order, each with
+ * whether it is done, or `waits` for the person's yes.
+ */
+export const chatStepsSchema = z.strictObject({
+  steps: z
+    .array(
+      z.strictObject({
+        text: z.string().trim().min(1).max(chatStepsLimits.textLength),
+        done: z.boolean(),
+        waits: z.boolean().optional(),
+      })
+    )
+    .max(chatStepsLimits.steps),
+});
+export type ChatSteps = z.infer<typeof chatStepsSchema>["steps"];
+
+/** The bounds of a document the agent writes in a chat (`writeDocument`). */
+export const chatDocumentLimits = {
+  titleLength: 120,
+  markdownLength: 40_000,
+} as const;
+
+/**
+ * A document the agent wrote for the person to keep or pass on
+ * (`writeDocument`): a title, and the whole of it in Markdown.
+ */
+export const chatDocumentSchema = z.strictObject({
+  title: z.string().trim().min(1).max(chatDocumentLimits.titleLength),
+  markdown: z.string().trim().min(1).max(chatDocumentLimits.markdownLength),
+});
+export type ChatDocument = z.infer<typeof chatDocumentSchema>;
+
+/** A document as the chat shows it: data, never commands. */
+export interface ChatDocumentWritten extends ChatDocument {
+  /** The call that wrote it: each revision is a call of its own. */
+  callId: string;
+}
+
 /** A plan of a change to an App the agent wrote (`writeAppPlan`): data, never commands. */
 export interface ChatAppPlanned extends ChatAppPlan {
   /** The call that wrote it: each revision is a call of its own. */
   callId: string;
+}
+
+/** A Soul the agent proposed (`proposeSoul`): data, never commands, made only on a yes. */
+export interface ChatSoul extends SoulProposal {
+  /** The call that proposed it. */
+  callId: string;
+  /** What the yes made of it; none while it waits for one. */
+  made?: SoulMade;
 }
 
 /**
@@ -1402,6 +1480,14 @@ export interface ChatRating {
   value: string;
 }
 
+/** The reply a Soul put on its desk: to whom, and its draft, or null where the person doesn't check its drafts. */
+export const chatReplySchema = z.object({
+  draftId: z.string().nullable(),
+  subject: z.string(),
+  to: z.string().nullable(),
+});
+export type ChatReply = z.infer<typeof chatReplySchema>;
+
 /**
  * One stored message of a chat, oldest first by `id`. The agent's
  * instructions and the APIs it was shown aren't among them.
@@ -1425,6 +1511,11 @@ export type ChatMessage =
        * and planned.
        */
       planMode?: true;
+      /**
+       * Another chat of the person's asked it, for a part of its work: none
+       * of its words are theirs, which the thread says over it.
+       */
+      fromChat?: true;
       /**
        * The key the page sent it with (`ChatQuestion.key`): the page drew
        * it under that key the moment it was sent, and knows it by it.
@@ -1480,9 +1571,21 @@ export type ChatMessage =
        * Review and Approve.
        */
       appPlan?: ChatAppPlanned;
+      /**
+       * The documents it wrote (`writeDocument`), each once its call's result
+       * says it was: shown as a card that opens it and saves it as a file.
+       */
+      documents?: ChatDocumentWritten[];
+      /**
+       * The Soul it proposed, if it ended its response proposing one
+       * (`proposeSoul`): shown as a card with a yes.
+       */
+      soul?: ChatSoul;
       end: ChatReplyEnd;
       /** It stopped to call something: the turn goes on with what comes of it. */
       calls?: true;
+      /** It called `showSteps` or `writeDocument`: words beside the call are a progress note. */
+      taskCall?: true;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
        * says it in people's words, never the gateway's or a provider's.
@@ -1519,6 +1622,8 @@ export type ChatMessage =
        * for any other.
        */
       thinking?: ThinkingStep;
+      /** The steps of its work as it showed them (`showSteps`); none for any other call. */
+      steps?: ChatSteps;
       /**
        * A memory the agent saved for the person (`remember`, see
        * `ChatSavedMemory`), for the result of a call that saved one; none
@@ -1534,7 +1639,13 @@ export type ChatMessage =
       connectorProposal?: ChatConnectionProposal;
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
+      /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
+      note?: NoteProposal;
+      /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
+      reply?: ChatReply;
       webSources?: WebSource[];
+      /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
+      webQueries?: string[];
     };
 
 /**
@@ -1559,7 +1670,7 @@ export const webSourceExcerptMaxLength = 320;
 const webSourcePublishedAt =
   /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
 
-/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
+/** One public web page returned by a `webSearch` or `openPage` tool call, for sources and hover cards. */
 export const webSourceSchema = z.object({
   title: z.string(),
   url: z.string(),
@@ -1575,6 +1686,13 @@ export const webSourceSchema = z.object({
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
 
+/** How far a call that reads many files is (`readAlone`), once it has read one. */
+export interface ChatReading {
+  callId: string;
+  read: number;
+  of: number;
+}
+
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {
   text: string;
@@ -1585,6 +1703,8 @@ export interface ChatPartial {
   reasoning: string;
   /** How long it thought so far (`ChatReasoning.ms`); none for one that hasn't. */
   thinkingMs?: number;
+  /** It called `showSteps` or `writeDocument` so far: words beside it are a progress note. */
+  taskCall?: true;
 }
 
 /**
@@ -1615,6 +1735,8 @@ export interface ChatPartialUpdate {
   reasoning: { from: number; text: string };
   /** How long it thought so far (`ChatPartial.thinkingMs`). */
   thinkingMs?: number;
+  /** It called `showSteps` or `writeDocument` so far (`ChatPartial.taskCall`). */
+  taskCall?: true;
 }
 
 /** A text the watcher has, with what an update adds from `from` on. */
@@ -1652,6 +1774,7 @@ export const applyPartial = (
     ...(update.thinkingMs === undefined
       ? {}
       : { thinkingMs: update.thinkingMs }),
+    ...(update.taskCall === true ? { taskCall: true } : {}),
   };
 };
 
@@ -1753,20 +1876,27 @@ export type ChatWaiting = {
   [K in ChatWaitingKind]: ChatWaitingOf<K>;
 }[ChatWaitingKind];
 
-/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+/**
+ * What waits for a chat's person (`ChatUpdate.waits`), each kind read on its
+ * own, but a step always with what connect holds of it (`action`).
+ */
 export interface ChatWaits {
-  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  /** The change of what waits its step was read after, as `decide` answers: 0 before one is read. */
   at: number;
   /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
   waiting: ChatWaiting[];
   /** How many more of a kind with no bound wait than `waiting` carries. */
   more: Partial<Record<ChatWaitingKind, number>>;
-  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
-  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+  /**
+   * The kinds that couldn't be read, with why, or none (`null`) while one is
+   * still being read, of which the page keeps what it has: nothing of theirs
+   * is in `waiting`.
+   */
+  refused: { kind: ChatWaitingKind; stop: ChatStop | null }[];
 }
 
-/** One kind of what waits: as found, or why it couldn't be read. */
-export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+/** One kind of what waits: as found, or why it couldn't be read (`null`: not read yet). */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop | null };
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(
@@ -1831,6 +1961,8 @@ export interface ChatUpdate {
    * there are none.
    */
   tools?: ChatToolEvent[];
+  /** How far the call that reads many files now is; left out while there is none. */
+  reading?: ChatReading;
   /** Whether the agent is working on a question. */
   running: boolean;
   /**
@@ -1851,7 +1983,7 @@ export interface ChatUpdate {
    * wasn't the model (the person left): its code, for the page's words
    * for it, with core's English, and the request ID of an unplanned
    * failure to quote. Kept until the next question starts (then `null`),
-   * and not over a restart.
+   * over a restart too.
    */
   stopped: ChatStop | null;
   /**
@@ -2104,7 +2236,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     id: z.uuid(),
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
-    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    inputHash: sha256Schema,
     /** The fields they changed on its card, which run in its place. */
     edits: heldEditsSchema.optional(),
   }),
@@ -2173,7 +2305,7 @@ export interface ChatsApi {
    */
   listForSubject: (
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ) => Promise<ChatSummary[]>;
   /**
    * The organization's members, by name, that a question can mention
@@ -2373,6 +2505,18 @@ export interface ChatsApi {
    */
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
   /**
+   * Yes to the Soul the chat's agent proposed last, named by the message
+   * whose card shows it, with the look that card gave it: makes it theirs,
+   * exactly as the card shows it, as `teammates.create` does, and tells the
+   * agent, which starts no turn. One proposal makes one Soul, however often
+   * it is said yes to and in however many tabs: the first look stands, and
+   * every yes is answered with what was made. Refused as that is
+   * (`teammate.forbidden`), with nothing made; and for a proposal the chat
+   * doesn't hold, or that a later one took the place of
+   * (`teammate.conflict`).
+   */
+  makeSoul: (chatId: string, yes: SoulYes) => Promise<SoulMade>;
+  /**
    * Stops the agent's work on the chat; `false` when there was none. The
    * questions queued meanwhile (`ChatUpdate.queued`) stay in the chat, not
    * answered (`ChatMessage` of role `unanswered`), never asked. Not one
@@ -2382,7 +2526,8 @@ export interface ChatsApi {
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
-   * connected and offered. Audited; the agent is told.
+   * connected and offered. Audited; the agent is told, and goes on by
+   * itself once nothing it asked for waits any more.
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**

@@ -11,15 +11,12 @@ import type {
   AdminSnapshot,
 } from "@grasp-os/shared/admin-snapshot";
 import { dayOf, METER_PURPOSES } from "@grasp-os/shared/admin/org-record";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import { staffWorksSchema } from "@grasp-os/shared/onboarding-staff";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
-import {
-  orgSettingsErrors,
-  staffAccessOffCode,
-} from "@grasp-os/shared/org-settings";
+import { failingTasks } from "@grasp-os/workerflow/clock";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
@@ -27,8 +24,8 @@ import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
-import { adminSigned } from "./console-signed.ts";
-import { errorResponse } from "./errors.ts";
+import { clock } from "./clock-start.ts";
+import { adminAsked } from "./console-signed.ts";
 import { graspAiForAdmin } from "./grasp-ai.ts";
 import { membersOf } from "./members.ts";
 import { gateView } from "./onboarding/gate.ts";
@@ -36,7 +33,7 @@ import { closesOn, talkingMs } from "./onboarding/rules.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { AdminInterviewFacts } from "./onboarding/store.ts";
 import { readOrganization } from "./organization.ts";
-import { staffAccessOn } from "./staff-access.ts";
+import { soulSignalsOf } from "./teammate-signals.ts";
 
 // Grasp's admin's read of this client (GRA-638): everything its pages are
 // worked out from, as `@grasp-os/shared/admin-snapshot` says, for Grasp's
@@ -68,7 +65,8 @@ import { staffAccessOn } from "./staff-access.ts";
 //   shown it (connect's connector-suggestions.ts), and of personal
 //   connections and chats' requests only counts by app. How Stephen
 //   fared in the chat apps is counts too (channels/signals.ts): never who
-//   wrote or what.
+//   wrote or what. So is how its Souls fare (teammate-signals.ts), all of
+//   them together: never which Soul, or whose.
 
 /**
  * Where someone stands, as the prototype's admin says it
@@ -229,6 +227,33 @@ const stephenOf = async (
   }
 };
 
+/** How long the rest of the snapshot waits for the Souls: the admin's page waits 3 seconds for it all. */
+const soulsWaitMs = 1500;
+
+/**
+ * How the company's Souls fared up to `now`, or null when one of them can't
+ * be read, not in time, or not until an erasure has cleaned it: the rest of
+ * the snapshot is still worth reading, and a sum without it would mislead.
+ */
+const soulsOf = async (
+  env: Env,
+  now: string
+): Promise<AdminSnapshot["souls"]> => {
+  try {
+    const souls = await Promise.race([
+      soulSignalsOf(env, new Date(now)),
+      scheduler.wait(soulsWaitMs),
+    ]);
+    if (souls === undefined) {
+      log.warn("admin.snapshot.souls_late", { waitedMs: soulsWaitMs });
+    }
+    return souls ?? null;
+  } catch (error) {
+    log.warn("admin.snapshot.souls_unread", errorFields(error));
+    return null;
+  }
+};
+
 /**
  * The servers the company suggested to Grasp's catalog, as connect checks
  * them again now, or null when connect doesn't answer: the rest of the
@@ -258,16 +283,50 @@ const graspAiOf = async (env: Env): Promise<AdminSnapshot["graspAi"]> => {
 };
 
 /**
+ * `tasks` of `worker`'s clock that don't do their work at `now`; the clock
+ * itself when it doesn't answer: then none of its tasks is known to.
+ */
+const failingOf = async (
+  worker: "core" | "connect",
+  tasks: () => Promise<ClockTaskState[]>,
+  now: string
+): Promise<AdminSnapshot["failingJobs"]> => {
+  try {
+    return failingTasks(await tasks(), Date.parse(now)).map(
+      ({ name, failures }) => ({ name, failures })
+    );
+  } catch (error) {
+    log.warn("admin.snapshot.clock_unread", { worker, ...errorFields(error) });
+    return [{ name: `${worker}.clock`, failures: 0 }];
+  }
+};
+
+/** The background jobs, core's and connect's, that don't do their work at `now`. */
+const failingJobsOf = async (
+  env: Env,
+  now: string
+): Promise<AdminSnapshot["failingJobs"]> => {
+  const jobs = await Promise.all([
+    failingOf("core", async () => await clock(env).tasks(), now),
+    failingOf("connect", async () => await env.CONNECT.clockTasks(), now),
+  ]);
+  return jobs.flat();
+};
+
+/**
  * Everything the admin reads of this client, from what core holds, at
  * `now`, for the admin's read below. Only what the schema names may
  * leave core.
  * It is all the admin shows of the onboarding it steers: a command's
  * effect (admin-command.ts) shows in the next one.
+ * All but how its Souls fare, which wakes each of them: the read below
+ * asks that, never the summary (admin-summary.ts), which has no use for it
+ * and is read far more often.
  */
 export const snapshotOf = async (
   env: Env,
   now: string
-): Promise<AdminSnapshot> => {
+): Promise<Omit<AdminSnapshot, "souls">> => {
   const store = onboardingStore(env);
   const view = await store.view(now);
   const [
@@ -289,6 +348,7 @@ export const snapshotOf = async (
     roster,
     graspAi,
     suggested,
+    failingJobs,
   ] = await Promise.all([
     store.adminFacts(),
     store.agreements(),
@@ -310,6 +370,7 @@ export const snapshotOf = async (
     store.rosterAsMapped(),
     graspAiOf(env),
     suggestedOf(env),
+    failingJobsOf(env, now),
   ]);
   const config = signInConfig(env);
   const sent = new Map(facts.links.map((link) => [link.person, link]));
@@ -377,6 +438,7 @@ export const snapshotOf = async (
     stephen,
     reviews: facts.reviews,
     graspAi,
+    failingJobs,
   };
 };
 
@@ -392,43 +454,24 @@ export const adminSnapshotResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: adminSnapshotPurpose,
     schema: adminSnapshotRequestSchema,
     maxBytes: adminSnapshotMaxBytes,
     maxSkewMs: adminSnapshotMaxSkewMs,
+    needsStaffAccess: true,
+    refusedAs: "admin.snapshot.refused",
   });
-  if (typeof asked === "string") {
-    log.info("admin.snapshot.refused", { reason: asked });
-    return asked === "unsigned" || asked === "bad_signature"
-      ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-      : errorResponse(
-          403,
-          requestErrors.create("request.forbidden"),
-          requestId
-        );
-  }
-  if (!(await staffAccessOn(env))) {
-    log.info("admin.snapshot.refused", { reason: "staff_access_off" });
-    // As the kickoff and commands say it: the admin tells it apart from
-    // a request it didn't sign right.
-    return errorResponse(
-      403,
-      orgSettingsErrors.create(staffAccessOffCode),
-      requestId
-    );
+  if (asked instanceof Response) {
+    return asked;
   }
   // Only what the schema names leaves core, whatever was built.
-  const snapshot = adminSnapshotSchema.parse(
-    await snapshotOf(env, new Date().toISOString())
-  );
+  const now = new Date().toISOString();
+  const [read, souls] = await Promise.all([
+    snapshotOf(env, now),
+    soulsOf(env, now),
+  ]);
+  const snapshot = adminSnapshotSchema.parse({ ...read, souls });
   // On record before it is read; a log that can't take it fails the read.
   await appendAuditEvent(env, {
     actor: { type: "staff", userId: asked.staff.email, via: "console" },

@@ -10,6 +10,8 @@
  * other sections it reads the admin's own records (apps/deployer/src/clients/setup.ts),
  * so it shows whether or not the company's core answers.
  */
+import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { DriftCheck } from "@grasp-os/shared/deployer";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
@@ -62,10 +64,17 @@ import { Text } from "@grasp-os/ui/components/text";
 import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
 import { use, useState, Suspense } from "react";
 import type { ReactNode } from "react";
 
+import {
+  asWrittenPercent,
+  repliesOf,
+  soulsOverBars,
+  writtenOf,
+} from "../clients/soul-signals.ts";
+import type { SoulSignalKind } from "../clients/soul-signals.ts";
 import { overBars, signalsOf } from "../clients/stephen-signals.ts";
 import type { StephenSignals } from "../clients/stephen-signals.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
@@ -78,18 +87,13 @@ import { placeRefusals } from "./hosting-refusals.ts";
 import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
-import { partValue } from "./settled.tsx";
+import { partValue, useSettledNow } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";
-import {
-  actorWords,
-  entryWords,
-  errorOf,
-  shownEntries,
-} from "./setup-history.ts";
+import { actorWords, entryWords, errorOf } from "./setup-history.ts";
 import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";
-import { formatDate } from "./words.ts";
+import { capitalized, formatDate } from "./words.ts";
 
 /** A day as the section says it: "2 Sep 2026". */
 export const dayOf = (at: Date): string =>
@@ -97,6 +101,8 @@ export const dayOf = (at: Date): string =>
 
 /** A version's id, short. */
 const shortVersion = (id: string): string => id.slice(0, 8);
+
+const root = getRouteApi("__root__");
 
 // The words of the admin's own records, as staff read them.
 
@@ -131,7 +137,9 @@ type PlatformNeed =
   | { kind: "secrets" }
   | { kind: "settings" }
   | { kind: "teams_bot_secret"; days: number }
-  | { kind: "stephen"; over: number };
+  | { kind: "stephen"; over: number }
+  | { kind: "souls"; over: Set<SoulSignalKind> }
+  | { kind: "jobs"; line: string };
 
 /** How many days before its Teams bot's secret expires its Setup says it needs a new one. */
 const botSecretWarnDays = 30;
@@ -185,6 +193,53 @@ const stephenNeedsOf = (stephen: Stephen): PlatformNeed[] => {
       ? 0
       : overBars(stephen).size;
   return over > 0 ? [{ kind: "stephen", over }] : [];
+};
+
+/**
+ * How a live company's Souls fare, once its core answered: null until
+ * then, and where it doesn't count them or couldn't read them just now.
+ */
+const useSouls = (setup: ClientSetup): AdminSoulSignals | null => {
+  const read = useOrgReadNow();
+  return setup.provisioning.state.live && read?.admin.state === "answered"
+    ? read.admin.snapshot.souls
+    : null;
+};
+
+/** A look at its Souls, when they fail or are changed more often. */
+const soulNeedsOf = (souls: AdminSoulSignals | null): PlatformNeed[] => {
+  const over = souls === null ? null : soulsOverBars(souls);
+  return over !== null && over.size > 0 ? [{ kind: "souls", over }] : [];
+};
+
+/**
+ * A look at a live company's background jobs, once its core answered that
+ * some don't do their work: each by name from the page's own read, or that
+ * there are some from its summary, which a company that keeps Grasp's staff
+ * out still answers.
+ */
+const useJobNeeds = (clientId: string, setup: ClientSetup): PlatformNeed[] => {
+  const read = useOrgReadNow();
+  const summaries = useSettledNow(root.useLoaderData().summaries);
+  if (!setup.provisioning.state.live) {
+    return [];
+  }
+  if (read?.admin.state === "answered") {
+    const { failingJobs } = read.admin.snapshot;
+    return failingJobs.length > 0
+      ? [{ kind: "jobs", line: failingJobsLine(failingJobs) }]
+      : [];
+  }
+  const entry = summaries?.find(({ client }) => client.id === clientId);
+  return entry?.state === "answered" &&
+    entry.summary.needs.some(({ kind }) => kind === "jobs")
+    ? [
+        {
+          kind: "jobs",
+          line: "Background jobs aren’t doing their work. The organization’s logs say which and why.",
+        },
+      ]
+    : [];
 };
 
 /** Whether its secrets rotated and no deploy has made them live since. */
@@ -312,6 +367,19 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   }
   if (need.kind === "teams_bot_secret") {
     return `${botSecretWords(need.days)} Create a new client secret in this organization's Entra tenant, then save it and its expiry date under Teams bot in Settings.`;
+  }
+  if (need.kind === "jobs") {
+    return need.line;
+  }
+  if (need.kind === "souls") {
+    return [
+      need.over.has("souls_failing") && "Souls often cannot write a draft.",
+      need.over.has("souls_worse") &&
+        "Souls' replies are used as written much less often than before.",
+      "See Souls below.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   return `${need.over === 1 ? "One Stephen health signal is" : `${need.over} Stephen health signals are`} above threshold. See Stephen below.`;
 };
@@ -452,7 +520,7 @@ const JumpTo = ({ id, children }: { id: string; children: ReactNode }) => (
 
 /**
  * Where what a need says is seen to: Platform, the tab it is done on, or
- * the part below where its steps or Stephen's numbers are (`stepsShown`:
+ * the part below where its steps, Stephen's or its Souls' numbers are (`stepsShown`:
  * while its steps show on the tab).
  */
 const NeedAction = ({
@@ -493,6 +561,13 @@ const NeedAction = ({
     }
     case "stephen": {
       return <JumpTo id="stephen">View Stephen</JumpTo>;
+    }
+    case "souls": {
+      return <JumpTo id="souls">View Souls</JumpTo>;
+    }
+    case "jobs": {
+      // Its logs say why: there is nothing on the admin's side to press.
+      return null;
     }
     default: {
       return need satisfies never;
@@ -778,7 +853,7 @@ const needsCountWords = (count: number): string =>
 
 /**
  * What needs someone at Grasp, at the head of the tab, each a row with
- * what to do about it: a look at its Stephen added last, as its core
+ * what to do about it: a look at its Stephen and its Souls added last, as its core
  * answers, so no row shown moves. A stop says what it means as its steps
  * do (`stopWords`).
  */
@@ -920,6 +995,78 @@ const StephenPart = ({ signals }: { signals: Stephen }) => {
   );
 };
 
+/** How many of `drafts` were used as they were written. */
+const asWrittenWords = (drafts: AdminSoulSignals["lately"]): string => {
+  const percent = asWrittenPercent(drafts);
+  return percent === null
+    ? "None yet"
+    : `${drafts.asWritten} of ${repliesOf(drafts)} (${percent}%)`;
+};
+
+/**
+ * How its Souls fare, once its core answered: what people did with their
+ * drafts, beside the weeks before, the ones over their bar marked. Nothing
+ * where no Soul did anything in all that time.
+ */
+const SoulsPart = ({ signals }: { signals: AdminSoulSignals | null }) => {
+  if (signals === null) {
+    return null;
+  }
+  const { lately, before, waiting, unwritten, days, daysBefore } = signals;
+  if (writtenOf(lately) + writtenOf(before) + waiting + unwritten === 0) {
+    return null;
+  }
+  const over = soulsOverBars(signals);
+  const marked = (value: string, signal: SoulSignalKind) =>
+    over.has(signal) ? <Badge variant="warning">{value}</Badge> : value;
+  return (
+    <Group description={`Over the last ${days} days.`} id="souls" title="Souls">
+      <KeyValueList
+        divided
+        items={[
+          {
+            id: "as-written",
+            label: "Used as written",
+            value: marked(asWrittenWords(lately), "souls_worse"),
+          },
+          {
+            id: "before",
+            label: `As written, ${daysBefore} days before`,
+            value: asWrittenWords(before),
+          },
+          {
+            id: "changed",
+            label: "Changed first",
+            value: String(lately.changed),
+          },
+          { id: "unused", label: "Not used", value: String(lately.unused) },
+          {
+            id: "waiting",
+            label: "Waiting for a check",
+            value: String(waiting),
+          },
+          // Its owner left, or what tells it was erased.
+          ...(lately.unknown > 0
+            ? [
+                {
+                  id: "unknown",
+                  label: "Can't tell any more",
+                  value: String(lately.unknown),
+                },
+              ]
+            : []),
+          {
+            id: "unwritten",
+            label: "Never written",
+            value: marked(String(unwritten), "souls_failing"),
+          },
+        ]}
+        orientation="horizontal"
+      />
+    </Group>
+  );
+};
+
 /** What runs in its account, read from Cloudflare when staff ask. */
 const WhatRuns = ({ clientId }: { clientId: string }) => {
   const [drift, setDrift] = useState<DriftCheck | null | "failed">(null);
@@ -1012,10 +1159,6 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
   );
 };
 
-/** A Worker's name as the section says it: "Core". */
-const workerName = (worker: string): string =>
-  `${worker.slice(0, 1).toUpperCase()}${worker.slice(1)}`;
-
 /**
  * What runs in its account: each Worker as the admin made it live (a
  * table, a card a Worker on a phone), what Cloudflare says runs when staff
@@ -1067,7 +1210,7 @@ const WorkersPart = ({
               {workers.map((worker) => (
                 <TableRow key={worker.worker}>
                   <TableCell rowHeader>
-                    {workerName(worker.worker)}{" "}
+                    {capitalized(worker.worker)}{" "}
                     <span {...stylex.props(styles.quiet)}>
                       {worker.scriptName}
                     </span>
@@ -1095,7 +1238,7 @@ const WorkersPart = ({
             {workers.map((worker) => (
               <Item key={worker.worker}>
                 <ItemContent>
-                  <ItemTitle>{workerName(worker.worker)}</ItemTitle>
+                  <ItemTitle>{capitalized(worker.worker)}</ItemTitle>
                   <ItemDescription>
                     {[
                       worker.releaseId ?? "Nothing live",
@@ -1159,8 +1302,8 @@ const IntoItsGrasp = ({ hostname }: { hostname: string }) => (
 /**
  * How its own Grasp stands: what needs a look first, each with what to do
  * about it; then the way into it, its facts beside its AI, its setting up
- * while that goes, its account when something there is off, Stephen, and
- * its Workers.
+ * while that goes, its account when something there is off, Stephen, its
+ * Souls, and its Workers.
  */
 export const Status = ({
   clientId,
@@ -1184,8 +1327,16 @@ export const Status = ({
   const shown = lines !== undefined && lines !== null && showsProgress(lines);
   const going = shown && lines.state !== "ready";
   const stephen = useStephen(setup);
-  const shownNeeds = [...needs, ...stephenNeedsOf(stephen)];
-  // Healthy by what the admin knows waits for how its Stephen fares, which
+  const souls = useSouls(setup);
+  const jobNeeds = useJobNeeds(clientId, setup);
+  const shownNeeds = [
+    ...needs,
+    ...jobNeeds,
+    ...stephenNeedsOf(stephen),
+    ...soulNeedsOf(souls),
+  ];
+  // Healthy by what the admin knows waits for how its background jobs, its
+  // Stephen and its Souls fare, which one read of its core says, and which
   // may still say it needs a look: never green, then amber. While his
   // numbers can't be read, as the admin knows it: his part says so.
   const known = standingOf(setup, shownNeeds);
@@ -1241,6 +1392,7 @@ export const Status = ({
         <LiveNumbers clientId={clientId} key={liveKeyOf(setup)} />
       ) : null}
       <StephenPart signals={stephen} />
+      <SoulsPart signals={souls} />
       <WorkersPart clientId={clientId} setup={setup} />
     </div>
   );
@@ -1270,7 +1422,7 @@ const EntryWhat = ({ entry }: { entry: HistoryEntry }) => {
  * what happened.
  */
 export const History = ({ setup }: { setup: ClientSetup }) => {
-  const entries = shownEntries(setup.history);
+  const entries = setup.history;
   if (entries.length === 0) {
     return (
       <Empty>

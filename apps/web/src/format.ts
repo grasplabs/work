@@ -39,13 +39,10 @@ const dayMs = 24 * hourMs;
 
 /**
  * How long something took, `ms`, in its largest whole unit (seconds,
- * minutes, hours or days), as the page's language says it: `long`
- * ("12 seconds"), or `narrow` for a quiet line ("12s").
+ * minutes, hours or days), as the page's language says it in a quiet line
+ * ("12s").
  */
-export const formatDuration = (
-  ms: number,
-  unitDisplay: "long" | "narrow" = "long"
-): string => {
+export const formatDuration = (ms: number): string => {
   const units = [
     { unit: "day", size: dayMs },
     { unit: "hour", size: hourMs },
@@ -58,7 +55,7 @@ export const formatDuration = (
   return new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit,
-    unitDisplay,
+    unitDisplay: "narrow",
   }).format(Math.max(0, Math.floor(ms / size)));
 };
 
@@ -116,18 +113,20 @@ export const formatDate = (value: string | number | Date): string =>
     new Date(value)
   );
 
+/** The day a time falls on in UTC, as the page's language writes it: "3 Oct 2026". */
+export const formatUtcDay = (time: number): string =>
+  new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(time);
+
 /**
  * A calendar day kept as an ISO date ("2026-10-03"), as the page's language
  * writes it: the same day wherever the reader is, since the day carries no
  * time to shift. An empty date stays empty.
  */
 export const formatDay = (iso: string): string =>
-  iso === ""
-    ? iso
-    : new Intl.DateTimeFormat(i18n.locale, {
-        dateStyle: "medium",
-        timeZone: "UTC",
-      }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+  iso === "" ? iso : formatUtcDay(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`));
 
 /** A plain whole number with the page's language's separators: "1,234", "1.234". */
 export const formatNumber = (value: number): string =>
@@ -223,12 +222,16 @@ export const formatDayMonth = (value: string | number | Date): string =>
     month: "short",
   }).format(new Date(value));
 
-/** An amount in US dollars, to the cent: what the model gateway counts spend in. */
-export const formatDollars = (value: number): string =>
-  new Intl.NumberFormat(i18n.locale, {
+/** An amount in US dollars, to the cent: what the model gateway counts spend in; one under a cent as "<$0.01", never as nothing. */
+export const formatDollars = (value: number): string => {
+  const least = 0.01;
+  const small = value > 0 && value < least;
+  const dollars = new Intl.NumberFormat(i18n.locale, {
     style: "currency",
     currency: "USD",
-  }).format(value);
+  }).format(small ? least : value);
+  return small ? `<${dollars}` : dollars;
+};
 
 /** The ISO week number (1 to 53) of a day kept as an ISO date: week 1 holds the year's first Thursday. */
 export const isoWeek = (iso: string): number => {
@@ -444,7 +447,7 @@ export const formatMeetingTime = (
   const start = new Date(startIso);
   const end = endIso === null ? null : new Date(endIso);
   const durationMs = end === null ? 0 : end.getTime() - start.getTime();
-  const length = durationMs > 0 ? formatDuration(durationMs, "narrow") : null;
+  const length = durationMs > 0 ? formatDuration(durationMs) : null;
   const { when, isToday } = formatEventRange({
     start,
     end,

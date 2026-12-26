@@ -1,3 +1,4 @@
+import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type {
   Agreed,
   Contact,
@@ -14,11 +15,15 @@ import type {
  * organization's own, with what a person at Grasp changed here on top. Days are ISO dates. Pure.
  */
 
-/** The ISO day `days` after `day`. */
-export const addDays = (day: string, days: number): string => {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
+/** The ISO day `months` after `day`; a day the month does not have becomes its last. */
+export const addMonths = (day: string, months: number): string => {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const first = new Date(Date.UTC(year, month - 1 + months, 1, 12));
+  const last = new Date(
+    Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0, 12)
+  ).getUTCDate();
+  first.setUTCDate(Math.min(date, last));
+  return first.toISOString().slice(0, 10);
 };
 
 /** The month an ISO day is in: "2026-10". */
@@ -81,3 +86,17 @@ export const membersOf = (
   view.org.members
     .filter((member) => member.joined <= asOf)
     .map((member) => ({ ...member, state: open ? "active" : "ready" }));
+
+/** Which background jobs don't do their work, and how each fares, in a sentence. */
+export const failingJobsLine = (jobs: readonly AdminFailingJob[]): string => {
+  const each = jobs.map(({ name, failures }) =>
+    failures === 0
+      ? `${name} (not running on time)`
+      : `${name} (${failures} ${failures === 1 ? "failure" : "failures"} in a row)`
+  );
+  const said =
+    jobs.length === 1
+      ? "A background job isn’t doing its work"
+      : `${jobs.length} background jobs aren’t doing their work`;
+  return `${said}: ${each.join(", ")}. The organization’s logs say why.`;
+};

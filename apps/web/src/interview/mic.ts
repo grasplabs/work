@@ -1,21 +1,12 @@
 import { useSyncExternalStore } from "react";
 
-import tapUrl from "./tap.worklet.ts?worker&url";
-
-// The microphone (prototype `data/ear.ts`), for Stephen's ears (ear.ts)
-// and a chat's dictation: asked for once, kept while
-// someone listens, and let go of after. Its level says when someone
-// speaks, clearly above the room's own noise. Beside that its sound itself
-// can be overheard as it comes (`overhear`), through a tap that runs
-// beside the page (tap.worklet.ts), served from this origin as the page's
-// policy wants. Nothing is kept here, and they can mute themselves for a
-// moment.
+// The interview's microphone (prototype `data/ear.ts`): asked for once,
+// kept while someone listens, and let go of after. Its level says when
+// someone speaks, clearly above the room's own noise. Nothing is kept
+// here, and they can mute themselves for a moment.
 
 /** Why the microphone could not be reached: the person or the browser said no, there is none, or this browser can't listen. */
 export type MicProblem = "blocked" | "missing" | "unsupported";
-
-/** Whoever takes the microphone's sound itself: a batch of numbers from -1 to 1, and how many of them make a second. */
-export type Overhearer = (sound: Float32Array, rate: number) => void;
 
 /** How often the level is looked at, in ms. */
 export const tickMs = 40;
@@ -31,12 +22,10 @@ interface Ears {
 let stream: MediaStream | null = null;
 let ears: Ears | null = null;
 let level = 0;
-let heardAt = 0;
 let problem: MicProblem | null = null;
 /** The person muted themselves: the microphone gives silence until they are back. */
 let muted = false;
 const muteWatchers = new Set<() => void>();
-const overhearers = new Set<Overhearer>();
 /** Whoever wants to know that the microphone was let go of or changed. */
 const changeWatchers = new Set<() => void>();
 
@@ -62,39 +51,6 @@ export const micWanted = (): MediaTrackConstraints => ({
   noiseSuppression: true,
   autoGainControl: true,
 });
-
-/**
- * Puts the tap on the microphone. Where a browser can't, nobody overhears
- * anything, and what is said is written down from its recordings alone.
- */
-const tapInto = async (
-  context: AudioContext,
-  source: MediaStreamAudioSourceNode
-): Promise<void> => {
-  try {
-    await context.audioWorklet.addModule(tapUrl);
-    // The microphone was let go of, or changed, while the tap was loading.
-    if (ears?.context !== context) {
-      return;
-    }
-    const tapped = new AudioWorkletNode(context, "tap");
-    tapped.port.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (!(event.data instanceof Float32Array) || muted) {
-        return;
-      }
-      for (const overhearer of overhearers) {
-        overhearer(event.data, context.sampleRate);
-      }
-    });
-    // Listened to this way, the tap says nothing until it is told to start.
-    tapped.port.start();
-    source.connect(tapped);
-    // The tap gives no sound itself, but some browsers only run what leads to the speakers.
-    tapped.connect(context.destination);
-  } catch {
-    // No tap in this browser.
-  }
-};
 
 /** The microphone being asked for now: whoever asks meanwhile waits for the same answer. */
 let reaching: Promise<boolean> | null = null;
@@ -133,7 +89,6 @@ const reachNow = async (): Promise<boolean> => {
     if (asked !== generation) {
       return false;
     }
-    void tapInto(context, source);
     problem = null;
     return true;
   } catch (error) {
@@ -175,7 +130,7 @@ export const reachMic = async (): Promise<boolean> => {
 /** Why the microphone wasn't given the last time it was asked for; nothing when it was. */
 export const micProblem = (): MicProblem | null => problem;
 
-/** The microphone's stream while it is held, for recording a stretch (ear.ts). */
+/** The microphone's stream while it is held, for a research recording (research-audio.ts). */
 export const micStream = (): MediaStream | null => stream;
 
 /** Lets go of the microphone: the browser's own sign that it is on goes out. */
@@ -248,23 +203,8 @@ export const watchMute = (watcher: () => void): (() => void) => {
 export const useMicMuted = (): boolean =>
   useSyncExternalStore(watchMute, micMuted);
 
-/**
- * The microphone's sound itself, as it comes, while someone has the
- * microphone and isn't muted: a tenth of a second at a time, at the
- * device's own rate. The function it gives back stops it.
- */
-export const overhear = (overhearer: Overhearer): (() => void) => {
-  overhearers.add(overhearer);
-  return () => {
-    overhearers.delete(overhearer);
-  };
-};
-
 /** How loud the microphone is right now, 0 to 1, while someone listens; 0 otherwise. */
 export const micLevel = (): number => level;
-
-/** When someone was last heard speaking, on the page's clock; 0 when never. */
-export const lastHeard = (): number => heardAt;
 
 /** How loud an analyser's samples are, 0 to 1, as the root of their mean square. */
 export const loudnessOf = (samples: Uint8Array): number => {
@@ -315,9 +255,6 @@ export const watchLevel = (onTick: (heard: Heard) => void): (() => void) => {
     }
     // Speaking is clearly above the room, however softly someone talks.
     const speaks = loudness > Math.max(0.015, Math.min(room * 2.5, 0.12));
-    if (speaks) {
-      heardAt = now;
-    }
     level = Math.min(1, loudness * 9);
     onTick({ speaks });
   }, tickMs);

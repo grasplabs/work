@@ -38,7 +38,7 @@ import {
   revokeToken,
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
-import { oweRevoke, revocable } from "./owed-revokes.ts";
+import { giveUpUnreadable, oweRevoke, revocable } from "./owed-revokes.ts";
 import {
   grantKept,
   holdsClassRights,
@@ -332,7 +332,7 @@ type DeadReason =
   | "scopes_missing"
   | "login_refused";
 
-/** Whether a connection marked for `reason` still holds a valid grant. */
+/** Whether the tokens of one marked for `reason` still revoke a valid grant. */
 const grantStillValid = (reason: DeadReason): boolean =>
   reason === "scopes_changed" || reason === "scopes_missing";
 
@@ -351,9 +351,8 @@ const markDead = async (
   reason: DeadReason
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
-  const owesRevoke =
-    grantStillValid(reason) &&
-    revocable(await providerConfigFor(env, provider));
+  const canRevoke = revocable(await providerConfigFor(env, provider));
+  const stillThis = sql`${unchanged(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`;
   return await recordEventIf(
     env,
     {
@@ -372,17 +371,13 @@ const markDead = async (
       // A grant still valid that loses its tokens here is revoked as owed
       // (src/revocations.ts, GRA-1196), with a copy of them, so it doesn't
       // stay live with nothing left to revoke it, should the person never
-      // connect again; one the provider refused, or that won't open, has
-      // nothing to revoke.
-      ...(owesRevoke
-        ? [
-            oweRevoke(
-              db,
-              row.connectionId,
-              "needs_reauth",
-              sql`${unchanged(row)} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${row.connectionId} AND ${connections.status} = 'active')`
-            ),
-          ]
+      // connect again; tokens that won't open leave it to be revoked by
+      // hand; one the provider refused has nothing to revoke.
+      ...(canRevoke && grantStillValid(reason)
+        ? [oweRevoke(db, row.connectionId, "needs_reauth", stillThis)]
+        : []),
+      ...(canRevoke && reason === "unreadable"
+        ? [giveUpUnreadable(db, row.connectionId, "needs_reauth", stillThis)]
         : []),
       db
         .update(connections)

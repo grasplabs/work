@@ -12,7 +12,6 @@
  */
 import type { AgreementView } from "@grasp-os/shared/admin/admin-account";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import type { Agreed } from "@grasp-os/shared/admin/onboarding-admin";
 import { present } from "@grasp-os/shared/admin/present";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
@@ -46,30 +45,25 @@ import type {
   BillingInvoice,
 } from "../billing/billing.ts";
 import { AgreementsAction } from "./agreements.tsx";
-import { moneyOf, stripeUnreadWords } from "./org-glance.ts";
+import { moneyOf, settledWords, stripeUnreadWords } from "./org-glance.ts";
 import { useOrganization } from "./organization.tsx";
 import { StripeLink } from "./stripe-link.tsx";
-import { addSecretStep, formatDate, money } from "./words.ts";
+import {
+  addSecretStep,
+  agreementWords,
+  formatDate,
+  money,
+  plural,
+} from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["10"] },
   part: { display: "flex", flexDirection: "column", gap: space["6"] },
 });
 
-/** One for one, many for the rest. */
-const plural = (count: number, one: string, other: string): string =>
-  count === 1 ? one : other;
-
 /** Setup note when an outside source is not connected yet. */
 const notConnected = (name: string, secret: string): string =>
   `${name} is not connected yet. ${addSecretStep(secret)}`;
-
-/** Each agreement by name. */
-const agreementWords: Record<keyof Agreed, string> = {
-  processing: "Data processing agreement",
-  assessment: "Risk assessment",
-  council: "Works council",
-};
 
 /**
  * Examples only. Chat and small tasks use shared/ai-providers.ts (graspAi) and core/src/ai-model-choice.ts,
@@ -85,7 +79,7 @@ const providerExamples = [
   { name: "Mistral", what: "Live transcription." },
   {
     name: "OpenAI",
-    what: "Chat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected.",
+    what: "Chat when selected, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected.",
   },
   { name: "Cloudflare", what: "Hosting and runtime infrastructure." },
   { name: "Stripe", what: "Invoices and payments." },
@@ -216,7 +210,7 @@ const billingLine = (billing: Billing): string => {
       if (open.count > 0) {
         return `${moneyOf(open.amount)} open, none overdue.`;
       }
-      return "All invoices paid.";
+      return settledWords(billing.account.invoices);
     }
     default: {
       return billing satisfies never;
@@ -377,13 +371,10 @@ const invoiceTones: Record<BillingInvoice["status"], BadgeVariant> = {
 /** The invoices as Stripe has them, the newest first. */
 const StripeInvoices = ({ account }: { account: BillingAccount }) => {
   const { invoices, open } = account;
-  let description = "No invoices in Stripe yet.";
-  if (invoices.length > 0) {
-    description =
-      open.count > 0
-        ? `Latest ${invoices.length} from Stripe. ${open.count} open.`
-        : `Latest ${invoices.length} from Stripe. All paid.`;
-  }
+  const description =
+    invoices.length === 0
+      ? settledWords(invoices)
+      : `Latest ${invoices.length} from Stripe. ${open.count > 0 ? `${open.count} open.` : settledWords(invoices)}`;
   return (
     <Part aria-labelledby="contract-invoices">
       <SectionHeader

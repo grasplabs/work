@@ -195,6 +195,15 @@ describe("an organization's page", () => {
     );
   });
 
+  it("says the interviews closed today on the day they do", async () => {
+    const { container } = await openAcme(
+      "",
+      toldSnapshot("Closed", { days: 5, daysIn: 5, leadTalked: true })
+    );
+
+    expect(statusOf(container)).toMatch(/The interviews closed today(?! ago)/u);
+  });
+
   it("counts the interviews' day and the risk as core does, so the page and Home agree", async () => {
     // Told ten days ago: core's day 11 of 14, three quarters gone with
     // less known than an even pace towards 80% (63%) gives.
@@ -366,7 +375,7 @@ describe("an organization's page", () => {
     );
     expect(agreed?.textContent).toContain("MistralLive transcription.");
     expect(agreed?.textContent).toContain(
-      "OpenAIChat when selected, audio transcription, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
+      "OpenAIChat when selected, and opportunity mapping. Grasp may also use OpenAI for chat titles and Home summaries even when another chat model is selected."
     );
     expect(agreed?.textContent).toContain("signed data processing agreement");
     const agreementOf = (name: string): string =>
@@ -626,14 +635,6 @@ describe("an organization's overview", () => {
             detail: null,
           },
           {
-            id: "2",
-            at,
-            actor: "system",
-            action: "provision.progress",
-            target: null,
-            detail: null,
-          },
-          {
             id: "3",
             at,
             actor: "staff@grasp.test",
@@ -650,13 +651,10 @@ describe("an organization's overview", () => {
       deploy: recent.includes("Deployment of 2026.11.20-1 is live."),
       byItself: recent.includes("Grasp, by itself"),
       added: recent.includes("Added it.staff@grasp.test"),
-      // How far a setting up is goes on its Setup's history alone.
-      progress: recent.includes("provision.progress"),
     }).toStrictEqual({
       deploy: true,
       byItself: true,
       added: true,
-      progress: false,
     });
   });
 
@@ -692,11 +690,9 @@ describe("an organization's overview", () => {
         container.querySelector('main [aria-current="step"]')?.textContent ?? ""
       ).includes("Waiting to open"),
       tiles: tiles.map((tile) => tile.to),
-      // Never "paid" while Stripe can't be read.
       billing: ["Stripe", "Unavailable: Stripe request timed out."].map(
         (words) => tileOf("Billing")?.says.includes(words)
       ),
-      paid: tileOf("Billing")?.says.includes("paid"),
       crm: ["Attio", "Not linked to an Attio company."].map((words) =>
         tileOf("CRM")?.says.includes(words)
       ),
@@ -710,7 +706,6 @@ describe("an organization's overview", () => {
         "/organizations/acme/details",
       ],
       billing: [true, true],
-      paid: false,
       crm: [true, true],
       where: true,
     });

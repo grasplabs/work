@@ -584,10 +584,15 @@ export type ReadableMemoriesRequest = z.infer<
 
 /**
  * A memory `readableMemories` answers, with what it rests on as a host
- * pins it to ask an erasure by (`ErasedMemory`), and the entities it is
- * about and relates to for this reader now. Check both before replay.
+ * pins it to ask an erasure by (`ErasedMemory`), the entities it is
+ * about and relates to for this reader now, and the name this memory
+ * itself gave its subject (null where it gave none). Check both
+ * endpoints before replay.
  */
-export type ReadableMemory = ErasedMemory;
+export interface ReadableMemory extends ErasedMemory {
+  /** The first name (by `folded`) this memory itself gave its subject, or null where it gave none. */
+  aboutName: string | null;
+}
 
 /** With withEpoch, the first readable pin carries the batch's local
  * epoch. Only complete, locally authorized batches may be reused. */
@@ -953,9 +958,10 @@ export type ProfileRequest = z.input<typeof profileRequestSchema>;
  * current facts and preferences about their own entity in their own
  * word (writer and internal speaker both the reader). Excludes relations,
  * source material and instructions by type or attribute.
- * Newest first by when learned, then by id, each
- * whole, stopping at the first that won't fit. Built on demand so the
- * next read reflects changes and retirements.
+ * Preferences come first, in at most half the budget, then facts, then
+ * the preferences left: each newest first by when learned, then by id, whole, stopping at the
+ * first that won't fit. Built on demand so the next read reflects changes
+ * and retirements.
  */
 export interface Profile {
   memories: Memory[];

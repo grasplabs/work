@@ -125,11 +125,10 @@ export interface ResourceCost {
   partial: boolean;
 }
 
-/** The period's estimate: each resource's, their total over what was read, and that total at a month's pace. */
+/** The period's estimate: each resource's, and their total over what was read. */
 export interface CostEstimate {
   resources: ResourceCost[];
   total: number;
-  perMonth: number;
   /** Some part couldn't be read: the total leaves it out. */
   partial: boolean;
 }
@@ -352,7 +351,6 @@ export const costOf = (read: MonitoringRead): CostEstimate => {
   return {
     resources,
     total,
-    perMonth: total * (monthDays / days),
     partial: resources.some(({ partial }) => partial),
   };
 };

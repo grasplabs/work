@@ -13,6 +13,7 @@ import { defineErrorFamily } from "./errors.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type { HomeBriefEntry, HomePrepared } from "./home-preferences.ts";
 import { identifierMaxLength, identifierSchema } from "./ids.ts";
+import type { ChatId } from "./ids.ts";
 import type {
   AppMessageNotification,
   EventsDroppedNotification,
@@ -25,7 +26,7 @@ import type {
 import type { PageLanguage } from "./page-limits.ts";
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
-import type { RoutineNews } from "./routines.ts";
+import type { ChatOutcome, RoutineNews } from "./routines.ts";
 import type { SkillShare } from "./skills.ts";
 import type { Card, Decision, Public } from "./teammates.ts";
 
@@ -250,20 +251,12 @@ export interface BriefItem extends ItemBase {
   mailbox?: string;
 }
 
-/**
- * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
- * digits, derived inside the person's own Workspace object via HMAC-SHA256
- * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
- * stores only the keyed digest.
- */
-export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
-
 export interface TeammateHandoverItem extends ItemBase {
   kind: "teammateHandover";
   verdicts: [];
   teammate: Pick<
     Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
+    "teammateId" | "name" | "hue" | "shape" | "variant" | "starter" | "ownerId"
   > & {
     generation: number;
     /** Only the new owner sees the count, once pending erasures are complete. */
@@ -276,32 +269,56 @@ export interface TeammateDraftItem extends ItemBase {
   draft: Decision &
     Pick<
       Public,
-      "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
+      "name" | "hue" | "starter" | "shape" | "variant" | "ownerId" | "ownerName"
     > &
     Pick<
       Card,
       "requester" | "copied" | "subject" | "outside" | "delivery" | "approvedBy"
     > & {
       state: "writing" | "review";
+      /** Held back until a problem passes or its Soul wakes. */
+      waiting?: true;
+      /** To check, and how many things its Soul still needs; absent where that is none. */
+      asks?: number;
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];
     };
 }
-/** A routine of the person's that answered, or couldn't ask: gone once they open its chat. */
+/** A Soul's face beside what it answered; null once it is gone. */
+type Face = Pick<
+  Public,
+  "teammateId" | "name" | "hue" | "shape" | "variant" | "starter"
+> | null;
+/** A routine of the person's that answered, asks something, or couldn't ask: gone once they open its chat, or answer what it asks. */
 export interface RoutineItem extends ItemBase {
   kind: "routine";
   verdicts: never[];
   routine: RoutineNews;
-  /** Its Soul's face; null once it is gone. */
-  teammate: Pick<
-    Public,
-    "teammateId" | "name" | "hue" | "shape" | "starter"
-  > | null;
+  teammate: Face;
+}
+/** How a chat the person asked a Soul in stands since they left it. */
+export interface TeammateChatNews {
+  chatId: ChatId;
+  teammateId: Public["teammateId"];
+  title: string;
+  /** When it was last active (ISO 8601). */
+  at: string;
+  state: ChatOutcome;
+}
+/** How long after a chat with a Soul was last active Home tells of it. */
+export const teammateChatNewsMs = 30 * 24 * 60 * 60 * 1000;
+/** A chat of the person's with a Soul that ended, or asks something: gone once they open it, or answer what it asks. */
+export interface TeammateChatItem extends ItemBase {
+  kind: "teammateChat";
+  verdicts: never[];
+  chat: TeammateChatNews;
+  teammate: Face;
 }
 export type WaitingItem =
   | TeammateDraftItem
   | RoutineItem
+  | TeammateChatItem
   | TeammateHandoverItem
   | HeldWriteItem
   | UnknownOutcomeItem
@@ -379,6 +396,7 @@ const dismissibleKinds = [
   "appMessage",
   "brief",
   "routine",
+  "teammateChat",
 ] as const satisfies readonly WaitingKind[];
 export const dismissibleWaitingKinds: ReadonlySet<WaitingKind> = new Set(
   dismissibleKinds
@@ -452,7 +470,7 @@ export interface BriefSyncIssue {
   /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
   name: string;
   status: "failing" | "stale";
-  /** When it last synced successfully (ISO 8601), or null if never. */
+  /** When it last synced successfully (ISO 8601), or null if never or not known now. */
   lastSuccessAt: string | null;
 }
 

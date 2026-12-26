@@ -1,3 +1,4 @@
+import type { AdminFailingJob } from "../admin-snapshot.ts";
 import { interviewFeedbackLimit } from "../interview-links.ts";
 import type { ReviewTotals } from "../interview-review.ts";
 import { interviewLocales } from "../onboarding.ts";
@@ -742,6 +743,8 @@ export interface StaffSnapshot {
    * only, never one interview's; none while too few are reviewed, or where core doesn't say.
    */
   reviews?: ReviewTotals | null;
+  /** Its background jobs that don't do their work, as a client's core says them (`AdminSnapshot.failingJobs`). */
+  failingJobs?: AdminFailingJob[];
 }
 
 /** What the company's own admin sees: their onboarding, their people with the links to send, and numbers per team. Never anyone's words. */
@@ -836,12 +839,12 @@ export const addDays = (day: string, count: number): string => {
   return date.toISOString().slice(0, 10);
 };
 
-/** The ISO day `count` working days after `day`: weekends do not count. */
+/** The ISO day `count` working days after `day`, or before it for a count below zero: weekends do not count. */
 export const addWorkingDays = (day: string, count: number): string => {
   let at = day.slice(0, 10);
-  let left = count;
+  let left = Math.abs(count);
   while (left > 0) {
-    at = addDays(at, 1);
+    at = addDays(at, Math.sign(count));
     const weekday = new Date(`${at}T12:00:00Z`).getUTCDay();
     if (weekday !== 0 && weekday !== 6) {
       left -= 1;

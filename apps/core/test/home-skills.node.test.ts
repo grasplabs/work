@@ -15,11 +15,12 @@ import {
   homeCardReadBudget,
   homeCardReadTimeoutMs,
   homeSuitePlanOf,
-  promptJsonOf,
   routedSpokesOf,
   runBoundedSpokeReads,
 } from "../src/home-skills.ts";
 import type { HomeSkill } from "../src/home-skills.ts";
+import { knowledgeRules } from "../src/knowledge-rules.ts";
+import { promptJsonOf } from "../src/prompt-text.ts";
 
 // Home's skills from their threat model: a skill past what the Brain
 // takes, or whose frontmatter doesn't read, never installs; material in
@@ -380,7 +381,7 @@ describe("Home's prompts", () => {
       card: { title: hostile },
       calendarFreeSlots: [],
       lookups: [],
-      companyKnowledge: [hostile],
+      companyKnowledge: [{ about: hostile, text: hostile }],
       ownMails: [],
       data: {},
     });
@@ -398,6 +399,35 @@ describe("Home's prompts", () => {
       external: true,
       opens: false,
     });
+  });
+
+  it("always include the company knowledge rules in a draft prompt, also with a company's own skill", () => {
+    const customDraft = homeSkill(
+      skillText("home-draft", "", "Keep replies brief.")
+    );
+    const systems = [draft, customDraft].map(
+      (skill) =>
+        buildHomeDraftPrompt({
+          draft: skill,
+          mandatoryPolicies: [],
+          routedSkills: [],
+          clock,
+          you: { name: "Lena" },
+          followUpTools: [],
+          isExternalRecipient: true,
+          card: {},
+          calendarFreeSlots: [],
+          lookups: [],
+          companyKnowledge: [],
+          ownMails: [],
+          data: {},
+        }).system
+    );
+
+    expect(systems).toStrictEqual([
+      expect.stringContaining(knowledgeRules),
+      expect.stringContaining(knowledgeRules),
+    ]);
   });
 
   it("escape every angle bracket of the material", () => {
@@ -509,9 +539,9 @@ describe("a card's lookups", () => {
     });
   });
 
-  it("prepares the card without a lookup that fails or hangs, and aborts the one that hangs", async () => {
-    let aborted = false;
+  it("prepares the card without a lookup that fails or hangs, whose late answer is ignored", async () => {
     let waited = 0;
+    const late = Promise.withResolvers<string>();
     const results = await runBoundedSpokeReads(
       [
         {
@@ -521,14 +551,7 @@ describe("a card's lookups", () => {
         {
           ...lookup("hangs"),
           tool: "ATTIO_FIND_RECORD",
-          run: async (signal) => {
-            const late = Promise.withResolvers<string>();
-            signal.addEventListener("abort", () => {
-              aborted = true;
-              late.resolve("late");
-            });
-            return await late.promise;
-          },
+          run: async () => await late.promise,
         },
       ],
       {
@@ -544,13 +567,14 @@ describe("a card's lookups", () => {
       }
     );
 
+    late.resolve("late");
+    await late.promise;
+
     expect({
       statuses: results.map(({ status }) => status),
-      aborted,
       waited,
     }).toStrictEqual({
       statuses: ["failed", "timed_out"],
-      aborted: true,
       waited: homeCardReadTimeoutMs,
     });
   });

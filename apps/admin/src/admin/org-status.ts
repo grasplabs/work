@@ -63,9 +63,11 @@ export const standingTime = (
   if (standing === "interviews" || standing === "at_risk") {
     if (view.closed) {
       const end = interviewsEnd(snapshot);
-      return end === null
-        ? "The interviews closed"
-        : `The interviews closed ${dayCount(daysBetween(end, snapshot.now))} ago`;
+      if (end === null) {
+        return "The interviews closed";
+      }
+      const days = daysBetween(end, snapshot.now);
+      return `The interviews closed ${days === 0 ? "today" : `${dayCount(days)} ago`}`;
     }
     return `Day ${interviewDay(view) ?? listenDays(view.org)} of ${listenDays(view.org)}`;
   }
@@ -84,10 +86,10 @@ export type Party = "grasp" | "company";
 
 /**
  * Who each kind of need waits on. Grasp: its go or its call on opening
- * short, the first conversation, work heard from too few, and resuming paused
- * interviews. The company: its agreements, its leads and quiet
- * teams, work its people describe in two ways or that is two workflows,
- * and an invoice to pay.
+ * short, the first conversation, work heard from too few, resuming paused
+ * interviews, and background jobs that fail. The company: its agreements,
+ * its leads and quiet teams, work its people describe in two ways or that
+ * is two workflows, and an invoice to pay.
  */
 export const partyOf = (need: Need): Party => {
   switch (need.kind) {
@@ -95,7 +97,8 @@ export const partyOf = (need: Need): Party => {
     case "short":
     case "transcript":
     case "few":
-    case "paused": {
+    case "paused":
+    case "jobs": {
       return "grasp";
     }
     case "agreement":
@@ -160,6 +163,9 @@ export const needAction = (need: Need): string => {
     }
     case "overdue": {
       return "Open the contract";
+    }
+    case "jobs": {
+      return "Open Setup";
     }
     case "blocked":
     case "split":

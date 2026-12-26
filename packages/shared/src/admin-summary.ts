@@ -35,7 +35,6 @@ export const adminSummaryMaxBytes = 1024;
 export const adminSummaryRequestSchema = z.strictObject({
   sentAt: z.iso.datetime(),
 });
-export type AdminSummaryRequest = z.infer<typeof adminSummaryRequestSchema>;
 
 /** The days of workflow runs the summary counts, today's included. */
 export const adminSummaryRunDays = 30;
@@ -69,6 +68,7 @@ export const coreNeedKinds = {
   quiet: "quiet",
   transcript: "transcript",
   agreement: "agreement",
+  jobs: "jobs",
   split: "split",
   few: "few",
 } as const satisfies {

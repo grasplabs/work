@@ -129,17 +129,6 @@ export const isManifestRefusal = (
 export const isRetiredFormat = (error: unknown): boolean =>
   error instanceof DeployError && error.code === "release_format_retired";
 
-/** Whether release `id` is imported: its record alone, no manifest read. */
-export const isImported = async (
-  db: AdminDatabase,
-  id: string
-): Promise<boolean> =>
-  (await db
-    .select({ id: releases.id })
-    .from(releases)
-    .where(eq(releases.id, id))
-    .get()) !== undefined;
-
 /** Release `id`'s manifest, as imported; null when it isn't imported. */
 export const importedManifest = async (
   db: AdminDatabase,
@@ -161,7 +150,7 @@ export const importedManifest = async (
  * deployable says matters: null when it isn't imported, or is of a
  * retired format (`release_format_retired`), which nothing deploys or
  * rolls back to. A changed one is still refused. Never for what a move
- * is checked against (src/hosting/operation.ts `assertCanGo`).
+ * is checked against (src/hosting/operation/start.ts `assertCanGo`).
  */
 export const deployableManifest = async (
   db: AdminDatabase,
@@ -181,7 +170,8 @@ export const deployableManifest = async (
 /**
  * Whether release `id`'s core reads a newer shape of the config than this
  * admin writes (deployment-config.ts `coreConfigShape`): it waits for the
- * admin to be updated (`admin_older_than_release`, src/hosting/operation.ts).
+ * admin to be updated (`admin_older_than_release`,
+ * src/hosting/operation/start.ts).
  * False for none (`id` null), one not imported, or one whose manifest
  * can't be read: what waits on it is told by the operation that meets it.
  */

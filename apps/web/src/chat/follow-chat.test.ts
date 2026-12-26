@@ -1,11 +1,19 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import type { ChatMessage, ChatUpdate, ChatWork } from "@grasp-os/shared/chat";
+import { agentErrors } from "@grasp-os/shared/agent";
+import type {
+  ChatMessage,
+  ChatUpdate,
+  ChatWaiting,
+  ChatWork,
+} from "@grasp-os/shared/chat";
+import { internalErrors } from "@grasp-os/shared/errors";
 import { newMessagePortRpcSession, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { deadline, unlessAborted } from "../core.ts";
 import { applyUpdate, emptyView, followChat } from "./follow-chat.ts";
+import type { ChatView } from "./follow-chat.ts";
 
 // How the chat page puts a chat together from the updates core streams:
 // pure logic, so tested on its own. And following a chat across a dropped
@@ -50,6 +58,27 @@ const work = (updatedAt: string): ChatWork => ({
   id: "app-desk",
   updatedAt,
   callId: "call-1",
+});
+
+/** A search of the web that waits for its yes, as core sends it. */
+const search = (id: string): ChatWaiting => ({
+  kind: "webSearch",
+  item: { id, queries: ["opening hours"], freshness: "week" },
+});
+
+/** A start of a workflow that waits for its yes, as core sends it. */
+const start = (id: string): ChatWaiting => ({
+  kind: "start",
+  item: {
+    id,
+    workflow: "wf_invoices",
+    workflowName: "Invoices",
+    args: {},
+    argsHash: "a1",
+    chatId: "chat-1",
+    requestedAt: at,
+    expiresAt: at,
+  },
 });
 
 describe("a chat as the page shows it", () => {
@@ -139,6 +168,121 @@ describe("a chat as the page shows it", () => {
     ]);
   });
 
+  it("knows what was said before the turn that runs, also once back after a gap", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({ messages: [question(1, "One"), answer(2)], older: false })
+    );
+    const runs = (view: ChatView, changes: Partial<ChatUpdate> = {}) =>
+      applyUpdate(view, update({ running: true, ...changes }));
+    const goesOn = runs(opened);
+    const asked = runs(opened, { messages: [question(3, "Two")] });
+    const writes = runs(asked, {
+      messages: [answer(4)],
+      partial: {
+        from: 0,
+        text: "",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      },
+    });
+    const answered = { messages: [answer(4)] };
+
+    expect({
+      goesOn: goesOn.ranAfter,
+      // Its own answer came after it, whether or not a word was seen before.
+      answered: runs(goesOn, answered).ranAfter,
+      atOnce: runs(opened, {
+        messages: [question(3, "Two"), answer(4)],
+      }).ranAfter,
+      writes: writes.ranAfter,
+      opened: runs(emptyView, answered).ranAfter,
+      back: runs({ ...goesOn, resuming: true }, answered).ranAfter,
+    }).toStrictEqual({
+      goesOn: 2,
+      answered: 2,
+      atOnce: 2,
+      writes: 4,
+      opened: 4,
+      back: 4,
+    });
+  });
+
+  it("keeps what it has of a part of what waits that core still reads, and takes the rest", () => {
+    const first = applyUpdate(
+      emptyView,
+      update({
+        waits: {
+          at: 4,
+          waiting: [search("s1"), start("w1")],
+          more: { start: 2 },
+          refused: [],
+        },
+      })
+    );
+    const meanwhile = applyUpdate(
+      first,
+      update({
+        waits: {
+          at: 5,
+          waiting: [search("s2")],
+          more: {},
+          refused: [
+            { kind: "start", stop: null },
+            { kind: "packages", stop: null },
+          ],
+        },
+      })
+    );
+    const read = applyUpdate(
+      meanwhile,
+      update({
+        waits: { at: 5, waiting: [search("s2")], more: {}, refused: [] },
+      })
+    );
+
+    expect(meanwhile.waits).toStrictEqual({
+      at: 5,
+      waiting: [search("s2"), start("w1")],
+      more: { start: 2 },
+      refused: [],
+    });
+    expect(read.waits?.waiting).toStrictEqual([search("s2")]);
+  });
+
+  it("says of a part of what waits that it isn't known until core has read it once", () => {
+    const opened = applyUpdate(
+      emptyView,
+      update({
+        waits: {
+          at: 0,
+          waiting: [search("s1")],
+          more: {},
+          refused: [{ kind: "step", stop: null }],
+        },
+      })
+    );
+    const later = applyUpdate(
+      opened,
+      update({
+        waits: {
+          at: 0,
+          waiting: [],
+          more: {},
+          refused: [{ kind: "step", stop: null }],
+        },
+      })
+    );
+
+    expect(later.waits).toStrictEqual({
+      at: 0,
+      waiting: [],
+      more: {},
+      refused: [{ kind: "step", stop: null }],
+    });
+  });
+
   it("takes a window in place of every message it had, back after a long absence", () => {
     const opened = applyUpdate(
       emptyView,
@@ -220,12 +364,88 @@ const subscription = () => {
   };
 };
 
+/**
+ * A stand-in for the tab's connection, there once `connected`: `watch`
+ * answers each watch of a chat.
+ */
+const watchedOver = (
+  connected: Promise<boolean>,
+  watch: (
+    onUpdate: ((update: ChatUpdate) => void) & Disposable
+  ) => Promise<unknown>
+) => ({
+  withSession: async <T>(
+    run: (session: {
+      chats: {
+        watch: (
+          chatId: string,
+          after: number | null,
+          onUpdate: ((update: ChatUpdate) => void) & Disposable
+        ) => Promise<unknown>;
+      };
+    }) => Promise<T>,
+    signal = deadline()
+  ): Promise<T> => {
+    await unlessAborted(connected, signal);
+    return await run({
+      chats: {
+        watch: async (_chatId, _after, onUpdate) => await watch(onUpdate),
+      },
+    });
+  },
+});
+
 /** Lets the stubs' messages through, which no fake timer holds. */
 const delivered = async (): Promise<void> => {
   for (let turn = 0; turn < 5; turn += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one turn after another
     await nextTurn();
   }
+};
+
+/**
+ * Following a chat whose first `failing` watches fail with `failure`, the page's
+ * callback let go of each time, as Cap'n Web does: how many it took, what
+ * the page heard, and how many it still held once stopped.
+ */
+const triedThrough = async (failure: () => Error, failing = 6) => {
+  const heard: ("failed" | "followed")[] = [];
+  let held = 0;
+  let tries = 0;
+  const stop = followChat(
+    // SAFETY: a stand-in for the parts of the session following a chat uses.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    watchedOver(Promise.resolve(true), async (onUpdate) => {
+      tries += 1;
+      if (tries <= failing) {
+        onUpdate[Symbol.dispose]();
+        throw failure();
+      }
+      onUpdate(update());
+      held += 1;
+      return await Promise.resolve({
+        release: async () => {
+          held -= 1;
+          await Promise.resolve();
+        },
+        endedBy: async () => await Promise.resolve(null),
+        [Symbol.dispose]: () => {
+          // Nothing more held.
+        },
+      });
+    }) as never,
+    "chat-1",
+    () => {
+      heard.push("followed");
+    },
+    () => {
+      heard.push("failed");
+    }
+  );
+  await vi.advanceTimersByTimeAsync(120_000);
+  await delivered();
+  stop();
+  return { tries, heard, held };
 };
 
 describe("following a chat across a dropped connection", () => {
@@ -292,5 +512,90 @@ describe("following a chat across a dropped connection", () => {
       watched: [null, 1],
       failed: [],
     });
+  });
+
+  it("says core can't be reached when the chat opens without it, then follows it the moment core is back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const connected = Promise.withResolvers<boolean>();
+    const heard: ("failed" | "followed")[] = [];
+    const stop = followChat(
+      // SAFETY: a stand-in for the parts of the session following a chat uses.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      watchedOver(connected.promise, async (onUpdate) => {
+        onUpdate(update({ messages: [question(1, "Hi?")] }));
+        return await Promise.resolve(subscription().stub);
+      }) as never,
+      "chat-1",
+      () => {
+        heard.push("followed");
+      },
+      () => {
+        heard.push("failed");
+      }
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    const whileGone = [...heard];
+    connected.resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    await delivered();
+    stop();
+
+    expect({ whileGone, heard }).toStrictEqual({
+      whileGone: ["failed"],
+      heard: ["failed", "followed"],
+    });
+  });
+
+  it("goes on trying while core fails, and gives up only on core's own refusal", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    expect({
+      failing: await triedThrough(() =>
+        internalErrors.create("internal.unexpected")
+      ),
+      // Both within its first four tries: the callbacks let go of then don't end the follow that took.
+      twice: await triedThrough(
+        () => internalErrors.create("internal.unexpected"),
+        2
+      ),
+      refused: await triedThrough(() =>
+        agentErrors.create("agent.chat_not_found")
+      ),
+    }).toStrictEqual({
+      // Four tries before it says so, then one after each pause.
+      failing: {
+        tries: 7,
+        heard: ["failed", "failed", "failed", "followed"],
+        held: 0,
+      },
+      twice: { tries: 3, heard: ["followed"], held: 0 },
+      refused: { tries: 1, heard: ["failed"], held: 0 },
+    });
+  });
+
+  it("says the chat is behind once a watch ends before core answered it, though it had an update", async () => {
+    const heard: ("followed" | "dropped" | "failed")[] = [];
+    const stop = followChat(
+      // SAFETY: a stand-in for the parts of the session following a chat uses.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      watchedOver(Promise.resolve(true), async (onUpdate) => {
+        onUpdate(update());
+        onUpdate[Symbol.dispose]();
+        await Promise.resolve();
+        throw agentErrors.create("agent.chat_not_found");
+      }) as never,
+      "chat-1",
+      () => {
+        heard.push("followed");
+      },
+      () => {
+        heard.push("failed");
+      },
+      () => {
+        heard.push("dropped");
+      }
+    );
+    await delivered();
+    stop();
+    expect(heard).toStrictEqual(["followed", "dropped", "failed"]);
   });
 });

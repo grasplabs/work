@@ -9,6 +9,7 @@ import {
   ListChecksIcon,
   MessageSquareIcon,
 } from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -20,8 +21,10 @@ import {
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import type { ComponentProps } from "react";
 
 import { formatList } from "../format.ts";
+import { plainWordsOf } from "./markdown-words.ts";
 
 // The plan Grasp's agent wrote in Plan mode (`writeAppPlan`), as a card in
 // an App's chat: Plan, its title, and the start of what it says, faded
@@ -79,25 +82,9 @@ const styles = stylex.create({
   },
 });
 
-/** The words a block of Markdown says, without its marks: for the card's preview. */
-const wordsOf = (node: unknown): string[] => {
-  if (typeof node !== "object" || node === null) {
-    return [];
-  }
-  if ("value" in node && typeof node.value === "string") {
-    return [node.value];
-  }
-  return "children" in node && Array.isArray(node.children)
-    ? node.children.flatMap((child: unknown) => wordsOf(child))
-    : [];
-};
-
 /** What the plan says, as plain words, block after block. */
-export const planPreviewOf = (markdown: string): string =>
-  parseMarkdown(markdown)
-    .children.map((block) => wordsOf(block).join(""))
-    .filter((words) => words.trim() !== "")
-    .join(" ");
+const planPreviewOf = (markdown: string): string =>
+  plainWordsOf(parseMarkdown(markdown));
 
 /** What the thread's plan cards do, in an App's chat (global-chat.tsx `ChatPlan`). */
 export interface ThreadAppPlan {
@@ -113,33 +100,48 @@ export interface ThreadAppPlan {
   ready: boolean;
 }
 
-/** The same preview for a proposed build and a revision in an app's chat. */
-export const PlanPreview = ({
+/** What a card that opens to more shows of it: what it is (`label`, after its mark), its title and the start of it. */
+export const OpeningPreview = ({
   compact = false,
+  icon,
+  label,
   title,
   preview,
 }: {
+  icon: IconData;
+  label: string;
   title: string;
   preview: string;
   compact?: boolean;
-}) => {
+}) => (
+  <>
+    <span {...stylex.props(styles.label)}>
+      <Icon icon={icon} />
+      {label}
+    </span>
+    <span {...stylex.props(styles.title)}>{title}</span>
+    {preview === "" ? null : (
+      <span {...stylex.props(styles.preview, compact && styles.compact)}>
+        {preview}
+      </span>
+    )}
+  </>
+);
+
+/** The same preview for a proposed build and a revision in an app's chat. */
+export const PlanPreview = (
+  props: Omit<ComponentProps<typeof OpeningPreview>, "icon" | "label">
+) => {
   const { t } = useLingui();
   return (
-    <>
-      <span {...stylex.props(styles.label)}>
-        <Icon icon={ListChecksIcon} />
-        {t({
-          message: "Plan",
-          context: "what Grasp will build, before it builds it",
-        })}
-      </span>
-      <span {...stylex.props(styles.title)}>{title}</span>
-      {preview === "" ? null : (
-        <span {...stylex.props(styles.preview, compact && styles.compact)}>
-          {preview}
-        </span>
-      )}
-    </>
+    <OpeningPreview
+      {...props}
+      icon={ListChecksIcon}
+      label={t({
+        message: "Plan",
+        context: "what Grasp will build, before it builds it",
+      })}
+    />
   );
 };
 

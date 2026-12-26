@@ -1,6 +1,7 @@
 import type { ChatMake } from "@grasp-os/shared/chat";
 import { useSyncExternalStore } from "react";
 
+import { storeOverStills } from "../souls/kept-stills.ts";
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
@@ -84,7 +85,8 @@ const keptAt = (key: string): string | null | undefined => {
   }
 };
 
-const draftAt = (key: string): Draft => {
+/** The draft at `key` (`draftKeyOf`), as it is now. */
+export const draftAt = (key: string): Draft => {
   const kept = keptAt(key);
   const last = read.get(key);
   if (last !== undefined && (kept === undefined || kept === last.kept)) {
@@ -101,6 +103,19 @@ const told = (): void => {
   }
 };
 
+/** Whether storage now holds `kept` under `key`, or nothing given null. */
+const stores = (key: string, kept: string | null): boolean => {
+  if (kept !== null) {
+    return storeOverStills(key, kept);
+  }
+  try {
+    localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const keep = (key: string, draft: Draft): void => {
   // The session ended: the page only loads again, and keeps nothing more.
   if (!writesTyped()) {
@@ -108,15 +123,9 @@ const keep = (key: string, draft: Draft): void => {
   }
   const kept = draft.text.trim() === "" ? null : JSON.stringify(draft);
   read.set(key, { kept, draft });
-  try {
-    if (kept === null) {
-      localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, kept);
-    }
-  } catch {
-    // Storage refused, or is full: the draft lasts until the page reloads,
-    // read from here while storage holds what it held.
+  if (!stores(key, kept)) {
+    // Refused, or full: the draft lasts until the page reloads, read from
+    // here while storage holds what it held.
     read.set(key, { kept: keptAt(key) ?? null, draft });
   }
   told();
@@ -221,25 +230,17 @@ export const keepDraft = (
   keep(draftKeyOf(userId, chatId, slot), draft);
 };
 
-/**
- * `userId`'s draft for `chatId` (none: the next chat in `slot`), and what
- * changes it; every box on the page showing it follows.
- */
-export const useDraft = (
-  userId: string,
-  chatId: string | undefined,
-  slot: string
-): [Draft, (change: (now: Draft) => Draft) => void] => {
-  const draft = useSyncExternalStore(subscribe, () =>
-    draftFor(userId, chatId, slot)
-  );
-  return [
-    draft,
-    (change) => {
-      keepDraft(userId, chatId, slot, change(draftFor(userId, chatId, slot)));
-    },
-  ];
+/** Changes the draft at `key`, from what it is now. */
+export const changeDraftAt = (
+  key: string,
+  change: (now: Draft) => Draft
+): void => {
+  keep(key, change(draftAt(key)));
 };
+
+/** The draft at `key`; every box on the page showing it follows. */
+export const useDraft = (key: string): Draft =>
+  useSyncExternalStore(subscribe, () => draftAt(key));
 
 /** The files picked for the draft at `key`; every box on the page showing it follows. */
 export const useDraftFiles = (key: string): readonly PendingFile[] =>
@@ -248,6 +249,13 @@ export const useDraftFiles = (key: string): readonly PendingFile[] =>
 /** Whether nothing is typed or picked for the draft at `key`. */
 export const isEmptyAt = (key: string): boolean =>
   draftAt(key).text.trim() === "" && draftFilesAt(key).length === 0;
+
+/**
+ * Whether the draft at `key` holds nothing, followed as that changes; false
+ * unless `asked`, so what doesn't need to know isn't drawn again for it.
+ */
+export const useIsEmptied = (key: string, asked: boolean): boolean =>
+  useSyncExternalStore(subscribe, () => asked && isEmptyAt(key));
 
 /**
  * Whether `userId` has something typed or picked for the next chat in
