@@ -10,6 +10,7 @@ import {
   termsOf,
   wordsOf,
 } from "../src/words.ts";
+import { formEndings, rootLetters, sharedStopWords } from "./words-apart.ts";
 
 // The pure parts of word search: stems, folding and the question's terms.
 // Recall through core, with access and ranking, is tested in apps/core.
@@ -80,13 +81,7 @@ describe("stems", () => {
 });
 
 describe("the random permission test's words", () => {
-  // apps/core/test/brain-random.test.ts builds its words so that its
-  // brute-force answer knows their forms without stemming: three forms of
-  // each root that match each other, and never another root or one of its
-  // stop words. A stemmer that stems them otherwise fails here, by name.
-  const roots = ["a", "b", "c", "d"];
-  const forms = ["kamp", "kamps", "kampen"];
-  const stopWords = ["de", "het", "the", "und", "les", "los"];
+  // A stemmer that stems them otherwise fails here, by name.
   // Prefixes as the test makes them: "r" and eight hex digits.
   const prefixes = Array.from(
     { length: 64 },
@@ -97,8 +92,8 @@ describe("the random permission test's words", () => {
   it("matches the forms of one root, and nothing else", () => {
     const wrong: string[] = [];
     for (const prefix of prefixes) {
-      const words = roots.map((root) =>
-        forms.map((form) => `${prefix}${root}${form}`)
+      const words = rootLetters.map((root) =>
+        formEndings.map((form) => `${prefix}${root}${form}`)
       );
       for (const [index, own] of words.entries()) {
         for (const one of own) {
@@ -114,7 +109,7 @@ describe("the random permission test's words", () => {
               }
             }
           }
-          for (const stop of stopWords) {
+          for (const stop of sharedStopWords) {
             if (matches(one, stop)) {
               wrong.push(`${one} matches ${stop}`);
             }
@@ -122,8 +117,8 @@ describe("the random permission test's words", () => {
         }
       }
     }
-    for (const one of stopWords) {
-      for (const other of stopWords) {
+    for (const one of sharedStopWords) {
+      for (const other of sharedStopWords) {
         if (one !== other && matches(one, other)) {
           wrong.push(`${one} matches ${other}`);
         }
