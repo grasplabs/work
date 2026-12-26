@@ -7,9 +7,8 @@ import { orgSections } from "../src/admin/sections.ts";
 
 /**
  * The admin's frame, shared by the admin-pages*.test.ts files that render
- * it: the fake Cloudflare API and Access they go through, clients recorded
- * or placed live, the snapshots their cores answer, and how a page's parts
- * are read.
+ * it: the fake Cloudflare API and Access they go through, clients recorded,
+ * and how a page's parts are read.
  */
 
 export const token = "test-deployer-token-admin-frame-3b7e21";

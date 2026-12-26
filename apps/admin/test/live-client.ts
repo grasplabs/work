@@ -18,11 +18,11 @@ export const liveClient = async (
   const { clientId, core, account } = await livePlacedClient(
     cloudflare,
     releaseId,
-    { signIn: null, ...(name === undefined ? {} : { name }) }
+    { name, signIn: null }
   );
   return {
     clientId,
-    name: name ?? `Acme ${clientId}`,
+    name: core.name,
     core,
     account,
     releaseId,
