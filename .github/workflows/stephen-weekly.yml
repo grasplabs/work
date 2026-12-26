@@ -63,7 +63,7 @@ jobs:
       - name: Run Stephen's eval with the real model
         run: |
           set -o pipefail
-          vp -C apps/core test -c vite.stephen-model.config.ts 2>&1 | tee stephen-eval.log
+          vp -C apps/core test -c evals/vite.stephen-model.config.ts 2>&1 | tee stephen-eval.log
         env:
           STEPHEN_MODEL: ${{ env.STEPHEN_EVAL_MODEL }}
           STEPHEN_MODEL_BUDGET_USD: ${{ env.STEPHEN_WEEKLY_BUDGET_USD || '22' }}

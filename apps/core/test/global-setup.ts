@@ -5,14 +5,14 @@ import path from "node:path";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
-import { writeAgentDocs } from "../build-agent-docs.ts";
+import { writeAgentDocs } from "../build-steps/build-agent-docs.ts";
 import {
   blueprintsDir,
   testBlueprintsDir,
   testBlueprintsModule,
   writeBlueprints,
-} from "../build-blueprints.ts";
-import { writeSealCode } from "../build-seal-code.ts";
+} from "../build-steps/build-blueprints.ts";
+import { writeSealCode } from "../build-steps/build-seal-code.ts";
 import { connectBundle } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
 import { prebuiltKey, removePrebuilt, restorePrebuilt } from "./prebuilt.ts";
@@ -22,7 +22,7 @@ import { removeEndedRuns, removeTestRun, testAssets } from "./test-run.ts";
 /** What bundles the frame's bootstrap, as core's build does. */
 const frameBootstrap = path.join(
   import.meta.dirname,
-  "../build-frame-bootstrap.ts"
+  "../build-steps/build-frame-bootstrap.ts"
 );
 
 /**

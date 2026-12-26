@@ -39,7 +39,7 @@
     {
       groupName: "cloudflare toolchain",
       // esbuild and unenv: the versions Wrangler runs, which core's own
-      // bundling pins to match (apps/core/bundle.ts, checked by
+      // bundling pins to match (apps/core/build-steps/bundle.ts, checked by
       // scripts/release/core-toolchain.test.ts).
       matchPackageNames: [
         "wrangler",

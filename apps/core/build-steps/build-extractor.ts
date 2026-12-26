@@ -5,9 +5,9 @@ import path from "node:path";
 import { build } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
-import { extractorAssets } from "./src/files/extractor/asset.ts";
+import { extractorAssets } from "../src/files/extractor/asset.ts";
 
-const root = import.meta.dirname;
+const root = path.join(import.meta.dirname, "..");
 
 const bundleExtractor = async (kind: string): Promise<string> => {
   const result = await build({
@@ -58,7 +58,9 @@ export default buildExtractor;
 if (import.meta.main) {
   const [assets] = process.argv.slice(2);
   if (assets === undefined) {
-    throw new Error("Usage: node build-extractor.ts <assets directory>");
+    throw new Error(
+      "Usage: node build-steps/build-extractor.ts <assets directory>"
+    );
   }
   await buildExtractor(assets);
 }

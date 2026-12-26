@@ -25,7 +25,7 @@ import {
   blueprintsDir,
   filesIn,
   testBlueprintsDir,
-} from "./build-blueprints.ts";
+} from "../build-steps/build-blueprints.ts";
 
 /** Writes the generated files of the built-in in `folder`, and only them. */
 const generateBlueprint = (folder: string): void => {

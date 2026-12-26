@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-
-import { parseModelRef, smallModelFor } from "./src/model-catalog.ts";
-import { realProviderTakes, unreachableModel } from "./test/real-providers.ts";
-import { coreProject } from "./vite.config.ts";
+import { parseModelRef, smallModelFor } from "../src/model-catalog.ts";
+import { realProviderTakes, unreachableModel } from "../test/real-providers.ts";
+import { coreProject } from "../vite.config.ts";
+import { budgetOf, checkoutOf, keyOf } from "./guards.ts";
 
 // vp run brain:eval:background compares the eval default (or BRAIN_MODEL)
 // and its provider's Automatic choice on identical synthetic examples.
@@ -33,22 +32,16 @@ for (const name of [model, candidate]) {
 if (model === candidate) {
   throw new Error(`Automatic has no cheaper alternative to ${model}`);
 }
-const git = (...args: string[]) =>
-  execFileSync("git", args, {
-    cwd: import.meta.dirname,
-    encoding: "utf-8",
-  }).trim();
-const budgetUsd = Number(process.env.BRAIN_MODEL_BUDGET_USD);
-const key = process.env.BRAIN_MODEL_KEY ?? "";
-const dirty = git("status", "--porcelain") !== "";
-if (
-  live &&
-  (key === "" || !Number.isFinite(budgetUsd) || budgetUsd <= 0 || dirty)
-) {
-  throw new Error(
-    "A live run needs a clean commit, BRAIN_MODEL_KEY and a positive finite BRAIN_MODEL_BUDGET_USD"
-  );
+const checkout = checkoutOf({ untracked: true });
+if (live && checkout.dirty) {
+  throw new Error("A live run needs a clean commit");
 }
+const paid = live
+  ? {
+      budgetUsd: budgetOf("BRAIN_MODEL_BUDGET_USD"),
+      key: keyOf("BRAIN_MODEL_KEY"),
+    }
+  : undefined;
 
 /**
  * A paired comparison's project, under these guards: the background
@@ -67,11 +60,10 @@ export const comparisonProject = (name: string, include: string) =>
         BRAIN_BACKGROUND: {
           model,
           candidate,
-          sha: git("rev-parse", "HEAD"),
-          dirty,
-          ...(live ? { budgetUsd } : {}),
+          ...checkout,
+          ...(paid && { budgetUsd: paid.budgetUsd }),
         },
-        ...(live ? { BRAIN_MODEL_KEY: key } : {}),
+        ...(paid && { BRAIN_MODEL_KEY: paid.key }),
       },
     }
   );

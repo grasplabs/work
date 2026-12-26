@@ -6,11 +6,11 @@
  * imports as it starts. Imported from index.ts directly, that was all of
  * core: every class, the Worker's routes, sign-in, chat apps. Loaded here,
  * a woken object evaluates its own class's chunks alone (apps/core/
- * bundle.ts splits at each `import()`). On Cloudflare that took the median
- * wake of an object in a new isolate from 766 to 545 ms for an App's, 771
- * to 667 for a preview's and 853 to 718 for a store's (December 2026). The
- * rest is the isolate's and the JavaScript core uploads, which a new
- * isolate takes whether it runs it or not: about 510 ms with none of it
+ * build-steps/bundle.ts splits at each `import()`). On Cloudflare that took
+ * the median wake of an object in a new isolate from 766 to 545 ms for an
+ * App's, 771 to 667 for a preview's and 853 to 718 for a store's (December
+ * 2026). The rest is the isolate's and the JavaScript core uploads, which a
+ * new isolate takes whether it runs it or not: about 510 ms with none of it
  * evaluated, against 180 ms for a Worker of no code.
  *
  * How: the first object of a class in an isolate loads the class inside

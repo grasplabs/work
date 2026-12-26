@@ -15,7 +15,7 @@ const run = spawnSync(
     "apps/core",
     "test",
     "-c",
-    "vite.chat-quality.config.ts",
+    "evals/vite.chat-quality.config.ts",
     "--maxWorkers=1",
   ],
   { stdio: "inherit" }

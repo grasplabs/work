@@ -71,7 +71,7 @@ describe("extracting an upload on the on-prem sandbox", () => {
     const assets = tempDir();
     execFileSync(
       process.execPath,
-      [path.join(repo, "apps/core/build-extractor.ts"), assets],
+      [path.join(repo, "apps/core/build-steps/build-extractor.ts"), assets],
       { cwd: path.join(repo, "apps/core"), stdio: "ignore" }
     );
     coreUrl = await serveStandIn(

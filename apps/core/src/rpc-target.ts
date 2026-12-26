@@ -97,6 +97,6 @@ export const CoreRpcTarget = boundedRpcTarget(
   { depth: rpcArgumentDepth, size: browserMessageSize },
   // Each call noted, for what its method asks on its way (staff-audit.ts),
   // with the names its method gives its parameters, generated from their
-  // source (build-rpc-params.ts): the bundle's own are minified.
+  // source (generate-rpc-params.ts): the bundle's own are minified.
   { hook: noteCall, params: rpcParamNames }
 );

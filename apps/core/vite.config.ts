@@ -8,8 +8,11 @@ import type { UserWorkspaceConfig } from "vite-plus";
 import { int8Model } from "../../packages/embed/test/test-model-files.ts";
 import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config.ts";
 import { appClients } from "../connect/test/provider-config.ts";
-import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
-import { buildSteps, lastBuildStep } from "./build-steps.ts";
+import {
+  digestModuleOf,
+  testBlueprintsModule,
+} from "./build-steps/build-blueprints.ts";
+import { buildSteps, lastBuildStep } from "./build-steps/build-steps.ts";
 import { connectBundle, connectModules } from "./test/build-connect.ts";
 import { testVersionModule } from "./test/compiler-version.ts";
 import {

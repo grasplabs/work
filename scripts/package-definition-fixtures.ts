@@ -29,7 +29,10 @@ import { generateWorkflow } from "@grasp-os/workflow-schema/generate";
 import { parse } from "yaml";
 import { z } from "zod";
 
-import { filesIn, testBlueprintsDir } from "../apps/core/build-blueprints.ts";
+import {
+  filesIn,
+  testBlueprintsDir,
+} from "../apps/core/build-steps/build-blueprints.ts";
 import { hostModules } from "../apps/core/src/host-modules.ts";
 import { oxcWasmModule } from "../packages/compiler/oxc-wasm/wasm.ts";
 import {

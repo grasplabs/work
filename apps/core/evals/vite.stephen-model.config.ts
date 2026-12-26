@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
-
-import { coreProject } from "./vite.config.ts";
+import { coreProject } from "../vite.config.ts";
+import { budgetOf, checkoutOf } from "./guards.ts";
 
 // Stephen's eval against a real model (GRA-720), and the mails Souls are
 // tried on (test/fixtures/soul-cases.ts), on request only: it costs
@@ -17,7 +16,7 @@ import { coreProject } from "./vite.config.ts";
 // dollars:
 //
 //   STEPHEN_MODEL=anthropic/claude-sonnet-5 STEPHEN_MODEL_KEY=… STEPHEN_MODEL_BUDGET_USD=5 \
-//     vp -C apps/core test -c vite.stephen-model.config.ts
+//     vp -C apps/core test -c evals/vite.stephen-model.config.ts
 //
 // `STEPHEN_MODEL_CASES` takes case IDs, comma-separated, to run only
 // those (`R1,X2`), and no Soul's mail. No case starts once the run spent its budget, as core
@@ -25,13 +24,7 @@ import { coreProject } from "./vite.config.ts";
 // output as JSON lines (`STEPHEN_MODEL_REPORT`, `STEPHEN_MODEL_EXCHANGES`);
 // keep them outside the repository.
 
-/** Dollars the run may spend: required before anything is sent. */
-const budgetUsd = Number(process.env.STEPHEN_MODEL_BUDGET_USD);
-if (!(Number.isFinite(budgetUsd) && budgetUsd > 0)) {
-  throw new Error(
-    "A real-model run needs STEPHEN_MODEL_BUDGET_USD, in US dollars"
-  );
-}
+const budgetUsd = budgetOf("STEPHEN_MODEL_BUDGET_USD");
 
 /** The model under test, as the gateway names it. */
 const named = process.env.STEPHEN_MODEL;
@@ -41,12 +34,6 @@ const model =
 
 /** The provider's real key: from the shell or CI's secret, never committed. */
 const key = process.env.STEPHEN_MODEL_KEY ?? "";
-
-const git = (...args: string[]): string =>
-  execFileSync("git", args, {
-    cwd: import.meta.dirname,
-    encoding: "utf-8",
-  }).trim();
 
 /** Hours a run may take before Vitest stops it. */
 const maxHours = 2;
@@ -74,8 +61,7 @@ export default coreProject(
           .map((id) => id.trim())
           .filter((id) => id !== ""),
         build: {
-          sha: git("rev-parse", "HEAD"),
-          dirty: git("status", "--porcelain", "--untracked-files=no") !== "",
+          ...checkoutOf({ untracked: false }),
           profile:
             "workerd (Vitest pool, RUNTIME_PROFILE=workerd), the provider's own API with a real key",
         },

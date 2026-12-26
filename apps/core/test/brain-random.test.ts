@@ -1440,7 +1440,7 @@ describe("recall, against a brute-force answer", { timeout: 60_000 }, () => {
 
       expect(
         problems,
-        `seed ${seed}; again with BRAIN_RANDOM_FROM=${seed} BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c vite.brain-random.config.ts`
+        `seed ${seed}; again with BRAIN_RANDOM_FROM=${seed} BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c evals/vite.brain-random.config.ts`
       ).toStrictEqual([]);
     }
   );
