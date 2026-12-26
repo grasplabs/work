@@ -299,7 +299,6 @@ export interface StephenSetup {
   terms: string[];
 }
 
-/** Where every organization starts with what only Grasp does by hand: nothing yet. */
 /** One of Grasp's own notes on an organization: what was written, and when. */
 export interface Note {
   id: string;
@@ -308,6 +307,7 @@ export interface Note {
   text: string;
 }
 
+/** Where every organization starts with what only Grasp does by hand: nothing yet. */
 export const NOTHING_BY_HAND: Omit<
   OrgState,
   "conversation" | "research" | "agreed" | "client" | "day" | "rules"
