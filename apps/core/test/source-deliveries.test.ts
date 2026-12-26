@@ -7,7 +7,6 @@ import type {
   EventSource,
   EventSourcesApi,
 } from "@grasp-os/shared/event-sources";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import {
   createExecutionContext,
@@ -24,6 +23,7 @@ import { sweepSourceDeliveries } from "../src/workflows/source-deliveries.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { person } from "./sealed-apps.ts";
 import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import { idleStep, publishAs } from "./workflow-publishing.ts";
 
@@ -41,28 +41,6 @@ import { idleStep, publishAs } from "./workflow-publishing.ts";
 // sender's are.
 
 const idp = mockIdp();
-
-/** An admin, straight in the database, to grant triggers their starts. */
-const deciding = async (): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Admin', ?, 1, ?, ?)"
-    ).bind(userId, `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'admin', ?)"
-    ).bind(crypto.randomUUID(), userId, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Admin",
-    role: "admin",
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A workflow taking an invoice's number and amount, answering the number. */
 const definitionOf = (): string =>
@@ -96,7 +74,7 @@ const triggerOn = async (
   { type = "invoice.paid", grant = true } = {}
 ) => {
   const builder = await signedInApi(idp, "builder");
-  const by = await deciding();
+  const by = await person("admin");
   const { id, name } = await builder.api.workflowResources.create(
     `hook-${unique()}`
   );
@@ -126,7 +104,7 @@ const triggerOn = async (
  * events for a wait reached later (event-waits.ts), a day each.
  */
 const waitedOn = async (source: string, workflow: string): Promise<void> => {
-  const by = await deciding();
+  const by = await person("admin");
   await env.DB.prepare(
     "INSERT INTO binding_approvals (id, subject_type, subject_id, alias, kind, contract_id, declaration_hash, target, reviewed_version, status, approved_by, approved_at) VALUES (?, 'workflow', ?, 'payments', 'event', 'acme/payments@1', 'f', ?, 1, 'active', ?, ?)"
   )

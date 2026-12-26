@@ -10,24 +10,31 @@ import path from "node:path";
 import { BaseSequencer } from "vite-plus/test/node";
 import type { TestSpecification } from "vite-plus/test/node";
 
-import { durationsFile, parseDurations } from "./test-durations.ts";
+import { median } from "./median.ts";
+import {
+  durationsFile,
+  parseDurations,
+  projectMedians,
+} from "./test-durations.ts";
 import { byKey, splitIntoShards, startsFirst } from "./test-shards.ts";
 import type { ShardFile, TimedFile } from "./test-shards.ts";
 
 /** Seconds per file, `<project> <file>`, as the progress logs name them. */
 const durations = parseDurations(readFileSync(durationsFile, "utf-8"));
 
-/** What a file nobody timed yet is taken to take: the median file's time. */
-const unknownSeconds = ((): number => {
-  const sorted = Object.values(durations).toSorted((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? 1;
-})();
+/**
+ * What a file nobody timed yet is taken to take: its project's median file's
+ * time, as a file of core's pages takes a hundred times one of the scripts';
+ * and the median project's in a project nobody timed yet.
+ */
+const medians = projectMedians(durations);
+const unknownSeconds = median([...medians.values()]);
 
 export const keyOf = (spec: TestSpecification): string =>
   `${spec.project.name} ${path.relative(spec.project.config.root, spec.moduleId)}`;
 
 const secondsOf = (spec: TestSpecification): number =>
-  durations[keyOf(spec)] ?? unknownSeconds;
+  durations[keyOf(spec)] ?? medians.get(spec.project.name) ?? unknownSeconds;
 
 /** `spec` as the order within its project sees it. */
 const timed = (spec: TestSpecification): TimedFile => ({

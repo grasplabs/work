@@ -1,10 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { homeSkillMetaOf, skillNeedsOf } from "@grasp-os/brain/skill-needs";
+import { homeSkillMetaOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
-import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
-import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { HomeSkillCard, SkillCard } from "../src/brain/skill-selection.ts";
@@ -22,12 +20,12 @@ import type { HomeSkill } from "../src/home-skills.ts";
 import { knowledgeRules } from "../src/knowledge-rules.ts";
 import { promptJsonOf } from "../src/prompt-text.ts";
 
-// Home's skills from their threat model: a skill past what the Brain
-// takes, or whose frontmatter doesn't read, never installs; material in
-// a prompt closes its tag and speaks as instructions; a model's answer
-// offers a tool its spoke doesn't, through a spoke the card wasn't routed
-// to; a card's lookups run past its budget or hang it; a malformed Home
-// declaration is read as one that says nothing.
+// Home's skills from their threat model: material in a prompt closes its
+// tag and speaks as instructions; a model's answer offers a tool its spoke
+// doesn't, through a spoke the card wasn't routed to; a card's lookups run
+// past its budget or hang it; a malformed Home declaration is read as one
+// that says nothing. Whether the Brain takes each released skill is
+// release-skills.test.ts's.
 
 /** The release's skills folder. */
 const skillsFolder = path.join(import.meta.dirname, "../skills");
@@ -77,76 +75,13 @@ const skillText = (name: string, frontmatter = "", body = "The steps.") =>
   `---\nname: ${name}\ndescription: Helps Home with ${name}.\n${frontmatter}---\n\n${body}\n`;
 
 describe("the skills the release ships for Home", () => {
-  it("each names itself, fits the Brain, and declares its needs and its Home tools in the format", () => {
-    expect(
-      released.map(({ name, text }) => {
-        const home = homeSkillMetaOf(text);
-        return {
-          name,
-          named: skillCardOf(text)?.name === name,
-          fits: text.length <= instructionsMaxLength,
-          needs: skillNeedsOf(text),
-          tools:
-            home !== null &&
-            [...home.readTools, ...home.writeTools].every(
-              (tool) => permissionActionSchema.safeParse(tool).success
-            ),
-          home,
-        };
-      })
-    ).toStrictEqual([
-      {
-        name: "home-attio",
-        named: true,
-        fits: true,
-        needs: { connections: ["attio"], tools: [] },
-        tools: true,
-        home: {
-          readTools: ["search-records"],
-          readInput: { "search-records": { object: "companies" } },
-          writeTools: ["create-note", "update-record"],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
-      {
-        name: "home-draft",
-        named: true,
-        fits: true,
-        needs: { connections: [], tools: [] },
-        tools: true,
-        home: {
-          readTools: [],
-          readInput: {},
-          writeTools: [],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
-      {
-        name: "home-triage",
-        named: true,
-        fits: true,
-        needs: { connections: [], tools: [] },
-        tools: true,
-        home: {
-          readTools: [],
-          readInput: {},
-          writeTools: [],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
+  it("are the hub's two and Attio's spoke, each declaring itself Home's alone", () => {
+    // `released` holds only what parses and declares `only: true`.
+    expect(released.map(({ name }) => name)).toStrictEqual([
+      "home-attio",
+      "home-draft",
+      "home-triage",
     ]);
-  });
-
-  it("states the consolidation rule word for word", () => {
-    expect(releasedText("home-triage")).toContain(
-      "Merge threads only when a single decision or coordinated response meaningfully resolves their shared underlying ask. A shared customer, participant, or company alone is insufficient. Preserve independent decisions and recipient boundaries."
-    );
   });
 });
 

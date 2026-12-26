@@ -3,7 +3,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
 import {
@@ -24,6 +23,7 @@ import {
 } from "./brain-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-surfaces.ts";
 import { ownStoreSettled } from "./brain-worked.ts";
+import { logsOf } from "./console-lines.ts";
 import { noProducers } from "./no-producers.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 
@@ -62,33 +62,6 @@ export const markersIn = (
   return Object.entries(forbidden)
     .filter(([, marker]) => text.includes(marker))
     .map(([name]) => name);
-};
-
-/** Whether `name` is a method of the console. */
-export const isConsoleMethod = (name: string): name is keyof Console =>
-  /^[a-z]/u.test(name) && typeof Reflect.get(console, name) === "function";
-
-/** Every console line written while `run` runs, and what it returned. */
-export const logsOf = async <T>(
-  run: () => Promise<T>
-): Promise<{ value: T; lines: unknown[] }> => {
-  const lines: unknown[] = [];
-  // Every method the console has, so a way of writing added later is read
-  // too.
-  const spies = Object.getOwnPropertyNames(console)
-    .filter(isConsoleMethod)
-    .map((name) =>
-      vi.spyOn(console, name).mockImplementation((...args: unknown[]) => {
-        lines.push(args);
-      })
-    );
-  try {
-    return { value: await run(), lines };
-  } finally {
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-  }
 };
 
 /** Every member of every surface, by name, with its probe. */

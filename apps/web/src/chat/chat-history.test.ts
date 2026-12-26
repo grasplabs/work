@@ -1,5 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { groupChats, messageTime, whenShort } from "./chat-history.ts";
 
@@ -30,6 +30,10 @@ const chat = (title: string, lastAt: string): ChatSummary => ({
 });
 
 describe("chat history", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("groups chats by when they were last used, the latest first", () => {
     const groups = groupChats(
       [
@@ -85,7 +89,10 @@ describe("chat history", () => {
   });
 
   it("counts local days across the spring and autumn clock changes", () => {
-    // In Amsterdam these days last 23 and 25 hours respectively.
+    // In Amsterdam these days last 23 and 25 hours respectively; where CI
+    // runs, no clock ever changes.
+    vi.stubEnv("TZ", "Europe/Amsterdam");
+    expect(new Date(2026, 2, 29).getTimezoneOffset()).toBe(-60);
     for (const [month, day] of [
       [2, 29],
       [9, 25],

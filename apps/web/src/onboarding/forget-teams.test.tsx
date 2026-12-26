@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -11,8 +12,9 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { withSessionOn } from "../test-core.ts";
 import { ForgetTeams } from "./forget-teams.tsx";
 
 // The welcome's erase of the company's teams from the Brain, against
@@ -24,52 +26,51 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** Core's onboarding: the teams in the Brain until erased, back at the next confirmed save. */
-const fakeOnboarding = () => {
+/**
+ * Core's onboarding: the teams in the Brain until erased, back at the next
+ * confirmed save. One that isn't `whole` answers before all of it is gone.
+ */
+const fakeOnboarding = (whole = true) => {
   let teamsInBrain: OnboardingView["teamsInBrain"] = "in";
+  let ready: Promise<unknown> = Promise.resolve();
   return {
     api: {
       eraseTeamsFromBrain: async (): Promise<void> => {
-        teamsInBrain = null;
         await Promise.resolve();
+        teamsInBrain = whole ? null : "erasing";
+        if (!whole) {
+          throw onboardingErrors.create("onboarding.teams_unfinished");
+        }
       },
     },
     /** The admin confirms the roster again, on the leads step. */
     confirmed: () => {
       teamsInBrain = "in";
     },
-    teamsInBrain: () => teamsInBrain,
+    /** Every read from now on waits for `until`. */
+    readAfter: (until: Promise<unknown>) => {
+      ready = until;
+    },
+    teamsInBrain: async () => {
+      await ready;
+      return teamsInBrain;
+    },
   };
 };
 
 /** The step on what `onboarding` holds; its router, to read core again. */
 const shown = async (onboarding: ReturnType<typeof fakeOnboarding>) => {
-  const core = {
-    withSession: async <T,>(
-      action: (session: { onboarding: typeof onboarding.api }) => Promise<T>
-    ): Promise<T> => await action({ onboarding: onboarding.api }),
-  };
-  /** Reads core again, as the setup page does once they are gone. */
-  const readAgain = { now: async (): Promise<void> => {} };
   const rootRoute = createRootRoute({
-    loader: () => onboarding.teamsInBrain(),
-    component: () => (
-      <ForgetTeams
-        onErased={async () => {
-          await readAgain.now();
-        }}
-        teamsInBrain={rootRoute.useLoaderData()}
-      />
-    ),
+    loader: async () => await onboarding.teamsInBrain(),
+    component: () => <ForgetTeams teamsInBrain={rootRoute.useLoaderData()} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
     history: createMemoryHistory(),
-    context: { core },
+    context: {
+      core: { withSession: withSessionOn({ onboarding: onboarding.api }) },
+    },
   });
-  readAgain.now = async () => {
-    await router.invalidate();
-  };
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -125,9 +126,15 @@ const press = async (name: string): Promise<void> => {
   await settled();
 };
 
-/** What the step says, and whether it offers the erase. */
+/** What the page's live regions say now. */
+const heard = (): string =>
+  [...document.querySelectorAll("[data-ui-sdk-announcer]")]
+    .map((region) => region.textContent.trim())
+    .join("");
+
+/** What the step says beside its button, and whether it offers the erase. */
 const step = () => ({
-  said: document.querySelector("output")?.textContent ?? null,
+  said: document.querySelector('[data-slot="text"]')?.textContent ?? null,
   offered: button("Erase your teams from your Brain") !== undefined,
 });
 
@@ -165,4 +172,57 @@ describe("erasing the company's teams from the Brain", () => {
       back: { said: null, offered: true },
     });
   });
+
+  it("offers no second erase while the page still reads what core has now", async () => {
+    const onboarding = fakeOnboarding();
+    await shown(onboarding);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    onboarding.readAfter(promise);
+    await press("Erase your teams from your Brain");
+    await press("Erase them");
+    const reading = button("Erase your teams from your Brain")?.disabled;
+    await act(async () => {
+      resolve(true);
+      await promise;
+    });
+    await settled();
+    expect({ reading, offered: step().offered }).toStrictEqual({
+      reading: true,
+      offered: false,
+    });
+  });
+
+  it.for([
+    {
+      name: "once all of it is gone",
+      whole: true,
+      words:
+        "Erased. Your Brain keeps nothing of your teams until you confirm them again.",
+    },
+    {
+      name: "when core finishes it by itself",
+      whole: false,
+      words:
+        "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself.",
+    },
+  ])(
+    "tells a screen reader how the erase went, $name",
+    async ({ whole, words }) => {
+      await shown(fakeOnboarding(whole));
+      await press("Erase your teams from your Brain");
+      await press("Erase them");
+      // The regions say one thing at a time, so first what an erase before
+      // this one still had to say.
+      await vi.waitFor(
+        () => {
+          expect({ heard: heard(), ...step() }).toStrictEqual({
+            heard: words,
+            said: words,
+            offered: false,
+          });
+        },
+        { timeout: 4000 }
+      );
+    }
+  );
 });

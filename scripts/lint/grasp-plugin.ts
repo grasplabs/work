@@ -93,6 +93,8 @@
  */
 import shadcnLint from "@shadcn/lint";
 
+import { isNode } from "./ast.ts";
+import type { Lines, Node } from "./ast.ts";
 import { consistentButtonSizes } from "./consistent-button-sizes.ts";
 import {
   isPlacement,
@@ -100,7 +102,7 @@ import {
   stylesModuleExports,
   takesStylex,
 } from "./layout-style.ts";
-import type { StyleContext, StyleNode } from "./layout-style.ts";
+import type { StyleContext } from "./layout-style.ts";
 import { findScrollbar, showsScrollbar } from "./no-scrollbars.ts";
 import { noSharedIo } from "./no-shared-io.ts";
 import { objectOwnEnv } from "./object-own-env.ts";
@@ -113,48 +115,6 @@ import {
 } from "./slow-motion.ts";
 import type { Duration, MotionUnit } from "./slow-motion.ts";
 
-interface Node {
-  type: string;
-  value?: unknown;
-  name?: Node | string;
-  quasis?: { value: { raw: string; cooked?: string | null } }[];
-  source?: Node | null;
-  specifiers?: Node[];
-  local?: Node;
-  imported?: Node;
-  declaration?: Node | null;
-  declarations?: Node[];
-  id?: Node | null;
-  init?: Node | null;
-  expression?: Node;
-  expressions?: Node[];
-  object?: Node;
-  properties?: Node[];
-  key?: Node;
-  parent?: Node;
-  callee?: Node;
-  property?: Node;
-  argument?: Node;
-  elements?: (Node | null)[];
-  consequent?: Node;
-  alternate?: Node;
-  left?: Node;
-  right?: Node;
-  arguments?: Node[];
-  body?: Node | Node[];
-  static?: boolean;
-  accessibility?: string;
-  importKind?: string;
-  exportKind?: string;
-  loc?: Lines;
-}
-
-/** The lines a node, token or comment starts and ends on. */
-interface Lines {
-  start: { line: number };
-  end: { line: number };
-}
-
 interface Context {
   report: (report: {
     node: Node;
@@ -166,12 +126,6 @@ interface Context {
 interface RuleContext extends Context {
   options: ({ reexportsOnly?: boolean } | undefined)[];
 }
-
-/** Whether `value` is a node of the syntax tree. */
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "type") === "string";
 
 /** The parts of `parts` that are nodes. */
 const nodes = (...parts: unknown[]): Node[] => parts.filter(isNode);
@@ -1086,7 +1040,7 @@ const noInlineStyles = {
       ...inline,
       ...(isStylesModule(context.filename)
         ? {
-            Program: (node: StyleNode): void => {
+            Program: (node: Node): void => {
               for (const refused of stylesModuleExports(node, context)) {
                 context.report({ node: refused, messageId: "stylesModule" });
               }
