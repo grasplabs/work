@@ -8701,17 +8701,9 @@ msgstr "Created by you. Even owners and admins can lose access to this App when 
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Created by you. It opens for you, the admins, and whoever it is shared with."
 
-#: src/chat/thread.tsx
-msgid "Created the app {name}"
-msgstr "Created the app {name}"
-
 #: src/activity/audit-words.ts
 msgid "Created the company's own connector"
 msgstr "Created the company's own connector"
-
-#: src/chat/thread.tsx
-msgid "Creating the app {name}"
-msgstr "Creating the app {name}"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -16188,6 +16180,10 @@ msgstr "Looked at the uploads shared with a team or everyone"
 msgid "Looked at this chat"
 msgstr "Looked at this chat"
 
+#: src/chat/thread.tsx
+msgid "Looked for a skill"
+msgstr "Looked for a skill"
+
 #: src/activity/audit-words.ts
 msgid "Looked for an app's MCP server by its website"
 msgstr "Looked for an app's MCP server by its website"
@@ -16212,6 +16208,10 @@ msgstr "Looking"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
+
+#: src/chat/thread.tsx
+msgid "Looking for a skill"
+msgstr "Looking for a skill"
 
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
