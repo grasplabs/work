@@ -318,7 +318,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The names of the skills they deleted for good: theirs alone.
   "core.skill_deletions": { erased: "brain" },
   "core.notifications": { erased: "channels" },
-  // What a person set aside of their Home feed (waiting-rpc.ts), by item ID.
+  // What a person set aside of their Home feed (home-set-aside.ts), by item ID.
   "core.home_item_state": { erased: "channels" },
   // Queue of people whose personal mail/calendar changed and are due for a
   // debounced background Home brief refresh (home-auto-refresh.ts), by user ID alone.
