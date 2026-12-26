@@ -3131,11 +3131,6 @@ msgstr "Zu Teams"
 msgid "About the research"
 msgstr "Über die Forschung"
 
-#. Folder of the statements about tools
-#: src/brain/brain.ts
-msgid "About tools"
-msgstr "Zu Tools"
-
 #: src/onboarding/plan-story.tsx
 msgid "About two weeks later we wrap up, once I’ve heard from almost everyone."
 msgstr "Etwa zwei Wochen später schließen wir ab, sobald ich fast alle gehört habe."
@@ -4818,14 +4813,6 @@ msgstr "Darstellung"
 msgid "Applicant replies"
 msgstr "Antworten an Bewerber"
 
-#: src/brain/brain.ts
-msgid "Application"
-msgstr "Anwendung"
-
-#: src/brain/brain.ts
-msgid "Applications"
-msgstr "Anwendungen"
-
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Anwendungen und Systeme in allen Teams"
@@ -5914,10 +5901,6 @@ msgstr "Für Ihr Unternehmen gesperrt"
 #: src/brain/brain.ts
 msgid "Blocker"
 msgstr "Hindernis"
-
-#: src/brain/brain.ts
-msgid "Blockers"
-msgstr "Hindernisse"
 
 #: src/apps/app-settings.tsx
 msgctxt "an app's version that new apps start from"
@@ -13561,10 +13544,6 @@ msgstr "Übergaben"
 #: src/brain/brain.ts
 msgid "Handover"
 msgstr "Übergabe"
-
-#: src/brain/brain.ts
-msgid "Handovers"
-msgstr "Übergaben"
 
 #: src/brain/opportunity-assessments.tsx
 msgid "Hands-on minutes people spent on this run, including corrections, review and doing the work by hand when the run fell short."
@@ -23203,10 +23182,6 @@ msgstr "Regel"
 msgid "Rule about"
 msgstr "Regel über"
 
-#: src/brain/brain.ts
-msgid "Rules"
-msgstr "Regeln"
-
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Rules every chat follows — tone of voice, sign-offs, and company policies."
 msgstr "Regeln, an die sich jeder Chat hält – Tonfall, Grußformeln und Unternehmensrichtlinien."
@@ -24307,11 +24282,6 @@ msgstr "In Nutzung erkannt: noch nicht über Anmeldung oder Pulse beobachtet"
 #: src/brain/opportunities-page.tsx
 msgid "Seen, but not described: {seenOnly}."
 msgstr "Gesehen, aber nicht beschrieben: {seenOnly}."
-
-#. Folder of the applications seen in use that no team named
-#: src/brain/brain.ts
-msgid "Seen, never mentioned"
-msgstr "Erkannt, nie erwähnt"
 
 #: src/teammates/soul-apps.tsx
 msgid "Sees when you are free or busy, and never what a meeting is about."
@@ -26084,12 +26054,7 @@ msgctxt "a Brain list's column: Known or Still waiting"
 msgid "State"
 msgstr "Zustand"
 
-#: src/brain/brain.ts
-msgid "Statement"
-msgstr "Aussage"
-
 #: src/brain/brain-lists.tsx
-#: src/brain/brain.ts
 msgid "Statements"
 msgstr "Aussagen"
 
@@ -30412,10 +30377,6 @@ msgstr "Uhrzeit: {label}"
 msgid "Time waster"
 msgstr "Zeitfresser"
 
-#: src/brain/brain.ts
-msgid "Time wasters"
-msgstr "Zeitfresser"
-
 #: src/settings/time-zone-field.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Time zone"
@@ -31844,10 +31805,6 @@ msgstr "Live-App ansehen"
 #: src/workflows/workflow-menu.tsx
 msgid "View triggers"
 msgstr "Auslöser ansehen"
-
-#: src/brain/sources-page.tsx
-msgid "View versions"
-msgstr "Versionen anzeigen"
 
 #: ../research/client/results.tsx
 msgid "View your report"
@@ -33498,7 +33455,6 @@ msgid "Wish"
 msgstr "Wunsch"
 
 #: ../research/client/results.tsx
-#: src/brain/brain.ts
 msgid "Wishes"
 msgstr "Wünsche"
 

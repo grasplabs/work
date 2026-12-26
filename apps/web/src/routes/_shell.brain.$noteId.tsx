@@ -489,8 +489,7 @@ const useDetailRows = (
   ]);
   const kindOf = (ref: NoteRef) =>
     ref.to === undefined ? undefined : byId.get(ref.to)?.kind;
-  const isTool = (ref: NoteRef): boolean =>
-    kindOf(ref) === "tool" || kindOf(ref) === "app";
+  const isTool = (ref: NoteRef): boolean => kindOf(ref) === "tool";
   const linked = note.linked.flatMap((group) => group.refs);
   const kept = note.points.filter((point) => !shown.has(point.label));
   // Every tool it is linked to joins the property that already names tools ("They use", "Tools"), where it has one.
@@ -806,7 +805,7 @@ const StillOpen = ({
 
 /** What a tool is, before its title: its logo. None for any other note. */
 const logoOf = (note: Note): ReactNode =>
-  note.kind === "tool" || note.kind === "app" ? (
+  note.kind === "tool" ? (
     <AppLogo logo={note.logoSrc} name={note.title} />
   ) : undefined;
 

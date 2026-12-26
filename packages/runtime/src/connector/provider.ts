@@ -15,7 +15,7 @@ import { invalidCode, isWriteMethod as isWrite, ToolError } from "./server.ts";
 // aren't passed on, since they can repeat what was sent; its error code is.
 
 /** What sets a provider's errors apart from another's. */
-export interface ProviderDefinition {
+interface ProviderDefinition {
   /** Its name, as the errors a caller sees name it: `Acme CRM`. */
   name: string;
   /** The code or reason an error answer's JSON names, if it names one. */
@@ -39,7 +39,7 @@ export interface ProviderDefinition {
 }
 
 /** Sending requests to one provider. */
-export interface Provider {
+interface Provider {
   /** Sends one request: its answer if it succeeded, else a ToolError. */
   fetch: (url: URL, init?: RequestInit) => Promise<Response>;
   /** Its JSON answer, checked against what the tool expects of it. */
@@ -58,13 +58,6 @@ export interface Provider {
 
 /** One segment of a path, encoded. */
 export const segment = (value: string): string => encodeURIComponent(value);
-
-/** Sends JSON. */
-export const jsonBody = (body: unknown): RequestInit => ({
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
 
 /** Wait a throttled answer asks for when it doesn't say, in seconds. */
 const defaultRetryAfterSeconds = 60;
