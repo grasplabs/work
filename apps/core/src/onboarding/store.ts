@@ -294,7 +294,7 @@ import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
 import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
-import type { ListeningRefusal, Took, UsageRow } from "./usage.ts";
+import type { ListeningRefusal, UsageRow } from "./usage.ts";
 import { drawWork, heldFor, knownOf } from "./work-drawing.ts";
 import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 
@@ -897,17 +897,6 @@ const listenFor = (terms: readonly string[]): string[] => {
   }
   return kept.slice(0, listeningTermsMax);
 };
-
-/**
- * A live transcription of the onboarding's, as the onboarding notes it:
- * its ID, who it is for, and the person whose link it is on, if it is on
- * one. A member's dictation has none: it is no part of the onboarding.
- */
-export interface TranscriptionSessionNote {
-  id: string;
-  by: AuditActor;
-  person?: string;
-}
 
 /** How a line said on someone's link is counted: `link:<person>`. */
 const linkWho = "link:";
@@ -3411,7 +3400,7 @@ export class Onboarding extends CoreObject {
       conversation: string;
     }
   ): Promise<LinkAnswer<TurnContext>> {
-    // An opening was already counted by transcriptionOnLink. Read the
+    // An opening was already counted by listeningOnLink. Read the
     // briefing only after the provider answered: the team may have changed.
     const first = this.#onLink({ account }, now, "save", opening === undefined);
     if (!first.ok) {
@@ -3670,30 +3659,13 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The words to listen out for when someone talks (`listenFor`): the
-   * company's name, the names of `person`'s team and its lead, the
-   * company's own words from Stephen's setup, and the tools the shared
-   * documents name. Without `person`, as for someone signed in, the team's names
-   * are left out.
+   * The words to listen out for when a member dictates (`listenFor`): the
+   * company's name, its own words from Stephen's setup, and the tools the
+   * shared documents name.
    */
-  async listeningTerms(person?: string): Promise<string[]> {
-    const roster = this.#roster();
-    const own = roster?.people.find(({ id }) => id === person);
-    const team = roster?.teams.find(({ id }) => id === own?.team);
-    const names = (roster?.people ?? [])
-      .filter(
-        (each) =>
-          own !== undefined &&
-          (each.team === own.team ||
-            (team !== undefined && leadsOfTeam(team).includes(each.id))) &&
-          !each.away
-      )
-      .map(({ name }) => firstName(name));
+  async listeningTerms(): Promise<string[]> {
     return listenFor([
       await companyName(this.env),
-      ...(own === undefined ? [] : [firstName(own.name)]),
-      ...(team === undefined ? [] : [team.name]),
-      ...names,
       ...this.stephen().setup.terms,
       ...this.documents().flatMap(({ reading }) => reading.tools),
     ]);
@@ -5808,17 +5780,16 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Whom a live transcription on someone's link is for, for the account
+   * Whom a live conversation on someone's link is for, for the account
    * it belongs to, while their interview may be saved, as a line said is
-   * (`speechOnLink`): the key what is heard is counted under, the seconds
-   * heard under it today, and the person, for the onboarding's own log.
+   * (`speechOnLink`): the key what is heard is counted under, the person,
+   * and when they agreed to take part.
    */
-  transcriptionOnLink(
+  listeningOnLink(
     account: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<{
     who: string;
-    heard: number;
     person: string;
     participatedAt: string;
   }> {
@@ -5835,32 +5806,9 @@ export class Onboarding extends CoreObject {
     }
     return answered({
       who,
-      heard: this.voiceSaid(who, now),
       person,
       participatedAt: taking.value,
     });
-  }
-
-  /**
-   * Whether a live transcription open on someone's link may go on, as it
-   * might open (`transcriptionOnLink`): checked again while it is open,
-   * so it doesn't count as a call on the link.
-   */
-  transcriptionStill(
-    account: string,
-    now: string = new Date().toISOString()
-  ): LinkAnswer<null> {
-    const found = this.#onLink({ account }, now, "save", false);
-    if (!found.ok) {
-      return found;
-    }
-    const { person } = found.value;
-    // Withdrawing stops what is being heard, too.
-    const taking = this.#participating(person.id);
-    if (taking !== null) {
-      return refused(taking);
-    }
-    return answered(null);
   }
 
   /**
@@ -5880,45 +5828,14 @@ export class Onboarding extends CoreObject {
    * Opens a live transcription for `who`: holds the seconds it may hear
    * against `who`'s budget for today, at once, so sockets opened side by
    * side share one budget rather than each finding it untouched, and a
-   * socket whose close is never counted keeps what it held. With a
-   * `note`, the onboarding's own: on someone's link it is noted in the
-   * onboarding's own log, which only staff read, never in the audit log;
-   * for Grasp's staff
-   * in the audit log, with the session's ID and nothing heard. Without
-   * one, a member's dictation, only the seconds are held. The seconds
-   * held, and the day they are held on; none, and nothing noted, when the
-   * budget is spent.
+   * socket whose close is never counted keeps what it held. The seconds
+   * held, and the day they are held on; none when the budget is spent.
    */
   transcriptionOpened(
-    session: {
-      who: string;
-      budget: number;
-      most: number;
-      note?: TranscriptionSessionNote;
-    },
+    session: { who: string; budget: number; most: number },
     now: string = new Date().toISOString()
   ): { held: number; day: string } {
-    const day = now.slice(0, 10);
-    const { note } = session;
-    const audited = note !== undefined && note.person === undefined;
-    const held = this.ctx.storage.transactionSync(() => {
-      const most = this.#usage.hold(session, now);
-      if (most === 0) {
-        return 0;
-      }
-      if (note?.person !== undefined) {
-        this.#noted(note.person, "transcription.opened", now);
-      } else if (note !== undefined) {
-        this.#changed(note.by, "onboarding.transcription.opened", {
-          session: note.id,
-        });
-      }
-      return most;
-    });
-    if (held > 0 && audited) {
-      this.#deliverAudit();
-    }
-    return { held, day };
+    return { held: this.#usage.hold(session, now), day: now.slice(0, 10) };
   }
 
   /**
@@ -5929,49 +5846,18 @@ export class Onboarding extends CoreObject {
    * (models.ts `chargedSeconds`), and a second at least: every socket
    * opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
-   * day's budget too, after as many sockets as it has seconds. The
-   * onboarding's own (`noted`) has the
-   * seconds of audio it heard counted in the onboarding's use, and is
-   * noted as it was opened, with how it ended; a member's dictation is
-   * neither. Never anything heard.
+   * day's budget too, after as many sockets as it has seconds.
    */
-  transcriptionClosed(
-    session: {
-      who: string;
-      seconds: number;
-      held: number;
-      day: string;
-      noted?: {
-        note: TranscriptionSessionNote;
-        purpose: Took["purpose"];
-        ended: string;
-      };
-    },
-    now: string = new Date().toISOString()
-  ): void {
-    const seconds = Math.min(counted(session.seconds), session.held);
-    const { noted } = session;
-    const audited = noted !== undefined && noted.note.person === undefined;
-    this.ctx.storage.transactionSync(() => {
-      this.#usage.giveBack(session, seconds);
-      if (noted === undefined) {
-        return;
-      }
-      const { note, purpose, ended } = noted;
-      this.meter({ purpose, model: "transcription", seconds }, now);
-      if (note.person === undefined) {
-        this.#changed(note.by, "onboarding.transcription.closed", {
-          session: note.id,
-          seconds: Math.round(seconds),
-          ended,
-        });
-      } else {
-        this.#noted(note.person, "transcription.closed", now);
-      }
-    });
-    if (audited) {
-      this.#deliverAudit();
-    }
+  transcriptionClosed(session: {
+    who: string;
+    seconds: number;
+    held: number;
+    day: string;
+  }): void {
+    this.#usage.giveBack(
+      session,
+      Math.min(counted(session.seconds), session.held)
+    );
   }
 
   /** Holds seconds for a live conversation, or says why not (`OnboardingUsage.reserveListening`). */
