@@ -167,11 +167,19 @@ describe("a query descriptor", () => {
 
   it("refuses a wide filter before visiting its members", () => {
     const condition = { field: "title", op: "eq", value: "a" };
-    const wide = { or: Array.from({ length: 262_144 }, () => condition) };
-    const started = Date.now();
-    expect(accepts(query({ filter: wide }))).toBeFalsy();
-    // Refused from its list's length, not after reading every member.
-    expect(Date.now() - started).toBeLessThan(1000);
+    let read = 0;
+    const wide = new Proxy(
+      Array.from({ length: 1000 }, () => condition),
+      {
+        get: (members, key, receiver): unknown => {
+          read += Number(typeof key === "string" && /^\d+$/u.test(key));
+          return Reflect.get(members, key, receiver);
+        },
+      }
+    );
+    expect(accepts(query({ filter: { or: wide } }))).toBeFalsy();
+    // Refused from its list's length, no member read.
+    expect(read).toBe(0);
     expect(
       accepts(
         query({ filter: { or: Array.from({ length: 63 }, () => condition) } })
