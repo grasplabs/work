@@ -65,6 +65,11 @@ import {
   onboardingSummaryRequestSchema,
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
+import {
+  adminDeckPath,
+  adminDeckPurpose,
+  adminDeckRequestSchema,
+} from "@grasp-os/shared/opportunity-deck";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import {
   connectVersionPath,
@@ -392,11 +397,41 @@ const noOnboarding: OnboardingSummary = {
 };
 
 /**
+ * What the admin's signed `request` asks, or how core refuses it (core's
+ * src/console-signed.ts `adminAsked`): 401 for one signed otherwise than
+ * with the key the live version's admin call secret gives for `purpose`,
+ * 403 for one that doesn't parse.
+ */
+const adminAskedOf = async <T>(
+  live: VersionState,
+  request: Request,
+  { purpose, schema }: { purpose: string; schema: z.ZodType<T> }
+): Promise<T | Response> => {
+  const body = await request.text();
+  const key = await hkdfHmacKey(
+    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
+    purpose,
+    ["sign"]
+  );
+  const expected = toHex(
+    new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
+    )
+  );
+  if (request.headers.get(platformUpdateSignatureHeader) !== expected) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+  const asked = schema.safeParse(JSON.parse(body));
+  return asked.success
+    ? asked.data
+    : new Response("Forbidden", { status: 403 });
+};
+
+/**
  * What a client's core answers the admin's onboarding summary request
  * with, as core does (core's src/onboarding/summary.ts): the account's
- * summary once the signature checks out, with the key its live
- * version's admin call secret gives, and the request parses; 403
- * otherwise; 404 from a core from before the summary.
+ * summary, or its refusal (`adminAskedOf`); 404 from a core from before
+ * the summary.
  */
 const answerSummary = async (
   { core }: CoreHost,
@@ -406,33 +441,21 @@ const answerSummary = async (
   if (core.onboarding === "absent") {
     return new Response("Not found", { status: 404 });
   }
-  const body = await request.text();
-  const key = await hkdfHmacKey(
-    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
-    onboardingSummaryPurpose,
-    ["sign"]
-  );
-  const expected = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-  const asked = onboardingSummaryRequestSchema.safeParse(JSON.parse(body));
-  if (
-    request.headers.get(platformUpdateSignatureHeader) !== expected ||
-    !asked.success
-  ) {
-    return new Response("Forbidden", { status: 403 });
+  const asked = await adminAskedOf(live, request, {
+    purpose: onboardingSummaryPurpose,
+    schema: onboardingSummaryRequestSchema,
+  });
+  if (asked instanceof Response) {
+    return asked;
   }
   return Response.json(core.onboarding ?? noOnboarding);
 };
 
 /**
  * What a client's core answers the admin's summary request with, as core
- * does (core's src/admin-summary.ts): the account's summary once the
- * signature checks out, with the key its live version's admin call secret
- * gives, and the request parses; 403 otherwise; 404 from a core from
- * before the summary. It names nobody, so no reader is kept.
+ * does (core's src/admin-summary.ts): the account's summary, or its
+ * refusal (`adminAskedOf`); 404 from a core from before the summary. It
+ * names nobody, so no reader is kept.
  */
 const answerAdminSummary = async (
   { core }: CoreHost,
@@ -442,23 +465,12 @@ const answerAdminSummary = async (
   if (core.summary === "absent") {
     return new Response("Not found", { status: 404 });
   }
-  const body = await request.text();
-  const key = await hkdfHmacKey(
-    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
-    adminSummaryPurpose,
-    ["sign"]
-  );
-  const expected = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-  const asked = adminSummaryRequestSchema.safeParse(JSON.parse(body));
-  if (
-    request.headers.get(platformUpdateSignatureHeader) !== expected ||
-    !asked.success
-  ) {
-    return new Response("Forbidden", { status: 403 });
+  const asked = await adminAskedOf(live, request, {
+    purpose: adminSummaryPurpose,
+    schema: adminSummaryRequestSchema,
+  });
+  if (asked instanceof Response) {
+    return asked;
   }
   const summary = core.summary ?? emptyAdminSummary();
   await core.summaryHeld?.();
@@ -467,9 +479,8 @@ const answerAdminSummary = async (
 
 /**
  * What a client's core answers the admin's AI status request with, as
- * core does (core's src/ai-status-report.ts): the account's report once
- * the signature checks out, with the key its live version's admin call secret
- * gives, and the request parses; 403 otherwise.
+ * core does (core's src/ai-status-report.ts): the account's report, or its
+ * refusal (`adminAskedOf`).
  */
 const answerAiStatus = async (
   { core }: CoreHost,
@@ -486,70 +497,33 @@ const answerAiStatus = async (
         })
       : Response.json(core.ai ?? aiStatusOf());
   }
-  const body = await request.text();
-  const key = await hkdfHmacKey(
-    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
-    aiStatusReportPurpose,
-    ["sign"]
-  );
-  const expected = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-  const asked = aiStatusReportRequestSchema.safeParse(JSON.parse(body));
-  if (
-    request.headers.get(platformUpdateSignatureHeader) !== expected ||
-    !asked.success
-  ) {
-    return new Response("Forbidden", { status: 403 });
+  const asked = await adminAskedOf(live, request, {
+    purpose: aiStatusReportPurpose,
+    schema: aiStatusReportRequestSchema,
+  });
+  if (asked instanceof Response) {
+    return asked;
   }
   return Response.json(core.ai ?? aiStatusOf());
 };
 
 /**
- * `request`'s body as `schema` reads it, when it is signed for the Brain
- * with the key its live version's admin call secret gives; null otherwise.
- */
-const signedForBrain = async <T>(
-  live: VersionState,
-  request: Request,
-  { purpose, schema }: { purpose: string; schema: z.ZodType<T> }
-): Promise<T | null> => {
-  const body = await request.text();
-  const key = await hkdfHmacKey(
-    live.secrets.get("ADMIN_CALL_SECRET") ?? "",
-    purpose,
-    ["sign"]
-  );
-  const expected = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-  const asked = schema.safeParse(JSON.parse(body));
-  return request.headers.get(platformUpdateSignatureHeader) === expected &&
-    asked.success
-    ? asked.data
-    : null;
-};
-
-/**
  * What a client's core answers the admin's Brain report request with, as
- * core does (core's src/brain/report-routes.ts): its report once signed, 403
- * otherwise, 404 for a core without one; after `brainHeld`, when set.
+ * core does (core's src/brain/report-routes.ts): its report, or its
+ * refusal (`adminAskedOf`); 404 for a core without one; after `brainHeld`,
+ * when set.
  */
 const answerBrainReport = async (
   { core }: CoreHost,
   live: VersionState,
   request: Request
 ): Promise<Response> => {
-  const asked = await signedForBrain(live, request, {
+  const asked = await adminAskedOf(live, request, {
     purpose: brainReportPurpose,
     schema: brainReportRequestSchema,
   });
-  if (asked === null) {
-    return new Response("Forbidden", { status: 403 });
+  if (asked instanceof Response) {
+    return asked;
   }
   core.brainAsks.push(asked);
   await core.brainHeld?.();
@@ -565,12 +539,12 @@ const answerBrainAction = async (
   live: VersionState,
   request: Request
 ): Promise<Response> => {
-  const asked = await signedForBrain(live, request, {
+  const asked = await adminAskedOf(live, request, {
     purpose: brainActionPurpose,
     schema: brainActionRequestSchema,
   });
-  if (asked === null) {
-    return new Response("Forbidden", { status: 403 });
+  if (asked instanceof Response) {
+    return asked;
   }
   core.brainAsks.push(asked);
   return Response.json({ outcome: core.brainOutcome ?? "done" });
@@ -582,12 +556,12 @@ const answerBrainErasure = async (
   live: VersionState,
   request: Request
 ): Promise<Response> => {
-  const asked = await signedForBrain(live, request, {
+  const asked = await adminAskedOf(live, request, {
     purpose: brainErasurePurpose,
     schema: brainErasureRequestSchema,
   });
-  if (asked === null) {
-    return new Response("Forbidden", { status: 403 });
+  if (asked instanceof Response) {
+    return asked;
   }
   core.brainAsks.push(asked);
   return Response.json(core.brainErasure ?? { state: "not_erased" });
@@ -710,6 +684,39 @@ const answerKickoff = async (
 };
 
 /**
+ * What a client's core answers the admin's opportunity deck request with,
+ * as core does (core's src/admin-deck.ts): where its deck stands, and the
+ * deck itself only for a read, or its refusal (`adminAskedOf`).
+ */
+const answerDeck = async (
+  { core }: CoreHost,
+  live: VersionState,
+  request: Request
+): Promise<Response> => {
+  const asked = await adminAskedOf(live, request, {
+    purpose: adminDeckPurpose,
+    schema: adminDeckRequestSchema,
+  });
+  if (asked instanceof Response) {
+    return asked;
+  }
+  core.deckAsks.push(asked);
+  if (core.deck === "shut_out") {
+    return Response.json(
+      { code: "org_settings.staff_access_off" },
+      { status: 403 }
+    );
+  }
+  const deck = core.deck ?? null;
+  return Response.json({
+    making: null,
+    madeAt: deck?.at ?? null,
+    deck: asked.ask.kind === "read" ? deck : null,
+    heldBack: null,
+  });
+};
+
+/**
  * What a client's core answers a command from the admin with, as core does
  * (core's src/admin-command.ts): applied once the signature checks out,
  * with the key its live version's admin call secret gives for commands,
@@ -767,6 +774,7 @@ const signedPosts: ReadonlyMap<
   ],
   [connectVersionPath, answerConnectVersion],
   [adminKickoffPath, answerKickoff],
+  [adminDeckPath, answerDeck],
   [adminCommandPath, answerCommand],
   [aiStatusReportPath, answerAiStatus],
   [brainReportPath, answerBrainReport],
@@ -1232,6 +1240,7 @@ export const fakeCloudflareApi = (token: string) => {
       name: clientId,
       adminReaders: [],
       kickoffAsks: [],
+      deckAsks: [],
       commands: [],
       brainAsks: [],
     };
@@ -1311,6 +1320,10 @@ export const fakeCloudflareApi = (token: string) => {
     request: Request,
     call: ApiCall
   ): Promise<Response> => {
+    // The token goes to no other host: a redirect is never followed.
+    if (request.redirect !== "manual") {
+      return refusal(400, 10_001, "This call would follow a redirect");
+    }
     const caller = callers.get(request.headers.get("authorization") ?? "");
     if (call.path === "/graphql" && call.method === "POST") {
       return analytics(call, caller);

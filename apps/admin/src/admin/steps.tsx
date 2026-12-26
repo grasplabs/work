@@ -462,14 +462,14 @@ const notYet = <Badge>Not yet</Badge>;
 
 /**
  * What the company does itself, in its own onboarding: its admin
- * connects the sign-in, names the team leads and tells the team. Grasp
+ * adds who works there, names the team leads and tells the team. Grasp
  * waits on each and sees it here.
  */
 const Company = ({ view }: { view: OrgView }) => {
   const { state } = view;
   const people = view.people.length;
   const teams = view.teams.length;
-  const connected = state.client !== "none";
+  const listed = state.client !== "none";
   const named = state.client === "leads" || state.client === "told";
   let told: ReactNode = notYet;
   if (view.told) {
@@ -497,9 +497,9 @@ const Company = ({ view }: { view: OrgView }) => {
                 : (adminStepWords[view.org.adminStep] ?? view.org.adminStep),
           },
           {
-            id: "connected",
-            label: "Sign-in connected",
-            value: connected
+            id: "listed",
+            label: "Staff list added",
+            value: listed
               ? `${people} people in ${counted(teams, "team", "teams")}`
               : notYet,
           },

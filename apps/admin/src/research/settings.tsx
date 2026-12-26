@@ -831,8 +831,8 @@ const PublicSignUps = ({ data, ...form }: Form & { data: ResearchSetup }) => {
             {limitProblem === null ? (
               <FieldDescription>
                 {settings.dailyLimit === saved.dailyLimit
-                  ? "Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC."
-                  : `Shared across public sign-ups, staff email invitations, and resends. Resets at midnight UTC. Now: ${whole(saved.dailyLimit)} a day.`}
+                  ? "Shared across public sign-ups, staff email invitations, and resends. Public sign-ups use at most half, rounded up. Resets at midnight UTC."
+                  : `Shared across public sign-ups, staff email invitations, and resends. Public sign-ups use at most half, rounded up. Resets at midnight UTC. Now: ${whole(saved.dailyLimit)} a day.`}
               </FieldDescription>
             ) : (
               <FieldError>{limitProblem}</FieldError>

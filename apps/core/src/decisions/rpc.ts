@@ -69,7 +69,7 @@ export class DecisionsRpc extends CoreRpcTarget implements DecisionsApi {
     this.#check = check;
   }
 
-  async waiting(workflow?: string): Promise<DecisionView[]> {
+  async waiting(workflow?: string, run?: unknown): Promise<DecisionView[]> {
     return await withPerson(this.#check, async (by) => {
       if (workflow === undefined) {
         return await waitingDecisions(this.#env, by);
@@ -77,7 +77,11 @@ export class DecisionsRpc extends CoreRpcTarget implements DecisionsApi {
       // One workflow's, as its page shows them: only to someone it opens
       // for, as the page itself is (`workflowResources.get`).
       const { id } = await requireWorkflowRole(this.#env, by, workflow, "user");
-      return await waitingDecisions(this.#env, by, id);
+      if (run !== undefined && typeof run !== "string") {
+        // No run at all.
+        return [];
+      }
+      return await waitingDecisions(this.#env, by, id, run);
     });
   }
 

@@ -2,8 +2,8 @@
  * What each entry of an organization's log says, in English, ported from
  * the prototype (grasplabs/prototype `components/admin/org-log.tsx`, its
  * `happened` and `done`). The entries are the model's (`logItemsOf`); this
- * only says them. Names come along (people's, teams', works', integrations'),
- * never anything someone wrote or said.
+ * only says them. Names come along (people's, teams'), never anything
+ * someone wrote or said.
  */
 import type {
   LogActor,
@@ -21,7 +21,7 @@ export const topicWords: Record<LogTopic, string> = {
   interviews: "Interviews and links",
   work: "Workflows and drawings",
   people: "People and teams",
-  agreements: "Contract and agreements",
+  agreements: "Agreements",
   platform: "The platform",
   setup: "Setting up",
 };
@@ -34,23 +34,11 @@ export const actorWords: Record<LogActor, string> = {
   itself: "Grasp automation",
 };
 
-/** What happened around the company's interviews, said plainly: its contract, agreements and platform. */
+/** What happened around the company's interviews, said plainly: its agreements and platform. */
 const happenedAround = (event: AccountEvent): string => {
   switch (event.kind) {
-    case "contractSent": {
-      return "The contract was sent.";
-    }
-    case "contractSigned": {
-      return "The contract was signed.";
-    }
-    case "contractStarts": {
-      return "The contract started.";
-    }
     case "agreement": {
       return `In place: ${agreementWords[event.paper]}.`;
-    }
-    case "connected": {
-      return `${event.name} was connected.`;
     }
     case "invited": {
       return event.count === 1
@@ -59,9 +47,6 @@ const happenedAround = (event: AccountEvent): string => {
     }
     case "joined": {
       return `${counted(event.count, "person", "people")} made their account.`;
-    }
-    case "live": {
-      return `“${event.work}” went live.`;
     }
     default: {
       return "";
@@ -109,14 +94,9 @@ const happenedIn = (event: LogEvent): string => {
 
 /** The kinds of what happened around the interviews rather than in them. */
 const aroundKinds: ReadonlySet<string> = new Set<AccountEvent["kind"]>([
-  "contractSent",
-  "contractSigned",
-  "contractStarts",
   "agreement",
-  "connected",
   "invited",
   "joined",
-  "live",
 ]);
 
 const isAround = (event: LogEvent | AccountEvent): event is AccountEvent =>

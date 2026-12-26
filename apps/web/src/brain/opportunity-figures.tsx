@@ -184,7 +184,7 @@ const VersionFigures = ({
         <Text size="sm" color="muted">
           <Trans>
             Percentages include all runs started since tracking began. A review
-            counts once per run when someone approves or rejects a step.
+            counts once per run when someone approves or declines a step.
           </Trans>
         </Text>
       </div>

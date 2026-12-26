@@ -163,7 +163,6 @@ const styles = stylex.create({
     translate: { default: null, [NARROW]: `0 ${space["5"]}` },
     transitionDuration: { default: null, [NARROW]: motionVars.leave },
   },
-  gone: { display: "none" },
   handleAway: { visibility: "hidden" },
   // Inside a panel of the group, a box the card fills, margins and all.
   fit: {
@@ -307,7 +306,7 @@ const styles = stylex.create({
   // Docking, the end is their width beside the page, less the margins at their two ends (`heldDocking`,
   // as `lifted` places them); going full screen, the column
   // less the cards' margins, and the reopen button's room while the sidebar is folded, as
-  // `panelsCovering` and `panelsAfterReopen` place them (the column is the container `cqi` reads).
+  // `panelsCovering` places them (the column is the container `cqi` reads).
   heldDocking: (shown: number) => ({
     gridTemplateColumns: {
       default: `calc(${shown}px - 2 * ${size.sidebarCardGap})`,

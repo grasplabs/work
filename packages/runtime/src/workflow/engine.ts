@@ -50,8 +50,6 @@ interface EngineStepOptions {
   retries?: EngineRetries;
   /** How long one attempt may take, in milliseconds; a minute when missing. */
   timeout?: number;
-  /** What the step works on, for run history. */
-  input?: Json;
 }
 
 /**
@@ -89,7 +87,7 @@ export interface WorkflowEngine {
   readonly params: Readonly<Record<string, unknown>>;
   /**
    * Where outsiders send the run's events, by its event binding's alias
-   * (see `WorkflowContext.inbox`). Only a sealed build's run host has it.
+   * (see `WorkflowCtx.inbox`). Only a sealed build's run host has it.
    */
   readonly inbox?: Readonly<Record<string, string>>;
   /**

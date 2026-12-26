@@ -11,7 +11,6 @@ import {
   authRelayHost,
   clientDomain,
   clientsNamespace,
-  isResourceName,
   packageBuilderContainerName,
   platformDatabaseName,
   platformRoutes,
@@ -38,6 +37,15 @@ const hostsOf = (stage: (typeof stages)[number]): string[] => [
   // An App's address, on the stage's Apps' domain.
   `abcdefghijklmnop-acme.${appsDomain(stage)}`,
 ];
+
+/**
+ * Whether Cloudflare takes `name` for a Worker, a D1 database, an R2 bucket
+ * and a namespace alike: lowercase letters, digits and `-`, starting and
+ * ending with a letter or digit, 3 to 63 characters (R2's rule, the
+ * strictest).
+ */
+const isResourceName = (name: string): boolean =>
+  /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u.test(name);
 
 describe("the platform's names", () => {
   it("are grasp-<what> in production and grasp-<what>-staging in staging", () => {
@@ -105,15 +113,7 @@ describe("the platform's names", () => {
     ]);
     expect({
       refused: names.filter((name) => !isResourceName(name)),
-      tooLong: isResourceName(`grasp-${"a".repeat(58)}`),
-      upper: isResourceName("grasp-Admin"),
-      edge: isResourceName("grasp-admin-"),
-    }).toStrictEqual({
-      refused: [],
-      tooLong: false,
-      upper: false,
-      edge: false,
-    });
+    }).toStrictEqual({ refused: [] });
   });
 
   it("take a stage only as exactly staging or production, never production by default", () => {

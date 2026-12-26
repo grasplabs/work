@@ -519,12 +519,10 @@ const byPriority = (a: WorkflowRow, b: WorkflowRow): number =>
   b.missing - a.missing;
 
 /**
- * The section for `view`. Until the company's core draws the work from
- * its interviews at all (`view.unknown.works`), there is no work to list,
- * and the section says it isn't known yet rather than that none was found.
- * Once there is: the figures over all of it, then the list, what holds
- * work up first. A list longer than a glance is searched by name and
- * narrowed by standing and team; what it shows is counted against all.
+ * The section for `view`: the figures over all of the work, then the
+ * list, what holds work up first. A list longer than a glance is searched
+ * by name and narrowed by standing and team; what it shows is counted
+ * against all.
  */
 export const OrgWorkflows = ({
   view,
@@ -539,14 +537,9 @@ export const OrgWorkflows = ({
   const [rulesOpen, setRulesOpen] = useState(false);
 
   if (view.works.length === 0) {
-    let none = "A team’s workflows appear here once its team lead names them.";
-    if (view.unknown.works) {
-      none =
-        "Not available yet: this organization’s Grasp doesn’t extract workflows from interviews yet.";
-    } else if (view.told) {
-      none =
-        "No workflows found yet. Workflows appear here as interviews come in.";
-    }
+    const none = view.told
+      ? "No workflows found yet. Workflows appear here as interviews come in."
+      : "A team’s workflows appear here once its team lead names them.";
     return (
       <Empty align="start" size="sm">
         <EmptyHeader>

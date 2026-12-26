@@ -1094,7 +1094,7 @@ const refusedOf = (
   kind: "step" | "appWrite" | "start"
 ): string | undefined => {
   const stop = waits?.refused.find((each) => each.kind === kind)?.stop;
-  return stop === undefined ? undefined : failureText(stop);
+  return stop ? failureText(stop) : undefined;
 };
 
 /** What the cards show: the step's calls, and the App writes and starts they saw. */

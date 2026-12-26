@@ -158,8 +158,6 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
   ...manifestWords,
   migration_lists_differ:
     "Two of the release's Workers give one database different migrations: release a fix.",
-  database_outside_eu:
-    "A D1 database the release uses is outside the EU: make it again in the EU, then retry.",
   bucket_outside_eu:
     "An R2 bucket the release uses is outside the EU: make it again in the EU, then retry.",
   d1_migration_failed: "A database migration failed to apply: release a fix.",
