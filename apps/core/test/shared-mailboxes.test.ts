@@ -3,7 +3,7 @@ import type { ConnectionAudience } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { newTeam } from "./admin-teams.ts";
+import { newTeam as newTeamBy } from "./admin-teams.ts";
 import {
   askSettled,
   chatOf,
@@ -22,6 +22,7 @@ import { mockIdp } from "./idp.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 
 // Pointing Stephen, the chat's agent, at a shared mailbox, for named
 // people (GRA-724), and a company connection's own mailbox, open to whom
@@ -80,22 +81,6 @@ const connectShared = async (admin: Admin, audience: ConnectionAudience) => {
   // Each tool allowed in chats as what it is (GRA-2383).
   await suiteToolsChosen(connection.id, "microsoft");
   return { id: connection.id, mailbox };
-};
-
-/** A team of the company's, with `userIds` in it. */
-const teamOf = async (...userIds: string[]): Promise<string> => {
-  const team = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Service', 'organization', ?)"
-    ).bind(team, Date.now()),
-    ...userIds.map((userId) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), team, userId, Date.now())
-    ),
-  ]);
-  return team;
 };
 
 /**
@@ -167,7 +152,7 @@ describe("a shared mailbox", setUpTime, () => {
     // Named in another case: the same mailbox.
     await admin.api.connections.pointSharedMailbox(mailbox.toUpperCase(), {
       who: "teams",
-      teams: [await teamOf(named.userId)],
+      teams: [await newTeam(named.userId)],
     });
     const theirs = await chatSorting(admin, named.userId, mailbox, id);
     // The sort waits for its person's press: nothing moved yet.
@@ -296,7 +281,7 @@ describe("a company connection's own mailbox", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const outside = await signedInApi(idp, "user");
-    const teamId = await newTeam(admin, [member]);
+    const teamId = await newTeamBy(admin, [member]);
     const { id, mailbox } = await connectShared(admin, {
       kind: "team",
       teamId,
@@ -317,7 +302,7 @@ describe("a company connection's own mailbox", setUpTime, () => {
   it("sends nothing held from it once the person left the team it is open to", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const teamId = await newTeam(admin, [member]);
+    const teamId = await newTeamBy(admin, [member]);
     const { id, mailbox } = await connectShared(admin, {
       kind: "team",
       teamId,

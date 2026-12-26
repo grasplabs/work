@@ -22,6 +22,7 @@ import {
   returnedOf,
   says,
   returnedText,
+  turnEnded,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -925,7 +926,8 @@ describe("a connector made from a URL", slow, () => {
       codeStep(
         'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
-      says("Found them.")
+      says("Found them."),
+      says("Those are all.")
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
@@ -935,7 +937,8 @@ describe("a connector made from a URL", slow, () => {
     );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
-    const { provenance } = await chat.ask("Now look.");
+    await turnEnded({ ...chats, chat: chat.chat });
+    const { provenance } = await chat.ask("Are those all?");
 
     const steps = await codeResults(chats.stub, chat.chat.id);
     const [, called] = steps.map(({ text }) => text);
@@ -1227,7 +1230,8 @@ describe("the built-in Linear", slow, () => {
       codeStep(
         'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
-      says("Found them.")
+      says("Found them."),
+      says("Those are all.")
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
@@ -1237,7 +1241,8 @@ describe("the built-in Linear", slow, () => {
     );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
-    const { provenance } = await chat.ask("Now look.");
+    await turnEnded({ ...chats, chat: chat.chat });
+    const { provenance } = await chat.ask("Are those all?");
 
     const steps = await codeResults(chats.stub, chat.chat.id);
     const [, called] = steps.map(({ text }) => text);
@@ -1279,10 +1284,11 @@ const failedListing = async (
   const chat = await chats.newChat();
   await chat.ask("Which issues are open for my team?");
   const [request] = await connectionRequestsOf(person.api.chats, chat.chat.id);
-  await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
   return {
+    // Allowed, it looks by itself.
     look: async () => {
-      await chat.ask("Now look.");
+      await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
+      await turnEnded({ ...chats, chat: chat.chat });
       const read = await codeResults(chats.stub, chat.chat.id);
       const [, modelRead = ""] = read.map(({ text }) => text);
       // The step's card shows its result as the person's page gets it.

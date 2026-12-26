@@ -46,7 +46,8 @@ import {
 import { insertWhere } from "./db/insert-where.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { listOpportunities } from "./opportunities.ts";
-import { companyAdmin, tracked, finished } from "./opportunity-feedback.ts";
+import { tracked, finished } from "./opportunity-feedback.ts";
+import { companyAdmin } from "./organization-admin.ts";
 
 const proposed = ({ routine, drawingSource }: WorkflowProposal) =>
   and(
@@ -495,7 +496,6 @@ export const assessRun = async (
     useful,
     manualMinutes: minutes?.manual ?? null,
     actualMinutes: minutes?.actual ?? null,
-    assessedAt: now,
     revision: crypto.randomUUID(),
   };
   const key = and(eq(assessments.linkId, linkId), eq(assessments.runId, runId));

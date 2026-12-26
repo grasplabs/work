@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { jsonMaxDepth, jsonTextsInTexts, redact } from "../src/redact.ts";
-import { redact as redactBefore } from "./redact-before.ts";
 
 // Credentials in what an outside system or code wrote, redacted before it
 // reaches a chat, a model, a log or the Brain (src/redact.ts). Pure logic:
@@ -605,26 +604,24 @@ describe("redacting JSON text by its values", () => {
   });
 });
 
-describe("never keeping what redaction removed under the earlier rules", () => {
-  // Each credential below starts with `Zq`, so it can be found again. The
-  // rules before (test/redact-before.ts) are the floor: whatever they
-  // removed, the current ones must remove too. Not in the table: a value
-  // holding whitespace an escape stands for (`password: ab\thunter2`),
-  // which now ends there, as the same text written with a tab does
-  // (GRA-2040).
+describe("a credential in any text around it", () => {
+  // Each credential below starts with `Zq`, so it can be found again. Not in
+  // the table: a value holding whitespace an escape stands for
+  // (`password: ab\thunter2`), which ends there, as the same text written
+  // with a tab does.
   const password = "Zqhunter2";
   const token = "Zqabcdefghijklmnopqrstuvwx";
   const session = "Zqs3ss10n0123456789abcdef";
   const twice = `{"note":"password: ${password}","note":"fine"}`;
   const lines = `password: x\nCookie: sid=${session}`;
   const texts = [
-    // The review's probes.
+    // A name twice in one object, JSON in JSON, and an escaped `&`.
     twice,
     `{"h":"Authorization: Bearer ${token}","h":0}`,
     JSON.stringify({ outer: twice }),
     String.raw`{"body":"password: ab\u0026${password}"}`,
     `password: ab&${password}`,
-    // The issue's case, as JSON, after whitespace and after a mark.
+    // Two lines in one value, as JSON, after whitespace and after a mark.
     JSON.stringify({ body: lines }),
     `\n${JSON.stringify({ body: lines })}`,
     `\uFEFF${JSON.stringify({ body: lines })}`,
@@ -648,44 +645,28 @@ describe("never keeping what redaction removed under the earlier rules", () => {
     JSON.stringify({ q: `password="${password}"` }),
   ];
 
-  it("gives JSON with nothing to redact by its values exactly what the rules before gave", () => {
-    // A name ending one string, its value read by the rules over text
-    // from what follows; and JSON those rules leave as it is.
-    const unchanged = [
-      '["Authorization:", "then the next item"]',
-      '{"label": "password:", "hint": "see the vault"}',
+  it("is looked for as text too in JSON whose values hold none, so what follows a credential's name goes even if that breaks the JSON", () => {
+    expect(
+      [
+        '["Authorization:", "then the next item"]',
+        '{"label": "password:", "hint": "see the vault"}',
+        '{\n  "id": 12345678901234567890,\n  "total": 1.50\n}',
+      ].map(redact)
+    ).toStrictEqual([
+      '["Authorization:"[redacted]"then the next item"]',
+      '{"label": "password:"[redacted]"hint": "see the vault"}',
       '{\n  "id": 12345678901234567890,\n  "total": 1.50\n}',
-    ];
-
-    expect(unchanged.map(redact)).toStrictEqual(unchanged.map(redactBefore));
+    ]);
   });
 
-  it("removes every credential the rules before removed, from each text", () => {
-    const keptNow = texts.flatMap((text) => {
-      const before = redactBefore(text);
+  it("is gone from each text", () => {
+    const kept = texts.flatMap((text) => {
       const now = redact(text);
       return [password, token, session]
-        .filter((secret) => text.includes(secret))
-        .filter((secret) => !before.includes(secret) && now.includes(secret))
+        .filter((secret) => now.includes(secret))
         .map((secret) => ({ text, secret }));
     });
-    // And what each rule set keeps of the table, for comparison.
-    const kept = (rules: (text: string) => string): number =>
-      texts.filter((text) =>
-        [password, token, session].some((secret) =>
-          rules(text).includes(secret)
-        )
-      ).length;
 
-    expect({
-      keptNow,
-      before: kept(redactBefore),
-      now: kept(redact),
-    }).toStrictEqual({
-      keptNow: [],
-      // Before: the probes, the issue's case and a comma list.
-      before: 6,
-      now: 0,
-    });
+    expect(kept).toStrictEqual([]);
   });
 });

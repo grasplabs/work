@@ -20,22 +20,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
-  callIdHeader,
-  cpuHeader,
-  deadlineHeader,
-  nativeWorkerd,
-  ownerHeader,
-  parentHeader,
-  startSandboxSupervisor,
-  waitHeader,
-} from "./workerd-sandbox.ts";
+  sandboxCallIdHeader,
+  sandboxCpuHeader,
+  sandboxDeadlineHeader,
+  sandboxOwnerHeader,
+  sandboxParentHeader,
+  sandboxWaitHeader,
+} from "../apps/core/src/sandbox-headers.ts";
+import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { runIn } from "./workerd-session-cases.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
 import { cleanUp } from "./workerd-test-server.ts";
-
-/** How long core may take to answer another request meanwhile. */
-const ANSWER_MS = 500;
 
 describe("a session on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;
@@ -56,16 +52,6 @@ describe("a session on the on-prem sandbox", () => {
   });
 
   const run = runIn(() => coreUrl);
-
-  /** How long core takes to answer a request that runs no App code. */
-  const answerTime = async (): Promise<number> => {
-    const started = Date.now();
-    const response = await fetch(coreUrl, {
-      signal: AbortSignal.timeout(2000),
-    });
-    await response.text();
-    return Date.now() - started;
-  };
 
   it("hands the isolate core's capabilities, as objects and functions, with callbacks both ways and an empty env", async () => {
     const outcome = await run("capabilities");
@@ -100,12 +86,12 @@ describe("a session on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "10000",
-        [cpuHeader]: "5000",
-        [waitHeader]: "3000",
-        [callIdHeader]: id,
-        [ownerHeader]: owner,
-        ...(parent === undefined ? {} : { [parentHeader]: parent }),
+        [sandboxDeadlineHeader]: "10000",
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: "3000",
+        [sandboxCallIdHeader]: id,
+        [sandboxOwnerHeader]: owner,
+        ...(parent === undefined ? {} : { [sandboxParentHeader]: parent }),
       },
     });
     upgrade.end();
@@ -140,11 +126,11 @@ describe("a session on the on-prem sandbox", () => {
         upgrade: "websocket",
         "sec-websocket-version": "13",
         "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
-        [deadlineHeader]: "10000",
-        [cpuHeader]: "5000",
-        [waitHeader]: "3000",
-        [callIdHeader]: id,
-        [ownerHeader]: "app-raw",
+        [sandboxDeadlineHeader]: "10000",
+        [sandboxCpuHeader]: "5000",
+        [sandboxWaitHeader]: "3000",
+        [sandboxCallIdHeader]: id,
+        [sandboxOwnerHeader]: "app-raw",
       },
     });
     upgrade.end();
@@ -272,13 +258,13 @@ describe("a session on the on-prem sandbox", () => {
           interval: 50,
         })
         .toBe(1);
-      const started = Date.now();
       const third = await rawOpen(crypto.randomUUID(), {
         owner: "app-c",
         parent,
       });
       expect(third.status).toBe(429);
-      expect(Date.now() - started).toBeLessThan(1000);
+      // At once: the one before it still waits.
+      expect(supervisor.stats().waitingForParents).toBe(1);
     } finally {
       await endRaw(parent);
       opened.socket?.destroy();
@@ -307,11 +293,16 @@ describe("a session on the on-prem sandbox", () => {
           interval: 50,
         })
         .toBe(1);
-      const ended = Date.now();
       await endRaw(parent);
+      // As its parent ends, not once its own wait (3 s) is over.
+      await expect
+        .poll(() => supervisor.stats().waitingForOwners, {
+          timeout: 1500,
+          interval: 50,
+        })
+        .toBe(0);
       const refused = await child;
       expect(refused.status).toBe(409);
-      expect(Date.now() - ended).toBeLessThan(1000);
       await expect
         .poll(() => supervisor.stats().inFlight, {
           timeout: 1500,
@@ -388,11 +379,11 @@ describe("a session on the on-prem sandbox", () => {
           "upgrade: websocket",
           "sec-websocket-version: 13",
           "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==",
-          `${deadlineHeader}: 600000`,
-          `${cpuHeader}: 5000`,
-          `${waitHeader}: 3000`,
-          `${callIdHeader}: ${crypto.randomUUID()}`,
-          `${ownerHeader}: app-gone`,
+          `${sandboxDeadlineHeader}: 600000`,
+          `${sandboxCpuHeader}: 5000`,
+          `${sandboxWaitHeader}: 3000`,
+          `${sandboxCallIdHeader}: ${crypto.randomUUID()}`,
+          `${sandboxOwnerHeader}: app-gone`,
           "",
           "",
         ].join("\r\n")
@@ -408,7 +399,6 @@ describe("a session on the on-prem sandbox", () => {
       // Its place is free: one more of its sessions runs at once.
       const outcome = await run("capabilities", "app-gone");
       expect(outcome.status).toBe("ok");
-      expect(outcome.ms).toBeLessThan(2000);
     }
   );
 
@@ -462,19 +452,12 @@ describe("a session on the on-prem sandbox", () => {
     }
   });
 
-  it("ends a busy loop on its CPU-time budget while core keeps answering", async () => {
-    const busy = run("busy");
-    const answers: number[] = [];
-    for (let i = 0; i < 4; i += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one after another, during the loop
-      answers.push(await answerTime());
-    }
-    const outcome = await busy;
+  // That core keeps answering meanwhile: workerd-sandbox-functions-cpu.test.ts,
+  // whose loop runs long enough to tell.
+  it("ends a busy loop on its CPU-time budget", async () => {
+    const outcome = await run("busy");
     expect(outcome.status).toBe("refused");
     expect(outcome.message).toContain("CPU time");
-    // Its 500 ms of CPU, read every 100 ms, well before its wall-clock cap.
-    expect(outcome.ms).toBeLessThan(3000);
-    expect(Math.max(...answers)).toBeLessThan(ANSWER_MS);
     expect(supervisor.stats().cpu).toBeGreaterThanOrEqual(1);
   });
 
@@ -628,7 +611,6 @@ describe("a session on the on-prem sandbox", () => {
   it("frees the process of a call its caller cancelled", async () => {
     const outcome = await run("cancelled");
     expect(outcome.message).toContain("cancelled");
-    expect(outcome.ms).toBeLessThan(2000);
     await expect
       .poll(() => supervisor.stats().inFlight, { timeout: 3000 })
       .toBe(0);

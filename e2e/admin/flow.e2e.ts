@@ -18,9 +18,7 @@ test("staff move a step of a company's flow from the keyboard, save it, and read
   const response = await request.post("/__e2e/seed");
   expect(response.status()).toBe(200);
   const { clientId } = seededSchema.parse(await response.json());
-  await page.goto(`/organizations/${clientId}/steps?tab=flow`, {
-    waitUntil: "networkidle",
-  });
+  await page.goto(`/organizations/${clientId}/steps?tab=flow`);
   const main = page.getByRole("main");
   const save = main.getByRole("button", { name: "Save flow" });
   await expect(save).toBeDisabled();
@@ -52,7 +50,7 @@ test("staff move a step of a company's flow from the keyboard, save it, and read
   await expect(
     main.getByText("Saved in the organization’s Grasp.")
   ).toBeVisible();
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload();
   await expect.poll(order).toStrictEqual(after);
   await expect(main.getByRole("switch", { name: "Team leads" })).toBeChecked();
 });

@@ -1,4 +1,4 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import {
   eventSourceErrors,
   eventSourceHeaders,
@@ -51,9 +51,9 @@ import {
 // Threat model, written before the code, and how each is closed:
 //
 // - A forged or spoofed sender. The URL's token (128 random bits of the
-//   source's own, never its ID, shown to admins alone and left out of the
-//   request log, `withoutSourceToken`) is not the credential: every
-//   delivery must be signed as Standard Webhooks says, the
+//   source's own, never its ID, shown to admins alone, and left out of the
+//   request log though not of traces, `withoutSourceToken`) is not the
+//   credential: every delivery must be signed as Standard Webhooks says, the
 //   `webhook-signature` `v1,` and the base64 HMAC-SHA256 of
 //   `<id>.<timestamp>.<body>` with the source's secret, checked in
 //   constant time (`crypto.subtle.verify`) before the body is parsed. The
@@ -146,10 +146,6 @@ const deliveryIdPattern = /^[!-~]{1,256}$/u;
 /** The most signatures one `webhook-signature` header lists. */
 const maxSignatures = 8;
 
-/** Base64 `text` as bytes. */
-const bytesOfBase64 = (text: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
-
 /** A source as a delivery reads it: its secret's generation and state. */
 interface Source {
   id: string;
@@ -192,7 +188,7 @@ const signedWith = async (
     .slice(0, maxSignatures)
     .flatMap((each) => {
       const mac = signaturePattern.exec(each)?.groups?.mac;
-      return mac === undefined ? [] : [bytesOfBase64(mac)];
+      return mac === undefined ? [] : [fromBase64(mac)];
     });
   if (macs.length === 0) {
     return false;

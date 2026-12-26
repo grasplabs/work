@@ -42,7 +42,7 @@ import {
 import { insertWhere } from "./db/insert-where.ts";
 import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
-import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
 import type {
@@ -346,7 +346,6 @@ export const appStoreFor = async (
       {
         id,
         ownerId: by.userId,
-        physicalNamespaceRole: "data_store",
         createdAt: now,
         deletedAt: null,
         closingAt: null,

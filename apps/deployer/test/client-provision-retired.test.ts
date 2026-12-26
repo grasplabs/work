@@ -13,9 +13,11 @@ import {
 import {
   runClientProvision,
   runOperationPhase,
+} from "../src/hosting/operation.ts";
+import {
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
 import { provisionIfReady } from "../src/hosting/placement.ts";
 import { reconcileClient } from "../src/hosting/reconcile.ts";
 import { getProvisioning } from "../src/provision/queries.ts";
@@ -558,7 +560,7 @@ describe("a release of a retired format", () => {
     // Recorded on it before its format was retired; its runner's attempt
     // never started, and gave its claim back.
     const { clientId, held } = await setUp(older);
-    await releaseRun(db, clientId, held.runId);
+    await releaseRun(db, held);
     await retireRelease(older.releaseId);
     const before = await standing(clientId);
 

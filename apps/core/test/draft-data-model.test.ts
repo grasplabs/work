@@ -268,6 +268,7 @@ describe(
           {
             table: "notes",
             field: "category",
+            date: false,
             answer: null,
             answered: false,
             absent: true,
@@ -280,6 +281,7 @@ describe(
           {
             table: "notes",
             field: "category",
+            date: false,
             answer: "general",
             answered: true,
             absent: true,
@@ -397,6 +399,30 @@ describe(
       });
     });
 
+    it("marks a date's answer as one, so its time is said as a day", async () => {
+      const { builder, app } = await notesWithANote();
+
+      const added = await defined(builder.api, app, {
+        op: "addField",
+        table: "notes",
+        name: "due",
+        type: "v.timestamp()",
+        answer: Date.UTC(2026, 9, 3),
+      });
+
+      expect(added.ok && added.plan.checks).toStrictEqual([
+        {
+          table: "notes",
+          field: "due",
+          date: true,
+          answer: Date.UTC(2026, 9, 3),
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ]);
+    });
+
     it("counts null as the answer for the records a required field that takes null checks", async () => {
       const { builder, app } = await notesWithANote();
 
@@ -412,6 +438,7 @@ describe(
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: null,
           answered: true,
           absent: true,

@@ -3,9 +3,11 @@ import path from "node:path";
 
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { cfWorker, deployedWorker } from "./cf-worker.ts";
 import type { DeployInputs } from "./cf-worker.ts";
+import { parseJsonc } from "./jsonc.ts";
 
 // The admin's and the deployer's Workers as cf deploys them
 // (scripts/cf-worker.ts), from their real wrangler.jsonc: each stage's
@@ -27,6 +29,34 @@ const deployerText = configOf("deployer");
 /** `text` without either stage's Access application tag `name`. */
 const withoutAudience = (text: string, name = "CF_ACCESS_AUD"): string =>
   text.replaceAll(new RegExp(`^\\s*"${name}": "[^"]+",\\n`, "gmu"), "");
+
+const configSchema = z.object({
+  vars: z.record(z.string(), z.string()),
+  env: z.object({
+    staging: z.object({ vars: z.record(z.string(), z.string()) }),
+  }),
+});
+
+/** The settings wrangler.jsonc gives `stage`, which its `STAGE` names. */
+const varsOf = (
+  text: string,
+  stage: "production" | "staging"
+): Record<string, string> => {
+  const config = configSchema.parse(parseJsonc(text));
+  const { vars } = stage === "staging" ? config.env.staging : config;
+  expect(vars.STAGE).toBe(stage);
+  return vars;
+};
+
+/** `vars` as cf binds them. */
+const textBindings = (vars: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(vars).map(([name, value]) => [name, { type: "text", value }])
+  );
+
+/** Builds the deployer from its config with `from` written as `to`. */
+const buildWith = (from: string, to: string) => () =>
+  cfWorker(deployerText.replace(from, to), "production");
 
 /** A Worker's config as its build writes it: cf's builders' shapes, as JSON. */
 type Built = Record<string, unknown>;
@@ -161,10 +191,7 @@ describe("the interview lab's Worker for cf", () => {
             : "LAB_ELEVENLABS_KEY_STAGING",
         siteKey: {
           type: "text",
-          value:
-            stage === "production"
-              ? "0x4AAAAAAGvviztnG_qsoIo-"
-              : "0x4AAAAAAGvviW9EA0HY7qNg",
+          value: varsOf(labText, stage).LAB_TURNSTILE_SITE_KEY,
         },
       });
     }
@@ -272,20 +299,6 @@ const without = (names: readonly string[]): string =>
     .split(",")
     .filter((name) => !names.includes(name))
     .join(",");
-
-const settings = (stage: "production" | "staging") => {
-  const worker = cfWorker(deployerText, stage);
-  return Object.fromEntries(
-    [
-      "STAGE",
-      "CF_ACCESS_AUD",
-      "CF_ACCESS_MCP_AUD",
-      "CF_ACCESS_ISS",
-      "CLIENT_DOMAIN",
-      "ADMIN_HOST",
-    ].map((name) => [name, bindingOf(worker, name)?.value])
-  );
-};
 
 describe("the deployer's Worker for cf", () => {
   it("names every resource for its stage, answers on no route, and traces its stage's share of requests, from the stage's view of wrangler.jsonc", () => {
@@ -502,6 +515,64 @@ describe("the deployer's Worker for cf", () => {
     });
   });
 
+  it.each([
+    ['"queues":', '"tail_consumers": [], "queues":', "tail_consumers"],
+    ['"queues":', '"routes": ["a.example/*"], "queues":', "routes"],
+    [
+      '"max_retries":',
+      '"dead_letter_queue": "lost", "max_retries":',
+      "queues.consumers.dead_letter_queue",
+    ],
+    ['"new_sqlite_classes":', '"new_classes":', "migrations.new_classes"],
+  ])(
+    "refuses a setting it doesn't translate, rather than deploy without it: %s as %s",
+    (from, to, setting) => {
+      expect(buildWith(from, to)).toThrow(`doesn't translate ${setting} of`);
+    }
+  );
+
+  it("refuses a var that isn't text, rather than bind it as text", () => {
+    expect(buildWith('"STAGE": "production"', '"STAGE": false')).toThrow(
+      "STAGE isn't text"
+    );
+  });
+
+  it("gives staging no mail binding of production's when its own environment names none", () => {
+    const text = configOf("research").replace(
+      /"send_email": \[\s*\{[^}]*staging[^}]*\},\s*\],/u,
+      ""
+    );
+    expect(
+      (["production", "staging"] as const).map(
+        (stage) =>
+          bindingOf(cfWorker(text, stage), "RESEARCH_MAIL")
+            ?.allowedSenderAddresses
+      )
+    ).toStrictEqual([["onboarding@mail.joingrasp.app"], undefined]);
+  });
+
+  it("refuses the one address mail may go to, rather than let it go to anyone", () => {
+    expect(() =>
+      cfWorker(
+        configOf("research").replaceAll(
+          '"allowed_sender_addresses":',
+          '"destination_address": "a@example.com", "allowed_sender_addresses":'
+        ),
+        "staging"
+      )
+    ).toThrow("doesn't translate send_email.destination_address of");
+  });
+
+  it("runs the Worker first on the paths a config names", () => {
+    const text = configOf("research").replaceAll(
+      '"run_worker_first": true',
+      '"run_worker_first": ["/api/*"]'
+    );
+    expect(cfWorker(text, "staging").assets).toStrictEqual({
+      runWorkerFirst: ["/api/*"],
+    });
+  });
+
   it("defers its runs' code updates in both stages, as upload metadata cf deploys with", () => {
     const deferred = {
       metadata: { code_update_strategy: { mode: "deferred", max_delay: 900 } },
@@ -512,35 +583,18 @@ describe("the deployer's Worker for cf", () => {
     }).toStrictEqual({ production: deferred, staging: deferred });
   });
 
-  it("takes every setting from the stage's vars in wrangler.jsonc", () => {
-    expect({
-      production: settings("production"),
-      staging: settings("staging"),
-    }).toStrictEqual({
-      production: {
-        STAGE: "production",
-        // The admin's Access application's, whose tokens it verifies.
-        CF_ACCESS_AUD:
-          "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
-        // The admin MCP's, whose tokens it takes for the grid read alone.
-        CF_ACCESS_MCP_AUD:
-          "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
-        CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
-        CLIENT_DOMAIN: "joingrasp.app",
-        ADMIN_HOST: "admin.joingrasp.app",
-      },
-      staging: {
-        STAGE: "staging",
-        CF_ACCESS_AUD:
-          "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
-        CF_ACCESS_MCP_AUD:
-          "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
-        CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
-        CLIENT_DOMAIN: "staging.joingrasp.app",
-        ADMIN_HOST: "admin.staging.joingrasp.app",
-      },
-    });
-  });
+  it.each(["production", "staging"] as const)(
+    "takes every setting from %s's vars in wrangler.jsonc",
+    (stage) => {
+      const worker = cfWorker(deployerText, stage);
+      const vars = varsOf(deployerText, stage);
+      expect(
+        Object.fromEntries(
+          Object.keys(vars).map((name) => [name, bindingOf(worker, name)])
+        )
+      ).toStrictEqual(textBindings(vars));
+    }
+  );
 
   it("stops a deploy of a stage without the admin's Access application, which it verifies tokens with, but still builds it", () => {
     expect(() => deploy(withoutAudience(deployerText), "production")).toThrow(

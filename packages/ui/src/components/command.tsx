@@ -42,6 +42,7 @@ import {
   CommandSeparator as SeparatorPrimitive,
   CommandShortcut as ShortcutPrimitive,
   CommandStatus,
+  createCommandController,
 } from "@ui-sdk/react/command";
 import type {
   CommandActionDetails,
@@ -231,6 +232,11 @@ export interface CommandProps {
    * @default false
    */
   loading?: boolean;
+  /**
+   * The command of `items` highlighted at first, if it is listed once `loading` ends, such as the one a person
+   * comes back to. Without it, none is in a large CommandDialog, and the first one elsewhere.
+   */
+  defaultHighlighted?: string | undefined;
   /** Runs one of a command's `actions`, with the command's value and the action's. */
   onItemAction?: (value: string, action: string) => unknown;
   /** Layout only: margins, alignment and width. */
@@ -1452,6 +1458,41 @@ const failAloud = (words: string): never => {
   throw new CommandError(words);
 };
 
+/**
+ * The command's controller, by which `value` is highlighted as the list first stands: UI SDK's own
+ * first value must be listed as the command mounts. Only then: from there on the highlight is the
+ * person's.
+ */
+const useFirstHighlight = ({
+  value,
+  listed,
+  query,
+  loading,
+}: {
+  value: string | undefined;
+  listed: ReadonlyMap<string, CommandItemData>;
+  query: string;
+  loading: boolean;
+}) => {
+  const first =
+    value !== undefined && query === "" && listed.has(value)
+      ? value
+      : undefined;
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [controller] = useState(createCommandController);
+  const started = useRef(false);
+  useEffect(() => {
+    if (loading || started.current) {
+      return;
+    }
+    started.current = true;
+    if (first !== undefined) {
+      controller.setValue(first);
+    }
+  }, [controller, first, loading]);
+  return controller;
+};
+
 /** The command list, on a surface of its own, or bare in a panel that is one (CommandDialog's, a Popover's). */
 const CommandRoot = ({
   children,
@@ -1463,6 +1504,7 @@ const CommandRoot = ({
   onInputValueChange,
   filter = true,
   loading = false,
+  defaultHighlighted,
   onItemAction,
   style,
   bare: inDialog = false,
@@ -1492,6 +1534,12 @@ const CommandRoot = ({
   // The words in the field, held by the page or here.
   const [queryHere, setQueryHere] = useState(defaultInputValue ?? "");
   const query = inputValue ?? queryHere;
+  const controller = useFirstHighlight({
+    value: defaultHighlighted,
+    listed: byValue,
+    query,
+    loading,
+  });
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
@@ -1523,6 +1571,7 @@ const CommandRoot = ({
       }}
       filter={filter ? undefined : false}
       status={loading ? "loading" : "idle"}
+      controller={controller}
       // A large palette opens calm, no row pointed at, until an arrow or the pointer picks one;
       // typing highlights the best match there too, so Enter runs it.
       autoHighlight={!large || query.trim() !== ""}
