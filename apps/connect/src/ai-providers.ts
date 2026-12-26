@@ -1136,7 +1136,7 @@ const keyChecks = {
 
 /** A reply's JSON, read only to tell what it is; none when it is too long. */
 const answeredJson = async (response: Response): Promise<unknown> => {
-  const body = await boundedText(response, 2 * 1024 * 1024);
+  const body = await boundedText(response.body, 2 * 1024 * 1024);
   if (body === undefined) {
     return undefined;
   }

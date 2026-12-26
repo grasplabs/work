@@ -8,6 +8,7 @@ import {
 import type { ChannelAnswer } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import { recordEvents } from "./audit.ts";
@@ -310,43 +311,6 @@ const refuse = async (
 const failed = (): Response => ownAnswer(channelAnswer.failed, 502);
 
 /**
- * A body's bytes, counted as they arrive and cut off past `maxBytes`:
- * `undefined` then. Never taken from what `content-length` claims.
- */
-const readCapped = async (
-  body: ReadableStream<Uint8Array> | null,
-  maxBytes: number
-): Promise<Uint8Array | undefined> => {
-  if (body === null) {
-    return new Uint8Array();
-  }
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- a stream reads in order
-    const chunk = await reader.read();
-    if (chunk.done) {
-      break;
-    }
-    bytes += chunk.value.byteLength;
-    if (bytes > maxBytes) {
-      // oxlint-disable-next-line no-await-in-loop -- once, then out
-      await reader.cancel();
-      return undefined;
-    }
-    chunks.push(chunk.value);
-  }
-  const joined = new Uint8Array(bytes);
-  let at = 0;
-  for (const chunk of chunks) {
-    joined.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return joined;
-};
-
-/**
  * The platform's answer, passed back with its body read to the limit and
  * without headers that no longer hold or that connect's own answers use;
  * `kind` marks it, for one connect reads as removed. A body that breaks
@@ -359,7 +323,7 @@ const passedBack = async (
 ): Promise<Response> => {
   let body: Uint8Array | undefined;
   try {
-    body = await readCapped(response.body, maxChannelResponseBytes);
+    body = await boundedBytes(response.body, maxChannelResponseBytes);
   } catch {
     return failed();
   }
@@ -484,7 +448,7 @@ const answerTokenRequest = async (
   if (request.method !== "POST") {
     return false;
   }
-  const bytes = await readCapped(request.body, maxChannelRequestBytes);
+  const bytes = await boundedBytes(request.body, maxChannelRequestBytes);
   if (bytes === undefined) {
     return false;
   }
@@ -659,7 +623,7 @@ const checkedBotConnectorRequest = async (
   if (request.method === "GET") {
     return { body: new Uint8Array() };
   }
-  const body = await readCapped(request.body, maxChannelRequestBytes);
+  const body = await boundedBytes(request.body, maxChannelRequestBytes);
   return body === undefined ? { refused: "too_large" } : { body };
 };
 
@@ -875,7 +839,7 @@ const checkedSlackRequest = async (
   ) {
     return { refused: "credential" };
   }
-  const body = await readCapped(request.body, maxChannelRequestBytes);
+  const body = await boundedBytes(request.body, maxChannelRequestBytes);
   if (body === undefined) {
     return { refused: "too_large" };
   }

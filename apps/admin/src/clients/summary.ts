@@ -32,10 +32,11 @@ import {
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
-import { eachLimited, within } from "@grasp-os/shared/deployer/live-reads";
+import { within } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { z } from "zod";
 
@@ -294,7 +295,7 @@ export const clientSummaries = async (
   // Each client's deadline starts inside its turn, not here. Stripe is read
   // beside them all, once, and each client's billing joined to it after.
   const [read, listed] = await Promise.all([
-    eachLimited(known, options.concurrency, async (client) => {
+    mapConcurrently(known, options.concurrency, async (client) => {
       if (client.status !== "active") {
         return null;
       }
