@@ -187,6 +187,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   name: { minWidth: 0, overflowWrap: "anywhere" },
+  // Set off from what decides the step by a single hairline.
   later: {
     paddingBlockStart: space["2"],
     borderBlockStartWidth: size.hairline,

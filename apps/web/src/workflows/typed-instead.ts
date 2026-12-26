@@ -17,7 +17,7 @@ import { numberText, unfinishedIn } from "./typed-number.ts";
 import { isDetails } from "./value-editor.tsx";
 
 // What someone typed in a field that was changed elsewhere meanwhile, in
-// words, for the panel to say.
+// words, for the panel to say; and whether two values of a draft are the same.
 
 /** `value` as JSON, its keys in one order, as core keeps a draft. */
 const sortedJson = (value: unknown): string =>

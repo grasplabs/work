@@ -19,7 +19,8 @@ import type { FieldOf } from "./step-fields.tsx";
 import { soulAsked } from "./workflow-edit.ts";
 
 // The parts of a step's panel (kind-parts.tsx) as a form that saves as a field
-// is left.
+// is left, with what the Start's and the End's panels share of it: a value's
+// shape, and which fields show as text.
 
 /** The fields that show as text, by key, and what the head's menu offers to show so. */
 export const useWritten = () => {

@@ -467,7 +467,7 @@ const asksForYes = (source: string, id: string): boolean => {
 
 /**
  * What the answers of the people the draft asks don't do, as each step's own
- * panel tells (step-inspector.tsx): one nothing reads, no step and not what
+ * panel tells (after-step.tsx): one nothing reads, no step and not what
  * the workflow gives back, so a no stops and changes nothing; and one that is
  * read, yet holds back no later action, so an approval looks like a safeguard
  * it isn't. An answer is in one of the two at most. The check passes all the

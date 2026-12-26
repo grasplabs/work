@@ -10,7 +10,6 @@ export const panelStyles = stylex.create({
     gap: space["4"],
     minWidth: 0,
   },
-  // The rows that open: one quiet list, set off from what decides the step
-  // by a single hairline.
+  // The rows that open: one quiet list.
   rows: { display: "flex", flexDirection: "column", minWidth: 0 },
 });
