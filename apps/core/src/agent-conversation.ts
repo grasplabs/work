@@ -2364,7 +2364,7 @@ export class AgentConversation {
 
   /**
    * Whether the chat handed over something only its person may read, or
-   * what a run of it read from outside (`ChatCodeRuns.readOutside`): what
+   * what someone else may have written (`ChatCodeRuns.readUntrusted`): what
    * its agent then writes where others read waits for its person
    * (private-reads.ts `mustConfirmForOthers`).
    */
@@ -2372,7 +2372,7 @@ export class AgentConversation {
     const facts = await this.factsOrNone();
     return facts === undefined
       ? undefined
-      : facts.privateRead || this.runs.readOutside();
+      : facts.privateRead || this.runs.readUntrusted();
   }
 
   /**

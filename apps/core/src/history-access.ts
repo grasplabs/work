@@ -843,10 +843,10 @@ const handedBrainSource = (
   return pin.kind === "version" ? pin.ref.source : pin.ref.basis.source;
 };
 
-// Uploads and channel posts can carry third-party instructions without
+// Uploads and what was asked in a chat app can carry instructions without
 // a connection to attribute in a tool result's readFrom, and so can the
 // request a teammate's draft answers.
-export const untrustedBrainTextForWeb = (source: string): boolean => {
+export const untrustedBrainText = (source: string): boolean => {
   if (parseBrainPin(source)?.kind === "draft") {
     return true;
   }

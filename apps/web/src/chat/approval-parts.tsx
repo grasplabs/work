@@ -276,8 +276,8 @@ export const WarningLine = ({
       ) : null}
       {warning === "privateOrOutside" ? (
         <Trans>
-          This chat read private information or content from others. Check each
-          value.
+          This chat read private information, a file or content from others.
+          Check each value.
         </Trans>
       ) : null}
       {warning === "unknown" ? (

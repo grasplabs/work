@@ -29051,8 +29051,8 @@ msgid "This chat read private data: this may send it out"
 msgstr "Deze chat heeft privégegevens gelezen: dit kan ze naar buiten sturen"
 
 #: src/chat/approval-parts.tsx
-msgid "This chat read private information or content from others. Check each value."
-msgstr "Deze chat heeft privégegevens of inhoud van anderen gelezen. Controleer elke waarde."
+msgid "This chat read private information, a file or content from others. Check each value."
+msgstr "Deze chat heeft privégegevens, een bestand of inhoud van anderen gelezen. Controleer elke waarde."
 
 #: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."

@@ -315,7 +315,7 @@ export interface ChatOwn {
   keepEvent: (event: AuditEvent) => void;
   webReads: Pick<
     ChatCodeRuns,
-    "readOutside" | "readAttachment" | "heldSources" | "contextWithheld"
+    "readAttachment" | "readUntrusted" | "heldSources" | "contextWithheld"
   >;
   /** Opens a code run of turn `turnId` (`ChatCodeRuns.open`): its ID. */
   openRun: (turnId: string, opening: CodeRunOpening) => string;
