@@ -3,15 +3,9 @@ import { graspVocabulary } from "@grasp-os/shared/brain-code";
 // The store as the tests' Worker binds it: as a host subclasses it, so a
 // person's own store works its queue on its own alarm, here with no
 // model, as core runs while none ships.
-import type { AskModel } from "../src/contract.ts";
 import { BrainStore as Store } from "../src/store.ts";
 import type { AlarmHost } from "../src/store.ts";
-
-/** A model that answers nothing: no work of the tests asks one. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
+import { quietAsk } from "./quiet-host.ts";
 
 /** The store, its own alarm working as a host with no model works it. */
 export class BrainStore extends Store {

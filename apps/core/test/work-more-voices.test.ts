@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -13,7 +14,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 // Asking for more voices about a piece of work (brain/work-rpc.ts,
 // `brain.askMorePeople`): whoever is asked about one of its team's work
 // next is asked about it first, the request names the piece of work and
-// never who asked (that is the audit log's), and asking twice is one ask.
+// never who asked (that is in the logs), and asking twice is one ask.
 // Asking leaves what it rests on as old as it was.
 
 const idp = mockIdp();
@@ -121,12 +122,46 @@ describe(
         events: events.map(({ target, detail }) => ({ target, detail })),
       }).toStrictEqual({
         askedAbout: smaller.id,
-        // Each of the admin's asks is on record, naming the piece of work
-        // alone; the member's, refused, is not.
-        events: [
-          { target: { type: "brain", id: brainId }, detail: {} },
-          { target: { type: "brain", id: brainId }, detail: {} },
-        ],
+        // The admin's ask is on record once, naming the piece of work alone:
+        // asking again changed nothing, and the member's was refused.
+        events: [{ target: { type: "brain", id: brainId }, detail: {} }],
+      });
+    });
+
+    it("keeps and records nothing about a piece of work let go of while it was asked", async () => {
+      const store = onboardingStore(env);
+      const ids = await team(["lea", "max", "mia", "mo", "noor", "pim"]);
+      await mapped(ids);
+      const [work] = await store.teamWorks(ids.team);
+      if (work === undefined) {
+        throw new Error("The team's map names no work");
+      }
+      const brainId = await intakeIds.workflow(ids.team, work.id);
+
+      const kept = await runInDurableObject(
+        store,
+        async (instance, { storage }) => {
+          const logged = () =>
+            storage.sql
+              .exec(
+                "SELECT count(*) AS count FROM events WHERE what = 'brain.work.more_voices_asked'"
+              )
+              .one().count;
+          const before = logged();
+          const asking = instance.askMoreVoices(brainId, { type: "system" });
+          storage.sql.exec("DELETE FROM works WHERE id = ?", work.id);
+          return {
+            held: await asking,
+            asked: storage.sql.exec("SELECT work FROM more_voices").toArray(),
+            newlyLogged: logged() !== before,
+          };
+        }
+      );
+
+      expect(kept).toStrictEqual({
+        held: false,
+        asked: [],
+        newlyLogged: false,
       });
     });
   }

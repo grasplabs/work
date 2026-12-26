@@ -9,10 +9,8 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  exportSettled,
-  tick,
-} from "../../../packages/brain/test/export-reads.ts";
+import { exportSettled } from "../../../packages/brain/test/export-reads.ts";
+import { tick } from "../../../packages/brain/test/quiet-host.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import {
@@ -1043,7 +1041,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
         app.app,
         requestOf("remember", fact(`Wfco ${unique()}`)),
         "workflow",
-        Date.now() + 60_000
+        { deadline: Date.now() + 60_000 }
       );
       return answerOf(result);
     };
