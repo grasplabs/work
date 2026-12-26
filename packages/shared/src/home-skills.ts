@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { oneLineText } from "./members.ts";
+import { oneLineText } from "./one-line-text.ts";
 import { permissionActionSchema } from "./permissions.ts";
 
 // What Home's skills answer, checked before anything reaches a person

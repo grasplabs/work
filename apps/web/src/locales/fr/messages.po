@@ -12796,8 +12796,8 @@ msgid "Grasp can't reach your company's network yet, so this can't be connected.
 msgstr "Grasp ne peut pas encore atteindre le réseau de votre entreprise, cela ne peut donc pas être connecté. Contactez le support Grasp."
 
 #: src/error-words.ts
-msgid "Grasp can't read slides yet. Save them as a PDF and add that instead."
-msgstr "Grasp ne peut pas encore lire les diapositives. Enregistrez-les en PDF et ajoutez ce fichier."
+msgid "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
+msgstr "Grasp ne peut pas lire les diapositives Keynote ou OpenDocument. Enregistrez-les en PowerPoint (.pptx) ou en PDF et ajoutez ce fichier."
 
 #: src/error-words.ts
 msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."

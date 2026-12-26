@@ -1,3 +1,4 @@
+import { keptUploadName } from "@grasp-os/shared/uploads";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -324,7 +325,9 @@ export const DocumentShelf = ({
   // A file just in is still its own chip for a moment, its page filling to the end: not twice. One
   // that failed is no copy of the document by its name already in, which stays on the shelf.
   const arriving = new Set(
-    coming.flatMap(({ file, problem }) => (problem === null ? [file.name] : []))
+    coming.flatMap(({ file, problem }) =>
+      problem === null ? [keptUploadName(file.name)] : []
+    )
   );
   const shared = kept.filter(({ name }) => !arriving.has(name)).toReversed();
   if (shared.length === 0 && coming.length === 0) {

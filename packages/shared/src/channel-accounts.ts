@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { chatPlatformSchema } from "./chat.ts";
+import { oneLineText } from "./one-line-text.ts";
 
 // A person's account on a chat platform, linked to their Grasp person
 // (core's channels/accounts.ts), so the agent knows who writes on a
@@ -58,7 +59,7 @@ export const platformNameSchema = z
   .trim()
   .min(1)
   .max(100)
-  .regex(printable);
+  .regex(oneLineText);
 
 /** A chat account linked to the signed-in person, as Settings lists it. */
 export interface ChannelAccount {

@@ -173,6 +173,7 @@
     "./models": "./src/models.ts",
     "./notifications": "./src/notifications.ts",
     "./oauth-relay": "./src/oauth-relay.ts",
+    "./one-line-text": "./src/one-line-text.ts",
     "./onboarding": "./src/onboarding.ts",
     "./function-limits": "./src/function-limits.ts",
     "./functions": "./src/functions.ts",

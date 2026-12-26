@@ -81,7 +81,7 @@ export const documentErrors = defineErrorFamily({
   "document.old_format":
     "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.",
   "document.slides":
-    "Grasp can't read slides yet. Save them as a PDF and add that instead.",
+    "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead.",
   "document.unsupported":
     "Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.",
   "document.too_large":

@@ -277,9 +277,19 @@ const nameOf = (
       user.profile?.display_name,
       user.name,
     ]
-      .map((each) => (each ?? "").replaceAll(/\p{Cc}+/gu, " ").trim())
+      .map((each) =>
+        (each ?? "")
+          .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+          // What turns the text around it, or hides in it (`oneLineText`).
+          .replaceAll(/[\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]/gu, "")
+          .trim()
+          .slice(0, nameMaxLength)
+          // The half left of a character cut in two.
+          .replaceAll(/\p{Cs}/gu, "")
+          .trim()
+      )
       .find((each) => each !== "") ?? userId;
-  return platformNameSchema.parse(name.slice(0, nameMaxLength));
+  return platformNameSchema.parse(name);
 };
 
 /** Who Slack says `userId` is, read with `users.info` through connect, as the bot. */

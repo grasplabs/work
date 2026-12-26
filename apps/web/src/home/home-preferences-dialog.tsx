@@ -9,7 +9,7 @@ import type {
   ChoosableConnection,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
-import { oneLineText } from "@grasp-os/shared/members";
+import { oneLineText } from "@grasp-os/shared/one-line-text";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
