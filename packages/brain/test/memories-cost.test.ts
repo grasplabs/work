@@ -1405,8 +1405,9 @@ describe("what reading memories costs", () => {
           fact("c", `${other} pays on time`),
         ]
       );
-      // One of the team's first: a second set the reader may read adds its
-      // own seeks, once. The rest are the company's, as what is walked.
+      // One of the team's first: the first memory of another set of readers
+      // adds its own seeks, once. Then as many of the company's, as what is
+      // walked, as hidden ones.
       await add(
         stub,
         group,
