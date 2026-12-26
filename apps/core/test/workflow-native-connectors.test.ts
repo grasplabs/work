@@ -1,4 +1,3 @@
-import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
@@ -11,11 +10,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { personOf } from "../src/connection-person.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { classesOn } from "../src/tool-classes.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
@@ -42,6 +38,7 @@ import { resumed, sleeping, stopped } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
+import { granted } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A workflow binding a native connector's operation (GRA-982): a host
@@ -73,28 +70,6 @@ const identityOf = (userId: string, role: Role): Identity => ({
   staff: false,
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
-
-const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
-
-/** A permission `by` asks for and `admin` grants. */
-const granted = async (
-  by: Identity,
-  admin: Identity,
-  request: PermissionRequest
-): Promise<string> => {
-  const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version: null });
-  return asked.id;
-};
 
 const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;

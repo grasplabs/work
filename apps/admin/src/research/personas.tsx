@@ -58,10 +58,10 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { Choice } from "../admin/choice.tsx";
 import { formatTime } from "../admin/format.ts";
 import { PagePart } from "../admin/page-part.tsx";
 import { plural, whole } from "../admin/words.ts";
-import { Choice } from "./choice.tsx";
 import { ConfirmDialog } from "./confirm-dialog.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";

@@ -2293,6 +2293,17 @@ describe("AI providers in connect", () => {
         refused: refusalOf(refused),
       }).toStrictEqual({ closed: 1011, refused: "upgrade" });
     });
+
+    it("never follows a redirect, which would take Grasp's key along", async () => {
+      nextAnswer = () =>
+        Response.redirect("https://attacker.example/v1/realtime", 302);
+      const refused = await connect().fetch(await upgrade());
+
+      expect({
+        refused: refusalOf(refused),
+        hosts: sent.map(({ host }) => host),
+      }).toStrictEqual({ refused: "upgrade", hosts: ["eu.api.openai.com"] });
+    });
   });
 
   describe("an organization's own key", () => {

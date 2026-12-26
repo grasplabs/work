@@ -254,8 +254,9 @@ const callResultSchema = z.object({
 
 const reportedProvenanceSchema = provenanceSchema.default([]);
 
-const sseEventEnd = /\r?\n\r?\n/u;
-const sseLine = /\r?\n/u;
+/** A blank line: two line ends, each `\r\n`, `\n` or `\r` alone. */
+const sseEventEnd = /(?:\r\n|\n|\r(?!\n)){2}/u;
+const sseLine = /\r\n|\n|\r/u;
 
 /**
  * The JSON-RPC response `text` is: one with exactly one of `result` and
@@ -293,10 +294,14 @@ const eventMessage = (event: string): RpcResponse | undefined =>
 /**
  * Reads an event stream as it arrives, one complete event at a time, and
  * keeps only the incomplete rest: many tiny events cost no more than a few
- * large ones.
+ * large ones, and one event in many small parts no more than in one: each
+ * part is searched with the end of the one before it, and the whole event
+ * only once it ends.
  */
 const eventReader = (id: number) => {
   let pending = "";
+  /** The end of `pending`, as much as a blank line may have started in. */
+  let tail = "";
   const take = (): RpcResponse | undefined => {
     for (;;) {
       const end = sseEventEnd.exec(pending);
@@ -312,8 +317,10 @@ const eventReader = (id: number) => {
   };
   return {
     add: (text: string): RpcResponse | undefined => {
+      const seam = tail + text;
       pending += text;
-      return take();
+      tail = seam.slice(-3);
+      return sseEventEnd.test(seam) ? take() : undefined;
     },
     /** The stream ended: its last event may lack the closing blank line. */
     end: (): RpcResponse | undefined => {

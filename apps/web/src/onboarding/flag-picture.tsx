@@ -80,7 +80,6 @@ interface Grid {
   rows: number;
 }
 
-/** The flag's own cells, thinning out toward the name. */
 /** Each language its own number, so each flag's fade is its own. */
 const seedOf = (locale: Locale): number =>
   ({ en: 11, de: 37, nl: 58, es: 73, fr: 89 })[locale];
@@ -91,6 +90,7 @@ const whole = 0.78;
 const minSide = 0.25;
 const minAlpha = 0.18;
 
+/** The flag's own cells, thinning out toward the name. */
 const drawFlag = (
   context: CanvasRenderingContext2D,
   flag: Flag,

@@ -11,6 +11,7 @@ import {
 } from "vite-plus/test";
 
 import { webhookPost } from "../src/webhooks.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 // Sending an App's events to a company's webhook (src/webhooks.ts), from
 // its threat model: core passing on anything but a delivery, a URL inside
@@ -52,13 +53,17 @@ describe(webhookPost, () => {
         host: url.hostname,
         path: `${url.pathname}${url.search}`,
         headers: Object.fromEntries(request.headers),
-        body: await request.text(),
+        body: await request.clone().text(),
       });
       if (url.pathname === "/moved") {
-        return new Response(null, {
-          status: 302,
-          headers: { location: "https://elsewhere.example/" },
-        });
+        return await asFetchAnswers(
+          request,
+          () =>
+            new Response(null, {
+              status: 302,
+              headers: { location: "https://elsewhere.example/" },
+            })
+        );
       }
       return new Response("ignored", { status: 202 });
     });

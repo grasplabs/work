@@ -621,14 +621,10 @@ const ReadOnlyBar = ({
       replace: true,
     });
   };
-  const { busy, failure, change } = useDraftChange(
-    draft.subject,
-    draft.revision,
-    () => {
-      onChanged();
-      back();
-    }
-  );
+  const { busy, failure, change } = useDraftChange(draft.subject, () => {
+    onChanged();
+    back();
+  });
   return (
     <>
       <Alert
@@ -644,7 +640,11 @@ const ReadOnlyBar = ({
               <Button
                 disabled={busy}
                 onClick={() => {
-                  setAsked({ kind: "restore", number: shown.point });
+                  setAsked({
+                    kind: "restore",
+                    number: shown.point,
+                    revision: draft.revision,
+                  });
                 }}
                 size="xs"
                 variant="outline"

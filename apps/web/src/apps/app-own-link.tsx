@@ -25,6 +25,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { unaccented } from "../folded.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 // An App's own link, as the prototype's publish dialog gives one
@@ -35,9 +36,7 @@ import { useCoreAction } from "../use-core-action.ts";
 
 /** A link made of `name`: lower case, its words joined by single dashes. */
 export const suggestedLink = (name: string): string =>
-  name
-    .normalize("NFKD")
-    .replaceAll(/[̀-ͯ]/gu, "")
+  unaccented(name)
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .slice(0, appLinkMaxLength)

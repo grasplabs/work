@@ -19,7 +19,7 @@ import { configuredCoreVars } from "../src/deploy/core-vars.ts";
 import { staff } from "./hosting.ts";
 
 // A placed client's core vars (src/deploy/core-vars.ts), as its operation
-// uploads core with them (src/hosting/operation.ts): what the admin
+// uploads core with them (src/hosting/operation/render.ts): what the admin
 // derives and the change core records.
 
 const domain = "grasp.test";

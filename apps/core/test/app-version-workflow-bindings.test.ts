@@ -11,6 +11,7 @@ import { readStored } from "../src/versions.ts";
 import { boundIn, publishApp } from "./app-definitions.ts";
 import { rewrite } from "./app-releases-harness.ts";
 import { storedVersionRow } from "./apps.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -131,16 +132,12 @@ const pinnedEarlier = async (app: AppId, version: number): Promise<string> => {
   const hash = await sha256Hex(text);
   // Written once and never changed (migration 0228's trigger): as storage
   // could, the trigger set aside for the rewrite.
-  const trigger = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'app_versions_definition_immutable'"
-  ).first<{ sql: string }>();
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER app_versions_definition_immutable"),
+  await aroundTrigger(
+    "app_versions_definition_immutable",
     env.DB.prepare(
       "UPDATE app_versions SET definition = ?, definition_hash = ? WHERE app_id = ? AND version = ?"
-    ).bind(text, hash, app, version),
-    env.DB.prepare(trigger?.sql ?? ""),
-  ]);
+    ).bind(text, hash, app, version)
+  );
   return hash;
 };
 

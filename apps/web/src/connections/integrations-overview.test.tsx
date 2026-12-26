@@ -182,8 +182,11 @@ const pressed = async (
   router: Awaited<ReturnType<typeof opened>>["router"],
   control: HTMLElement | null | undefined
 ): Promise<{ path: string; app: string | null }> => {
+  if (control === null || control === undefined) {
+    throw new Error("No such control to press");
+  }
   await act(async () => {
-    control?.click();
+    control.click();
     await Promise.resolve();
   });
   return {

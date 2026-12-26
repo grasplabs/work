@@ -58,8 +58,6 @@ const typeRules: readonly {
   // A connector call that changed something at the provider, or only read.
   { action: "connection.call", sideEffect: true, type: "action" },
   { action: "connection.call", type: "read" },
-  { action: "connection.secret.sealed", type: "config" },
-  { action: "connection.connect", type: "config" },
   // A disconnected account's access revoked at its provider by connect,
   // kept for one connected again, or given up on; an admin looking at what
   // is left to remove by hand; and a release removing the retired HTTP
@@ -75,54 +73,17 @@ const typeRules: readonly {
   // erasing an erased member's own connections.
   { action: "connection.app_requested", type: "action" },
   { action: "connection.person_erased", type: "action" },
-  // An admin adding a connector by its MCP server's URL (GRA-1375).
-  { action: "connector.added", type: "config" },
-  // An admin removing one again, with how many revokes were given up and
-  // held actions dropped; each connection it ended has its own event.
-  { action: "connector.removed", type: "config" },
-  // An admin suggesting one to Grasp's catalog, which then reaches Grasp's
-  // admin with its address and name, or withdrawing that (GRA-2641).
-  { action: "connector.suggested", type: "config" },
-  { action: "connector.suggestion_withdrawn", type: "config" },
   // An admin asking what adding a server needs, which connect asks of the
   // host the event names. Nothing changes.
   { action: "connector.checked", type: "read" },
   // An admin having Grasp look for an app's server by its website: the
   // event names its domain and the address found under it. Nothing changes.
   { action: "connector.looked_up", type: "read" },
-  // An admin entering the client their company registered for a built-in
-  // that signs in with one (`registration: "client"` or `"grasp"`).
-  { action: "connector.client_entered", type: "config" },
-  // A connector's server changing a connection's tool list (counts of
-  // tools added, removed and changed), and an admin blocking some of a
-  // connector's or a suite's tools or letting them through again, at once
-  // (counts of each).
-  { action: "connector.tools.changed", type: "config" },
-  { action: "connector.tool_blocks.changed", type: "config" },
-  // A client connector's version proposed, approved (and so live) or
-  // withdrawn (GRA-2455).
-  { action: "connector.version.proposed", type: "config" },
-  { action: "connector.version.approved", type: "config" },
-  { action: "connector.version.withdrawn", type: "config" },
-  // An admin, or a personal connection's owner, choosing what one of its
-  // tools may do in chats: Never, Read or Write (GRA-2383).
-  { action: "connection.tool.chosen", type: "config" },
-  { action: "connector.moved", type: "config" },
-  // An admin picking which places of a shared connection sync into the
-  // Brain (shared drives, document libraries).
-  { action: "connection.sync_places", type: "config" },
   // Connect sending, editing or deleting a message as the client's own bot
   // on a chat platform, or refusing a request core's chat adapters sent.
   { action: "channel.call", type: "action" },
-  // A connection whose grant ran out given a new one, by signing in again.
-  { action: "connection.reconnected", type: "config" },
-  { action: "connection.disconnect", type: "config" },
-  // An admin changing which connectors are offered.
-  { action: "connection.offer_changed", type: "config" },
-  // An admin turning a class of tools on or off, and for whom, and
-  // changing who reaches Stephen, in every chat app or one place
+  // An admin changing who reaches Stephen, in every chat app or one place
   // (Settings › Chat apps).
-  { action: "connection.class.changed", type: "config" },
   { action: "stephen.reach.changed", type: "config" },
   { action: "stephen.place.changed", type: "config" },
   { action: "teammate.created", type: "config" },
@@ -167,19 +128,8 @@ const typeRules: readonly {
   { action: "agent.wake.made", type: "config" },
   { action: "agent.wake.paused", type: "config" },
   { action: "agent.wake.deleted", type: "config" },
-  // An admin pointing Stephen at a shared mailbox, and for whom.
-  { action: "connection.mailbox.pointed", type: "config" },
-  // A connection's tokens stopped working: it needs signing in again.
-  { action: "connection.needs_reauth", type: "config" },
-  // Connect logging a session login's connection in again, because its
-  // session ran out or the vendor refused it (connect's tokens.ts).
-  { action: "connection.session_renewed", type: "config" },
-  // A renewal of a connection's tokens found its account's address changed,
-  // or no longer confirmed (connect's tokens.ts, GRA-1761).
-  { action: "connection.account_changed", type: "config" },
   // Connect reading what changed at a connection for workflows' event
-  // triggers, dropping an event it couldn't deliver, and starting or
-  // stopping listening there, being refused it, or failing to read it.
+  // triggers.
   { action: "connection.events.read", type: "read" },
   // Connect dropping events no workflow will start on: a poll's events its
   // connector left out, each not what its event declares (`not_declared`,
@@ -189,7 +139,6 @@ const typeRules: readonly {
   // was disconnected (`disconnected`, with their `count`); and one event
   // core refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
-  { action: "connection.events", type: "config" },
   // Event sources (core's src/event-sources.ts): an admin reading the
   // payload of a delivery one kept and sending one a test event (core's
   // src/workflows/source-deliveries.ts), then creating one, rotating or
@@ -545,9 +494,10 @@ const typeRules: readonly {
   // resetting it (core's src/workflow-state.ts).
   { action: "workflow.state", type: "action" },
   // An independent workflow's own settings (core's workflow-resources.ts,
-  // workflow-params.ts, workflow-pause.ts): made, named, described, who may
-  // ask for it, its parameters, paused or resumed, its name released, its
-  // contract published, and deleted, or refused one of those.
+  // workflow-deletion.ts, workflow-params.ts, workflow-pause.ts): made,
+  // named, described, who may ask for it, its parameters, paused or resumed,
+  // its name released, its contract published, and deleted, or refused one
+  // of those.
   { action: "workflow.created", type: "config" },
   { action: "workflow.create_refused", type: "config" },
   { action: "workflow.title_set", type: "config" },
