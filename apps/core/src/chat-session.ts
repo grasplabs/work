@@ -75,7 +75,7 @@ import { memberTakingTurn, proposedTitle, stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";

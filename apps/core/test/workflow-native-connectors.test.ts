@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { classesOn } from "../src/tool-classes.ts";

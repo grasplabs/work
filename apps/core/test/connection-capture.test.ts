@@ -40,7 +40,7 @@ import { consentOf, noChoice } from "../src/capture-generations.ts";
 import type { Consent } from "../src/capture-generations.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {

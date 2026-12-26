@@ -4,7 +4,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
 import {

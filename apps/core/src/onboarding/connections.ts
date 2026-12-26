@@ -4,7 +4,9 @@ import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signInConfig } from "../auth/config.ts";
-import { onOrigin, personOf, tenantOf } from "../connections.ts";
+import { onOrigin } from "../connection-callback.ts";
+import { personOf } from "../connection-person.ts";
+import { tenantOf } from "../connections.ts";
 import { startOAuthConnection } from "../oauth-relay.ts";
 import {
   classesOnIn,

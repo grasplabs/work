@@ -11,7 +11,8 @@ import { z } from "zod";
 
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
-import { catalogEntries, memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
+import { catalogEntries } from "./offered-connections.ts";
 import {
   classesOnIn,
   readToolClasses,

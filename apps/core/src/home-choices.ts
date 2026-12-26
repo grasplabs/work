@@ -12,9 +12,10 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { offeredConnections, personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { workspace } from "./durable-objects.ts";
 import type { KeptPrepared } from "./home-brief-cache.ts";
+import { offeredConnections } from "./offered-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 

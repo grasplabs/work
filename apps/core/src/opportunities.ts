@@ -26,7 +26,7 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
 import { observedRoutinesOf } from "./brain/index.ts";
 import type { SeenInTeam } from "./brain/index.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import {
   apps,
   members,

@@ -15,7 +15,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
 import type { ShownBody } from "../src/chat-messages.ts";
-import { memberOf } from "../src/connections.ts";
+import { memberOf } from "../src/connection-person.ts";
 import {
   confirmPendingAction,
   declinePendingAction,

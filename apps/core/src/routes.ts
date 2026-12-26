@@ -55,13 +55,12 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
+import { catalogLogoResponse, isCatalogLogoPath } from "./catalog-logos.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
-  catalogLogoResponse,
   clientMetadataResponse,
   handleConnectionCallback,
-  isCatalogLogoPath,
-} from "./connections.ts";
+} from "./connection-callback.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendResponse } from "./frontend.ts";

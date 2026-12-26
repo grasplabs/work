@@ -27,7 +27,7 @@ import { exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { ConnectionBinding } from "./connection-binding.ts";
-import { requireOfferedUse } from "./connections.ts";
+import { requireOfferedUse } from "./offered-connections.ts";
 import { authorize, grantedPermissions } from "./permissions.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "./tool-classes.ts";

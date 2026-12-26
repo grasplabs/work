@@ -39,7 +39,7 @@ import type { AuditSearchFilter, SearchRange } from "./audit-log.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { providerIds } from "./auth/config.ts";
 import { identify } from "./auth/identity.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { accounts } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

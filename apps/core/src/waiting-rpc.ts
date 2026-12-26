@@ -62,7 +62,6 @@ import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
 import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
 import {
   brainSyncItems,
@@ -94,6 +93,7 @@ import { allInOrder } from "./in-order.ts";
 import { modelSettings } from "./models.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
+import { offeredAmong } from "./offered-connections.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
 import type { PermissionsRpc } from "./permissions-rpc.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";

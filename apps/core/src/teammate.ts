@@ -3559,7 +3559,7 @@ export class Teammate extends CoreObject {
     if (user === null || chosen === null) {
       return refuse("forbidden");
     }
-    const { memberOf } = await import("./connections.ts");
+    const { memberOf } = await import("./connection-person.ts");
     const member = await memberOf(this.env, user);
     if (!member || member.identity.staff || member.identity.guest) {
       return refuse("forbidden");

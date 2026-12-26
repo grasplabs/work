@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { requireOfferedUse } from "../src/connections.ts";
+import { requireOfferedUse } from "../src/offered-connections.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { withEarlierConnect } from "./earlier-connect.ts";

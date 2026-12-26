@@ -25,7 +25,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { personOf, requireOfferedUse } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { permissions, teammates } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import {
@@ -34,6 +34,7 @@ import {
   offerStands,
   offerWindow,
 } from "./home-calls.ts";
+import { requireOfferedUse } from "./offered-connections.ts";
 import {
   checkAddresses,
   eligible,

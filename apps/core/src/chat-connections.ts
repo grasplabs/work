@@ -41,16 +41,16 @@ import {
 import { activeMember } from "./auth/auth.ts";
 import { memberOf } from "./auth/identity.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
-import {
-  offeredAmong,
-  offeredConnections,
-  personOf,
-  requireOfferedConnection,
-} from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
+import {
+  offeredAmong,
+  offeredConnections,
+  requireOfferedConnection,
+} from "./offered-connections.ts";
 import {
   changeEntry,
   findRow,

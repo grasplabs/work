@@ -17,7 +17,7 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { reauthorizedCapability } from "./decided-calls.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
