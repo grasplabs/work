@@ -1,6 +1,5 @@
 import {
   Alert,
-  AlertAction,
   AlertDescription,
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
@@ -261,7 +260,7 @@ export const SettingRow = ({
   info,
   infoLabel,
   error,
-  status = "idle",
+  status,
   onRetry,
   failed,
   children,
@@ -276,7 +275,7 @@ export const SettingRow = ({
   infoLabel?: string;
   /** Why its last change did not save: an alert across the row, under it. */
   error?: string | undefined;
-  /** A row that saves on change: where the save is. */
+  /** A row that saves on change: where the save is, at rest too, so a screen reader hears it change. */
   status?: SettingRowState;
   /** Try again, after a failed save. */
   onRetry?: () => void;
@@ -307,7 +306,7 @@ export const SettingRow = ({
         )}
       </FieldContent>
       {children}
-      {status === "idle" ? null : (
+      {status === undefined ? null : (
         <FieldStatus
           status={statusOf[status]}
           {...(onRetry === undefined ? {} : { onRetry })}
@@ -390,21 +389,17 @@ export const GroupLine = ({ children }: { children: string }) => (
 export const RowAlert = ({
   variant = "default",
   title,
-  action,
   children,
 }: {
   variant?: AlertVariant;
   /** Whom or what it is about, where the sentence may not say. */
   title?: string;
-  /** What to do about it: one Button of size `xs`. */
-  action?: ReactNode;
-  children: ReactNode;
+  children: string;
 }) => (
   <div {...stylex.props(styles.alertRow)}>
     <Alert variant={variant}>
       {title === undefined ? null : <AlertTitle>{title}</AlertTitle>}
       <AlertDescription>{children}</AlertDescription>
-      {action === undefined ? null : <AlertAction>{action}</AlertAction>}
     </Alert>
   </div>
 );

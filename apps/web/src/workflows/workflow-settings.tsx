@@ -90,7 +90,7 @@ const styles = stylex.create({
     gap: space[6],
   },
   // A row's value: status and Pause side by side, or one under the other
-  // where whom it is shared with takes the line.
+  // where they don't fit.
   inline: {
     display: "flex",
     flexWrap: "wrap",
