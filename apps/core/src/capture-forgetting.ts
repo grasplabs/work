@@ -9,7 +9,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
+import { erasureBegan, memberMayAct } from "./auth/membership-sql.ts";
 import {
   brainErasureForStaff,
   eraseSource,
@@ -29,10 +29,9 @@ import {
   mayHoldCapturesOf,
 } from "./connection-capture-key.ts";
 import type { CaptureKeyParts } from "./connection-capture-key.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { captureConsents, captureGenerations } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { erasureBegan } from "./source-readers.ts";
 
 // Forgetting one capture (GRA-2668, of GRA-1876; the threat model is on
 // the issue). A capture is what a person's agent or run read through
@@ -236,7 +235,7 @@ const ownCaptureOf = async (
   // reason, so no answer tells someone else's capture from no one's.
   const [owner] = await (parts === undefined
     ? Promise.resolve([])
-    : connectionOwnersOf(env, [parts.connectionId]));
+    : connectionAccessOf(env, [parts.connectionId]));
   if (
     parts === undefined ||
     owner === undefined ||

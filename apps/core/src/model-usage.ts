@@ -54,7 +54,7 @@ export interface UsageRecord {
   cost: number;
   /**
    * Whether any of it is an estimate, not the provider's count. On Grasp's
-   * AI such a request keeps its hold (`settleRequest`).
+   * AI such a request goes on holding part of the limit (`heldFor`).
    */
   estimated: boolean;
 }

@@ -301,6 +301,10 @@ export const openHome = async ({
     get refreshes() {
       return refreshes;
     },
+    /** How often what waits was read. */
+    get waiting() {
+      return reads;
+    },
     answers,
     sent,
     settle: settled,

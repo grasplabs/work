@@ -27,7 +27,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { addWorkingDays } from "@grasp-os/shared/admin/org-record";
-import { visionFields } from "@grasp-os/shared/kickoff";
 import type { KickoffReading } from "@grasp-os/shared/kickoff";
 import { onboardingErrors, planDays } from "@grasp-os/shared/onboarding";
 import { organizationErrors } from "@grasp-os/shared/organization";
@@ -35,7 +34,13 @@ import { organizationErrors } from "@grasp-os/shared/organization";
 import { localStaff } from "../apps/core/test/sign-in-config.ts";
 import { adminCommand } from "./seed/admin-command.ts";
 import { companyName, people, roster } from "./seed/company.ts";
-import { localD1, localObject, sessionOf } from "./seed/local.ts";
+import {
+  inTransaction,
+  kickoffTranscript,
+  localD1,
+  localObject,
+  sessionOf,
+} from "./seed/local.ts";
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -139,24 +144,11 @@ const reading: KickoffReading = {
   ],
 };
 
-/** A transcript long enough to be a conversation, made of what the reading quotes. */
-const transcript = visionFields
-  .map((field) => `${sponsor}: ${reading.fields[field]?.quote ?? ""}`)
-  .join("\n\n");
+const transcript = kickoffTranscript(sponsor, reading);
 
 /** Runs `write` on the Onboarding object's state, then lets go of it. */
 const inStore = (write: (db: DatabaseSync) => void): void => {
-  const db = localObject("Onboarding", "onboarding", "1");
-  try {
-    db.exec("BEGIN");
-    write(db);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  } finally {
-    db.close();
-  }
+  inTransaction(localObject("Onboarding", "onboarding", "1"), write);
 };
 
 /** Midday on `day`, as ISO 8601: when something happened that day. */
@@ -333,9 +325,9 @@ const main = async (): Promise<void> => {
       }
     });
 
-    const gate = await staff.api.onboardingGate.view();
+    const plan = await staff.api.onboarding.campaign();
     console.info(
-      `Noordkade Finance is on day ${dayOfPlan} of ${planDays.usual} of its interviews, and Grasp knows ${gate.known}% of it (the go comes at ${gate.threshold}%).`
+      `Noordkade Finance is on day ${dayOfPlan} of ${planDays.usual} of its interviews, and Grasp knows ${plan?.known}% of it (the go comes at ${plan?.threshold}%).`
     );
     console.info(
       `Sign in at http://localhost:5173 as ${admin.email} (${admin.name}, the company's admin) for /setup, or as ${localStaff} through Grasp's sign-in for /onboarding.`

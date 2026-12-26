@@ -34,6 +34,7 @@ import { groupStatements, mappedGroupsRead } from "./directory-group-reads.ts";
 import type { GroupRead } from "./directory-group-reads.ts";
 import { suspendedAt, suspensionStatements } from "./directory-suspensions.ts";
 import {
+  d1ValueBytes,
   jsonValuesOf,
   keptIn,
   leftIn,
@@ -43,6 +44,7 @@ import {
 import type { Placement } from "./directory-teams.ts";
 import {
   directoryKinds,
+  accountNaming,
   namingAccount,
   tieDirectoryPeople,
 } from "./directory-ties.ts";
@@ -112,7 +114,7 @@ import { connectionOf } from "./onboarding/directory.ts";
 //   a guest as; and kept only where a join placed them, which needs their
 //   row tied to them: the read writes none for an erased person.
 // - Someone made twice, or over someone who signed in or was removed:
-//   made only where no account names the ID (`namingAccount`), checked in
+//   made only where no account names the ID (`accountNaming`), checked in
 //   the statement; removal keeps accounts, so nobody removed comes back.
 // - Their first sign-in landing on someone else: they hold an account of
 //   the directory's own, by the provider's ID and the tenant read; their
@@ -128,13 +130,10 @@ const dayMs = 24 * 60 * 60 * 1000;
  * How long before a day has passed since the last read the next one
  * starts: the clock's quarter hour and its ten-minute lease, rounded up.
  * A group the daily read keeps proves its members for a reader list for a
- * day from the read (source-readers.ts `provedGroupsOf`, GRA-2146), so the
+ * day from the read (source-readers.ts `groupsHeldBy`, GRA-2146), so the
  * next read's rows land before that day is over.
  */
 const readAheadMs = 30 * 60 * 1000;
-
-/** The most D1 takes in one value (its limits page: "Maximum string, BLOB or table row size"). */
-const d1ValueBytes = 2_000_000;
 
 /** The action the audit log records an applied read under. */
 const readAction = "directory.people_read";
@@ -157,8 +156,8 @@ interface Listed {
 
 /**
  * Every page `readPage` answers, from the first on, each handed to `take`:
- * refused past the clock's lease on the task (`deadline`), and at a next
- * link handed back before, the provider failing, never read again.
+ * refused past `deadline` (the clock's lease on the daily read), and at a
+ * next link handed back before, the provider failing, never read again.
  */
 export const everyPage = async <Page extends { next: string | null }>(
   deadline: number,
@@ -424,7 +423,7 @@ const apply = async (
   // to them, and the read writes none of someone erased.
   const makeable = sql`NOT EXISTS (
     SELECT 1 FROM ${accounts}
-    WHERE ${namingAccount(kind)} AND lower(${kind.signedInAs}) = value ->> 0
+    WHERE ${accountNaming(kind, sql`value ->> 0`)}
   )`;
   const making = placement.made.flatMap((value) =>
     madeMemberStatements(db, value, listed.tenant, makeable, now)

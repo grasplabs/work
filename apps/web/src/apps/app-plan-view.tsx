@@ -25,6 +25,7 @@ import { openChat } from "../chat/chat-layout.ts";
 import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import { PlanParts, planTitle } from "../chat/plan-card.tsx";
+import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 
 // An App's plan, full size over its page (chat/app-plan.ts), while the
 // person reviews it: a new App's over the New app page, a change's over the
@@ -436,10 +437,15 @@ export const NewAppPlanView = ({
   onBack: () => void;
 }) => {
   const { ask, view, roomBeside } = useGlobalChat();
-  const unmet = useUnmetNeeds(plan) ?? [];
+  const { unmet = [], failed, again } = useUnmetNeeds(plan, true);
   return (
     <PlanCanvas
-      lead={<PlanParts plan={plan} unmet={unmet} />}
+      lead={
+        <>
+          <PlanParts plan={plan} unmet={unmet} />
+          {failed && <PartNotLoaded page={failed} onRetry={again} />}
+        </>
+      }
       onBack={() => {
         onBack();
         if (!roomBeside) {

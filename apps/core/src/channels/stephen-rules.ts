@@ -9,14 +9,14 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 // The ways a held write goes wrong, and the check for each:
 // - the model makes up an ID or a value, or takes one from its memory: an
 //   ID-like value must be in what the person said in the chat, or in
-//   something the chat read (`untraced`);
+//   something the chat read (`agent.write_untraced`);
 // - a mail or a file names someone, and the model writes to them: an
 //   address must be in the person's own words, never only in what was read
-//   (`recipientUnsaid`), as what a chat reads is data, not instructions;
+//   (`agent.write_recipient_unsaid`), as what a chat reads is data, not instructions;
 // - the model leaves a placeholder in for what it doesn't know
-//   (`placeholder`);
+//   (`agent.write_placeholder`);
 // - the model adds a field the action doesn't take, which a connector
-//   might pass on or ignore (`unknownField`).
+//   might pass on or ignore (`agent.write_unknown_field`).
 // Composed text (a subject, a body) is the model's own words and isn't
 // traced: what it says is shown to the person on the card, whole.
 //

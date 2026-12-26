@@ -7,18 +7,15 @@ import {
   aiStatusReportRequestSchema,
 } from "@grasp-os/shared/ai-status-report";
 import type {
-  AiProviderStatus,
+  AiProviderCallStatus,
   AiStatusReport,
   PlatformMonthSpend,
 } from "@grasp-os/shared/ai-status-report";
-import { requestErrors } from "@grasp-os/shared/errors";
-import { log } from "@grasp-os/shared/log";
 import { platformAiFeatures } from "@grasp-os/shared/platform-ai";
 import { z } from "zod";
 
 import { readAiSettings } from "./ai-model-choice.ts";
-import { adminSigned } from "./console-signed.ts";
-import { errorResponse } from "./errors.ts";
+import { adminAsked } from "./console-signed.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { graspAiMonth, platformSpend } from "./model-spend.ts";
 import type { PlatformSpendByPeriod } from "./model-spend.ts";
@@ -43,7 +40,7 @@ const statusOf = (
   health: readonly ProviderHealth[],
   provider: AiProviderId,
   liveCompatible: ReadonlySet<string>
-): AiProviderStatus => {
+): AiProviderCallStatus => {
   const matches = health.filter((row) => {
     if (row.credential !== "organization") {
       return false;
@@ -152,34 +149,23 @@ const aiStatus = async (env: Env): Promise<AiStatusReport> => {
 
 /**
  * The admin's request for the organization's AI: 200 with it, once the
- * request is signed, fresh and well formed; 403 for anything else, logged
- * with why.
+ * request is signed, fresh and well formed, or its refusal (`adminAsked`).
  */
 export const aiStatusReportResponse = async (
   request: Request,
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: aiStatusReportPurpose,
     schema: aiStatusReportRequestSchema,
     maxBytes: aiStatusReportMaxBytes,
     maxSkewMs: aiStatusReportMaxSkewMs,
+    needsStaffAccess: false,
+    refusedAs: "ai_status.report_refused",
   });
-  if (typeof asked === "string") {
-    log.info("ai_status.report_refused", { reason: asked });
-    return errorResponse(
-      403,
-      requestErrors.create("request.forbidden"),
-      requestId
-    );
+  if (asked instanceof Response) {
+    return asked;
   }
   return Response.json(await aiStatus(env), {
     headers: { "cache-control": "no-store" },

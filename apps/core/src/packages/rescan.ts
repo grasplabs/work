@@ -87,7 +87,8 @@ const stillInForce = (row: Pick<Row, "id">) =>
 /**
  * Revokes every row in force of `row`'s graph for `malware`, by core: one
  * audit event and builders' notice each, every App sharing
- * the graph at once, in one batch. Each App's releases built on the graph
+ * the graph at once, in one batch, and again for an approval that lands
+ * meanwhile. Each App's releases built on the graph
  * are out of force from then on (release-in-force.ts), whichever App's
  * approval kept the graph in force, and the open pages of every App
  * approved with it or with a release recording it are told as for a
@@ -199,6 +200,9 @@ const revokeGraph = async (
   for (const app of appIds) {
     waitUntil(preparePreview(env, app, { packages: true }));
   }
+  // An approval of the graph that landed since `sharing` was read keeps it
+  // in force for every App: again, until none is left.
+  await revokeGraph(env, row, scanned, at);
 };
 
 /**
