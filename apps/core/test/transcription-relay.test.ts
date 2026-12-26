@@ -12,7 +12,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
 import type { RealtimeSocket } from "./ai-providers-fake.ts";
 import { allEvents, logHead, eventsAfter } from "./audit-events.ts";
 import { platformMistralKey } from "./connect-providers.ts";
@@ -936,6 +935,8 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
   });
 
   it("goes on listening for a member whose role changes while the socket is open", async () => {
+    // The organization keeps an admin: the other one.
+    const other = await signedInWithRole(idp, "admin");
     const { session, userId } = await signedInWithRole(idp, "admin");
 
     const { result } = await relaying(async () => {
@@ -945,14 +946,24 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
       await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
         .bind("user", userId)
         .run();
-      // Past the next check of who is behind the socket.
-      await scheduler.wait(sessionRecheckMs + 1000);
+      // Opened after the first, so checked again after it: once this
+      // one's check ends it, the first's has read the new role.
+      const later = await listen({ cookie: other.session });
+      later.start(memberStart);
+      await later.next();
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+        .bind(other.userId)
+        .run();
+      const ended = await refusalOf(later);
       page.socket.send(tenthOfASecond());
       const partial = await page.next();
-      return [ready?.type, partial?.type];
+      return { ended: ended.errors, heard: [ready?.type, partial?.type] };
     });
 
-    expect(result).toStrictEqual(["ready", "partial"]);
+    expect(result).toStrictEqual({
+      ended: ["auth.unauthenticated"],
+      heard: ["ready", "partial"],
+    });
   });
 
   it("relays for Grasp's staff as an admin's dictation, on record as theirs, never in the onboarding's name or use", async () => {
