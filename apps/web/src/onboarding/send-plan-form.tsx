@@ -284,8 +284,8 @@ const DayField = ({
     });
   });
   // The picker keeps typed text it can't take, marked, and the day before it; it says so only by its
-  // mark, until Damsko's DatePicker tells a page itself. Gone, as when the later teams are not
-  // planned after all, the field holds nothing up.
+  // mark, until Damsko's DatePicker tells a page itself. Gone, as when a day's
+  // tile is picked instead, the field holds nothing up.
   useEffect(() => {
     const at = box.current;
     const watch = new MutationObserver(() => {
@@ -352,8 +352,8 @@ export const SendPlanForm = ({
   teams: SendTeam[];
   choice: SendChoice;
   onChange: (choice: SendChoice) => void;
-  /** Hears whether a day field holds typed text that is no day that can be planned: the first one's, or the later one's. */
-  onWrong: (field: "first" | "later", wrong: boolean) => void;
+  /** Hears whether a day field holds typed text that is no day that can be planned. */
+  onWrong: (wrong: boolean) => void;
 }) => {
   const { t, i18n } = useLingui();
   const timeField = useId();
@@ -450,9 +450,7 @@ export const SendPlanForm = ({
                     onDay={(day) => {
                       onChange({ ...choice, day });
                     }}
-                    onWrong={(wrong) => {
-                      onWrong("first", wrong);
-                    }}
+                    onWrong={onWrong}
                     today={today}
                     value={choice.day}
                   />

@@ -9,7 +9,7 @@ import { log } from "@grasp-os/shared/log";
 import { npmTarballPath } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-import { streamAndSave } from "./saved-stream.ts";
+import { keptIn, streamAndSave } from "./saved-stream.ts";
 
 // The package builder's one way out of its container (builder.ts): npm
 // tarballs by their name, version and integrity, from the `PACKAGES`
@@ -83,12 +83,14 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
     }
     const sha512 = toHex(bytesOf(integrity.data.slice("sha512-".length)));
     const key = `npm/${tarball.name}/${tarball.version}/${sha512}`;
-    const kept = await this.env.PACKAGES.get(key);
+    const kept = await keptIn(this.env.PACKAGES, key);
     if (kept !== null) {
       return new Response(kept.body, {
         headers: { "x-length": String(kept.size) },
       });
     }
+    // No deadline of its own: the builder, which reads this as it arrives,
+    // gives up on a registry that stalls (its store.ts, `progressMs`).
     const fetched = await fetch(`${npmRegistryOrigin}${url.pathname}`, {
       redirect: "manual",
     });

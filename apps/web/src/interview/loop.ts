@@ -11,9 +11,7 @@ import { useSyncExternalStore } from "react";
 
 import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { answerMeter } from "./answer-meter.ts";
-import type { Measured } from "./answer-meter.ts";
-import { inLab, interviewCall, isRefused } from "./api.ts";
+import { inLab, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
 import type { DotSign } from "./dot-signs.ts";
@@ -65,7 +63,7 @@ import {
   clearResearchMetrics,
   researchMetrics,
 } from "./research-metrics.ts";
-import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
+import { setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
@@ -93,10 +91,6 @@ import type { LoopWords } from "./words.ts";
 // had. When core opens none, the bar at the top says why, as core said
 // it; when it drops, that it dropped. Each with a way to try again where
 // that can help.
-//
-// Every answer typed is measured from when it was sent
-// (answer-meter.ts), and told on `window` as a `loopEventName` event, so
-// tests can follow the conversation.
 
 /** What stands in the bar at the top when the conversation can't go on, and whether trying again can help (`goOn`). */
 export interface LoopTrouble {
@@ -155,14 +149,6 @@ export interface LoopState {
   /** A conversation is open: only then is it interview time (the clock, page.tsx). */
   joined: boolean;
 }
-
-/** What happens in the conversation, as it is told on `window` (`loopEventName`). */
-export interface LoopEvent {
-  measured: Measured;
-}
-
-/** The name of the event on `window` that tells each `LoopEvent`. */
-export const loopEventName = "grasp:interview-loop";
 
 /** What they said, with what Stephen marked in it, and whether it is still on its way. */
 export interface Said {
@@ -230,18 +216,8 @@ let tone: VoiceTag | null = null;
 let asked = false;
 /** What trying again does, while the bar at the top offers it. */
 let owed: (() => void) | null = null;
-let unmeasure: (() => void) | null = null;
 /** The language the last session was opened in: one opened in another goes on in that one. */
 let sessionIn: string | null = null;
-
-/** Tells whoever follows the conversation what happens in it. */
-const announce = (event: LoopEvent): void => {
-  window.dispatchEvent(new CustomEvent(loopEventName, { detail: event }));
-};
-
-const meter = answerMeter((answer) => {
-  announce({ measured: answer });
-});
 
 /** How long a line stands before he goes on: the time it takes to say it. */
 export const sayingMs = (line: string): number =>
@@ -574,7 +550,7 @@ let liveTextOnly = false;
 let leaving: Promise<void> = Promise.resolve();
 /** What they typed while no conversation was open: said to him once one is. */
 let unsent: string[] = [];
-/** Our own ear beside the session, for their words as they talk (`overhearLive`). */
+/** Our own ear beside the session, for when they talk (`overhearLive`). */
 let liveEar: Ear | null = null;
 /** Their stretches still being heard, by ID: the words over the box. */
 const liveHeard = new Map<string, string>();
@@ -1345,24 +1321,27 @@ const stillTalking = (session: Live): void => {
 };
 
 /**
- * Our own ear beside a session that only says their words once their turn
- * is over (the ElevenLabs agent): what it hears while they talk stands over
- * the box at once, until the session's words for that turn come. It only
- * shows: the session hears their answer.
+ * Our own ear beside a session, which only says their words once their turn
+ * is over: it hears when they talk, so he waits for them. It takes nothing
+ * they say: the session hears their answer.
  */
 const overhearLive = async (session: Live, count: number): Promise<void> => {
-  const { overheard } = session;
-  const interview = interviewCall();
-  if (words === null || interview === null) {
-    return;
-  }
   const opened = await openEar({
-    locale: words.locale,
-    interview,
     // While he speaks, only a voice that stays is theirs: his own, from the speaker, never.
     wary: () => state.doing === "speaking",
-    // It only shows their words: the session hears their answer, so nothing is written down from a recording.
-    recordings: false,
+    onHeard: (event) => {
+      if (live !== session || summaryHeld) {
+        // Over his summary's buttons, what the room says is not theirs.
+        return;
+      }
+      if (event !== "speaking") {
+        researchMetrics()?.participant(event === "stretch-start");
+      }
+      if (event !== "stretch-end" && state.doing !== "speaking") {
+        // They are talking: he waits, rather than taking a breath of theirs for the end of their turn.
+        stillTalking(session);
+      }
+    },
   });
   if (opened === null) {
     if (on && liveCount === count && live === session) {
@@ -1376,28 +1355,6 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
   }
   liveEar = opened;
   followMicrophone();
-  opened.on((event) => {
-    if (liveEar !== opened || summaryHeld) {
-      // Over his summary's buttons, what the room says is not theirs to show.
-      return;
-    }
-    if (event.type === "stretch-start" || event.type === "stretch-end") {
-      researchMetrics()?.participant(event.type === "stretch-start");
-    }
-    if (event.type === "words") {
-      overheard(event.text, event.settled);
-    }
-    if (
-      (event.type === "stretch-start" ||
-        event.type === "speaking" ||
-        event.type === "words") &&
-      opened.talking &&
-      state.doing !== "speaking"
-    ) {
-      // They are talking: he waits, rather than taking a breath of theirs for the end of their turn.
-      stillTalking(session);
-    }
-  });
 };
 
 /** Whether asking core again can help: nothing came back, our side failed (or is busy, or still closing the conversation before), too much came at once, or the interview is open in another window, which they can close. Not a budget spent, an interview that isn't theirs or one withdrawn. */
@@ -1614,7 +1571,7 @@ const handlersFor = (
   };
 };
 
-/** The conversation is the page's now: muted as the box says, and overheard for their words as they talk. */
+/** The conversation is the page's now: muted as the box says, and our own ear beside it. */
 const joinedLive = (joined: Live, count: number): void => {
   live = joined;
   // Open: the clock goes on from here, what went before it isn't interview time.
@@ -1851,8 +1808,6 @@ export const sendTyped = (text: string): void => {
     showEarly();
     return;
   }
-  const at = performance.now();
-  meter.sent(at);
   update((progress) =>
     withLine(clocked(progress), {
       from: "person",
@@ -2010,9 +1965,6 @@ export const startLoop = (): void => {
   owed = null;
   state = idle;
   showEarly();
-  unmeasure = onFirstSound((at) => {
-    meter.voice(at);
-  });
   // Spoken only, also where an interview was typed before.
   if (voiceOnly && progressNow().mode !== "talk") {
     update((progress) => ({ ...progress, mode: "talk" }));
@@ -2085,9 +2037,6 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   // The microphone is let go of; a new conversation never starts muted.
   hangUp();
   muteMic(false);
-  meter.stop();
-  unmeasure?.();
-  unmeasure = null;
   rest();
   state = idle;
   for (const listener of listeners) {
