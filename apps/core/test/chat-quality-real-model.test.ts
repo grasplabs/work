@@ -18,7 +18,6 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { askIn, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
-import { charged } from "./brain-harness.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
 import { holdoutCases, qualityCases } from "./fixtures/chat-quality-cases.ts";
@@ -28,6 +27,7 @@ import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
+import { charged } from "./model-usage.ts";
 import { realProviderTakes } from "./real-providers.ts";
 import { signedInApi } from "./sign-in.ts";
 import { callsOf, settled } from "./stephen-harness.ts";
@@ -261,11 +261,7 @@ const provider = (
   log: (exchange: ModelExchange) => void = () => {
     /* Only chat replies have visible progress. */
   }
-) =>
-  realProvider(
-    z.string().min(1).parse(testBinding(binding)),
-    log
-  )(() => ({ phase: "prior" }));
+) => realProvider(z.string().min(1).parse(testBinding(binding)), log);
 
 const runTrial = async (item: QualityCase, trial: number): Promise<Trial> => {
   const exchanges: ModelExchange[] = [];
