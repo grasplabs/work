@@ -2,6 +2,7 @@ import {
   adminSnapshotPath,
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
+import { appRequestsListed } from "@grasp-os/shared/connect";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
@@ -12,6 +13,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { adminSummaryOf } from "../src/admin-summary.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
@@ -609,13 +611,26 @@ describe("what the snapshot says the company connected and still needs", () => {
       snapshot.integrations?.connected.find(
         ({ provider }) => provider === connector
       ) ?? {};
+    // Who connected it is named only while they are a member.
+    const admin = await signedInApi(idp, "admin");
+    await admin.api.members.remove(by.identity.userId);
+    const afterwards = await snapshotNow();
+    const listed = await admin.api.connections.list();
+
     expect({
+      gone: {
+        snapshot: afterwards.snapshot.integrations?.connected.find(
+          ({ provider }) => provider === connector
+        )?.connectedBy,
+        list: listed.find(({ id }) => id === hubspot)?.connectedByName,
+      },
       hubspot: hubspotRow,
       connectedToday: connectedAt?.slice(0, 10),
       microsoft: snapshot.integrations?.personal.some(
         ({ provider, people }) => provider === "microsoft" && people > 0
       ),
     }).toStrictEqual({
+      gone: { snapshot: null, list: null },
       hubspot: {
         source: "connector",
         provider: connector,
@@ -658,6 +673,39 @@ describe("what the snapshot says the company asked Grasp to add", () => {
     }).toStrictEqual({
       asked: [{ id: request.id, name, askedAt: request.requestedAt }],
       leaks: [],
+    });
+  });
+
+  it("lists the latest once there are more than it lists, and its summary counts them all", async () => {
+    const { api } = await signedInApi(idp, "user");
+    // As many as are listed, all asked for before the one that follows.
+    await env.DB.prepare(
+      `INSERT INTO app_requests (id, name, name_key, requested_by, requested_at)
+       SELECT 'old-' || value, 'Old ' || value, 'old ' || value, 'someone', value
+       FROM json_each(?)`
+    )
+      .bind(
+        JSON.stringify(
+          Array.from({ length: appRequestsListed }, (_, index) => index + 1)
+        )
+      )
+      .run();
+    const request = await api.connections.requestApp({
+      name: `Latest ${unique()}`,
+      why: "Asked last",
+    });
+
+    const { snapshot } = await snapshotNow();
+    const summary = await adminSummaryOf(env, new Date());
+
+    expect({
+      listed: snapshot.asked.length,
+      last: snapshot.asked.at(-1)?.id,
+      all: (summary.asked ?? 0) > appRequestsListed,
+    }).toStrictEqual({
+      listed: appRequestsListed,
+      last: request.id,
+      all: true,
     });
   });
 });

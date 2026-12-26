@@ -253,17 +253,17 @@ describe("provisioning a client's resources", () => {
 
     const lateTake = await takeAttempt(db, { ...run, ...step, attempt: 1 });
     // The first attempt finishes late, and releases what it held.
-    await releaseRun(db, run.clientId, run.runId, 1, step.attemptKey);
+    await releaseRun(db, { ...run, ...step, attempt: 1 });
     const kept = {
-      first: await holdsClient(db, run.clientId, run.runId, 1, step.attemptKey),
-      retry: await holdsClient(db, run.clientId, run.runId, 2, step.attemptKey),
+      first: await holdsClient(db, { ...run, ...step, attempt: 1 }),
+      retry: await holdsClient(db, { ...run, ...step, attempt: 2 }),
     };
-    await releaseRun(db, run.clientId, run.runId, 2, step.attemptKey);
+    await releaseRun(db, { ...run, ...step, attempt: 2 });
 
     expect({
       lateTake,
       kept,
-      released: await holdsClient(db, run.clientId, run.runId),
+      released: await holdsClient(db, run),
     }).toStrictEqual({
       lateTake: false,
       kept: { first: false, retry: true },

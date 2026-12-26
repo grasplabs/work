@@ -8,6 +8,7 @@ import type {
 } from "@grasp-os/shared/members";
 import { roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -563,7 +564,7 @@ const peopleColumns = ({
   onRemoved,
 }: {
   words: PeopleWords;
-  me: string;
+  me: Pick<Identity, "userId" | "staff">;
   /** Below the phone's width, Since steps aside so Name and Role fit. */
   narrow: boolean;
   /** Once a member is removed, and their row with what had the focus in it. */
@@ -667,7 +668,7 @@ const peopleColumns = ({
         if (row.member === undefined) {
           return null;
         }
-        return row.member.userId === me ? (
+        return row.member.userId === me.userId ? (
           <OwnRole label={words.yourRole} role={row.member.role} />
         ) : (
           <MemberActions
@@ -687,12 +688,12 @@ const peopleColumns = ({
           return <InvitationActions invitation={row.invitation} />;
         }
         if (row.removed !== undefined) {
-          return <RemovedActions person={row.removed} />;
+          return <RemovedActions person={row.removed} staff={me.staff} />;
         }
         if (row.guest !== undefined) {
           return <GuestActions guest={row.guest} />;
         }
-        if (row.member === undefined || row.member.userId === me) {
+        if (row.member === undefined || row.member.userId === me.userId) {
           return null;
         }
         return (
@@ -727,7 +728,7 @@ const PeopleTable = ({
   guests: Guest[];
   invitations: Invitation[];
   removed: RemovedPeoplePage;
-  me: string;
+  me: Pick<Identity, "userId" | "staff">;
 }) => {
   const { t } = useLingui();
   const [search, setSearch] = useState("");
@@ -863,7 +864,7 @@ const MembersPage = () => {
         <PeopleTable
           guests={page.data.guests}
           invitations={page.data.invitations}
-          me={identity.userId}
+          me={identity}
           members={page.data.members}
           removed={page.data.removed}
         />

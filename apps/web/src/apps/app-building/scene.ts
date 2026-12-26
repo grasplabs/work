@@ -1,14 +1,15 @@
-import { ease, mix } from "../../agents/orb/engine.ts";
-import type { OrbStamp } from "../../agents/orb/stage.ts";
 import {
   barsPoint,
   chartPoint,
   dialPoint,
+  ease,
   kanbanPoint,
   loopStart,
+  mix,
   sceneAt,
 } from "./choreography.ts";
 import type { Builder } from "./choreography.ts";
+import type { BuilderHead } from "./heads.ts";
 
 interface Palette {
   accent: string;
@@ -351,7 +352,7 @@ const dashboard = (
 };
 
 // A four-point glint opens when the pen touches down and trails off as
-// the Orb lifts. Each glint follows the actual tip of its stroke.
+// whoever draws lifts it. Each glint follows the actual tip of its stroke.
 const glint = (ctx: Pen, x: number, y: number, size: number, color: string) => {
   if (size <= 0) {
     return;
@@ -415,27 +416,20 @@ const finishingTouches = (
 
 const paintBuilder = (
   ctx: Pen,
-  stamp: OrbStamp,
-  { x, y, radius, body }: Builder
+  head: BuilderHead | undefined,
+  { x, y, radius, tilt }: Builder
 ) => {
-  const span = body.parts.length > 1 ? 4.2 : 3.1;
-  const side = span * radius;
-  // Sample inside the stamp. At fractional positions the browser can
-  // otherwise interpolate its edge with pixels from a larger, earlier Orb.
-  const n = Math.ceil(
-    side * Math.min(2.5, Math.max(1.75, ctx.getTransform().a))
-  );
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(x - side / 2 + 1, y - side / 2 + 1, side - 2, side - 2);
-  ctx.clip();
-  stamp.paint(body, n / span, n, ctx, x - side / 2, y - side / 2, side, side);
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  head?.paint(ctx, radius);
   ctx.restore();
 };
 
 export const drawScene = (
   ctx: Pen,
-  stamp: OrbStamp,
+  /** Stephen, and the two who help him. */
+  heads: readonly BuilderHead[],
   t: number,
   colors: Palette
 ) => {
@@ -453,8 +447,11 @@ export const drawScene = (
   const scene = sceneAt(t);
   dashboard(ctx, colors, scene);
   finishingTouches(ctx, scene, colors);
-  for (const builder of scene.builders) {
-    paintBuilder(ctx, stamp, builder);
+  // Stephen before the others: they come out from behind him.
+  for (const [i, builder] of [...scene.builders.entries()].toReversed()) {
+    if (i === 0 || !scene.hidden) {
+      paintBuilder(ctx, heads[i], builder);
+    }
   }
   ctx.restore();
 };

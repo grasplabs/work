@@ -23,6 +23,7 @@ import { z } from "zod";
 
 import type { Capability } from "./agent-capabilities.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
+import type { Rests } from "./chat-code-runs.ts";
 import { ofChat } from "./chat-ref.ts";
 import {
   toolReasonMaxChars,
@@ -292,6 +293,22 @@ export const recordSources = async (
     throw runRefusal(recorded);
   }
 };
+
+/**
+ * Keeps with the run of `scope`, before it hands over the words of another
+ * chat of its person's, what those rest on (`rests`, chat-ask-soul.ts): why
+ * not, and nothing kept, once the run isn't open.
+ */
+export const takeOverRests = async (
+  env: Env,
+  { workspaceId, chatId, personId, runId }: AgentScope,
+  rests: Rests
+) =>
+  await conversation(env, { workspaceId, chatId }).takeOver(
+    personId,
+    runId,
+    rests
+  );
 
 /**
  * Notes with the run the connections whose own words a call hands over

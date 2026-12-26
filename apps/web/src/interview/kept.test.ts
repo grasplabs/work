@@ -4,6 +4,7 @@ import type {
   InterviewProgress,
   InterviewSave,
   InterviewSaved,
+  InterviewSession,
 } from "@grasp-os/shared/interview-links";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +24,7 @@ import {
   beforeLeave,
   forgetInterview,
   holdInterview,
+  holdSession,
   keepNow,
   onRefusedForGood,
   onTaken,
@@ -217,14 +219,43 @@ const agreed: InterviewProgress = {
       tag: "step",
       text: "You check the ticket.",
       record: "Check the ticket.",
+      agreed: true,
     },
     {
       id: "f2",
       tag: "system",
       text: "It lands in Zendesk.",
       record: "Tickets land in Zendesk.",
+      agreed: true,
     },
   ],
+};
+
+/** What core opens the interview with, its place aside. */
+const session: InterviewSession = {
+  state: "open",
+  name: "Oli",
+  team: "Ops",
+  lead: null,
+  kind: "own",
+  closes: "2026-12-31",
+  closed: false,
+  reminds: true,
+  readOnly: false,
+  progress: null,
+  feedback: null,
+  version: 0,
+  withdrawn: false,
+  removing: false,
+};
+
+/** Where the interview stands once the page opened it as core gives it. */
+const opensAt = (
+  progress: InterviewProgress
+): Pick<InterviewProgress, "person" | "phase"> => {
+  holdSession({ ...session, version: 3, progress });
+  const { person, phase } = progressNow();
+  return { person, phase };
 };
 
 /** Until the page sent `count` requests: an approval hashes its facts first, on the platform's own time. */
@@ -677,6 +708,50 @@ describe("what the interview page keeps", () => {
     await hashing.goes();
     await vi.advanceTimersByTimeAsync(5000);
     expect(actions(sent)).toStrictEqual(["save"]);
+  });
+
+  it.each(["the save it goes with", "its approval"])(
+    "sends what they agreed to in its farewell, and nothing written down after, when the page goes before core answered %s",
+    async (unanswered) => {
+      vi.useFakeTimers();
+      const { sent, farewells } = fakeCore(3, said);
+      holdInterview({ kind: "own", version: 3, progress: said });
+      hashingAtOnce();
+      update(() => agreed);
+      approveWhenKept();
+      await sentCount(sent, 1);
+      if (unanswered === "its approval") {
+        sent.at(0)?.land();
+        await sentCount(sent, 2);
+      }
+      // One more, not read back yet.
+      update((now) => ({
+        ...now,
+        facts: [
+          ...now.facts,
+          { id: "f3", tag: "wait", text: "It waits.", record: "It waits." },
+        ],
+      }));
+      pageHides();
+      expect(farewells.map(({ leave }) => leave.save?.agreed)).toStrictEqual([
+        ["f1", "f2"],
+      ]);
+    }
+  );
+
+  it("opens a completed interview core holds something of as not agreed to back at its summary, and one all agreed to as completed", () => {
+    const completed: InterviewProgress = { ...agreed, person: "completed" };
+    expect({
+      all: opensAt({ ...completed, phase: "story" }),
+      some: opensAt({
+        ...completed,
+        phase: "story",
+        facts: completed.facts.map(({ agreed: _agreed, ...fact }) => fact),
+      }),
+    }).toStrictEqual({
+      all: { person: "completed", phase: "story" },
+      some: { person: "incomplete", phase: "readback" },
+    });
   });
 
   it("sends no approval for an interview deleted while its facts were hashed", async () => {

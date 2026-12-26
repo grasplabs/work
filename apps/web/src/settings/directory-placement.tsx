@@ -20,22 +20,31 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationNext,
+  PaginationPrevious,
+  PaginationRange,
+} from "@grasp-os/ui/components/pagination";
+import {
   Select,
   SelectContent,
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
 import { useCore } from "../use-core.ts";
-import { SettingsGroup } from "./section.tsx";
+import { RowAlert, SettingsGroup } from "./section.tsx";
 import { addTeamMember, removeTeamMember } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
@@ -56,29 +65,111 @@ const styles = stylex.create({
     gap: space["1"],
   },
   add: { display: "flex", alignItems: "center", gap: space["2"] },
+  // Across the card's foot: the range at its start, the steps at its end.
+  pages: { flexGrow: 1 },
 });
 
-/** A section of people to place: a compact card, a row each. */
-const PlacementSection = ({
+/** How many rows a page of a section holds, as Members has it. */
+const pageSize = 20;
+
+/**
+ * A section of people to place: a compact card, a row each, a page at a
+ * time as Members shows them. Each row holds controls of its own, so a
+ * whole company's at once would freeze the page. Nothing while no one is
+ * listed.
+ */
+const PlacementSection = <Person extends PlacedMember>({
   title,
   description,
   aside,
-  label,
+  people,
+  unit,
+  keyOf,
+  failuresOf,
   children,
 }: {
   title: string;
   description: string;
   aside?: ReactNode;
-  label: string;
-  /** Its rows, an Item each. */
-  children: ReactNode;
-}) => (
-  <SettingsGroup aside={aside} description={description} flush title={title}>
-    <ItemGroup aria-label={label} separated>
-      {children}
-    </ItemGroup>
-  </SettingsGroup>
-);
+  /** Everyone it lists, on every page. */
+  people: readonly Person[];
+  /** What its pages count: items, unless given. */
+  unit?: { one: string; other: string };
+  keyOf: (person: Person) => string;
+  /** Why the last changes from someone's row were refused. */
+  failuresOf: (key: string) => readonly string[];
+  /** Someone's row: an Item. */
+  children: (person: Person, key: string) => ReactNode;
+}) => {
+  const { dataTable: words } = useI18n();
+  const [asked, setAsked] = useState(1);
+  const count = people.length;
+  // Placing the last one on the last page leaves the page before it, and stays there if the list later grows.
+  const page = Math.min(asked, Math.max(1, Math.ceil(count / pageSize)));
+  if (asked !== page) {
+    setAsked(page);
+  }
+  if (count === 0) {
+    return null;
+  }
+  const start = (page - 1) * pageSize;
+  // A refused change is said in its row, and over the rows while that is on another page.
+  const elsewhere = people.flatMap((person, at) => {
+    if (at >= start && at < start + pageSize) {
+      return [];
+    }
+    const key = keyOf(person);
+    // The same reason for two changes of one row is said once.
+    return [...new Set(failuresOf(key))].map((failure) => (
+      <RowAlert
+        key={`${key} ${failure}`}
+        title={person.name}
+        variant="destructive"
+      >
+        {failure}
+      </RowAlert>
+    ));
+  });
+  return (
+    <SettingsGroup
+      aside={aside}
+      description={description}
+      flush
+      footer={
+        count > pageSize ? (
+          <Pagination
+            aria-label={words.pages(title)}
+            onPageChange={setAsked}
+            page={page}
+            pageSize={pageSize}
+            style={styles.pages}
+            total={count}
+            {...(unit === undefined ? {} : { unit })}
+          >
+            <PaginationRange />
+            <PaginationContent>
+              <PaginationItem>
+                <PaginationPrevious />
+              </PaginationItem>
+              <PaginationItem>
+                <PaginationNext />
+              </PaginationItem>
+            </PaginationContent>
+          </Pagination>
+        ) : undefined
+      }
+      title={title}
+    >
+      {elsewhere}
+      <ItemGroup aria-label={title} separated>
+        {people.slice(start, start + pageSize).map((person) => {
+          const key = keyOf(person);
+          return <Fragment key={key}>{children(person, key)}</Fragment>;
+        })}
+      </ItemGroup>
+    </SettingsGroup>
+  );
+};
 
 /** What the directory says of someone's department, in one sentence. */
 const DirectorySays = ({
@@ -138,6 +229,74 @@ const PersonRow = ({
   </Item>
 );
 
+/** Where one row's change stands: the team chosen in it, whether the change runs, and why the last try failed. */
+interface RowState {
+  chosen: string | null;
+  busy: boolean;
+  failure?: string | undefined;
+}
+
+const untouched: RowState = { chosen: null, busy: false };
+
+/** One row's change, and what its control does with it. */
+interface RowChange extends RowState {
+  choose: (teamId: string | null) => void;
+  /** Makes the change, then reads the teams again; `failed` says it didn't go through where core gives no reason. */
+  run: (change: () => Promise<void>, failed: string) => Promise<void>;
+}
+
+/**
+ * One kind of change a section's rows make, each under its row's key. Kept
+ * by the section rather than the row: a row goes with its page, and a team
+ * chosen or a change refused meanwhile must not go with it.
+ */
+const useRowChanges = (
+  present: readonly string[],
+  onChanged: () => Promise<void>
+) => {
+  const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());
+  const { run } = useTeamChange(onChanged);
+  const kept = new Set(present);
+  const hasStale = [...rows].some(([key, { busy }]) => !busy && !kept.has(key));
+  if (hasStale) {
+    setRows((was) => {
+      const next = new Map<string, RowState>();
+      for (const [key, value] of was) {
+        if (value.busy || kept.has(key)) {
+          next.set(key, value);
+        }
+      }
+      return next;
+    });
+  }
+  const set = (key: string, next: Partial<RowState>) => {
+    setRows((was) =>
+      new Map(was).set(key, { ...(was.get(key) ?? untouched), ...next })
+    );
+  };
+  return {
+    failuresOf: (key: string): readonly string[] => {
+      const failure = rows.get(key)?.failure;
+      return failure === undefined ? [] : [failure];
+    },
+    of: (key: string): RowChange => ({
+      ...(rows.get(key) ?? untouched),
+      choose: (chosen) => {
+        set(key, { chosen });
+      },
+      run: async (change, failed) => {
+        set(key, { busy: true, failure: undefined });
+        const failure = await run(change, failed);
+        set(key, {
+          busy: false,
+          failure,
+          ...(failure === undefined ? { chosen: null } : {}),
+        });
+      },
+    }),
+  };
+};
+
 /**
  * Adding `person` to a team they aren't in, chosen from `teams`. A team
  * they are in already isn't offered: adding them again would only pin
@@ -146,15 +305,13 @@ const PersonRow = ({
 const AddToTeam = ({
   person,
   teams,
-  onChanged,
+  change: { chosen, busy, failure, choose, run },
 }: {
   person: PlacedMember;
   teams: readonly OrganizationTeam[];
-  onChanged: () => Promise<void>;
+  change: RowChange;
 }) => {
   const { t } = useLingui();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const { busy, failure, run } = useTeamChange(onChanged);
   const items = teams
     .filter((team) => !team.memberIds.includes(person.userId))
     .map((team) => ({ value: team.id, label: team.name }));
@@ -178,13 +335,7 @@ const AddToTeam = ({
         }
       }}
     >
-      <Select
-        items={items}
-        onValueChange={(value: string | null) => {
-          setChosen(value);
-        }}
-        value={picked}
-      >
+      <Select items={items} onValueChange={choose} value={picked}>
         <SelectTrigger aria-label={t`Team for ${who}`} size="sm">
           <SelectValue placeholder={t`Choose a team`} />
         </SelectTrigger>
@@ -215,9 +366,10 @@ const Unplaced = ({
 }) => {
   const { t } = useLingui();
   const count = people.length;
-  if (count === 0) {
-    return null;
-  }
+  const adds = useRowChanges(
+    people.map(({ userId }) => userId),
+    onChanged
+  );
   return (
     <PlacementSection
       aside={
@@ -226,14 +378,16 @@ const Unplaced = ({
         </Badge>
       }
       description={t`Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice.`}
-      label={t`Not in a team`}
+      failuresOf={adds.failuresOf}
+      keyOf={({ userId }) => userId}
+      people={people}
       title={t`Not in a team`}
+      unit={{ one: t`person`, other: t`people` }}
     >
-      {people.map((person) => (
+      {(person, key) => (
         <PersonRow
-          key={person.userId}
           actions={
-            <AddToTeam onChanged={onChanged} person={person} teams={teams} />
+            <AddToTeam change={adds.of(key)} person={person} teams={teams} />
           }
           person={person}
         >
@@ -242,7 +396,7 @@ const Unplaced = ({
             departmentTeam={person.departmentTeam}
           />
         </PersonRow>
-      ))}
+      )}
     </PlacementSection>
   );
 };
@@ -251,14 +405,13 @@ const Unplaced = ({
 const TakeOff = ({
   person,
   team,
-  onChanged,
+  change: { busy, failure, run },
 }: {
   person: PlacedMember;
   team: TeamName;
-  onChanged: () => Promise<void>;
+  change: RowChange;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useTeamChange(onChanged);
   const who = person.name;
   const { name } = team;
   return (
@@ -283,6 +436,10 @@ const TakeOff = ({
   );
 };
 
+/** A row's key in a list of people each beside a team: someone may stand in it twice. */
+const pairKey = ({ userId, team }: DirectoryMover | TeamPin): string =>
+  `${userId} ${team.id}`;
+
 /** Members in a team the read made that their department no longer fills. */
 const Movers = ({
   movers,
@@ -295,9 +452,9 @@ const Movers = ({
 }) => {
   const { t } = useLingui();
   const count = movers.length;
-  if (count === 0) {
-    return null;
-  }
+  const keys = movers.map(pairKey);
+  const takeOffs = useRowChanges(keys, onChanged);
+  const adds = useRowChanges(keys, onChanged);
   return (
     <PlacementSection
       aside={
@@ -306,22 +463,26 @@ const Movers = ({
         </Badge>
       }
       description={t`Their department in the directory no longer fills this team. They stay until you move them.`}
-      label={t`Team doesn’t match the directory`}
+      failuresOf={(key) => [
+        ...takeOffs.failuresOf(key),
+        ...adds.failuresOf(key),
+      ]}
+      keyOf={pairKey}
+      people={movers}
       title={t`Team doesn’t match the directory`}
     >
-      {movers.map((mover) => {
+      {(mover, key) => {
         const team = mover.team.name;
         return (
           <PersonRow
-            key={`${mover.userId} ${mover.team.id}`}
             actions={
               <>
                 <TakeOff
-                  onChanged={onChanged}
+                  change={takeOffs.of(key)}
                   person={mover}
                   team={mover.team}
                 />
-                <AddToTeam onChanged={onChanged} person={mover} teams={teams} />
+                <AddToTeam change={adds.of(key)} person={mover} teams={teams} />
               </>
             }
             person={mover}
@@ -333,7 +494,7 @@ const Movers = ({
             />
           </PersonRow>
         );
-      })}
+      }}
     </PlacementSection>
   );
 };
@@ -344,16 +505,10 @@ const Movers = ({
  * them off by hand, since the read never takes away a membership it didn't
  * make, so releasing it would change nothing.
  */
-const PinRow = ({
-  pin,
-  onChanged,
-}: {
-  pin: TeamPin;
-  onChanged: () => Promise<void>;
-}) => {
+const PinRow = ({ pin, change }: { pin: TeamPin; change: RowChange }) => {
   const { t } = useLingui();
   const core = useCore();
-  const { busy, failure, run } = useTeamChange(onChanged);
+  const { busy, failure, run } = change;
   const team = pin.team.name;
   const date = formatDate(pin.pinnedAt);
   const who = pin.name;
@@ -385,7 +540,7 @@ const PinRow = ({
     <PersonRow
       actions={
         pin.kept ? (
-          <TakeOff onChanged={onChanged} person={pin} team={pin.team} />
+          <TakeOff change={change} person={pin} team={pin.team} />
         ) : (
           release
         )
@@ -405,6 +560,10 @@ const PinRow = ({
   );
 };
 
+/** A pin's row: another once it is turned round, as what was refused then no longer holds. */
+const pinKey = (pin: TeamPin): string =>
+  `${pairKey(pin)} ${pin.kept ? "in" : "out"}`;
+
 /** Every hand pin on a member tied to the directory. */
 const Pins = ({
   pins,
@@ -414,22 +573,16 @@ const Pins = ({
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  if (pins.length === 0) {
-    return null;
-  }
+  const changes = useRowChanges(pins.map(pinKey), onChanged);
   return (
     <PlacementSection
       description={t`An admin set these by hand, and the directory leaves them as they are.`}
-      label={t`Placed by hand`}
+      failuresOf={changes.failuresOf}
+      keyOf={pinKey}
+      people={pins}
       title={t`Placed by hand`}
     >
-      {pins.map((pin) => (
-        <PinRow
-          key={`${pin.userId} ${pin.team.id}`}
-          onChanged={onChanged}
-          pin={pin}
-        />
-      ))}
+      {(pin, key) => <PinRow change={changes.of(key)} pin={pin} />}
     </PlacementSection>
   );
 };

@@ -96,7 +96,7 @@
     },
     // The router: how the admin calls an organization's core, as
     // everyone's request reaches it, the router finding it by hostname and
-    // adding its secret (src/clients/client-core.ts).
+    // adding its secret (src/clients/admin-call.ts).
     { "binding": "ROUTER", "service": "grasp-router" },
     {
       "binding": "INTERVIEW_LAB",

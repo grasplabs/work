@@ -874,6 +874,9 @@ export const packageFileName = (entry: string): string =>
  */
 export const packageBuilderContract = 7;
 
+/** The header each answer names the version of the builder that made it in. */
+export const builderVersionHeader = "x-builder-version";
+
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
