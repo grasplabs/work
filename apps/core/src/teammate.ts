@@ -768,6 +768,23 @@ export class Teammate extends CoreObject {
       )
       .one().n;
   }
+  /**
+   * What every step of a draft writes besides, in the step's own
+   * transaction: a revision, so whoever acts on the one before finds it
+   * changed, and its place in the lists of drafts, told anew (`#project`).
+   * A step that tells them itself once it is kept leaves the alarm to do
+   * it a moment later (`projectGraceMs`), for when it couldn't; one that
+   * doesn't passes `now` as `due`, and the alarm does.
+   */
+  #moved(id: string, now = Date.now(), due = now + projectGraceMs) {
+    this.#sql.exec(
+      "update drafts set revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+      this.#version(),
+      due,
+      now,
+      id
+    );
+  }
   #book() {
     return this.#sql
       .exec<Book>(
@@ -1988,7 +2005,6 @@ export class Teammate extends CoreObject {
     written: { proof: Proof; reasons: Reason[]; goesOn: boolean } | null,
     failureCode: string | null = null
   ) {
-    const now = Date.now();
     this.#commit(
       eventFor(trigger, key, "draft.written", {
         draftId: id,
@@ -2036,18 +2052,16 @@ export class Teammate extends CoreObject {
           );
         }
         const { rowsWritten } = this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='writing'",
+          "update drafts set state='review',job=null,lease_until=null,failure=?,failure_code=? where id=? and revision=? and state='writing'",
           failure,
           failureCode,
-          this.#version(),
-          now + projectGraceMs,
-          now,
           id,
           revision
         );
         if (rowsWritten === 0) {
           refuse("conflict");
         }
+        this.#moved(id);
       }
     );
   }
@@ -2371,30 +2385,25 @@ export class Teammate extends CoreObject {
     keepWriting = false
   ) {
     this.#forget(draft.id);
-    const now = Date.now();
     const reasons = JSON.stringify([
       why,
       draft.audience === "outside" ? "outside" : "internal",
     ]);
     if (keepWriting) {
       this.#sql.exec(
-        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
-        this.#version(),
-        now,
-        now,
+        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),reasons=? where id=?",
         reasons,
         draft.id
       );
-      return;
+    } else {
+      this.#sql.exec(
+        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,reasons=? where id=?",
+        reasons,
+        draft.id
+      );
     }
-    this.#sql.exec(
-      "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
-      this.#version(),
-      now,
-      now,
-      reasons,
-      draft.id
-    );
+    const now = Date.now();
+    this.#moved(draft.id, now, now);
   }
   /** Removes what was written from evidence that is erased for good. */
   async #erased(user: string, key: Key, draft: Draft) {
@@ -3178,21 +3187,19 @@ export class Teammate extends CoreObject {
               ? (redraft ? editorsIn : copyIn)(before)
               : rewrittenBy(before, by.userId);
           const { rowsWritten } = this.#sql.exec(
-            "update drafts set mail=?,lease_until=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+            "update drafts set mail=?,lease_until=null,state=?,job=?,decided_by=?,settled_at=? where id=? and revision=?",
             mail && JSON.stringify(mail),
             state,
             nextJob,
             decider,
             settledAt,
-            this.#version(),
-            now + projectGraceMs,
-            now,
             draft.id,
             key.revision
           );
           if (rowsWritten === 0) {
             refuse("conflict");
           }
+          this.#moved(draft.id, now);
         }
       );
       return {
@@ -3253,15 +3260,12 @@ export class Teammate extends CoreObject {
     const sent = mail.state === "sent";
     this.#commit(event, () => {
       const { rowsWritten } = this.#sql.exec(
-        "update drafts set mail=?,mail_due=?,decided_by=?,state=?,settled_at=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='review'",
+        "update drafts set mail=?,mail_due=?,decided_by=?,state=?,settled_at=? where id=? and revision=? and state='review'",
         JSON.stringify(mail),
         due[mail.state] ?? null,
         decidedBy,
         sent ? "done" : "review",
         sent ? now : null,
-        this.#version(),
-        now + projectGraceMs,
-        now,
         draft.id,
         draft.revision
       );
@@ -3287,6 +3291,7 @@ export class Teammate extends CoreObject {
           refuse("conflict");
         }
       }
+      this.#moved(draft.id, now);
     });
   }
   /** The mailbox `by` chose and whom the reply goes to (`to` where its request didn't say), where it may still go there and the times `text` names are free. */
@@ -3865,14 +3870,12 @@ export class Teammate extends CoreObject {
           continue;
         }
         this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code=?,sync_due=?,sync_version=?,updated_at=? where id=?",
+          "update drafts set state='review',job=null,lease_until=null,failure='writing',failure_code=? where id=?",
           (draft.lease_until === null ? hold?.code : null) ??
             "teammate.unavailable",
-          now,
-          this.#version(),
-          now,
           draft.id
         );
+        this.#moved(draft.id, now, now);
         this.#outbox.add(
           eventFor(
             { type: "system" },
@@ -4167,16 +4170,14 @@ export class Teammate extends CoreObject {
               lookup
             );
             this.#sql.exec(
-              "update drafts set mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",
               ]),
-              this.#version(),
-              now,
-              now,
               item.id
             );
+            this.#moved(item.id, now, now);
           }
           if (person) {
             const n = this.#sql
