@@ -106,10 +106,7 @@ const ranOnce = async (
     { type: "person", person: by.identity },
     id,
     { expected: 1, args: { doc: { id: handed.id } }, key: unique() },
-    undefined,
-    undefined,
-    undefined,
-    handed.files
+    { files: handed.files }
   );
   if (runId === null) {
     throw new Error("The start admitted no run");

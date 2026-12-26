@@ -62,7 +62,7 @@ const openFlow = async (start?: NonNullable<AdminSnapshot["flow"]>) => {
       kept = sent.success
         ? { flow: sent.data, changed: true }
         : { flow: defaultFlow, changed: false };
-      return { refused: null, issuedAt: "2026-12-05T09:00:00.000Z" };
+      return { refused: null };
     },
   });
   return { ...page, given };

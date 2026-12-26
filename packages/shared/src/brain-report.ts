@@ -11,7 +11,7 @@ import { identifierMaxLength } from "./identifier.ts";
 // the three things staff may do to it: put a parked item back in the
 // queue, rebuild the word indexes, and re-embed; and whether one source
 // or one person, named as the client gave it, was erased. The admin asks as it asks for the snapshot: through the
-// router's route with the router secret, signed with a key both derive
+// router, signed with a key both derive
 // from the client's admin call secret for each purpose alone (a read's, an
 // action's), naming the staff member Cloudflare Access let in, whom
 // core's audit log records for every read and every action before it
@@ -368,7 +368,10 @@ export const brainReportSchema = z.object({
     /** Sources that keep versions but have none current, which nobody can read. */
     sourcesWithoutCurrent: count,
     /**
-     * The shared ledger's source erasures, which count one per chat deleted and one per connection disconnected, keys the shared store never held.
+     * The source erasures in the shared ledger, which count one per chat
+     * deleted and one per connection disconnected, keys the shared store
+     * never held; and, of every kind (a writer's and a person's too), those
+     * not in it yet.
      */
     source: erasureCountSchema,
     /** How many erasures there are of each reason, in all. */
@@ -426,7 +429,7 @@ export const brainReportSchema = z.object({
     oldestWaitingAt: isoTime.nullable(),
     /** Items parked in their queues. */
     parked: count,
-    /** Stores whose last tick failed a step, whose queue is paused, or whose ledger isn't read through. */
+    /** Stores whose last tick failed, or failed a step, whose queue is paused, or whose ledger isn't read through. */
     failing: count,
     /** Stores whose rebuild for the shipped model isn't done. */
     notRebuilt: count,

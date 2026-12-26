@@ -31,6 +31,7 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
+import { closeBanner } from "./frame/closed-banners.ts";
 import { keptOriginal, readOriginal } from "./home/home-originals.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
@@ -538,7 +539,7 @@ describe("the tab's one connection to core", () => {
     });
   });
 
-  it("stops every frame when the person signs out, and forgets the chat link they opened in the tab, what they typed and didn't send and the chats, Souls and apps they pinned, so whoever signs in next isn't offered either", async () => {
+  it("stops every frame when the person signs out, and forgets the chat link they opened in the tab, what they typed and didn't send and the chats, Souls and apps they pinned, and the banners they closed, so whoever signs in next isn't offered either", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => await Promise.resolve(new Response("{}")))
@@ -555,6 +556,8 @@ describe("the tab's one connection to core", () => {
     localStorage.setItem(soulPins, JSON.stringify(["tm_1"]));
     const appPins = "grasp.apps.pins:one";
     localStorage.setItem(appPins, JSON.stringify(["app-1"]));
+    closeBanner("agreements");
+    const banners = "grasp.banners.closed";
     const kept = pendingChatLink();
 
     await signOut(core);
@@ -562,6 +565,7 @@ describe("the tab's one connection to core", () => {
 
     expect({
       kept,
+      banners: localStorage.getItem(banners),
       after: pendingChatLink(),
       draft: localStorage.getItem(draft),
       pins: localStorage.getItem(pins),
@@ -569,6 +573,7 @@ describe("the tab's one connection to core", () => {
       appPins: localStorage.getItem(appPins),
     }).toStrictEqual({
       kept: "their-chat-link-secret",
+      banners: "[]",
       after: undefined,
       draft: null,
       pins: null,
@@ -1228,14 +1233,15 @@ describe("the tab's one connection to core", () => {
     opened[0]?.break();
     await vi.advanceTimersByTimeAsync(1000);
     // The next pause is 2 s.
-    const given = AbortSignal.abort(new Error("Gave up."));
+    const gaveUp = new Error("Gave up.");
+    const given = AbortSignal.abort(gaveUp);
     const refused = [
       await refusal(core.session(given)),
       await refusal(core.api(given)),
     ];
     await vi.advanceTimersByTimeAsync(1999);
-    expect({ refused: refused.length, attempts: opened.length }).toStrictEqual({
-      refused: 2,
+    expect({ refused, attempts: opened.length }).toStrictEqual({
+      refused: [gaveUp, gaveUp],
       attempts: 2,
     });
   });

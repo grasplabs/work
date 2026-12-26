@@ -184,6 +184,12 @@ describe("email triggers", () => {
         to: "a@acme.test",
         cc: "b@acme.test\r\nCc: c@acme.test",
       },
+      // A name past what a run keeps, whose cut falls inside an emoji: no
+      // half of it is left.
+      cut: {
+        from: `=?UTF-8?Q?${"a".repeat(255)}=F0=9F=98=80?= <ben@acme.test>`,
+        to: "a@acme.test",
+      },
     };
     for (const [subject, { from, to, cc }] of Object.entries(cases)) {
       // oxlint-disable-next-line no-await-in-loop -- in order, few
@@ -229,6 +235,11 @@ describe("email triggers", () => {
           { name: "", address: "b@acme.test" },
           { name: "", address: "c@acme.test" },
         ],
+      },
+      cut: {
+        from: { name: "a".repeat(255), address: "ben@acme.test" },
+        to: [{ name: "", address: "a@acme.test" }],
+        cc: [],
       },
     });
   });

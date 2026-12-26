@@ -53,6 +53,9 @@ export const brainModules = {
   // event (capture-erasures.ts), and nothing else; names a chat's and its
   // turns' sources, and a connection's captures' group.
   "apps/core/src/brain/origins.ts": "core",
+  // Asks core's isBrainRestoring whether an erasure of a shared connection's
+  // reads only waits, and nothing of the Brain itself.
+  "apps/core/src/shared-reads.ts": "core",
   // Adds and erases passages from D1 with core's addSource and eraseSource.
   // Reports only whether the clock has another batch to process.
   "apps/core/src/brain/record-projection.ts": "core",
@@ -97,6 +100,10 @@ export const brainModules = {
   // read with core's ownSyncedReaderAs and answered to the same person
   // alone, its own words only, with sign-in codes left out.
   "apps/core/src/home-mail-read.ts": "core",
+  // Tries a new teammate on mails its person answered themselves: reads
+  // those, and each again as it is written, with core's ownSyncedReaderAs
+  // as the brief does, for the same person's model calls and page alone.
+  "apps/core/src/teammate-trial.ts": "core",
   // Meeting cards show a subset of recallAs's company-visible fact
   // statements, verbatim, only to the person whose calendar listed them.
   "apps/core/src/home-meeting-prep.ts": "core",

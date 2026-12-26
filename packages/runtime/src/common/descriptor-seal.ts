@@ -1,18 +1,12 @@
 import { deepFreeze } from "@grasp-os/shared/json";
 
-import { refuser } from "./declaration.ts";
 import { flag, kindBody } from "./descriptor-bodies.ts";
-import { requiredChild, sealed } from "./sealed-descriptors.ts";
+import { refuse, requiredChild, sealed } from "./sealed-descriptors.ts";
 import type { DescriptorDraft } from "./sealed-descriptors.ts";
-import {
-  descriptorVersion,
-  ValueDefinitionError,
-  valueLimits,
-} from "./value-descriptor.ts";
+import { descriptorVersion, valueLimits } from "./value-descriptor.ts";
 import type {
   FrozenJson,
   Presence,
-  ValueDefinitionCode,
   ValueDescriptor,
 } from "./value-descriptor.ts";
 import { validateValue } from "./value-interpreter.ts";
@@ -22,9 +16,6 @@ import { validateValue } from "./value-interpreter.ts";
 // `seal`, which checks the whole declaration and freezes it. So a descriptor
 // that exists is valid, and two declarations that mean the same are the same
 // descriptor, whatever order their modifiers were written in.
-
-const refuse: (code: ValueDefinitionCode, message: string) => never =
-  refuser(ValueDefinitionError);
 
 /** Whether a member of a union lets through only null. */
 const isNullOnly = (descriptor: ValueDescriptor): boolean =>

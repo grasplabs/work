@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { parseJsonc } from "./wrangler-config-rules.ts";
+import { parseJsonc } from "./jsonc.ts";
 
 /** The R2 service's name in the workerd config. */
 export const r2ServiceName = "r2";

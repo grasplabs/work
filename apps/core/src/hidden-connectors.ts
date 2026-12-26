@@ -1,11 +1,11 @@
 import {
   catalogSourceSchema,
-  connectionOwnersMax,
+  connectionAccessMax,
 } from "@grasp-os/shared/connect";
 import type { CatalogSource } from "@grasp-os/shared/connect";
 import { drizzle } from "drizzle-orm/d1";
 
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { hiddenConnectors } from "./db/core/schema.ts";
 
 // Which catalog entries an admin hid (`hidden_connectors`), and which
@@ -36,7 +36,7 @@ export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
 
 /**
  * Those of the connections `ids` that are to one of `entries` (their
- * keys): a call of connect for each `connectionOwnersMax` of them, none
+ * keys): a call of connect for each `connectionAccessMax` of them, none
  * where there are no entries. `charge` hears of the calls before they are
  * made.
  */
@@ -47,10 +47,10 @@ export const connectionsTo = async (
   charge?: (calls: number) => void
 ): Promise<ReadonlySet<string>> => {
   const asked = entries.size === 0 ? [] : [...new Set(ids)];
-  charge?.(Math.ceil(asked.length / connectionOwnersMax));
-  const owners = await connectionOwnersOf(env, asked);
+  charge?.(Math.ceil(asked.length / connectionAccessMax));
+  const access = await connectionAccessOf(env, asked);
   return new Set(
-    owners.flatMap(({ id, source, provider }) =>
+    access.flatMap(({ id, source, provider }) =>
       entries.has(entryKey(source, provider)) ? [id] : []
     )
   );

@@ -3,8 +3,10 @@
  *
  * no-scrollbars: the product shows no scrollbars (apps/web/src/styles.css
  * hides them; areas still scroll). This rule stops code from bringing one
- * back: the ScrollBar part of a scroll area, or a class or selector that
- * shows or styles a bar (`findScrollbar`).
+ * back: the ScrollBar part of a scroll area, a class or selector that
+ * shows or styles a bar (`findScrollbar`), or a style that does
+ * (`showsScrollbar`), unless the same styles hide it
+ * (`scrollbarWidth: "none"`).
  *
  * no-old-product-name: what a client or buyer reads names the product
  * Grasp, never Grasp Work or Grasp OS (GRA-143). It reads the strings and
@@ -24,11 +26,15 @@
  *
  * no-slow-motion: Grasp answers within 300 ms (AGENTS.md, Design). It
  * reads the durations of motion only: a class list's `duration-*`, a
+ * StyleX style's `transitionDuration` and `animationDuration` written out
+ * (a token's time is the token's, in Damsko's tokens.css, and a constant
+ * isn't followed), a
  * Motion `transition` (in seconds, as a `transition` prop or option, or
  * the options of Motion's `animate()`), and the Web Animations API's
  * `element.animate()` (in milliseconds, as an option or bare). It refuses
  * one over 300 ms, unless it repeats for ever (work still going on:
- * `repeat: Infinity` or `Number.POSITIVE_INFINITY`). Any other `duration`,
+ * `repeat: Infinity` or `Number.POSITIVE_INFINITY`, or a style's
+ * `animationIterationCount: "infinite"`). Any other `duration`,
  * such as how long a toast stays, is not motion and passes. What is rare
  * or seen once is turned off for its files in vite.config.ts, each with
  * its reason; a stylesheet's own animations are for review.
@@ -95,12 +101,17 @@ import {
   takesStylex,
 } from "./layout-style.ts";
 import type { StyleContext, StyleNode } from "./layout-style.ts";
-import { findScrollbar } from "./no-scrollbars.ts";
+import { findScrollbar, showsScrollbar } from "./no-scrollbars.ts";
 import { noSharedIo } from "./no-shared-io.ts";
 import { objectOwnEnv } from "./object-own-env.ts";
 import { findOldProductName } from "./old-product-name.ts";
-import { durationMs, findSlowClass, LIMIT_MS } from "./slow-motion.ts";
-import type { MotionUnit } from "./slow-motion.ts";
+import {
+  durationMs,
+  findSlowClass,
+  findSlowStyle,
+  LIMIT_MS,
+} from "./slow-motion.ts";
+import type { Duration, MotionUnit } from "./slow-motion.ts";
 
 interface Node {
   type: string;
@@ -156,6 +167,80 @@ interface RuleContext extends Context {
   options: ({ reexportsOnly?: boolean } | undefined)[];
 }
 
+/** Whether `value` is a node of the syntax tree. */
+const isNode = (value: unknown): value is Node =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "type") === "string";
+
+/** The parts of `parts` that are nodes. */
+const nodes = (...parts: unknown[]): Node[] => parts.filter(isNode);
+
+/** The name a specifier's part has, an identifier's or a string's. */
+const nameOf = (node: Node | undefined): unknown =>
+  typeof node === "object" ? (node.name ?? node.value) : undefined;
+
+/**
+ * The texts a style's value may be: written as it is, or by condition
+ * (`{ default: "auto", ":hover": "scroll" }`, `open ? "auto" : "scroll"`).
+ * A bare number is a duration's milliseconds, as StyleX takes it.
+ */
+const styleTexts = (value: unknown): string[] => {
+  if (!isNode(value)) {
+    return [];
+  }
+  if (value.type === "Literal") {
+    if (typeof value.value === "number") {
+      return [`${value.value}ms`];
+    }
+    return typeof value.value === "string" ? [value.value] : [];
+  }
+  if (value.type === "TemplateLiteral") {
+    const [text, ...rest] = value.quasis ?? [];
+    return text !== undefined && rest.length === 0 ? [text.value.raw] : [];
+  }
+  if (value.type === "ObjectExpression") {
+    return (value.properties ?? []).flatMap((each) => styleTexts(each.value));
+  }
+  return value.type === "ConditionalExpression"
+    ? [value.consequent, value.alternate].flatMap(styleTexts)
+    : [];
+};
+
+/**
+ * Whether a style's value is `text` in every condition, and in every part
+ * of a list (`"infinite, infinite"`). Without a `default` it isn't: the
+ * style is then unset where no condition holds.
+ */
+const isAlways = (value: unknown, text: string): boolean => {
+  if (!isNode(value)) {
+    return false;
+  }
+  if (value.type === "ObjectExpression") {
+    const conditions = value.properties ?? [];
+    return (
+      conditions.some((each) => nameOf(each.key) === "default") &&
+      conditions.every((each) => isAlways(each.value, text))
+    );
+  }
+  if (value.type === "ConditionalExpression") {
+    return [value.consequent, value.alternate].every((branch) =>
+      isAlways(branch, text)
+    );
+  }
+  const [written] = styleTexts(value);
+  return (
+    written !== undefined &&
+    written.split(",").every((part) => part.trim() === text)
+  );
+};
+
+/** Whether the style `name` beside `property`, in the same object, is always `text`. */
+const isBeside = (property: Node, name: string, text: string): boolean =>
+  (property.parent?.properties ?? []).some(
+    (each) => nameOf(each.key) === name && isAlways(each.value, text)
+  );
+
 const noScrollbars = {
   meta: {
     type: "problem",
@@ -186,6 +271,24 @@ const noScrollbars = {
           name.name === "ScrollBar"
         ) {
           context.report({ node, messageId: "component" });
+        }
+      },
+      Property: (node: Node): void => {
+        const name = nameOf(node.key);
+        const hidden =
+          name !== "scrollbarWidth" && isBeside(node, "scrollbarWidth", "none");
+        if (typeof name !== "string" || hidden) {
+          return;
+        }
+        const found = styleTexts(node.value).find((text) =>
+          showsScrollbar(name, text)
+        );
+        if (found !== undefined) {
+          context.report({
+            node,
+            messageId: "className",
+            data: { found: `${name}: ${found}` },
+          });
         }
       },
       Literal: (node: Node): void => {
@@ -250,16 +353,6 @@ const rpcModules = new Set<unknown>(["capnweb", "cloudflare:workers"]);
 const isRpcModule = (node: Node | null | undefined): boolean =>
   node?.type === "Literal" && rpcModules.has(node.value);
 
-/** The name a specifier's part has, an identifier's or a string's. */
-const nameOf = (node: Node | undefined): unknown =>
-  typeof node === "object" ? (node.name ?? node.value) : undefined;
-
-/** Whether `value` is a node of the syntax tree. */
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "type") === "string";
-
 /** The TypeScript nodes that wrap a value: what they hold is passed on. */
 const valueWrappers = new Set([
   "TSAsExpression",
@@ -269,9 +362,6 @@ const valueWrappers = new Set([
   "TSInstantiationExpression",
   "ParenthesizedExpression",
 ]);
-
-/** The parts of `parts` that are nodes. */
-const nodes = (...parts: unknown[]): Node[] => parts.filter(isNode);
 
 /** A class's static fields' values. */
 const staticValues = (node: Node): Node[] => {
@@ -876,8 +966,7 @@ const noSlowMotion = {
         data: { ms: String(ms), limit: String(LIMIT_MS) },
       });
     };
-    const check = (node: Node, text: string): void => {
-      const found = findSlowClass(text);
+    const check = (node: Node, found: Duration | undefined): void => {
       if (found === undefined) {
         return;
       }
@@ -894,12 +983,26 @@ const noSlowMotion = {
     return {
       Literal: (node: Node): void => {
         if (typeof node.value === "string") {
-          check(node, node.value);
+          check(node, findSlowClass(node.value));
         }
       },
       TemplateLiteral: (node: Node): void => {
         for (const quasi of node.quasis ?? []) {
-          check(node, quasi.value.raw);
+          check(node, findSlowClass(quasi.value.raw));
+        }
+      },
+      Property: (node: Node): void => {
+        const name = nameOf(node.key);
+        const loops =
+          name === "animationDuration" &&
+          isBeside(node, "animationIterationCount", "infinite");
+        if (
+          (name === "animationDuration" || name === "transitionDuration") &&
+          !loops
+        ) {
+          for (const text of styleTexts(node.value)) {
+            check(node, findSlowStyle(text));
+          }
         }
       },
       // The Web Animations API also takes its duration bare, in ms:

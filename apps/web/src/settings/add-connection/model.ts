@@ -15,12 +15,6 @@ export interface AddConnectionProvider {
   icon?: IconData;
   /** One is connected already: the tile ends in a quiet "Add another". */
   connected?: boolean;
-  /**
-   * What the tile opens: `key`, the key step in the sheet (the tile ends in a chevron); `host`, the
-   * host's own way in (a sign-in), through `onSelect`, and the sheet closes.
-   * @default "key"
-   */
-  opens?: "key" | "host";
   /** How its keys start, as the key field's placeholder ("sk-ant-…"). */
   keyHint?: string;
   /** Where its keys are made, linked from the key step. */
@@ -36,11 +30,11 @@ export interface AddConnectionGroup {
   providers: readonly AddConnectionProvider[];
 }
 
-/** What `onConnect` is handed: the provider, the key, the name given, and an endpoint's address. */
+/** What `onConnect` is handed: the provider, the key, and an endpoint's name, address and limit. */
 export interface AddConnectionChoice {
   provider: string;
   key: string;
-  /** The name given, or "" when none was. */
+  /** An endpoint's name; "" for any other provider. */
   name: string;
   address?: string;
   /** An endpoint's output token limit, null for its own default. */

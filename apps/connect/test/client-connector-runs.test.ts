@@ -313,7 +313,11 @@ const readsOf = async <T>(
   const prepare = env.DB.prepare.bind(env.DB);
   const counted = { code: 0, lookups: 0 };
   const spy = vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
-    if (/"connector_versions"."code"/u.test(query)) {
+    if (
+      /"code".*from "connector_versions"|"connector_versions"."code"/u.test(
+        query
+      )
+    ) {
       counted.code += 1;
     }
     if (/from "client_connectors" inner join/u.test(query)) {
@@ -1142,37 +1146,18 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     );
   });
 
-  it("keeps running a version approved with a mail tool, whose reads start allowed whatever classes are on", async () => {
+  it("refuses an approved version whose kept manifest declares a mail tool, sending nothing, and audits why", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
-    // As one approved before a proposal declaring `mail` was refused.
+    const { connection } = await connectTo(id);
     await changeKeptTools(version, (actions) => ({
       ...actions,
       "items.list": { ...actions["items.list"], reach: "company", mail: true },
     }));
-    const { connection } = await connectTo(id, hosted, []);
-    const started = await chosenOn(connection.id);
-    const mailbox = "invoices@acme.test";
-    // An agent's call of a mail tool reaches only the connection's own
-    // mailbox or one pointed at.
-    const listed = await outcome(
-      callAs(
-        agentFor(connection.person.userId),
-        {
-          connectionId: connection.id,
-          action: "items.list",
-          input: { mailbox },
-        },
-        { mailboxes: [mailbox] },
-        hosted
-      )
-    );
 
-    expect({
-      started: started.includes("items.list"),
-      changes: started.filter((tool) => writes.has(tool)),
-      listed,
-    }).toStrictEqual({ started: true, changes: [], listed: "ok" });
+    await expect(listAttempt(connection)).resolves.toStrictEqual(
+      manifestRefusal(version)
+    );
   });
 
   it("starts with every read of a connector with more tools than one statement takes parameters, and takes none back for a class that changed meanwhile", async () => {
@@ -1816,8 +1801,20 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       async () => await hosted.listAllUnknownOutcomes(person)
     );
 
-    // Each connector a list shows looked up once, its code never.
+    const called = await readsOf(
+      async () =>
+        await call(
+          connection,
+          "items.send",
+          { mailbox, subject: "Sent" },
+          { resource: mailbox, idempotencyKey: "run-8:last" }
+        )
+    );
+
+    // Each connector a list shows is looked up once, its code never read. A
+    // call reads it, which shows the count works.
     expect({
+      called: called.code,
       held: { ...held, listed: held.listed.length },
       unknown: { ...unknown, listed: unknown.listed.length },
       everyones: {
@@ -1827,6 +1824,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         ).length,
       },
     }).toStrictEqual({
+      called: 1,
       held: { listed: 12, code: 0, lookups: 1 },
       unknown: { listed: 3, code: 0, lookups: 1 },
       everyones: {

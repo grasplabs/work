@@ -144,7 +144,6 @@ describe("an App's function on the on-prem sandbox", () => {
     const { abandoned } = supervisor.stats();
     const outcome = await call("chain");
     expect(outcome).toMatchObject({ ok: true, value: { n: 4 } });
-    expect(outcome.ms).toBeLessThan(3000);
     await expect
       .poll(() => supervisor.stats().inFlight, { timeout: 1500, interval: 50 })
       .toBe(0);

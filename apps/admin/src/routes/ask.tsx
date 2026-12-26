@@ -16,6 +16,7 @@ import { documentOf } from "../admin/ask-document.ts";
 import { loadEveryAdmin } from "../admin/org-loads.ts";
 import { freshMs } from "../admin/org-reads.ts";
 import { AdminHeader } from "../admin/page.tsx";
+import { localToday } from "../admin/words.ts";
 import type { ListedAdmin } from "../clients/admin.ts";
 
 const styles = stylex.create({
@@ -26,12 +27,6 @@ const styles = stylex.create({
 
 /** Every organization, as the admin's layout read them. */
 const adminRoute = getRouteApi(rootRouteId);
-
-/** Today in the browser's own calendar, as the digest names it: YYYY-MM-DD. */
-const localToday = (): string => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-};
 
 /** What the chat reads of `admins`: the organizations whose core answered, as the document holds them. */
 const coverageOf = (admins: readonly ListedAdmin[]): AskCoverage => {
