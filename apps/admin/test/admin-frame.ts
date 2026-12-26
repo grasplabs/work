@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { act, adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { orgSections } from "../src/admin/sections.ts";
 
 /**
@@ -47,15 +46,6 @@ export const recordClient = async (
     ],
     { action: "client.create", clientId }
   );
-  return { clientId, name: `Acme ${clientId}`, core };
-};
-
-/** A live placed client running a new release, as its operation made it. */
-export const liveClient = async () => {
-  const release = await placedRelease("feat(core): the frame");
-  const { clientId, core } = await livePlacedClient(cloudflare, release, {
-    signIn: null,
-  });
   return { clientId, name: `Acme ${clientId}`, core };
 };
 
