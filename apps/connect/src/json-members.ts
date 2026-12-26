@@ -7,7 +7,7 @@
 // is the exact text it was sent as, for the caller to `JSON.parse`, so what
 // is taken is read as JSON.parse reads it, and the rest is read as strictly.
 //
-// connect reads a package's metadata with it (npm.ts): tens of MiB of
+// connect reads a package's metadata with it (npm-metadata.ts): tens of MiB of
 // versions, each a few KiB, of which only a few fields are kept. A
 // streaming parser package builds every value it reads, a skipped one
 // included, and a string whole however long: this holds none of them.
