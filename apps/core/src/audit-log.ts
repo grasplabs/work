@@ -6,7 +6,11 @@ import {
   isAuditEventTooLarge,
 } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import { actionHasPrefix, auditEventTypeOf } from "@grasp-os/shared/audit-log";
+import {
+  actionHasPrefix,
+  auditEventTypeOf,
+  auditRetentionDays,
+} from "@grasp-os/shared/audit-log";
 import type {
   AuditPage,
   AuditRecord,
@@ -75,12 +79,6 @@ const dayMs = 24 * 60 * 60 * 1000;
 
 /** Most purged objects one purge deletes at once: R2's most per call. */
 const deleteBatchMax = 1000;
-
-/**
- * Days the audit log keeps an event where admins search it (see
- * {@link retainAuditLog}).
- */
-export const auditRetentionDays = 180;
 
 /**
  * Days an event is kept in all, archive included, counted from when the

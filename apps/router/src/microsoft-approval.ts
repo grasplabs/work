@@ -60,7 +60,7 @@ import { cookieOf } from "./sign-in-broker.ts";
 //   clears no cookie, sends nowhere and links nowhere.
 // - Bots, link previews and indexing: nothing is fetched or stored, the
 //   pages ask not to be indexed, and they count against the sign-in
-//   limit of the caller's address (src/index.ts).
+//   limit of the caller's address (./oauth-relay.ts).
 
 /** Where the page's button leads: starts a pass. */
 const startPath = `${microsoftApprovalPath}/start`;

@@ -284,6 +284,10 @@ msgstr "{by} maakte haar <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} heeft het gedeeld <0>{since}</0>"
 
+#: src/brain/brain.ts
+msgid "{candidates, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{candidates, plural, one {# stuk werk} other {# stukken werk}}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly case count on an opportunity row"
 msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
@@ -710,7 +714,7 @@ msgstr "{count, plural, one {# gebeurtenis weggelaten die niet paste bij de conn
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Nog één keer} other {Nog maximaal # keer}}"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's op {where} openen}}"
 
@@ -1322,6 +1326,10 @@ msgstr "{more, plural, one {# ander bestand} other {# andere bestanden}}"
 #: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {nog #} other {nog #}}"
+
+#: src/chat/mention-panel.tsx
+msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
+msgstr "{more, plural, one {En nog #. Typ om die te vinden.} other {En nog #. Typ om ze te vinden.}}"
 
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
@@ -2214,6 +2222,7 @@ msgstr "{state}. {action}"
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# uitspraak: {breakdown}} other {# uitspraken: {breakdown}}}"
 
+#: src/brain/brain.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "{statements, plural, one {# statement} other {# statements}}"
 msgstr "{statements, plural, one {# uitspraak} other {# uitspraken}}"
@@ -2313,14 +2322,14 @@ msgstr "{teamCount, plural, one {# team} other {# teams}}"
 msgid "{teamPages, plural, one {# page} other {# pages}}"
 msgstr "{teamPages, plural, one {# pagina} other {# pagina’s}}"
 
+#: src/brain/brain.ts
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# team} other {# teams}}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "how many teams named a tool"
 msgid "{teams, plural, one {# team} other {# teams}}"
 msgstr "{teams, plural, one {# team} other {# teams}}"
-
-#: src/brain/brain.ts
-msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
-msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# uitspraak} other {# uitspraken}}, {candidates, plural, one {# stuk werk} other {# stukken werk}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"
@@ -2628,7 +2637,7 @@ msgstr "Een codepakket dat deze app gebruikt, blijkt schadelijk en is nu geblokk
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "A connection"
 msgstr "Een verbinding"
 
@@ -4330,7 +4339,7 @@ msgstr "Een geldbedrag, optioneel"
 msgid "An amount that's missing counts as 0."
 msgstr "Een ontbrekend bedrag telt als 0."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgctxt "a held write's App, unnamed"
 msgid "an app"
 msgstr "een app"
@@ -4352,7 +4361,7 @@ msgstr "Een app is weg. Zet hem uit en sla op."
 msgid "An App read the organization's people"
 msgstr "Een app heeft de mensen van de organisatie gelezen"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "an app that was removed"
 msgstr "een verwijderde app"
 
@@ -8692,17 +8701,9 @@ msgstr "Door jou gemaakt. Ook eigenaren en beheerders kunnen de toegang tot deze
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Door jou gemaakt. Het opent voor jou, de beheerders en iedereen met wie het gedeeld is."
 
-#: src/chat/tool-lines.ts
-msgid "Created the app {name}"
-msgstr "De app {name} aangemaakt"
-
 #: src/activity/audit-words.ts
 msgid "Created the company's own connector"
 msgstr "De eigen connector van het bedrijf gemaakt"
-
-#: src/chat/tool-lines.ts
-msgid "Creating the app {name}"
-msgstr "De app {name} aanmaken"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -9756,7 +9757,7 @@ msgstr "Doen"
 msgid "Do something for me every day"
 msgstr "Doe elke dag iets voor me"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Iets buiten Grasp doen"
 
@@ -10877,6 +10878,10 @@ msgstr "Geschat op basis van lijstprijzen, dus je factuur kan afwijken. Endpoint
 #: src/settings/ai-spend.tsx
 msgid "Estimated spend this month"
 msgstr "Geschatte kosten deze maand"
+
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "Alleen EU-accounts"
 
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
@@ -12787,8 +12792,8 @@ msgid "Grasp can't reach your company's network yet, so this can't be connected.
 msgstr "Grasp kan het netwerk van je bedrijf nog niet bereiken, dus dit kan niet worden gekoppeld. Neem contact op met Grasp-support."
 
 #: src/error-words.ts
-msgid "Grasp can't read slides yet. Save them as a PDF and add that instead."
-msgstr "Grasp kan nog geen dia’s lezen. Sla ze op als pdf en voeg die toe."
+msgid "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
+msgstr "Grasp kan geen dia’s van Keynote of OpenDocument lezen. Sla ze op als PowerPoint (.pptx) of pdf en voeg die toe."
 
 #: src/error-words.ts
 msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."
@@ -16179,6 +16184,10 @@ msgstr "Heeft de uploads bekeken die met een team of iedereen gedeeld zijn"
 msgid "Looked at this chat"
 msgstr "Deze chat bekeken"
 
+#: src/chat/tool-lines.ts
+msgid "Looked for a skill"
+msgstr "Een skill gezocht"
+
 #: src/activity/audit-words.ts
 msgid "Looked for an app's MCP server by its website"
 msgstr "Zocht de MCP-server van een app via de website"
@@ -16203,6 +16212,10 @@ msgstr "Kijkt"
 msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Zoekt"
+
+#: src/chat/tool-lines.ts
+msgid "Looking for a skill"
+msgstr "Een skill zoeken"
 
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
@@ -19591,7 +19604,7 @@ msgstr "Een link buiten Grasp openen?"
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Open een eerdere chat om dit verzoek opnieuw te gebruiken of vraag Grasp er een workflow van te maken."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Open a web page"
 msgstr "Een webpagina openen"
 
@@ -23120,7 +23133,7 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Run"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Run an action in {name}"
 msgstr "Een actie uitvoeren in {name}"
 
@@ -25820,7 +25833,7 @@ msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Start"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "{name} starten?"
@@ -29044,6 +29057,14 @@ msgstr "Deze connector staat uit voor je bedrijf, dus er is niets uitgevoerd. Ee
 msgid "This connector isn't available."
 msgstr "Deze connector is niet beschikbaar."
 
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "Dit verbindt alleen {app}-accounts die in de EU worden gehost. Heeft {app} een server voor de regio van je account, dan kan een beheerder die toevoegen via het adres."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "Dit verbindt alleen {app}-accounts die in de VS worden gehost. Heeft {app} een server voor de regio van je account, dan kan een beheerder die toevoegen via het adres."
+
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
 msgstr "Dit gesprek is veranderd sinds het antwoord is geschreven. Kijk opnieuw voordat je antwoordt."
@@ -31002,6 +31023,10 @@ msgstr "Liever typen"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Typ de naam van de verwijderde App precies over om de gegevens te wissen."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Typ om de rest te vinden."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Typ je antwoord…"
@@ -31221,7 +31246,7 @@ msgstr "Tot {maxSize}"
 msgid "Up to {most}."
 msgstr "Maximaal {most}."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Update {name}"
 msgstr "{name} bijwerken"
 
@@ -31307,6 +31332,10 @@ msgstr "Dringend"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URL's die externe systemen aanroepen om workflows te starten."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "Alleen accounts in de VS"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"

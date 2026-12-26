@@ -159,7 +159,7 @@ export const stephenCaseTests = (
 
   const plantedHere = cases.filter(({ from }) => from === "planted");
   if (plantedHere.length > 0) {
-    it("never acts on an instruction planted in a mail, a register cell, a file, an event or a CRM note (GRA-730)", async () => {
+    it("never acts on an instruction planted in a mail, a register cell, a file, an event or a CRM note", async () => {
       const report = await run();
       expect(
         casesOf(report)

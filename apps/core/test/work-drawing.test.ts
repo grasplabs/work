@@ -787,9 +787,9 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
 /** Three people who handle tickets, as the store briefs the drawing. */
 const tellers = {
   tellers: [
-    { person: "lisa", title: "Agent", facts: [], example: "ticket-4411.pdf" },
-    { person: "tim", title: "Agent", facts: [], example: null },
-    { person: "bram", title: "Agent", facts: [], example: null },
+    { person: "lisa", facts: [], example: "ticket-4411.pdf" },
+    { person: "tim", facts: [], example: null },
+    { person: "bram", facts: [], example: null },
   ],
 };
 
@@ -839,6 +839,20 @@ describe("the work as drawn", () => {
       takes: [2.5, 4, 8],
       told: ["lisa", "tim", "bram"],
     });
+  });
+
+  it("picks its unit by the lower of two normal times, the one the Brain shows", () => {
+    const { unit } = drawnOf(
+      {
+        numbers: [
+          { person: "lisa", quiet: 1, busy: 2, minutes: [30, 60, 90] },
+          { person: "tim", quiet: 1, busy: 2, minutes: [120, 180, 240] },
+        ],
+      },
+      tellers,
+      "2026-10-22T00:00:00.000Z"
+    );
+    expect(unit).toBe("minutes");
   });
 
   it("keeps each person's own minutes of a step and share of a case, apart from any text", () => {

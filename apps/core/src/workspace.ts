@@ -9,7 +9,7 @@ import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
 import type {
   SubjectChatsOptions,
   ChatListUpdate,
-  ChatMake,
+  KeptChatMake,
   ChatStart,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -108,7 +108,6 @@ import { chunks, inList } from "./db/d1.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
-  auditOutbox,
   chatDeletes,
   chatRequestKeys,
   chats,
@@ -157,6 +156,7 @@ import {
   homeThreadKeys,
   withoutHomeSources,
 } from "./home-sources.ts";
+import { ObjectOutbox } from "./object-outbox.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -199,12 +199,9 @@ const newChatIdSchema = z
  * any other chat, and for a kind that isn't made from a chat: that one
  * goes on as any other chat, never told it makes something else.
  */
-const makeOf = ({
-  makeKind,
-  makeToolClasses,
-}: Pick<Chat, "makeKind" | "makeToolClasses">): ChatMake | null => {
+const makeOf = ({ makeKind }: Pick<Chat, "makeKind">): KeptChatMake | null => {
   if (makeKind === "agent") {
-    return { kind: "agent", toolClasses: makeToolClasses ?? [] };
+    return { kind: "agent" };
   }
   const kind = chatMakeKinds.find((each) => each === makeKind);
   return kind === undefined ? null : { kind };
@@ -226,7 +223,6 @@ const summaryColumns = {
   createdAt: chats.createdAt,
   lastAt: chats.lastAt,
   makeKind: chats.makeKind,
-  makeToolClasses: chats.makeToolClasses,
   madeAgentId: chats.madeAgentId,
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
@@ -241,12 +237,6 @@ const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
   make: makeOf(chat),
 });
-
-/**
- * How long the object waits to deliver its audit events again while the
- * log is out of reach: at first, and at most, doubling in between.
- */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /**
  * The pauses before a chat's deletion is tried again (`#tryDelete`): the
@@ -526,7 +516,7 @@ export class Workspace extends CoreObject {
       this.#outboxEntry(entry);
     },
     deliver: () => {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     },
     chat: (id) => this.#routineChat(id),
     cutOff: (id) => this.#cutOffAlone(id),
@@ -544,8 +534,8 @@ export class Workspace extends CoreObject {
   /** The deletions under way in this instance (`#finishDelete`), by chat. */
   readonly #finishing = new Map<ChatId, Promise<void>>();
 
-  /** How long the alarm waits before delivering audit events again. */
-  #auditRetryMs = auditRetryMs.first;
+  /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
+  readonly #outbox: ObjectOutbox;
 
   /**
    * Where each chat stood before the questions sent in it still being
@@ -575,6 +565,12 @@ export class Workspace extends CoreObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      const at = this.#outbox.nextWake();
+      if (at !== null) {
+        ctx.waitUntil(this.#alarmBy(at));
+      }
+    });
     // A deletion marked before a restart that cut its wake-up short.
     void ctx.blockConcurrencyWhile(async () => {
       await this.#armDeletes();
@@ -722,41 +718,40 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * A new chat, which belongs to `personId`: the platform's assistant
-   * (`chatAgentId`) answers in it, acting for them. Never refused for
-   * what their storage holds: its row is under half a KB, so even the 10
-   * GB at which an object's writes fail would take some 25 million of
-   * them; what is bounded is the search index (`#full`). Made `by`
-   * someone (the person, through the chat API), it is audited with it, in
-   * the same transaction; core's own chats (tests) pass nobody.
+   * Makes `personId`'s chat `chatId`, as the question that starts it goes
+   * (`send`, `attachFile`), unless the start with `key` made it already: a
+   * repeat of it, from a page that never heard, or a second tab, finds it,
+   * and changes none of it. Refused as if there were no such chat
+   * (`agent.chat_not_found`): an ID that isn't a UUID, a person whose
+   * workspace this isn't, a chat there already (the person's own too,
+   * which a start never takes over or makes over), a deleted one
+   * (`deleted_chats`), and a start key that made another chat. Another
+   * person's chat is never here: whatever is kept of a chat elsewhere is
+   * keyed by its ref (`ChatRef`), this workspace's and its ID.
+   *
+   * The platform's assistant (`chatAgentId`) answers in it, acting for the
+   * person. Never refused for what their storage holds: its row is under
+   * half a KB, so even the 10 GB at which an object's writes fail would
+   * take some 25 million of them; what is bounded is the search index
+   * (`#full`). Audited as made `by` them in the same transaction.
    *
    * Started by "Make something" (`make`), it keeps what it came to make;
-   * with a teammate (`named.about`), who that is, until the chat's own
-   * object tells what it is about. A conversation in a chat app is no
-   * chat (channel-conversation.ts), so every chat here came through
-   * Grasp's own app.
-   *
-   * Its ID is taken once in this object: a random one, or the one the
-   * person's page named (`named`, with the start's key, `startChat`),
-   * refused as if there were no such chat when a chat here has it or had
-   * it (`deleted_chats`), and answered with the chat that start made
-   * before. Only here: whatever is kept of a chat elsewhere is keyed by
-   * its ref (`ChatRef`), this workspace's and its ID, so another person's
-   * chat with the same ID is another chat. What it was started with (`make`)
-   * is kept in the same write, and no repeat changes it.
+   * with a teammate (`about`), who that is, until the chat's own object
+   * tells what it is about. A conversation in a chat app is no chat
+   * (channel-conversation.ts), so every chat here came through Grasp's own
+   * app.
    *
    * Synchronous, on this object's own storage alone, so nothing else here
    * runs in between: two starts of one chat at once make it once.
    */
-  createChat(
-    title: string,
+  startChat(
+    chatId: unknown,
     personId: string,
-    by?: AuditActor,
-    make?: ChatMake,
-    named?: { id: ChatId; key: string; about?: ChatStart["about"] }
-  ): Chat {
-    if (make?.kind === "agent") {
-      throw agentErrors.create("agent.invalid_request");
+    { key, title, make, about, by }: ChatStart & { by: AuditActor }
+  ): void {
+    const named = newChatIdSchema.safeParse(chatId);
+    if (!named.success) {
+      throw agentErrors.create("agent.chat_not_found");
     }
     // Only this object's own person's: every chat of theirs is here, and
     // whatever is kept of it elsewhere takes this object's name as its
@@ -764,15 +759,11 @@ export class Workspace extends CoreObject {
     if (this.ctx.id.name !== personalWorkspaceId(personId)) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const id = named?.id ?? chatIdSchema.parse(crypto.randomUUID());
-    const repeated =
-      named === undefined
-        ? undefined
-        : this.#startedChat(id, personId, named.key);
-    if (repeated !== undefined) {
-      return repeated;
+    const id = named.data;
+    if (this.#startedChat(id, personId, key) !== undefined) {
+      return;
     }
-    const chat = this.ctx.storage.transactionSync(() => {
+    this.ctx.storage.transactionSync(() => {
       // Never one of the person's own chats made over, nor one under a
       // deleted chat's ID.
       const taken =
@@ -789,11 +780,9 @@ export class Workspace extends CoreObject {
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      if (by !== undefined) {
-        this.#outboxed(by, "chat.created", id, {});
-      }
+      this.#outboxed(by, "chat.created", id, {});
       const now = new Date();
-      const made = this.#db
+      this.#db
         .insert(chats)
         .values({
           id,
@@ -802,47 +791,16 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
-          subjectKind: named?.about?.kind ?? null,
-          subjectId: named?.about?.id ?? null,
+          subjectKind: about?.kind ?? null,
+          subjectId: about?.id ?? null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
-        .returning()
-        .get();
-      if (named !== undefined) {
-        this.#keepRequest("create", named.key, id);
-      }
-      return made;
+        .run();
+      this.#keepRequest("create", key, id);
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(id);
-    return chat;
-  }
-
-  /**
-   * Makes the chat `start` names, `personId`'s with ID `chatId`, as the
-   * question that starts it goes (`send`, `attachFile`), unless that start
-   * made it already: a repeat of it, from a page that never heard, or a
-   * second tab, finds it, and two at once make it once. Anything else is
-   * refused as if there were no such chat (`agent.chat_not_found`): an ID
-   * that isn't a UUID, a chat there already (the person's own too, which
-   * a start never takes over or makes over), a deleted one, or a start key
-   * that made another chat. Another person's chat is never here.
-   */
-  startChat(
-    chatId: unknown,
-    personId: string,
-    start: ChatStart & { by: AuditActor }
-  ): void {
-    const named = newChatIdSchema.safeParse(chatId);
-    if (!named.success) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    this.createChat(start.title, personId, start.by, start.make, {
-      id: named.data,
-      key: start.key,
-      about: start.about,
-    });
   }
 
   /**
@@ -920,8 +878,8 @@ export class Workspace extends CoreObject {
   /**
    * Stores the audit event of a change to chat `chatId` in this object's
    * outbox: call it in the change's transaction, so both are kept or
-   * neither, then `#deliverAudit`. Names the chat and this object, never
-   * the chat's title, which may quote a question.
+   * neither, then deliver it (`ObjectOutbox.deliverSoon`). Names the chat
+   * and this object, never the chat's title, which may quote a question.
    */
   #outboxed(
     by: AuditActor,
@@ -944,46 +902,7 @@ export class Workspace extends CoreObject {
 
   /** Stores `entry`'s event in the outbox, as `#outboxed` does. */
   #outboxEntry(entry: AuditEntry): void {
-    const event = createAuditEvent(entry, "core");
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
-  }
-
-  /**
-   * Delivers the outbox's events to the audit log now, in the background;
-   * while any are left (the log out of reach), the alarm tries again,
-   * waiting longer each time.
-   */
-  #deliverAudit(): void {
-    // Beside every other change of the request: no note tried alone.
-    this.ctx.waitUntil(this.#drainAudit(0));
-  }
-
-  /**
-   * Drains the outbox, trying at most `loneNotes` notes alone
-   * (brain/handover-notes.ts `handOverNotes`): none after a change, which may
-   * be one of many in a request; a drain's share from the alarm, which
-   * runs alone.
-   */
-  async #drainAudit(loneNotes: number): Promise<void> {
-    const left = await drainObjectOutbox(
-      this.env,
-      this.ctx.storage.sql,
-      loneNotes
-    );
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    await this.#alarmBy(Date.now() + retryMs);
+    this.#outbox.add(createAuditEvent(entry, "core"));
   }
 
   /**
@@ -1039,16 +958,8 @@ export class Workspace extends CoreObject {
     if (chat === undefined) {
       return;
     }
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .onConflictDoNothing({ target: auditOutbox.id })
-      .run();
-    this.#deliverAudit();
+    this.#outbox.add(event);
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -1131,11 +1042,16 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
@@ -1616,7 +1532,7 @@ export class Workspace extends CoreObject {
     await this.expireEventPayloads();
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
-    await this.#drainAudit(loneNotesPerDrain);
+    await this.#outbox.drain(loneNotesPerDrain);
     await this.#routines.ask(Date.now());
     // What deletions made room for, among what waits to be indexed: last,
     // as it reads chats' own objects.
@@ -2313,7 +2229,7 @@ export class Workspace extends CoreObject {
       this.#db.update(chats).set({ title }).where(eq(chats.id, id)).run();
       this.#outboxed(by, "chat.renamed", id);
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(id);
   }
 
@@ -2345,7 +2261,7 @@ export class Workspace extends CoreObject {
         chat.id
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(chat.id);
   }
 
@@ -2675,7 +2591,7 @@ export class Workspace extends CoreObject {
         .where(eq(chatRequestKeys.chatId, id))
         .run();
       this.#db.delete(chats).where(eq(chats.id, id)).run();
-      // Its ID stays taken here for good (`createChat`).
+      // Its ID stays taken here for good (`startChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       for (const prefix of chatKeyPrefixes) {
         this.ctx.storage.kv.delete(`${prefix}${id}`);
@@ -2689,7 +2605,7 @@ export class Workspace extends CoreObject {
     if (asked !== undefined) {
       this.#tellAsker(asked);
     }
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -3116,7 +3032,7 @@ export class Workspace extends CoreObject {
       throw homePreferencesErrors.create("home.preferences_changed");
     }
     if (saved.audited) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return { preferences: chosen.data, version: saved.version };
   }

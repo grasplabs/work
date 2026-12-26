@@ -201,7 +201,7 @@ const builtDataSchema = z.object({
  * (pi asking again for one a restart cut short), a call's result, a
  * stopped turn's end, or an input.
  */
-const turnKinds: ReadonlySet<string> = new Set([
+export const turnKinds: ReadonlySet<string> = new Set([
   "pi.assistant",
   "pi.tool-result",
   stoppedKind,

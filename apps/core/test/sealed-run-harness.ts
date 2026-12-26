@@ -4,7 +4,6 @@ import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { namedError } from "@grasp-os/workerflow/errors";
@@ -52,6 +51,7 @@ import { allEvents } from "./audit-events.ts";
 import { appConnection } from "./mail-connection.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -63,28 +63,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 /** The model the organization chose, the one the model binding names. */
 export const allowedModel = "mistral/mistral-large-latest";
-
-/** A member of the organization with `role`, as their session has them. */
-export const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A value's schema: an object of exactly `fields`, each required. */
 export const objectOf = (fields: Record<string, unknown>) => ({

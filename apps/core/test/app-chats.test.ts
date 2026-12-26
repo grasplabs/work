@@ -510,16 +510,15 @@ describe("what a chat is about", { timeout: 120_000 }, () => {
     });
   });
 
-  it("is nothing for a chat with questions from before chats were about something, whatever it wrote", async () => {
+  it("is nothing for a chat with questions whose subject isn't kept, whatever it wrote", async () => {
     const { builder, id } = await anApp();
     const { stub } = await personalChatsOf(
       builder.userId,
-      codeStep(writes(id, "from before")),
+      codeStep(writes(id, "by hand")),
       says("Done."),
       says("Still here.")
     );
     const chat = await started(builder, { about: app(id) });
-    // As a chat a release before this one kept: no word of what it is about.
     await runInDurableObject(chatObjectOf(stub, chat), (_object, state) => {
       state.storage.sql.exec("DELETE FROM binding");
     });

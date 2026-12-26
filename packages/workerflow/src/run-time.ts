@@ -3,7 +3,7 @@
 // but a test does (an App's test's fixture clock, core's app-tests.ts). A
 // run's sleeps, waits, retries, leases and retention all read it, and its
 // alarm is set on the wall clock at what it says less the offset
-// (run.ts, `sharingAlarm`), so a run moved on an hour wakes from an hour's
+// (shared-alarm.ts), so a run moved on an hour wakes from an hour's
 // sleep at once, and nothing of it waits on the wall clock for it. With
 // no offset, which is every run but a test's, it is the wall clock.
 
