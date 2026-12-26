@@ -525,6 +525,16 @@ describe("Company Soul blueprints", () => {
     ).resolves.toMatchObject({ shape: setup.shape, variant: null });
   });
 
+  it("are told from a built-in one by the database, which takes no definition's hash without a teammate", async () => {
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO blueprints(id,name,description,tree,definition,definition_hash,permissions,workflows,marked_at) VALUES (?,'Notes','','tree','{}',?,'[]','[]',1)"
+      )
+        .bind(crypto.randomUUID(), "hash")
+        .run()
+    ).rejects.toThrow("blueprints_kind");
+  });
+
   it("rejects known credentials, unlisted fields and outdated definitions", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
