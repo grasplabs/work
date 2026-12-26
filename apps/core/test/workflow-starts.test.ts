@@ -59,11 +59,11 @@ import { webhookConfig } from "./source-config.ts";
 import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting an independent workflow (workflow-starts.ts), and the
-// permissions of independent resources it relies on (permissions/permissions.ts),
-// from their threat model: who may start a workflow and as whom, a stale
-// or revoked grant, "latest", team membership and revocation changing
-// under a start, and the triggers that start one on their own. Each test
-// makes its own people, workflows and grants.
+// permissions of independent resources it relies on
+// (permissions/permissions.ts), from their threat model: who may start a
+// workflow and as whom, a stale or revoked grant, "latest", team membership and
+// revocation changing under a start, and the triggers that start one on their
+// own. Each test makes its own people, workflows and grants.
 
 type Person = Identity;
 

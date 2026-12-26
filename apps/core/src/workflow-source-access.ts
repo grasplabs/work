@@ -7,7 +7,8 @@ import { inEveryTeamSql } from "./permissions/permissions.ts";
 
 // After checking the connection owners and status with Connect, recheck
 // what D1 owns in the write itself. A new source invalidates the workflow's
-// policy generation (permissions/reach-widened.ts), including one gained through an App.
+// policy generation (permissions/reach-widened.ts), including one gained
+// through an App.
 export const sourceAudienceHolds = (
   sources: AppSources,
   person: string | SQL

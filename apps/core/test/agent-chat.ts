@@ -235,8 +235,8 @@ export const heldStepIn = async (
 
 /**
  * Declines each of `ids` as their person `personId` does in the Inbox
- * (connections/held-actions/pending-actions.ts `declinePendingAction`): connect drops them, and
- * tells the chat each was held in.
+ * (connections/held-actions/pending-actions.ts `declinePendingAction`): connect
+ * drops them, and tells the chat each was held in.
  */
 export const declinedByPerson = async (
   personId: string,

@@ -118,7 +118,10 @@ const connectSharedDrives = async (
 /** The first write in an admin's versioned save. */
 const savePicksStatement = /^insert into "brain_sync_picks"/u;
 
-/** The end of an erasure of a connection's records (connections/captures/shared-reads.ts `ended`). */
+/**
+ * The end of an erasure of a connection's records
+ * (connections/captures/shared-reads.ts `ended`).
+ */
 const erasureEndStatement =
   /^update "connection_brain_erasures" set "erasing" = \?/u;
 
@@ -1057,7 +1060,8 @@ describe("a shared connection’s picked Google drives", () => {
   it("still reads a reader's own, the company's and what their provider groups are given, and all but the last places, when their audiences hold more picked places than a reader can", async () => {
     const reader = await signedInApi(idp, "user");
     // A Microsoft group of the reader's, as their own connection's latest
-    // read of their groups names it (brain/source-readers.ts `heldPrincipalsOf`).
+    // read of their groups names it (brain/source-readers.ts
+    // `heldPrincipalsOf`).
     const providerGroup = crypto.randomUUID();
     const { connectionId: personal } = await connectMicrosoft(reader);
     await connectDb()

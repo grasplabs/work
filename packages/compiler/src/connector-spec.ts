@@ -4,7 +4,7 @@
 // only there, where nothing reaches the network and the runtime bounds its
 // memory and CPU. What it gets wrong comes back as diagnostics an agent can
 // act on; a spec too large for the isolate is stopped there, and core says
-// so (core's connections/check.ts).
+// so (core's connections/connector-check.ts).
 
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest, Route } from "@grasp-os/runtime/connector";

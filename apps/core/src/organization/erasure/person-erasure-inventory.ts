@@ -4,8 +4,8 @@
 // (`storesWithoutTables`), under one of:
 //
 // - `erased`: theirs alone, taken out by an erasure area (person-erasure.ts)
-//   or by removing them first (`removal`, organization/members.ts); `via` names the
-//   table whose rows take its rows with them (a cascade);
+//   or by removing them first (`removal`, organization/members.ts); `via` names
+//   the table whose rows take its rows with them (a cascade);
 // - `company`: the company's own record of what they did or own, kept with
 //   their ID and frozen name (Nick's D1, D3, D5);
 // - `kept`: a record that must stay: security, accounting, or the erasure's
@@ -659,12 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },

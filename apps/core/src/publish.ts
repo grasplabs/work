@@ -180,7 +180,10 @@ const publishable: Readonly<Record<PublishedKind, LetIn<Drafted>>> = {
   workflow: async (env, by, input) => await workflowDrafted(env, by, input),
 };
 
-/** How each kind lets a caller in to its draft: a connector's (connections/client-connectors.ts). */
+/**
+ * How each kind lets a caller in to its draft: a connector's
+ * (connections/client-connectors.ts).
+ */
 const inObject: Readonly<Record<SubjectKind, LetIn<Drafted>>> = {
   ...publishable,
   connector: async (env, by, input) => await connectorDrafted(env, by, input),

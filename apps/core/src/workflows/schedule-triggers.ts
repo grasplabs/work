@@ -68,8 +68,8 @@ import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
 //   `maxFailedStarts` in a row it stops, keeping no next occurrence,
 //   audited once (`trigger.schedule.stopped`) with the code of the try
 //   that stopped it (`lastCode`), and its owner is told
-//   (organization/notifications.ts), until they enable it again (whether or not it was
-//   disabled): a version published since doesn't start it again, as the
+//   (organization/notifications.ts), until they enable it again (whether or not
+//   it was disabled): a version published since doesn't start it again, as the
 //   failures may not be the workflow's. Core's own failures (its
 //   database away, a decision gone stale as it was admitted) never count:
 //   an outage of core's stops no schedule, it only delays it.

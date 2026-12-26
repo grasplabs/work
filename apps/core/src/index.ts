@@ -25,7 +25,7 @@ export class DraftWatch extends lazyObject(
   "DraftWatch"
 ) {}
 export class ConnectorDraft extends lazyObject(
-  async () => await import("./connections/draft.ts"),
+  async () => await import("./connections/connector-draft.ts"),
   "ConnectorDraft"
 ) {}
 export class Clock extends lazyObject(

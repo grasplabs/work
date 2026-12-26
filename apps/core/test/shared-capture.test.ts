@@ -28,11 +28,11 @@ import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // What agents read through a shared connection, kept in the shared Brain
-// for the audience an admin chose for it (GRA-1831, src/connection-
-// capture.ts, its shared lane). From the threat model on the issue: a
-// record kept while nobody is the audience, or for a wider audience than
-// the one held; one kept during an erasure or after a disconnect; a read
-// of others' things kept; the same record kept twice, once per member;
+// for the audience an admin chose for it (GRA-1831,
+// src/connections/captures/capture.ts, its shared lane). From the threat model
+// on the issue: a record kept while nobody is the audience, or for a wider
+// audience than the one held; one kept during an erasure or after a disconnect;
+// a read of others' things kept; the same record kept twice, once per member;
 // someone who made an agent read it reading it back from outside the
 // audience. Through the real connect for a chat, with only Google
 // faked; races through the capture itself, with the

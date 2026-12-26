@@ -67,8 +67,8 @@ import {
 // version it is given with its own rules. Uploads
 // are brain/uploads.ts's, which checks the file, who may act on an upload
 // and its readers, and audits each; forgetting one of their own captures,
-// and letting its item be kept again, connections/captures/forgetting.ts's, which
-// checks the connection is theirs and audits each.
+// and letting its item be kept again, connections/captures/forgetting.ts's,
+// which checks the connection is theirs and audits each.
 
 /**
  * `source` as core's Brain takes it: its own rules check the producer and

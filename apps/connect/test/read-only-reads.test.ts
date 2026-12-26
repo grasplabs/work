@@ -22,8 +22,8 @@ import { fakeMcpServer } from "./mcp-server.ts";
 import type { FakeTool } from "./mcp-server.ts";
 
 // A read core signs for a person's own work with no grant and for reading
-// only (core's permissions/ungranted-reads.ts): the chat's agent acting for them, on
-// connections core checked a moment before. Core decides which
+// only (core's permissions/ungranted-reads.ts): the chat's agent acting for
+// them, on connections core checked a moment before. Core decides which
 // connections those are; connect holds each call to what it can check
 // itself, with its own records, on every call. The ways it could fail:
 //

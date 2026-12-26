@@ -83,8 +83,8 @@ import { definitionProblems } from "./workflow-versions.ts";
 // declares, each request waiting for an admin: a built-in's
 // `blueprint.json`, or what the App asked for or was given as the version
 // was marked, of the kinds that name the same thing for whoever creates
-// from it (`declarableOf` in permissions/permissions.ts). Its builders ask for the
-// rest themselves. Nothing else
+// from it (`declarableOf` in permissions/permissions.ts). Its builders ask for
+// the rest themselves. Nothing else
 // comes with it: none of the App's data (its storage, its workflows'
 // state, its runs), settings (parameter values), members or error log.
 // A marked blueprint's code is its version's tree, which never changes.

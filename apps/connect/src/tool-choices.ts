@@ -151,8 +151,8 @@ import type { McpTool } from "./mcp.ts";
 // that changes in place under its name keeps its choice: a Read is
 // checked against the tool as listed now at every call, and a Write is
 // always held for its person. Core asks the same choice before it
-// signs a call (connections/tool-classes.ts), and connect asks it again at every
-// call, so a choice changed between the two is held to the one stored
+// signs a call (connections/tool-classes.ts), and connect asks it again at
+// every call, so a choice changed between the two is held to the one stored
 // now. A client's connector's tools are its live version's: approving a
 // version clears its connections' choices of tools it doesn't declare, in
 // the approval's transaction (client-connectors.ts `choicesNotIn`), and a
@@ -1334,8 +1334,8 @@ const choiceRefusal = (
     return connectionErrors.create("connection.tool_paid");
   }
   // A person's own connection is used with no grant only to read, signed
-  // read-only (core's permissions/ungranted-reads.ts): a read held as a change there
-  // would be refused at every call, so a read of theirs is Read or Never.
+  // read-only (core's permissions/ungranted-reads.ts): a read held as a change
+  // there would be refused at every call, so a read of theirs is Read or Never.
   // A paid one is held as the read it is (`asChosen`), so it can ask first.
   if (
     choice === "write" &&

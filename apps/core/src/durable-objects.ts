@@ -228,8 +228,8 @@ export const draftWatch = (
 ) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`workflow:${id}`);
 
 /**
- * A client connector's draft object (connections/draft.ts), named by its
- * subject, as a workflow's is: its draft and the pages that follow it.
+ * A client connector's draft object (connections/connector-draft.ts), named by
+ * its subject, as a workflow's is: its draft and the pages that follow it.
  */
 export const connectorDraft = (
   env: Pick<Env, "CONNECTOR_DRAFTS" | "DURABLE_OBJECT_JURISDICTION">,

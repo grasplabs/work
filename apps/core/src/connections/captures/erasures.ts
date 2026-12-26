@@ -21,9 +21,9 @@ import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
 // the Brain kept through that connection is erased from its person's own
 // store. So the erasure follows every disconnect that stopped a
 // connection: the person's own, an admin's removal of them, their
-// erasure. Core's disconnect also erases straight away (connections/connections.ts);
-// this erase is then a repeat, which changes nothing and answers what the
-// first one erased.
+// erasure. Core's disconnect also erases straight away
+// (connections/connections.ts); this erase is then a repeat, which changes
+// nothing and answers what the first one erased.
 //
 // A disconnect whose erasure fails is held: it alone stays in connect's
 // outbox, to be erased by the next drain, while every other event settles
@@ -204,8 +204,8 @@ const eraseEach = async (
  * In both the log keeps the first event and records
  * `audit.conflicting_duplicate`, and the drain logs
  * `brain.capture.erased_conflict`, once: the disconnect settles with it.
- * - Erased by core's disconnect straight away (connections/connections.ts), then their
- *   store erased whole before the first drain: the drain's erasure
+ * - Erased by core's disconnect straight away (connections/connections.ts),
+ *   then their store erased whole before the first drain: the drain's erasure
  *   answers none, so no `brain.capture.erased` is written at all; their
  *   erasure's own event covers the store.
  */

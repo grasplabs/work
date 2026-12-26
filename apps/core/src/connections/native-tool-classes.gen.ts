@@ -129,7 +129,7 @@ export const nativeToolClasses: Readonly<
  * (`answersItem`), by its connector's provider, then the tool's name:
  * `file` when that content is a file's (`answersFile`). Core keeps
  * what such a tool reads of a person's own things in the Brain
- * (connection-capture.ts).
+ * (captures/capture.ts).
  */
 export const nativeItemReads: Readonly<
   Record<string, Readonly<Record<string, string>>>

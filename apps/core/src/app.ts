@@ -415,8 +415,8 @@ export class App extends CoreObject {
   /**
    * Tells the connections of `userIds` (of everyone, when `null`) that
    * follow the App's live queries that their role in it may have dropped
-   * (permissions/access-revocations.ts): each checks again now, and clears what its
-   * pages show if it has. Returns at once, with how many it told.
+   * (permissions/access-revocations.ts): each checks again now, and clears what
+   * its pages show if it has. Returns at once, with how many it told.
    */
   accessRevoked(userIds: readonly string[] | null): number {
     return tellAppFollowers(this.ctx, { revoked: true }, userIds);

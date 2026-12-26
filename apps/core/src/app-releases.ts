@@ -262,9 +262,9 @@ export interface Release {
   /** The store it reads and writes, if it declares tables. */
   readonly store: DataStoreBinding | null;
   /**
-   * What its seal resolved of each workflow it declares (bindings/bound-workflows.ts),
-   * as its contracts seal it: what its references were generated with,
-   * whatever the App's bindings say now.
+   * What its seal resolved of each workflow it declares
+   * (bindings/bound-workflows.ts), as its contracts seal it: what its
+   * references were generated with, whatever the App's bindings say now.
    */
   readonly workflows: readonly WorkflowBindingExtras[];
 }

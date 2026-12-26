@@ -112,9 +112,9 @@ const contractTakesFile = (contract: string): boolean => {
 /**
  * Whether the live version of any workflow the draft of an App binds once
  * live takes a file in its args, as that version's contract says: what
- * its release seals (`sealed`, bindings/bound-workflows.ts). A workflow deleted,
- * or whose contract doesn't read, takes none: one workflow never blanks
- * the rest of the review.
+ * its release seals (`sealed`, bindings/bound-workflows.ts). A workflow
+ * deleted, or whose contract doesn't read, takes none: one workflow never
+ * blanks the rest of the review.
  */
 const boundTakesFile = async (
   env: Env,

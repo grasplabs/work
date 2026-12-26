@@ -24,9 +24,9 @@ import {
 
 // What erasing a person does to every place core keeps data, about them
 // or not (GRA-903, GRA-1189): each table of core's databases is classified
-// in organization/erasure/person-erasure-inventory.ts. A new one, or one gone, fails here, so
-// the inventory keeps up with the schemas. So does every other store core
-// keeps, held to wrangler.jsonc.
+// in organization/erasure/person-erasure-inventory.ts. A new one, or one gone,
+// fails here, so the inventory keeps up with the schemas. So does every other
+// store core keeps, held to wrangler.jsonc.
 
 // Every database core keeps: a new one goes here too, or the guard can't see it.
 // `brainStore` is the new Brain's shared store (its `BrainStore` named

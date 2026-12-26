@@ -48,7 +48,8 @@ import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 //   there, as for Stephen or fewer, and whether he does things there or
 //   only answers.
 // What he may do with each tool of a suite or a connector is chosen on
-// each connection's page (connections/tool-classes.ts `toolChoiceGate`, GRA-2383).
+// each connection's page (connections/tool-classes.ts `toolChoiceGate`,
+// GRA-2383).
 //
 // The chat door asks `stephenFor` on every message, before it reads it,
 // so a change of who reaches him holds from the next message on. Whether

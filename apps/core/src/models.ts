@@ -767,8 +767,8 @@ const promisedAnswer = (model: Model<Api>): number =>
  * The longest answer model `<provider>/<model>` can promise an App's
  * request (`promisedAnswer`); undefined for a model the gateway doesn't
  * offer. A model binding is approved only when its declaration's longest
- * request fits (bindings/resource-model.ts), and a call through a binding that asks
- * for more is refused, as its approval would be now. Each request is sent
+ * request fits (bindings/resource-model.ts), and a call through a binding that
+ * asks for more is refused, as its approval would be now. Each request is sent
  * with its bound; pi still fits it into the window the prompt leaves, so
  * only a prompt that takes more than the rest of the window gets a
  * shorter answer, which says it was cut off (`truncated`).

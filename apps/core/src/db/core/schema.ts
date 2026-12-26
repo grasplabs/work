@@ -125,8 +125,9 @@ export const users = sqliteTable(
      */
     backdrop: text(),
   },
-  // The removed people, newest first (organization/erasure/person-erasure.ts), and those whose
-  // disconnect the clock retries (organization/members.ts), without reading everyone.
+  // The removed people, newest first (organization/erasure/person-erasure.ts),
+  // and those whose disconnect the clock retries (organization/members.ts),
+  // without reading everyone.
   (table) => [
     index("users_ban_idx").on(table.banReason, table.bannedAt),
     // Who has an address, whatever its case: asked of every teammate's
@@ -266,7 +267,10 @@ export const organizations = sqliteTable("organizations", {
   logo: text(),
   metadata: text(),
   createdAt: timestamp("created_at").notNull(),
-  /** The IANA time zone an admin set (organization/organization.ts); `UTC` until then. */
+  /**
+   * The IANA time zone an admin set (organization/organization.ts); `UTC` until
+   * then.
+   */
   timeZone: text("time_zone"),
 });
 
@@ -322,7 +326,9 @@ export const personErasures = sqliteTable("person_erasures", {
   name: text().notNull(),
   /** Null once an admin released the address (`releaseAddress`). */
   emailHash: text("email_hash").unique(),
-  /** The version of the key `emailHash` was made with (auth/erased-people.ts). */
+  /**
+   * The version of the key `emailHash` was made with (auth/erased-people.ts).
+   */
   emailKeyVersion: integer("email_key_version").notNull(),
   requestedBy: text("requested_by").notNull(),
   requestedAt: timestamp("requested_at").notNull(),
@@ -337,7 +343,9 @@ export const personErasures = sqliteTable("person_erasures", {
  */
 export const erasedSubjects = sqliteTable("erased_subjects", {
   subjectHash: text("subject_hash").primaryKey(),
-  /** The version of the key `subjectHash` was made with (auth/erased-people.ts). */
+  /**
+   * The version of the key `subjectHash` was made with (auth/erased-people.ts).
+   */
   keyVersion: integer("key_version").notNull(),
   userId: text("user_id")
     .notNull()
@@ -651,8 +659,8 @@ export const teamMembers = sqliteTable(
  * Members (GRA-2055), by the onboarding store's version of them: one row
  * for the company. Each sync claims its version here, only when it is
  * newer, in the same batch as its writes, and each write holds only while
- * the row names that version (organization/staff-list-teams.ts `syncTeams`): an older
- * confirm never makes a team after a newer one.
+ * the row names that version (organization/staff-list-teams.ts `syncTeams`): an
+ * older confirm never makes a team after a newer one.
  */
 export const staffListSynced = sqliteTable("staff_list_synced", {
   organizationId: text("organization_id").primaryKey(),
@@ -664,9 +672,9 @@ export const staffListSynced = sqliteTable("staff_list_synced", {
  * trigger `teams_delete_retires` (migration 0278, staff_list_teams) in the
  * statement that deletes the row, so no code deletes a team without it. The
  * staff list makes a members' team only under an id not here, checked in
- * the statement that makes it (organization/staff-list-teams.ts `syncTeams`), so a
- * deleted team's id never comes back with what was shared with it, whatever
- * the onboarding's store holds.
+ * the statement that makes it (organization/staff-list-teams.ts `syncTeams`),
+ * so a deleted team's id never comes back with what was shared with it,
+ * whatever the onboarding's store holds.
  */
 export const retiredTeamIds = sqliteTable("retired_team_ids", {
   id: text().primaryKey(),
@@ -753,8 +761,8 @@ export const directoryMemberships = sqliteTable("directory_memberships", {
 /**
  * A member an admin put in a team, or took out of it, by hand (GRA-2056):
  * the directory's read never changes that pair until an admin lets it
- * (`releaseTeamPin`, organization/members.ts). Written in Better Auth's before hooks
- * of the two routes that change a membership by hand (auth.ts).
+ * (`releaseTeamPin`, organization/members.ts). Written in Better Auth's before
+ * hooks of the two routes that change a membership by hand (auth.ts).
  */
 export const teamPins = sqliteTable(
   "team_pins",
@@ -1227,7 +1235,8 @@ export const appWebhooks = sqliteTable(
  * sent, and is cleared once the delivery settles. `delivery_at` is when
  * it is next due, or the lease of the drain sending it. `person_id` is
  * who sent a `form_sent`'s form (null for any other event), so erasing
- * them takes their forms' deliveries out (organization/erasure/person-erasure.ts).
+ * them takes their forms' deliveries out
+ * (organization/erasure/person-erasure.ts).
  */
 export const appWebhookDeliveries = sqliteTable(
   "app_webhook_deliveries",
@@ -1290,11 +1299,11 @@ export const appFormSubmissions = sqliteTable(
 );
 
 /**
- * Revocations an App's host couldn't be told of (src/permissions/access-revocations.ts):
- * told again by the clock until it takes them, so a host away for
- * longer than its retries still clears the pages of whoever lost a
- * role. `user_ids` is null for everyone the host knows of. A null
- * `app_id` is a revocation for every App (an admin's role lost), kept as
+ * Revocations an App's host couldn't be told of
+ * (src/permissions/access-revocations.ts): told again by the clock until it
+ * takes them, so a host away for longer than its retries still clears the pages
+ * of whoever lost a role. `user_ids` is null for everyone the host knows of. A
+ * null `app_id` is a revocation for every App (an admin's role lost), kept as
  * one row so the change's batch stays one row however many Apps there
  * are; it is expanded into one row per App a page at a time, in App ID
  * order, `after_app_id` the last App it has expanded to (GRA-650).
@@ -1499,7 +1508,10 @@ export const appFrameCodes = sqliteTable(
     appId: text("app_id")
       .notNull()
       .references(() => apps.id, { onDelete: "cascade" }),
-    /** Whose it is: the person its grant opens for, so erasing them takes it (organization/erasure/person-erasure.ts). */
+    /**
+     * Whose it is: the person its grant opens for, so erasing them takes it
+     * (organization/erasure/person-erasure.ts).
+     */
     userId: text("user_id").notNull(),
     /** What it opens, as JSON: whose, on which host, which build. */
     grant: text().notNull(),
@@ -1614,9 +1626,7 @@ export const sdkReleaseManifests = sqliteTable(
      * its server modules and its pages alike: what it loads only while
      * every one is in force, and what keeps a replaced approval in force
      * (packages/approvals.ts). Null for a release sealed before it was
-     * recorded, which bundles none: it loads whatever is revoked, and is
-     * taken as keeping every graph of its App, so none is withdrawn under
-     * it.
+     * recorded, which bundles none.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -1923,9 +1933,9 @@ export const bindingApprovals = sqliteTable(
     declarationHash: text("declaration_hash").notNull(),
     /**
      * For an App's approval: the fingerprint of the contract its target
-     * served as it was approved (bindings/resource-adapter.ts `ServedContract`):
-     * a target serving another since serves nothing. Null for a
-     * workflow's, whose catalog contract never changes under its key.
+     * served as it was approved (bindings/resource-adapter.ts
+     * `ServedContract`): a target serving another since serves nothing. Null
+     * for a workflow's, whose catalog contract never changes under its key.
      */
     fingerprint: text(),
     target: text().notNull(),
@@ -2653,8 +2663,8 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * The catalog entries an admin stopped offering (connections/connections.ts): one row
- * each, by its source (`native` or `composio`) and its ID there. Nobody
+ * The catalog entries an admin stopped offering (connections/connections.ts):
+ * one row each, by its source (`native` or `composio`) and its ID there. Nobody
  * starts connecting a hidden entry or uses a connection to it, admins
  * included, until an admin offers it again, which deletes its row.
  * Everything else is offered. Connections made before are kept.
@@ -2671,8 +2681,8 @@ export const hiddenConnectors = sqliteTable(
 );
 
 /**
- * The classes of tools an admin changed (connections/tool-classes.ts): one row each,
- * for whom it is on now (`who`: `nobody`, `everyone` or `teams`, then the
+ * The classes of tools an admin changed (connections/tool-classes.ts): one row
+ * each, for whom it is on now (`who`: `nobody`, `everyone` or `teams`, then the
  * team IDs in `teams` as a JSON array). A class without a row is as
  * `defaultToolClassAudiences` has it.
  */
@@ -2685,9 +2695,10 @@ export const toolClassSettings = sqliteTable("tool_class_settings", {
 });
 
 /**
- * The shared mailboxes an admin pointed Stephen at (connections/shared-mailboxes.ts),
- * by address in lower case: for whom it is on now (`who`: `nobody`,
- * `everyone` or `teams`, then the team IDs in `teams` as a JSON array).
+ * The shared mailboxes an admin pointed Stephen at
+ * (connections/shared-mailboxes.ts), by address in lower case: for whom it is
+ * on now (`who`: `nobody`, `everyone` or `teams`, then the team IDs in `teams`
+ * as a JSON array).
  */
 export const sharedMailboxPointers = sqliteTable("shared_mailbox_pointers", {
   mailbox: text().primaryKey(),
@@ -2715,10 +2726,10 @@ export const connectionAudiences = sqliteTable("connection_brain_audiences", {
 
 /**
  * Each record kept in the Brain from what agents read through a shared
- * connection (connections/captures/shared-reads.ts, GRA-1831), by its source's id under the
- * `connected` kind: written before the Brain is given the key, so every key
- * the Brain holds of a connection is named here, for its erasure to find.
- * `generation` is the connection's erasure generation it was kept in
+ * connection (connections/captures/shared-reads.ts, GRA-1831), by its source's
+ * id under the `connected` kind: written before the Brain is given the key, so
+ * every key the Brain holds of a connection is named here, for its erasure to
+ * find. `generation` is the connection's erasure generation it was kept in
  * (`connection_brain_erasures`); `read_at` when it was last read.
  */
 export const connectionBrainReads = sqliteTable(
@@ -2738,8 +2749,8 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
- * A capture its person forgot (connections/captures/forgetting.ts), by its first key
- * (`source_id`, connections/captures/key.ts `captureIdOf`,
+ * A capture its person forgot (connections/captures/forgetting.ts), by its
+ * first key (`source_id`, connections/captures/key.ts `captureIdOf`,
  * `<connection>/<hash>`): the generation its item's reads are keyed under
  * now (each one up names a key never used, as every older one was
  * forgotten and erased for good), whether that generation was forgotten
@@ -2791,13 +2802,13 @@ export const captureGenerations = sqliteTable(
 
 /**
  * Every choice on a person's own connection to keep a forgotten capture's
- * item again (connections/captures/forgetting.ts `allowCapture`), one row per consent
- * revision of the connection, written with the choice and never changed:
- * the random token it drew (`consent`). A read is kept only if the
+ * item again (connections/captures/forgetting.ts `allowCapture`), one row per
+ * consent revision of the connection, written with the choice and never
+ * changed: the random token it drew (`consent`). A read is kept only if the
  * revision its call saw still holds the token it saw
- * (connections/captures/generations.ts `captureIdAt`): so a later choice, on any item,
- * never costs a read under way of another item, while a revision a restore
- * of core's database lost, and a choice then took again, never matches.
+ * (connections/captures/generations.ts `captureIdAt`): so a later choice, on
+ * any item, never costs a read under way of another item, while a revision a
+ * restore of core's database lost, and a choice then took again, never matches.
  * IDs and tokens alone; gone with the person's erasure.
  */
 export const captureConsents = sqliteTable(
@@ -2816,9 +2827,9 @@ export const captureConsents = sqliteTable(
 
 /**
  * The erasures of what the Brain kept from a shared connection
- * (connections/captures/shared-reads.ts, GRA-1831), one row per connection ever erased: the
- * generation the keys it keeps from now on are under (every older one is
- * erased or being erased), whether an erasure is under way (`erasing`,
+ * (connections/captures/shared-reads.ts, GRA-1831), one row per connection ever
+ * erased: the generation the keys it keeps from now on are under (every older
+ * one is erased or being erased), whether an erasure is under way (`erasing`,
  * which the clock completes), the request it serves (an audit event's
  * id), who asked and when (`actor`, an audit actor as JSON), how many
  * records it has erased so far, and whether a disconnect closed the
@@ -3199,9 +3210,9 @@ export const agentToolClasses = sqliteTable(
 );
 
 /**
- * Settings › Chat apps, as a whole (channels/stephen-reach.ts): one row, `stephen`,
- * once an admin changed it: whether he answers in chat apps at all, and
- * for whom (`who` and `teams`, as in `tool_class_settings`). No row: on,
+ * Settings › Chat apps, as a whole (channels/stephen-reach.ts): one row,
+ * `stephen`, once an admin changed it: whether he answers in chat apps at all,
+ * and for whom (`who` and `teams`, as in `tool_class_settings`). No row: on,
  * for everyone.
  */
 export const stephenReach = sqliteTable("stephen_reach", {
@@ -3214,11 +3225,11 @@ export const stephenReach = sqliteTable("stephen_reach", {
 });
 
 /**
- * The places Stephen works in that an admin changed (channels/stephen-reach.ts):
- * one row per chat platform, by its adapter's name. `who` narrows who
- * reaches him there (`asStephen`: as for him as a whole); `acts` says
- * whether he does things there or only answers. No row: as Stephen, and
- * he acts.
+ * The places Stephen works in that an admin changed
+ * (channels/stephen-reach.ts): one row per chat platform, by its adapter's
+ * name. `who` narrows who reaches him there (`asStephen`: as for him as a
+ * whole); `acts` says whether he does things there or only answers. No row: as
+ * Stephen, and he acts.
  */
 export const stephenPlaces = sqliteTable("stephen_places", {
   place: text().primaryKey(),
@@ -3364,8 +3375,8 @@ export const platformVersions = sqliteTable("platform_versions", {
 });
 
 /**
- * What core tells a person in the product (src/organization/notifications.ts): that an
- * admin asked them one of the brain's open questions (`gap_asked`,
+ * What core tells a person in the product (src/organization/notifications.ts):
+ * that an admin asked them one of the brain's open questions (`gap_asked`,
  * src/brain-gaps.ts), that a schedule trigger of theirs stopped
  * (`trigger_stopped`), that someone else made another version of a
  * workflow their triggers start live (`trigger_workflow_changed`), that
@@ -3428,10 +3439,10 @@ export const notifications = sqliteTable(
      * Where a row of a stopped source (`events_stopped`,
      * `brain_sync_stopped`, `company_brain_sync_stopped`) says connect
      * stopped hearing events, or an `events_dropped` row that it began
-     * leaving out records that don't fit (organization/notifications.ts): the connection, the event type, the
-     * part of it (a mailbox, a drive; null for the account's own), and,
-     * for a stop, why (`EventsStopReason`: the provider refused access,
-     * or its reads kept failing, and for what cause).
+     * leaving out records that don't fit (organization/notifications.ts): the
+     * connection, the event type, the part of it (a mailbox, a drive; null for
+     * the account's own), and, for a stop, why (`EventsStopReason`: the
+     * provider refused access, or its reads kept failing, and for what cause).
      */
     connectionId: text("connection_id"),
     eventType: text("event_type"),
@@ -3662,10 +3673,10 @@ export const workflowResources = sqliteTable(
 );
 
 /**
- * A client's own connector (connections/client-connectors.ts): its draft is its own
- * object's (connections/draft.ts), this row only what is read across
- * connectors. `id` is `cc_` and 32 hex digits, which its connector's name
- * and provider equal, so neither is stored; `title` is what people call
+ * A client's own connector (connections/client-connectors.ts): its draft is its
+ * own object's (connections/connector-draft.ts), this row only what is read
+ * across connectors. `id` is `cc_` and 32 hex digits, which its connector's
+ * name and provider equal, so neither is stored; `title` is what people call
  * it. Its company's builders write it, as they make Apps (`canBuild`).
  */
 export const clientConnectors = sqliteTable("client_connectors", {
@@ -4457,9 +4468,9 @@ export const workflowResourceRuns = sqliteTable(
     stopRequestedAt: timestamp("stop_requested_at"),
     /**
      * When the stop an erasure claimed for it (`stopRequestedAt`) was taken
-     * (organization/erasure/person-erasure.ts, `stopRunsFor`): the erasure's runs are done only
-     * once each has this or has ended. Null while a claim's sender may
-     * have died before it sent the stop.
+     * (organization/erasure/person-erasure.ts, `stopRunsFor`): the erasure's
+     * runs are done only once each has this or has ended. Null while a claim's
+     * sender may have died before it sent the stop.
      */
     stopTakenAt: timestamp("stop_taken_at"),
     /**
@@ -4483,10 +4494,10 @@ export const workflowResourceRuns = sqliteTable(
     accountRunId: text("account_run_id"),
     /**
      * When it first kept something it read through a connection in its
-     * person's own Brain store (connections/captures/capture.ts `captureRunRead`),
-     * set before the Brain is written: such a run hands over only how it
-     * ended (run-evidence.ts `readAnythingOf`), never a second copy that
-     * would outlive the capture's erasure. Null for a run that kept none.
+     * person's own Brain store (connections/captures/capture.ts
+     * `captureRunRead`), set before the Brain is written: such a run hands over
+     * only how it ended (run-evidence.ts `readAnythingOf`), never a second copy
+     * that would outlive the capture's erasure. Null for a run that kept none.
      */
     capturedAt: timestamp("captured_at"),
     /**
@@ -5653,8 +5664,9 @@ export const brainOwnStores = sqliteTable("brain_own_stores", {
  * Every address a person's sign-ins proved (`accounts.verified_email`),
  * the current one and those a later sign-in replaced (auth.ts): for their
  * erasure alone, which forgets the reader tokens of each and then these
- * rows (organization/erasure/person-erasure.ts `identity`, brain/source-readers.ts). Nothing reads
- * it for access: a past address proves nothing.
+ * rows (organization/erasure/person-erasure.ts `identity`,
+ * brain/source-readers.ts). Nothing reads it for access: a past address proves
+ * nothing.
  */
 export const signInAddresses = sqliteTable(
   "sign_in_addresses",
@@ -5683,7 +5695,8 @@ export const personalAccounts = sqliteTable(
  * A member's Personal AI toggle and default model (personal-ai.ts,
  * personal-ai-rpc.ts). Connect owns their keys; core owns whether Personal AI
  * is active for their private web chats and which of their connected models
- * is their default. Erased with their identity (organization/erasure/person-erasure.ts).
+ * is their default. Erased with their identity
+ * (organization/erasure/person-erasure.ts).
  */
 export const personalAiSettings = sqliteTable("personal_ai_settings", {
   userId: text("user_id")
@@ -5696,14 +5709,14 @@ export const personalAiSettings = sqliteTable("personal_ai_settings", {
 
 /**
  * The token the Brain knows each account on a copied reader list by
- * (brain/source-readers.ts, GRA-1761), so the Brain never holds an address or an
- * object ID, and nor does this table: `key` is a keyed hash of the account
+ * (brain/source-readers.ts, GRA-1761), so the Brain never holds an address or
+ * an object ID, and nor does this table: `key` is a keyed hash of the account
  * as lists name it (`<provider>:<account>`, compared form), `token` random,
  * minted the first time a list names the account. `person` is the member
  * who last proved the account theirs as they read (null until one has):
- * erasing them deletes their rows (organization/erasure/person-erasure.ts `identity`), so the
- * lists made before name a token nobody holds again; a later list naming
- * the account mints a new one.
+ * erasing them deletes their rows (organization/erasure/person-erasure.ts
+ * `identity`), so the lists made before name a token nobody holds again; a
+ * later list naming the account mints a new one.
  */
 export const sourceReaderTokens = sqliteTable(
   "source_reader_tokens",

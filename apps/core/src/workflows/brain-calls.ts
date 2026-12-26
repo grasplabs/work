@@ -89,7 +89,8 @@ export const callBrain = async (
   const permissionId = permissionIdSchema.parse(target.permissionId);
   // Which reads the Brain by default, with no grant, as the company alone:
   // the workflow marked first, as an App is, which widens what every App
-  // holding its data may hold (bindings/resource-brain.ts `markBrainReadByDefault`).
+  // holding its data may hold (bindings/resource-brain.ts
+  // `markBrainReadByDefault`).
   const byDefault = target.permissionId === brainDefaultId;
   if (byDefault) {
     await markBrainReadByDefault(env, { type: "workflow", id: run.workflowId });

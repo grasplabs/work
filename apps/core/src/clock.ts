@@ -147,7 +147,8 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: eachOwed(async (env) => await completeOwedErasures(env)),
   },
   // Erasures of single captures their people forgot that failed or were
-  // cut off, finished in both of the Brain's stores (src/connections/captures/forgetting.ts).
+  // cut off, finished in both of the Brain's stores
+  // (src/connections/captures/forgetting.ts).
   {
     name: "brain.capture_forgets",
     period: "minute",
@@ -200,7 +201,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
-  // in (connect's src/reader-groups.ts, brain/source-readers.ts).
+  // in (connect's src/reader-groups.ts, source-readers.ts).
   {
     name: "brain.reader_groups",
     period: "minute",

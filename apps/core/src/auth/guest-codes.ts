@@ -128,8 +128,9 @@ const sendsOf = (userId: SQL | SQLiteColumn): SQL =>
  * The plugin's own row of the code outstanding for `address` (SQL holding
  * a lower-case address), in `verifications`: the plugin keys it
  * `sign-in-otp-<address>` (its `toOTPIdentifier`). A guest's removal and
- * erasure delete it (organization/members.ts, organization/erasure/person-erasure.ts), so no row names the
- * address afterwards.
+ * erasure delete it (organization/members.ts,
+ * organization/erasure/person-erasure.ts), so no row names the address
+ * afterwards.
  */
 export const signInCodeOf = (address: SQL): SQL =>
   sql`${verifications.identifier} = 'sign-in-otp-' || ${address}`;

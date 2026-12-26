@@ -133,10 +133,10 @@ import { StuckAreaError } from "./stuck-area.ts";
 //
 // - Only one of the client's own admins erases, never Grasp staff, the
 //   person or anyone else (Nick's D4), and never themselves. Only someone
-//   they removed already (organization/members.ts): removing ends every session, keeps
-//   them out of every sign-in, revokes what acts for them and disconnects
-//   their personal connections, so erasing is a second, deliberate step on
-//   someone already out.
+//   they removed already (organization/members.ts): removing ends every
+//   session, keeps them out of every sign-in, revokes what acts for them and
+//   disconnects their personal connections, so erasing is a second, deliberate
+//   step on someone already out.
 // - Never the wrong person: the admin sees who it is first (`erasurePreview`)
 //   and confirms with their name as it stands now (`isNameTyped`), so a stale
 //   ID or a mix-up of two people is refused before anything changes.
@@ -147,8 +147,8 @@ import { StuckAreaError } from "./stuck-area.ts";
 //   confirmed is frozen in `person_erasures`.
 // - They don't come back: their email goes, but a keyed hash of it stays
 //   (`emailHashOf`, auth/erased-people.ts), which sign-in (auth.ts) and
-//   invitations (organization/members.ts) check, as a removal keeps them out by their
-//   ID. So does a keyed hash of every subject their sign-in accounts
+//   invitations (organization/members.ts) check, as a removal keeps them out by
+//   their ID. So does a keyed hash of every subject their sign-in accounts
 //   named (`subjectsOf`): their Entra object id above all, which Teams
 //   names them by and the directory would make them a member again by
 //   (directory-members.ts), and their first sign-in checks too. The email
@@ -713,9 +713,9 @@ const channels: ErasureStep = {
     }
     // By the address itself, in one statement, however many invitations
     // went to it. Only those made before the erasure was asked for: none
-    // could be made to it after (organization/members.ts refuses an erased address)
-    // until an admin released it and someone else was invited under it,
-    // whose invitation stays.
+    // could be made to it after (organization/members.ts refuses an erased
+    // address) until an admin released it and someone else was invited under
+    // it, whose invitation stays.
     const theirInvitations =
       address === undefined
         ? []
@@ -1250,9 +1250,9 @@ const addressKeptOut = async (env: Env, userId: string): Promise<boolean> => {
 
 /**
  * Whether `typed` confirms erasing `person` (`userId`): their name as it
- * stands (`isNameTyped`). A guest has no name (organization/guest-members.ts), so their address
- * confirms them, never kept: as `users` has it until their erasure is
- * recorded, then by the keyed hash the erasure keeps of it
+ * stands (`isNameTyped`). A guest has no name (organization/guest-members.ts),
+ * so their address confirms them, never kept: as `users` has it until their
+ * erasure is recorded, then by the keyed hash the erasure keeps of it
  * (`emailHashOf`), since the erasure rewrites `users.email`, so asking
  * again still answers where it stands. Once the address is released (no
  * hash kept), nothing confirms a guest again; the clock still finishes

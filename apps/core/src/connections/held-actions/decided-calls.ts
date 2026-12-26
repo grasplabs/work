@@ -139,10 +139,10 @@ export const reauthorizedCapability = async (
     },
   };
   const scope = { action: call.action, idempotencyKey: call.idempotencyKey };
-  // A call with no grant (permissions/ungranted-reads.ts): a write through a shared
-  // connection, or a read held because it would visit a web address or is
-  // paid, decided only while the person still uses that connection so, by the
-  // same rule as the call itself.
+  // A call with no grant (permissions/ungranted-reads.ts): a write through a
+  // shared connection, or a read held because it would visit a web address or
+  // is paid, decided only while the person still uses that connection so, by
+  // the same rule as the call itself.
   if (call.permissionId === null) {
     // One the person pressed on their own Home (home-calls.ts), whose
     // answer was lost, is theirs to settle through that connection alone.

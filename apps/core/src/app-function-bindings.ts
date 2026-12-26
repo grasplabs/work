@@ -16,8 +16,8 @@ import { readAppVersion } from "./versions.ts";
 // The workflows bound to an App's functions (GRA-1663): each an
 // independent workflow's grant on one function, active or asked for
 // again, by the stable ID
-// the App's definition gives it (permissions/permissions.ts, an `app` object with its
-// `function`). What a workflow's run calls through it is
+// the App's definition gives it (permissions/permissions.ts, an `app` object
+// with its `function`). What a workflow's run calls through it is
 // workflows/app-calls.ts's; this keeps an App's publish from breaking it.
 //
 // Threat model, and how each is closed:

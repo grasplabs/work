@@ -50,8 +50,8 @@ export const brainModules = {
   // turns (its group) with core's eraseSource, and a disconnected
   // connection's captures (its group) with core's eraseOwnGroup, whose
   // count of them it answers (`eraseCaptures`) for their erasure's audit
-  // event (connections/captures/erasures.ts), and nothing else; names a chat's and its
-  // turns' sources, and a connection's captures' group.
+  // event (connections/captures/erasures.ts), and nothing else; names a chat's
+  // and its turns' sources, and a connection's captures' group.
   "apps/core/src/brain/origins.ts": "core",
   // Asks core's isBrainRestoring whether an erasure of a shared connection's
   // reads only waits, and nothing of the Brain itself.

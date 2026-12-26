@@ -135,8 +135,8 @@ import { promptJsonOf } from "./prompt-text.ts";
 // by `home-triage` (home-skills.ts), as the person's own listing has that
 // skill, the policies and the skills a card may be routed to. Preparing a
 // card is home-drafts.ts; what Home may spend is home-spend.ts. "Today" is
-// the organization's day, in its time zone (organization/company-day.ts): there is no
-// zone of a person's own.
+// the organization's day, in its time zone (organization/company-day.ts): there
+// is no zone of a person's own.
 //
 // What it can't list yet, and leaves out rather than list wrong:
 //

@@ -781,8 +781,8 @@ describe("a chat's ChatSession", () => {
     }
     // Confirmed outside the chat, which tells the chat once; then its
     // decider tells it again, as it does when its call broke
-    // (connections/held-actions/pending-actions.ts `tellChat`). A stub of its own: one to an
-    // object that restarted stays broken.
+    // (connections/held-actions/pending-actions.ts `tellChat`). A stub of its
+    // own: one to an object that restarted stays broken.
     await person.api.pendingActions.confirm(held.id, held.inputHash);
     await workspace(env, asking.id).heldDecided(
       asking.chat.id,

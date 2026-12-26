@@ -119,8 +119,8 @@ import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 //   record, the bytes go beside the input and are checked against its
 //   digests by connect and again by the connector, and none is kept
 //   (a held write keeps the digests only; its release reads the files
-//   again, connections/held-actions/pending-actions.ts). The call's receipts list each file's ID,
-//   type, size and digest, never its name or content.
+//   again, connections/held-actions/pending-actions.ts). The call's receipts
+//   list each file's ID, type, size and digest, never its name or content.
 // - Sensitive values in what a run records. A binding argument (a
 //   sensitive parameter's value, put in by the host) is sent to connect
 //   only, and a connector's answer that echoes one is refused

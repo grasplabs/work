@@ -542,8 +542,8 @@ const sessionApi = async (
       connectedAs,
       expiresAt,
       // A guest's too: each namespace answers them as nobody but for
-      // what organization/guest-access.ts opens to them (session-rpc.ts). Whose it
-      // was is known, so their membership is read beside the session.
+      // what organization/guest-access.ts opens to them (session-rpc.ts). Whose
+      // it was is known, so their membership is read beside the session.
       read: async () => {
         const session = await connectionSession(
           env,

@@ -91,8 +91,8 @@ const readableCapturesOf = async (
   );
 };
 
-// A forget recorded before its erasure (connections/captures/forgetting.ts): its key
-// alone is withheld until both of the Brain's stores erased it, as the
+// A forget recorded before its erasure (connections/captures/forgetting.ts):
+// its key alone is withheld until both of the Brain's stores erased it, as the
 // erasure may fail or be cut off and be finished later by the clock. Only
 // the erasures owed are read, by an index that holds them alone. One that
 // can't be read withholds every capture of the read, as a connection
@@ -897,8 +897,8 @@ export const erasedForGoodAs = async (
         : []
     );
   // A capture whose forget is recorded and its erasure still owed
-  // (connections/captures/forgetting.ts) is erased for good once that erasure is
-  // finished, which nothing undoes: told so from the record on, as every
+  // (connections/captures/forgetting.ts) is erased for good once that erasure
+  // is finished, which nothing undoes: told so from the record on, as every
   // read of their store withholds it (`personalSourceAccess`). A record
   // that can't be read throws, as a store does.
   const captureConnections = [

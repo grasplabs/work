@@ -5,9 +5,11 @@
 
 /** The producers whose sources are keyed under the connection they were read through. */
 const readThroughConnection: ReadonlySet<string> = new Set([
-  // A person's own read, kept whole (brain/origins.ts `captureGroupOf`, connections/captures/key.ts).
+  // A person's own read, kept whole (brain/origins.ts `captureGroupOf`,
+  // connections/captures/key.ts).
   "capture",
-  // A shared connection's read, kept for its audience (connections/captures/shared-reads.ts `claimSharedRead`).
+  // A shared connection's read, kept for its audience
+  // (connections/captures/shared-reads.ts `claimSharedRead`).
   "connected",
   // What Brain sync copied (brain/sync.ts `keyOf`).
   "sync",

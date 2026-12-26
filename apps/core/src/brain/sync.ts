@@ -151,9 +151,9 @@ import { inDomains, plainPrincipalOf } from "./source-readers.ts";
 
 /**
  * Most subrequests one run of the clock spends on Brain sync: the same
- * as the shared store's erasures (connections/captures/shared-reads.ts `brainCallsPerTick`,
- * which states the limit the admin sets and how the share is sized).
- * What is left waits for the next run.
+ * as the shared store's erasures (connections/captures/shared-reads.ts
+ * `brainCallsPerTick`, which states the limit the admin sets and how the share
+ * is sized). What is left waits for the next run.
  */
 export const syncCallsPerTick = brainCallsPerTick;
 
@@ -661,8 +661,8 @@ interface Applying {
 /**
  * That a disconnect closed `connectionId` for the sync, as SQL: written by
  * the drain of connect's disconnect event before the connection's captures
- * are erased (connections/captures/erasures.ts), and kept for good, so a write that
- * checks it in its own statement never lands after that drain (also
+ * are erased (connections/captures/erasures.ts), and kept for good, so a write
+ * that checks it in its own statement never lands after that drain (also
  * connections/captures/forgetting.ts).
  */
 export const closed = (connectionId: SQL | string): SQL =>
@@ -2308,12 +2308,13 @@ export const hideUnpickedPlaces = async (
 
 /**
  * Drops every place of each shared connection whose records an admin's
- * "Erase what the Brain kept" is erasing (connections/captures/shared-reads.ts, GRA-2066), as
- * an un-pick of all of them does: the clock then erases
+ * "Erase what the Brain kept" is erasing (connections/captures/shared-reads.ts,
+ * GRA-2066), as an un-pick of all of them does: the clock then erases
  * what they copied (`completeDroppedPlaces`), each copy counted in that
- * erasure, which ends only once none is left (connections/captures/shared-reads.ts `ended`).
- * The places stay picked, so once an admin chooses an audience again,
- * connect lists them again from the start.
+ * erasure, which ends only once none is left
+ * (connections/captures/shared-reads.ts `ended`). The places stay picked, so
+ * once an admin chooses an audience again, connect lists them again from the
+ * start.
  */
 const dropErasedPlaces = async (
   db: Database,
@@ -2545,13 +2546,13 @@ export interface SyncDisconnect {
 
 /**
  * Closes the disconnected connection for Brain sync, for
- * good, before connect's event leaves its outbox (connections/captures/erasures.ts):
- * for a person's own, everything synced into their own store erased at
- * once, in one call (the connection's group, closed, so a late add in it
- * is refused); then, for a shared one too, in one batch, the connection closed here (nothing
- * named under it again), its sources gone, the notices that one of them
- * stopped gone (connector-source-notices.ts, which writes none once it is
- * closed), and the erasure of what it
+ * good, before connect's event leaves its outbox
+ * (connections/captures/erasures.ts): for a person's own, everything synced
+ * into their own store erased at once, in one call (the connection's group,
+ * closed, so a late add in it is refused); then, for a shared one too, in one
+ * batch, the connection closed here (nothing named under it again), its sources
+ * gone, the notices that one of them stopped gone (connector-source-notices.ts,
+ * which writes none once it is closed), and the erasure of what it
  * synced into the shared store owed to the clock (`stepSyncErasure`). A
  * repeat of the same disconnect changes nothing. Throws when the Brain or
  * the database failed: the disconnect is held for the next drain.
@@ -2629,12 +2630,12 @@ export const closeSyncOfDisconnect = async (
 
 /**
  * Closes a person's own native connection `connectionId` here as its
- * disconnect answers (connections/connections.ts `disconnect`), before connect's
- * event of it is drained: a stand-in of the row that drain writes
+ * disconnect answers (connections/connections.ts `disconnect`), before
+ * connect's event of it is drained: a stand-in of the row that drain writes
  * (`closeSyncOfDisconnect`, which takes its place), naming no disconnect
  * and owing nothing, so every write fenced by `closed` (sync's, and the
- * forgetting of single captures: connections/captures/forgetting.ts) stops at once,
- * while the Brain's erasures still wait for the drain. Safe to repeat.
+ * forgetting of single captures: connections/captures/forgetting.ts) stops at
+ * once, while the Brain's erasures still wait for the drain. Safe to repeat.
  */
 export const fenceDisconnect = async (
   env: Pick<Env, "DB">,
@@ -2907,8 +2908,9 @@ const completeSyncErasures = async (
 //   only while their erasure hasn't begun and they may act, and added only
 //   before it began, each in its own statement; a page that can't be
 //   taken waits. Their erasure deletes their places, their last pages and
-//   what their own store's items were called here (organization/erasure/person-erasure.ts),
-//   and their own store is erased whole.
+//   what their own store's items were called here
+//   (organization/erasure/person-erasure.ts), and their own store is erased
+//   whole.
 // - A disconnect: the connection's group in its
 //   person's own store is erased at once and closed to later adds, and no
 //   place of it is taken or added after (`closeSyncOfDisconnect`,

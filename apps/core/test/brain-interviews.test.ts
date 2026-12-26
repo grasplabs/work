@@ -341,9 +341,9 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     const lea = await accountOfPerson(ids.lea);
     await settled();
     const key = await interviewKeyOf(lea);
-    // Core's erasure of her (organization/erasure/person-erasure.ts): an admin removes her,
-    // then erases her, which takes her interview out of the Brain before
-    // its area is done.
+    // Core's erasure of her (organization/erasure/person-erasure.ts): an admin
+    // removes her, then erases her, which takes her interview out of the Brain
+    // before its area is done.
     const admin = await signedInApi(idp, "admin");
     await admin.api.members.remove(lea);
     const name = await env.DB.prepare("SELECT name FROM users WHERE id = ?")

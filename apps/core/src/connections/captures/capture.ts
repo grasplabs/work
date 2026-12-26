@@ -98,8 +98,8 @@ import { claimSharedRead } from "./shared-reads.ts";
 // (brain/origins.ts `captureGroupOf`), in its owner's own store, the
 // only store that ever holds one. A disconnect is never held up by the
 // Brain: connect stops the connection first, then core erases the group,
-// in one call that closes it (connections/connections.ts `eraseCapturesSoon`). The
-// erasure is owed by connect's record of the stop, which stays in its
+// in one call that closes it (connections/connections.ts `eraseCapturesSoon`).
+// The erasure is owed by connect's record of the stop, which stays in its
 // audit outbox until core's drain has erased the group and recorded it
 // (erasures.ts): so the person's own disconnect, their removal
 // and their erasure all erase it, whatever failed on the way. A capture

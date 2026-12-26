@@ -166,8 +166,8 @@ const typeRules: readonly {
   // rewriting a record's words.
   { action: "brain.records", type: "action" },
   // A chat's agent's read through a connection kept as a source in the
-  // new Brain, skipped, or failed (core's connections/captures/capture.ts): IDs and
-  // counts, never what was read; and every such source of a connection
+  // new Brain, skipped, or failed (core's connections/captures/capture.ts): IDs
+  // and counts, never what was read; and every such source of a connection
   // erased once it was disconnected (`brain.capture.erased`, core's
   // connections/captures/erasures.ts).
   { action: "brain.capture", type: "action" },
@@ -187,8 +187,9 @@ const typeRules: readonly {
   { action: "routine.removed", type: "config" },
   { action: "routine.asked", type: "action" },
   // An admin asking to erase what the Brain kept from a shared connection,
-  // and that erasure, or a disconnect's, ended (core's connections/captures/shared-reads.ts,
-  // GRA-1831): the connection and how many records, by IDs and a count.
+  // and that erasure, or a disconnect's, ended (core's
+  // connections/captures/shared-reads.ts, GRA-1831): the connection and how
+  // many records, by IDs and a count.
   { action: "brain.shared_reads", type: "action" },
   // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
@@ -428,8 +429,9 @@ const typeRules: readonly {
   // An admin changing the organization's name, time zone or logo
   // (core's organization/organization.ts, organization/logo.ts).
   { action: "organization", type: "config" },
-  // An admin changing an organization setting (core's organization/settings.ts):
-  // billing, members' own agents, Grasp staff's access.
+  // An admin changing an organization setting (core's
+  // organization/settings.ts): billing, members' own agents, Grasp staff's
+  // access.
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
@@ -511,7 +513,7 @@ const typeRules: readonly {
   { action: "workflow.contract", type: "config" },
   { action: "workflow.deleted", type: "config" },
   // What a workflow may reach: an admin approving or revoking its binding
-  // of a resource (core's workflow-bindings.ts), and an App's workflow
+  // of a resource (core's bindings/approvals.ts), and an App's workflow
   // bound to it or taken off (app-blueprints.ts, app-workflow-bindings.ts).
   { action: "workflow.binding", type: "permission" },
   { action: "workflow.app_binding", type: "config" },
@@ -546,7 +548,7 @@ const typeRules: readonly {
   { action: "draft", type: "config" },
   { action: "version", type: "config" },
   // A client's own connector created or deleted by its builders (core's
-  // client-connectors.ts).
+  // connections/client-connectors.ts).
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
   // A store's cascade job deleting, after their commit, the records a

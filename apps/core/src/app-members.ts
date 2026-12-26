@@ -99,8 +99,8 @@ const rowOf = (app: App, member: SubjectMemberRef) =>
 /**
  * The member rows `where` picks, each with the name of its person or
  * team, in the order they were shared or last changed. A guest, made
- * without a name (organization/guest-members.ts), is named by their address, only to
- * whoever may share the App (`sharer`); to anyone else by their name as
+ * without a name (organization/guest-members.ts), is named by their address,
+ * only to whoever may share the App (`sharer`); to anyone else by their name as
  * it is.
  */
 const namedMembers = async (
@@ -184,8 +184,8 @@ const appMemberEntry = (
 
 /**
  * Whose role a change of `member`'s row can lower, for the App's host to
- * tell (permissions/access-revocations.ts): the person, or everyone, for a team,
- * whose members each connection's own check sorts out.
+ * tell (permissions/access-revocations.ts): the person, or everyone, for a
+ * team, whose members each connection's own check sorts out.
  */
 const peopleOf = (member: SubjectMemberRef): string[] | null =>
   member.type === "person" ? [member.id] : null;

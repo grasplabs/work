@@ -356,8 +356,8 @@ const readBusy = async (
     if (!on.includes("read-own")) {
       return refuse("forbidden");
     }
-    // As for every call core signs (bindings/bindings.ts `capabilityFor`): none of a
-    // connector an admin turned off.
+    // As for every call core signs (bindings/bindings.ts `capabilityFor`): none
+    // of a connector an admin turned off.
     await requireOfferedUse(env, connectionId);
     const capability = await signCapability(
       env.CAPABILITY_SIGNING_KEY,

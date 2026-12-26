@@ -123,7 +123,7 @@ export const channelMessageSchema = z.strictObject({
 
 /**
  * A question's key in its conversation: the language it was asked in and
- * its request (stephen-report.ts), kept with it by pi.
+ * its request (stephen-requests.ts), kept with it by pi.
  */
 const keyOf = (locale: ChannelLocale, request: string | null): string =>
   request === null ? locale : `${locale} ${request}`;
@@ -389,9 +389,10 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
-   * Erases the conversation for its person's erasure (organization/erasure/person-erasure.ts,
-   * whose own steps take what lives outside it): refused while its turn
-   * works (`agent.busy`); one that waits on its person stops.
+   * Erases the conversation for its person's erasure
+   * (organization/erasure/person-erasure.ts, whose own steps take what lives
+   * outside it): refused while its turn works (`agent.busy`); one that waits on
+   * its person stops.
    */
   async eraseFor(personId: string): Promise<void> {
     this.#requireOf(personId);

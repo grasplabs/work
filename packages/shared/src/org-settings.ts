@@ -3,8 +3,8 @@ import { z } from "zod";
 import { defineErrorFamily } from "./errors.ts";
 
 // The organization's settings an admin keeps in Grasp (core's
-// org-settings.ts), beside its name and time zone (organization.ts): how
-// it is billed and whether Grasp's staff may sign in, and, read only, how
+// organization/settings.ts), beside its name and time zone (organization.ts):
+// how it is billed and whether Grasp's staff may sign in, and, read only, how
 // its people sign in, which
 // Grasp sets up for the deployment. Only the organization's admins read
 // them, Grasp's staff among them, and change them, but for Grasp's staff

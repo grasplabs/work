@@ -3259,8 +3259,8 @@ describe("erasing a person", () => {
     const keyMark = await accountFor(address);
 
     // Their page keeps saving for as long as core erases their interview
-    // (`eraseEntries`, as organization/erasure/person-erasure.ts asks it), the cleanup
-    // after the delete included, between every step that waits.
+    // (`eraseEntries`, as organization/erasure/person-erasure.ts asks it), the
+    // cleanup after the delete included, between every step that waits.
     const saves = await runInDurableObject(
       onboardingStore(env),
       async (store: Onboarding) => {

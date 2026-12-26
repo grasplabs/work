@@ -40,8 +40,8 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   approved per version, as catalog bindings. A mutation may still
 //   start the workflows the App holds a grant to start, or notify
 //   people, as the App does for anyone using it: on the App's own
-//   grants, which what it may hold follows (permissions/reach-widened.ts). A request or
-//   grant on an action is refused (app-function-bindings.ts,
+//   grants, which what it may hold follows (permissions/reach-widened.ts). A
+//   request or grant on an action is refused (app-function-bindings.ts,
 //   `requireAppFunction`), a publish turning a bound function into one is
 //   refused as a break, and a call that resolves to one anyway is refused
 //   before it runs.

@@ -188,11 +188,11 @@ export const brainActionResponse = async (
  * files included) and `brain_shared` (what the new Brain derived about them
  * where others may read it). In the areas' own states: `pending` while any
  * is, else `complete` (none of the three is ever recorded `skipped`,
- * organization/erasure/person-erasure.ts); null when no erasure of them was asked for. With it,
- * when any area last changed: once `complete`, when the last of them
- * completed. The areas alone, for Grasp's staff asking whether a person was
- * erased: one statement, whoever is named, so a person never erased reads
- * as one who never existed.
+ * organization/erasure/person-erasure.ts); null when no erasure of them was
+ * asked for. With it, when any area last changed: once `complete`, when the
+ * last of them completed. The areas alone, for Grasp's staff asking whether a
+ * person was erased: one statement, whoever is named, so a person never erased
+ * reads as one who never existed.
  */
 const brainErasureStateOf = async (
   env: Env,

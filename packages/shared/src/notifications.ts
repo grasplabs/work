@@ -8,8 +8,8 @@ export const notificationErrors = defineErrorFamily({
 });
 
 // What core tells a signed-in person in the product (core's
-// notifications.ts): that an admin asked them one of the brain's open
-// questions, that a
+// organization/notifications.ts): that an admin asked them one of the brain's
+// open questions, that a
 // schedule trigger of theirs stopped, that someone else made another
 // version of a workflow their triggers start live, that connect stopped hearing a
 // mailbox or drive their triggers listen to, or that packages of an App

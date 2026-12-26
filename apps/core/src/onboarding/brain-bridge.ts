@@ -390,8 +390,8 @@ export const settleOnboardingBrain = async (env: Env): Promise<void> => {
  * Erases every interview the Brain holds under `account` that no longer
  * stands, whoever's link it came from, then throws while any is still
  * owed: for core's erasure of that account, which lets go only once none
- * is (organization/erasure/person-erasure.ts). Keyed by the account alone, so it never reaches
- * the interview of whoever holds that link now.
+ * is (organization/erasure/person-erasure.ts). Keyed by the account alone, so
+ * it never reaches the interview of whoever holds that link now.
  */
 export const eraseOnboardingAccount = async (
   env: Env,

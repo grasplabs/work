@@ -713,8 +713,8 @@ export const approveBinding = async (
       // An event binding, which only a workflow declares, may let
       // outsiders send its runs events (app-provenance.ts `outsideIn`):
       // what every App holding the workflow's data may hold widens
-      // (permissions/reach-widened.ts). Another kind names a grant, which widened as it
-      // landed, or brings in no source.
+      // (permissions/reach-widened.ts). Another kind names a grant, which
+      // widened as it landed, or brings in no source.
       ...reachWidened(
         db,
         { kind: subject.type, id: subject.id },

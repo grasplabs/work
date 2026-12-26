@@ -706,8 +706,8 @@ const comparisonOf = (
 
 /**
  * Pairs each seen routine with the described one it is (see the top): of
- * its team, by the team's one id (organization/staff-list-teams.ts), describing the
- * most of its systems, at least one; each described one with one seen one
+ * its team, by the team's one id (organization/staff-list-teams.ts), describing
+ * the most of its systems, at least one; each described one with one seen one
  * at most, the first that matches it best.
  */
 const pairsOf = (

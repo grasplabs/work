@@ -443,7 +443,8 @@ const failedAs = (
 /**
  * Confirms, or with `confirm` false declines, one write of the card, as
  * `identity`, `via` `platform`; `unrun`, why one declined was left unrun,
- * which its chat is told (connections/held-actions/pending-actions.ts `Decided`).
+ * which its chat is told (connections/held-actions/pending-actions.ts
+ * `Decided`).
  */
 const decide = async (
   env: Env,

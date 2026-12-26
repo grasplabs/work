@@ -50,8 +50,8 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // - Reaching what isn't theirs, or what they switched off: only an active
 //   connection the person connected themself and left on for Home
 //   (home-choices.ts) is offered here, and that it is theirs is checked
-//   again as each call is signed (bindings/bindings.ts `signedHomeCall`) and once
-//   more in connect. Never a shared one, and never with an admin's or the
+//   again as each call is signed (bindings/bindings.ts `signedHomeCall`) and
+//   once more in connect. Never a shared one, and never with an admin's or the
 //   company's rights.
 // - Text in a mail steering a call: a lookup's tool is one a skill of the
 //   person names and whose class only reads, its input is built here from

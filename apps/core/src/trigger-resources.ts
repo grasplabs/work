@@ -165,9 +165,9 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   keeps the event's read action as connect reported it, never as its
 //   builder said. It hears nothing until an admin grants it that action
 //   alone on exactly that connection (and part of it), a grant of its own
-//   beside `start` (permissions/permissions.ts), which it asks for as it is created,
-//   as it does `start`. Its input is a fixed mapping (JSON Pointers into
-//   the event, RFC 6901) with literal defaults, never an expression.
+//   beside `start` (permissions/permissions.ts), which it asks for as it is
+//   created, as it does `start`. Its input is a fixed mapping (JSON Pointers
+//   into the event, RFC 6901) with literal defaults, never an expression.
 //   Its events start runs as workflows/connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
 //   who learned its ID or guessed its name: its address is always `t-`

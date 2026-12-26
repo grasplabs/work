@@ -33,9 +33,9 @@ import {
 } from "./teams-door.ts";
 
 // Stephen's requests outside Grasp (src/channels/stephen-requests.ts,
-// src/channels/stephen-report.ts), from their threat models: a record that keeps
-// what someone asked, a message counted twice, what isn't finished billed;
-// and a week that points at a few people.
+// src/channels/stephen-report.ts), from their threat models: a record that
+// keeps what someone asked, a message counted twice, what isn't finished
+// billed; and a week that points at a few people.
 
 const idp = mockIdp();
 

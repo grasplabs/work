@@ -24,10 +24,10 @@ import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 // what must be done with connect's events before they leave it: open
 // Apps told to recheck access after a connection change, the captures
 // of every connection a disconnect stopped erased
-// (connections/captures/erasures.ts, GRA-1827), the events it reported that waits
-// may take deleted (workflows/event-waits.ts), what core keeps of a
-// connector an admin removed deleted (connections/removed-connectors.ts), and whoever
-// a source it stopped reading concerns told
+// (connections/captures/erasures.ts, GRA-1827), the events it reported that
+// waits may take deleted (workflows/event-waits.ts), what core keeps of a
+// connector an admin removed deleted (connections/removed-connectors.ts), and
+// whoever a source it stopped reading concerns told
 // (connector-source-notices.ts). It is done by every drain of connect's
 // outbox, as connect says each once: a drain without it would lose what it
 // passed over. Apart from audit-outbox.ts, which core's Brain module
@@ -66,9 +66,9 @@ const keptOfDisconnectsDeleted = async (
 
 /**
  * Shared disconnects already recheck open Apps when the audience goes
- * (connections/captures/shared-reads.ts). A personal disconnect or a shared sign-in expiring
- * changes no audience. A connector move can expire many sign-ins in one
- * event (connect's connector-providers.ts).
+ * (connections/captures/shared-reads.ts). A personal disconnect or a shared
+ * sign-in expiring changes no audience. A connector move can expire many
+ * sign-ins in one event (connect's connector-providers.ts).
  */
 const recheckApps = async (
   env: Env,

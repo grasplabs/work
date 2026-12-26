@@ -258,8 +258,8 @@ const invokerSql = (run: CallingRun): SQL => {
     }
     case "agent": {
       // A chat's grant holds only for the person who asked for it there
-      // (permissions/permissions.ts, `holdsIn`): another person's never keeps this
-      // run's start standing.
+      // (permissions/permissions.ts, `holdsIn`): another person's never keeps
+      // this run's start standing.
       return sql`EXISTS (SELECT 1 FROM permissions AS held
         WHERE held.subject_type = 'agent' AND held.subject_id = ${invoker.id}
           AND held.object_type = 'workflow' AND held.object_id = ${run.workflowId}

@@ -40,8 +40,8 @@ import { connectDb } from "./test-env.ts";
 
 // A guest (GRA-2235) shared an App and using it, from the threat model
 // on the issue: what a guest's session reaches (an App shared with them,
-// as its user, and nothing else of the platform, organization/guest-access.ts); who
-// may share an App with a guest, and in which role; an App that holds a
+// as its user, and nothing else of the platform, organization/guest-access.ts);
+// who may share an App with a guest, and in which role; an App that holds a
 // source reaching no guest, whoever shares it, at sharing and on every
 // request, a call, a live query or a stream already running included;
 // what a guest is inside the App (who they are, never
@@ -452,7 +452,10 @@ const grantedRow = (
 /** A workflow's ID no other test has. */
 const workflowId = (): string => `workflow_${unique().replaceAll("-", "")}`;
 
-/** Marks App `app` as having read the Brain by default (bindings/resource-brain.ts). */
+/**
+ * Marks App `app` as having read the Brain by default
+ * (bindings/resource-brain.ts).
+ */
 const readsTheBrain = async (app: string): Promise<void> => {
   await env.DB.prepare(
     "INSERT INTO brain_default_reads (subject_type, subject_id, first_read_at) VALUES ('app', ?, ?)"

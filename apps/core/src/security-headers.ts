@@ -228,10 +228,10 @@ export const pageFramePolicy = ({
 };
 
 /**
- * The policy of every answer on the path of catalog logos (connections/connections.ts):
- * Logo.dev's logos, raster images only. Were one an SVG,
- * which can carry script: shown in an `<img>`, an SVG runs none; opened on
- * its own, as a document, this policy runs none either: nothing
+ * The policy of every answer on the path of catalog logos
+ * (connections/connections.ts): Logo.dev's logos, raster images only. Were one
+ * an SVG, which can carry script: shown in an `<img>`, an SVG runs none; opened
+ * on its own, as a document, this policy runs none either: nothing
  * loads, and `sandbox` gives it an opaque origin, so nothing in it reaches
  * this origin's cookies or storage. Inline styles stay, as SVGs draw with
  * them.

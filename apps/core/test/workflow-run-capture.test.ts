@@ -44,8 +44,8 @@ import {
 } from "./workflow-calls.ts";
 
 // What a workflow run reads through a connection, kept for the one person
-// it acts for (GRA-1828, src/connections/captures/capture.ts `captureRunRead`), by
-// the chat's rules and code. Through the real engine and connect, with
+// it acts for (GRA-1828, src/connections/captures/capture.ts `captureRunRead`),
+// by the chat's rules and code. Through the real engine and connect, with
 // only Google faked (test/stephen-google-fake.ts). From the threat model on GRA-1828: someone else recalls a run's read; a run a
 // trigger started copies someone's data with nobody there; a sensitive
 // parameter reaches the Brain or its key; a run is refused for what it

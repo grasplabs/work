@@ -72,7 +72,10 @@ watched();
 /** Signing people in, and several turns, can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** `userId`'s conversations in chat apps, as core's table of them holds them (channels/threads.ts). */
+/**
+ * `userId`'s conversations in chat apps, as core's table of them holds them
+ * (channels/threads.ts).
+ */
 const conversationsOf = async (userId: string): Promise<string[]> => {
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
@@ -897,8 +900,9 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       },
       { timeout: 15_000, interval: 20 }
     );
-    // Their erasure (organization/erasure/person-erasure.ts) erases it while the delete's steps
-    // outside it still wait: the delete's own erase then finds it erased.
+    // Their erasure (organization/erasure/person-erasure.ts) erases it while
+    // the delete's steps outside it still wait: the delete's own erase then
+    // finds it erased.
     await stub.eraseFor(userId);
     connect.open();
     const deleted = await first;

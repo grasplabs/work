@@ -126,7 +126,7 @@ const authSecret: DerivedSecret = {
 
 /**
  * What core keys the hashes that keep erased people out with (core's
- * src/erased-people.ts): 64 hex characters. A hash of an address the
+ * src/auth/erased-people.ts): 64 hex characters. A hash of an address the
  * erasure deleted can't be made again under a new key, so a rotation that
  * changed it would let every erased person in again: it never rotates.
  */

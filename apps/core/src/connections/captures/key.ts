@@ -58,7 +58,10 @@ export interface CaptureKeyParts {
   generation: number;
 }
 
-/** Exactly `captureKeyOf`'s (generations.ts) shape: a connection, a SHA-256, a generation past 0. */
+/**
+ * Exactly `captureKeyOf`'s (generations.ts) shape: a connection, a SHA-256, a
+ * generation past 0.
+ */
 const captureKeyShape =
   /^(?<connectionId>[^/]+)\/(?<hash>[0-9a-f]{64})(?:\/(?<generation>[1-9][0-9]{0,8}))?$/u;
 

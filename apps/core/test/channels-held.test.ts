@@ -216,7 +216,10 @@ const mailing = async (
   return { person, mail };
 };
 
-/** The own object of `person`'s direct message in Teams (channels/conversation.ts). */
+/**
+ * The own object of `person`'s direct message in Teams
+ * (channels/conversation.ts).
+ */
 const conversationObject = async (person: {
   userId: string;
   teams: TeamsPerson;

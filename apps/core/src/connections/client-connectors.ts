@@ -40,16 +40,16 @@ import { connectorDraft } from "../durable-objects.ts";
 import { filesOfObject, writeToObject } from "../object-drafts.ts";
 import type { Drafted } from "../object-drafts.ts";
 import { pathCollisions } from "../path-collisions.ts";
-import { checkConnector, generateConnectorTools } from "./check.ts";
+import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 
 // A client's own connector, built in Grasp for a system no catalogue
 // connector covers, seen by that client alone. Its draft is kept in its
-// own object (draft.ts, the store draft-store.ts), as an App's
+// own object (connector-draft.ts, the store draft-store.ts), as an App's
 // and a workflow's are, with the same revisions, conflicts, checkpoints
 // and audit; its row in core's database holds only what is read across
 // connectors. A draft is checked (`checkConnectorDraft`): type-checked
 // against the connector SDK and built, in the sandbox
-// (check.ts). Recording answers into it and sealing it come
+// (connector-check.ts). Recording answers into it and sealing it come
 // later; nothing publishes one yet.
 //
 // Threat model, and how each is closed:
@@ -77,7 +77,7 @@ import { checkConnector, generateConnectorTools } from "./check.ts";
 //   `$ref` to a URL): no larger than a draft may be (2,000,000
 //   characters), and read only by the spec reader, in an isolate of its
 //   own with no network, whose bounds stop it as the spec's own failure
-//   (check.ts). Core parses none of it; it is kept in the draft
+//   (connector-check.ts). Core parses none of it; it is kept in the draft
 //   as text, and only the generator's code is written beside it.
 // - Generated or written code that is hostile: checked and built only in
 //   the sandbox, its build importing nothing but the connector SDK and its
@@ -362,7 +362,7 @@ export interface AgentWrite {
 /**
  * Creates a connector from its vendor's OpenAPI spec for `by`, who must
  * build (`ClientConnectorsApi.createFromSpec`): its tools generated from
- * the spec in the sandbox (check.ts), then the connector made
+ * the spec in the sandbox (connector-check.ts), then the connector made
  * with the spec and those tools as its draft's first files. The module
  * that exports it (`clientConnectorFiles.entry`) is its builders' to
  * write: no spec says whose account a key is. Nothing is created when the

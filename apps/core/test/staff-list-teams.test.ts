@@ -31,13 +31,13 @@ import {
   unique,
 } from "./sign-in.ts";
 
-// One list of teams with one id (GRA-2055, core's organization/staff-list-teams.ts):
-// the onboarding's staff list names the members' teams. What can go
-// wrong, tried here: a second team made for one the members already have,
-// or a request's id taken for a new team (a deleted team's id coming back
-// with what was shared with it); a rename in Settings › Members that the
-// staff list doesn't follow, or one the list writes back over; a team
-// deleted while the list still names it; two confirms leaving a team's
+// One list of teams with one id (GRA-2055, core's
+// organization/staff-list-teams.ts): the onboarding's staff list names the
+// members' teams. What can go wrong, tried here: a second team made for one the
+// members already have, or a request's id taken for a new team (a deleted
+// team's id coming back with what was shared with it); a rename in Settings ›
+// Members that the staff list doesn't follow, or one the list writes back over;
+// a team deleted while the list still names it; two confirms leaving a team's
 // name in Settings other than the list's. A confirm changes no
 // membership.
 

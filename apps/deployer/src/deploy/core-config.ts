@@ -42,7 +42,7 @@ export const clientRuntimeProfile = "cloudflare";
 /**
  * Grasp's own Google Workspace, by its primary domain: its people sign in
  * as Grasp's staff wherever the organization lets them (core's
- * src/staff-access.ts, a setting of its own, not this config), as core
+ * src/auth/staff-access.ts, a setting of its own, not this config), as core
  * checks the `hd` of their Google ID token against it.
  */
 const graspWorkspace = "joingrasp.com";

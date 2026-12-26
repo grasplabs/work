@@ -229,8 +229,8 @@ const ownersOf = async (env: Env, owner: string): Promise<string[]> => {
  * Asks `gapId` of the members who hold its owner's role (`ownersOf`), as
  * `person`: for admins. The ask is kept with a notification for
  * each of them in one batch, so the gap shows as asked only once its
- * question is theirs to read (organization/notifications.ts): never when nobody holds
- * the role, nor when none of them is a member by the time it is written.
+ * question is theirs to read (organization/notifications.ts): never when nobody
+ * holds the role, nor when none of them is a member by the time it is written.
  * An open gap may be asked again, of who holds the role by then: the ask
  * kept is the newest, and each owner's one notification of the gap is
  * unread and current again. A closed gap is refused, closed before the
@@ -457,8 +457,8 @@ export const redactGapAnswer = async (
 
 /**
  * Forgets `userId` as anyone's answerer, as `actor`, when they are erased
- * (organization/erasure/person-erasure.ts): their answers stay, as the company's, said by no
- * one.
+ * (organization/erasure/person-erasure.ts): their answers stay, as the
+ * company's, said by no one.
  */
 export const eraseGapAnswerer = async (
   env: Env,

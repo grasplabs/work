@@ -30,12 +30,12 @@ import { appHost } from "../durable-objects.ts";
 // Telling an App's open pages that someone's access to it may have
 // dropped (spec 11.4). Our own writes that can take a role in an App away
 // (unsharing it or lowering whom it is shared with, app-members.ts; a
-// member removed from the organization or given a lower role, organization/members.ts)
-// and those that can take an App's data from code (its release revoked,
-// release-retention.ts) or from people it is shared with (what widens
-// what it may have read, reach-widened.ts; a shared connection's
-// audience narrowed or gone, connections/audiences.ts, connections/captures/shared-reads.ts), for
-// everyone of the App,
+// member removed from the organization or given a lower role,
+// organization/members.ts) and those that can take an App's data from code (its
+// release revoked, release-retention.ts) or from people it is shared with (what
+// widens what it may have read, reach-widened.ts; a shared connection's
+// audience narrowed or gone, connections/audiences.ts,
+// connections/captures/shared-reads.ts), for everyone of the App,
 // keep a revocation for each App they reached in their own batch
 // (`revocationsOf`), so it commits with the change or not at all, and tell
 // the hosts from those rows once it has (`tellKept`); the clock

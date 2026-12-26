@@ -626,8 +626,8 @@ const readableConnections = async (
 };
 
 /**
- * Of the reads with no grant in `sources` (permissions/ungranted-reads.ts), those the
- * person still reads so: a connection not disconnected that is still
+ * Of the reads with no grant in `sources` (permissions/ungranted-reads.ts),
+ * those the person still reads so: a connection not disconnected that is still
  * their own, or shared with an audience that holds them now, as
  * `readableConnections` holds a granted one.
  */

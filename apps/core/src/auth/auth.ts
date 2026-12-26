@@ -250,8 +250,8 @@ const restoreAdmin = async (env: Env, userId: string): Promise<void> => {
  * the organization, nobody has taken it up or withdrawn it, it hasn't
  * lapsed, and whoever made it is still an admin, so an admin's demotion or
  * removal also ends what they invited. Listing, inviting and joining all
- * read it (`organization/members.ts`), and joining checks it again in the statements
- * that act on it.
+ * read it (`organization/members.ts`), and joining checks it again in the
+ * statements that act on it.
  */
 export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
   and(
@@ -619,8 +619,8 @@ const membershipIdOf = async (
  * made admin when nobody is one (`restoreAdmin`).
  *
  * A configured admin joins as admin, anyone else as a user. Someone with
- * an open invitation (`organization/members.ts`) takes it up in one batch after the
- * join (`takenUp`), and only the sign-in whose join made the membership
+ * an open invitation (`organization/members.ts`) takes it up in one batch after
+ * the join (`takenUp`), and only the sign-in whose join made the membership
  * does, for that membership and while it has the role the join gave it: a
  * role an admin gave them since, in between or later, is never undone. The invited role is given only while the
  * invitation is still open as the batch runs, so one withdrawn, lapsed or
@@ -1479,10 +1479,11 @@ const createAuth = (
           log.warn("auth.refused", { provider, refusal });
           return { error: refusal };
         }
-        // Someone erased (organization/erasure/person-erasure.ts), by the address or an identity
-        // that was theirs: refused here, before Better Auth writes a user,
-        // an account or an email for them, so nothing of theirs is stored
-        // again. They are told what a removed person is, nothing more.
+        // Someone erased (organization/erasure/person-erasure.ts), by the
+        // address or an identity that was theirs: refused here, before Better
+        // Auth writes a user, an account or an email for them, so nothing of
+        // theirs is stored again. They are told what a removed person is,
+        // nothing more.
         const erased = await isErasedSignIn(
           env,
           provider,
@@ -1712,9 +1713,9 @@ const createAuth = (
             await teamEventsDeleted(env, team.id);
           },
           // The onboarding's staff list names these same teams (GRA-2055,
-          // organization/staff-list-teams.ts), whose names change here alone: a rename
-          // shows on the list at once. The rename is kept whatever comes of
-          // that, so a failure is logged, not answered: the list's next
+          // organization/staff-list-teams.ts), whose names change here alone: a
+          // rename shows on the list at once. The rename is kept whatever comes
+          // of that, so a failure is logged, not answered: the list's next
           // save takes the name from here again (`intoMembersTeams`). A
           // team on the list, saved or confirmed, is taken off there
           // first, so it never names one gone.

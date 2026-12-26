@@ -11,9 +11,9 @@ import { oweRevoke, revocable } from "./owed-revokes.ts";
 import { classRightsProviders, holdsClassRights } from "./provider-rights.ts";
 import { providerFor } from "./providers.ts";
 
-// Turning a class on (core's connections/tool-classes.ts) reaches the grants already
-// given: a suite's connection (Microsoft 365's, Google Workspace's) whose
-// grant lacks the rights of the classes on now is asked to connect again,
+// Turning a class on (core's connections/tool-classes.ts) reaches the grants
+// already given: a suite's connection (Microsoft 365's, Google Workspace's)
+// whose grant lacks the rights of the classes on now is asked to connect again,
 // in place (`needs_reauth`: the same connection, its permissions standing,
 // once the same account comes back), rather than run calls the provider
 // would refuse. Its tokens go, as for any connection that needs connecting

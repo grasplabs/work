@@ -163,8 +163,8 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (organization/guest-access.ts): who they are, answered as a
-    // member's are. An App's links are asked over their connection, and
+    // Open to guests (organization/guest-access.ts): who they are, answered as
+    // a member's are. An App's links are asked over their connection, and
     // its calls, streams and files are its own address's
     // (guest-apps.test.ts).
     const openToGuests = ["rpc"] as const;

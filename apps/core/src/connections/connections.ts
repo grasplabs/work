@@ -301,14 +301,15 @@ const recheckPersonalDisconnect = async (
 };
 
 /**
- * Erases what the Brain kept through `connectionId` (connection-
- * capture.ts) once `person` disconnected it, in the background
- * (`waitUntil`), when it is their own connection of a kind capture keeps
- * reads from (`mayHoldCapturesOf`). The disconnect never waits on it: should it
- * fail, it is logged, and the drain of connect's audit outbox erases them
- * before the disconnect's event leaves it (connections/captures/erasures.ts), which
- * also records the erasure. Until it ran, a read under way may still land
- * in the connection's group, and goes with it.
+ * Erases what the Brain kept through `connectionId` (
+ * connections/captures/capture.ts) once `person` disconnected it, in the
+ * background (`waitUntil`), when it is their own connection of a kind capture
+ * keeps reads from (`mayHoldCapturesOf`). The disconnect never waits on it:
+ * should it fail, it is logged, and the drain of connect's audit outbox erases
+ * them before the disconnect's event leaves it
+ * (connections/captures/erasures.ts), which also records the erasure. Until it
+ * ran, a read under way may still land in the connection's group, and goes with
+ * it.
  */
 const eraseCapturesSoon = async (
   env: Env,
@@ -377,12 +378,12 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 // flow at connect: a hidden entry isn't listed to anyone but admins, and
 // starting to connect it is refused and recorded, whoever asks. Nobody uses
 // a connection to it either: core signs no call of one, whoever makes it
-// (`requireOfferedUse`, asked where every capability is signed, bindings/bindings.ts
-// `capabilityFor`), takes no events from one (workflows/connector-events.ts)
-// and has the Brain read none (brain/sync.ts `brainConnections`). Hiding
-// never touches the connection itself, its account, the permissions on it
-// or what the Brain has of it, so all of it works again once the entry is
-// offered again; disconnecting is separate.
+// (`requireOfferedUse`, asked where every capability is signed,
+// bindings/bindings.ts `capabilityFor`), takes no events from one
+// (workflows/connector-events.ts) and has the Brain read none (brain/sync.ts
+// `brainConnections`). Hiding never touches the connection itself, its account,
+// the permissions on it or what the Brain has of it, so all of it works again
+// once the entry is offered again; disconnecting is separate.
 
 /** The connector a page names by its ID, as it came over the wire. */
 const connectorNamed = (connector: unknown): string =>
@@ -660,10 +661,11 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       memberNamesOf(this.#env, [
         ...new Set(listed.flatMap(({ connectedBy }) => connectedBy ?? [])),
       ]),
-      // A shared connection the Brain may hold reads of (connections/captures/shared-reads.ts):
-      // its disconnect erases them, so the page says so, as for a person's
-      // own (`mayHoldCapturesOf`). Said to admins alone, who disconnect and
-      // erase it: a member outside its audience learns nothing of it.
+      // A shared connection the Brain may hold reads of
+      // (connections/captures/shared-reads.ts): its disconnect erases them, so
+      // the page says so, as for a person's own (`mayHoldCapturesOf`). Said to
+      // admins alone, who disconnect and erase it: a member outside its
+      // audience learns nothing of it.
       isAdmin(person.role)
         ? mayHoldReadsOf(this.#env, sharedIds)
         : new Set<string>(),
@@ -1188,11 +1190,11 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // A shared connection's records in the Brain: closed before this
     // answers, so nobody reads them from then on and no audience is
     // opened on it again; connect's record of the disconnect erases them
-    // (connections/captures/shared-reads.ts, connections/captures/erasures.ts). A close that fails fails
-    // the disconnect, so it is never answered as done while its records
-    // can still be read: disconnecting again is safe, as connect answers
-    // an already stopped connection as not revoked, and the close runs
-    // again.
+    // (connections/captures/shared-reads.ts, connections/captures/erasures.ts).
+    // A close that fails fails the disconnect, so it is never answered as done
+    // while its records can still be read: disconnecting again is safe, as
+    // connect answers an already stopped connection as not revoked, and the
+    // close runs again.
     if (owner?.id === connectionId && owner.ownerUserId === null) {
       await closeOnDisconnect(this.#env, connectionId, {
         type: "person",

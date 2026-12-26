@@ -56,8 +56,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   write that couldn't run is refused at once; confirming checks both
 //   again before the call, and the grant again before every protected
 //   step of it (`stillAllowed`). So is, on a chat app's card, whether
-//   Stephen does things there (channels/stephen-reach.ts `requireActs`): before the
-//   hold is taken, refused with it still waiting, and before every
+//   Stephen does things there (channels/stephen-reach.ts `requireActs`): before
+//   the hold is taken, refused with it still waiting, and before every
 //   protected step.
 // - A hold waiting for ever, or keeping what it would send: it lapses
 //   after a day (`heldStartMs`, as a held start does), and whenever the

@@ -365,9 +365,9 @@ export const changeEntry = (
  * Drops the held actions connect keeps that `which` names: an App's
  * through a resource binding now revoked or replaced, or any subject's
  * made under a connection permission now revoked. None of them could be
- * confirmed anyway (connections/held-actions/decided-calls.ts checks both again), so the person
- * isn't asked about them. Best effort: the check on confirming is what
- * holds.
+ * confirmed anyway (connections/held-actions/decided-calls.ts checks both
+ * again), so the person isn't asked about them. Best effort: the check on
+ * confirming is what holds.
  */
 export const dropHeldFor = async (
   env: Env,

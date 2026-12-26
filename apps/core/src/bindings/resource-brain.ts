@@ -284,8 +284,8 @@ export const brainByDefault = (
   kind: "brain",
   contract: null,
   call: async (method, args) => {
-    // A guest's call (organization/guest-access.ts) reads nothing of the Brain, which
-    // is a member's: refused before the mark, which would close the App
+    // A guest's call (organization/guest-access.ts) reads nothing of the Brain,
+    // which is a member's: refused before the mark, which would close the App
     // to every guest for good (app-access.ts) for a read never made.
     if (await isGuestNow(env, caller.authority.onBehalfOf)) {
       // In the function host's words, as a refused read of the Brain.

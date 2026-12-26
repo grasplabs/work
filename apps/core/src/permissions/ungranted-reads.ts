@@ -29,11 +29,11 @@ import { readsOnly } from "../connections/tool-classes.ts";
 //   are in. There is no grant per chat: the audience an admin chose is the
 //   only thing that lets anyone use it. A write is held for the person to
 //   confirm (connect holds every side effect of the chat's agent), and its
-//   confirmation is signed again by this same rule (connections/held-actions/decided-calls.ts), so
-//   narrowing the audience stops it. A grant to the agent on a shared
-//   connection (an admin's for a company agent, or one given in a chat
-//   before) holds only within the same audience
-//   (`requireAudienceOfGrant`): it never widens it.
+//   confirmation is signed again by this same rule
+//   (connections/held-actions/decided-calls.ts), so narrowing the audience
+//   stops it. A grant to the agent on a shared connection (an admin's for a
+//   company agent, or one given in a chat before) holds only within the same
+//   audience (`requireAudienceOfGrant`): it never widens it.
 // - Either way, only a connection that is active; every tool its admin
 //   or owner didn't allow, or set to Never, and a suite's tool whose class
 //   the company turned off, still refuses it (`requireToolClassOn`); and

@@ -1322,8 +1322,8 @@ const readBy = async (personId: string, connectionId: string) => {
 };
 
 // A shared connection, read with no grant in a person's own chat when its
-// audience holds them (GRA-2219, permissions/ungranted-reads.ts). The ways it can
-// fail, first: someone outside the audience reads it; a team's connection
+// audience holds them (GRA-2219, permissions/ungranted-reads.ts). The ways it
+// can fail, first: someone outside the audience reads it; a team's connection
 // is read by someone not in the team, or still once they left it; a
 // write goes out with no grant; a read leaves no trace naming the person.
 describe(

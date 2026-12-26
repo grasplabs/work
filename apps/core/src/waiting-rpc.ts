@@ -111,15 +111,16 @@ import type { SkillsRpc } from "./skills-rpc.ts";
 // keeps nothing of its own: each part is read through the namespace the
 // person reaches it by anyway, with that namespace's checks, so the feed
 // can't show anyone more than those do; what connect holds for them is
-// read as their chats' follows read it (connections/held-actions/pending-actions.ts `heldInGrasp`); a verdict is that namespace's own
-// call, which checks again and audits as it always does. What the feed
-// decides itself is only whom a kind waits on, where its namespace
-// lists more than that: permission requests (listed for builders too)
+// read as their chats' follows read it
+// (connections/held-actions/pending-actions.ts `heldInGrasp`); a verdict is
+// that namespace's own call, which checks again and audits as it always does.
+// What the feed decides itself is only whom a kind waits on, where its
+// namespace lists more than that: permission requests (listed for builders too)
 // and apps to approve wait on the organization's admins; a connection on
-// whoever may sign in to it again; a version up for review on the member
-// who answers for its App; a share of a skill on the organization's
-// admins. Not audited: reading it shows a person what
-// they may already see, as the parts do.
+// whoever may sign in to it again; a version up for review on the member who
+// answers for its App; a share of a skill on the organization's admins. Not
+// audited: reading it shows a person what they may already see, as the parts
+// do.
 //
 // The one thing it keeps is what each person set aside of their own feed
 // (`home_item_state`): an item snoozed until a time, or a notice
@@ -130,7 +131,10 @@ import type { SkillsRpc } from "./skills-rpc.ts";
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
-  /** What connect holds for the person (connections/held-actions/pending-actions.ts `heldInGrasp`). */
+  /**
+   * What connect holds for the person
+   * (connections/held-actions/pending-actions.ts `heldInGrasp`).
+   */
   held: (person: Identity) => Promise<PendingAction[]>;
   pendingActions: Pick<PendingActionsRpc, "confirm" | "decline">;
   unknownOutcomes: UnknownOutcomesRpc;

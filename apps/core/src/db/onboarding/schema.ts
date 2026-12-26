@@ -94,12 +94,12 @@ export const teams = sqliteTable("teams", {
   mappedDoes: text("mapped_does"),
   off: integer({ mode: "boolean" }).notNull(),
   /**
-   * Whether core made its id for the list (GRA-2055, organization/staff-list-teams.ts
-   * `intoMembersTeams`): only under such an id does a confirm make a
-   * members' team, so a team deleted in Settings never comes back under
-   * its old id, with what was shared with it. Every row this code writes
-   * sets it (true only for an id core made, false for a members' team's).
-   * The default, minted, is for rows written before this column: they
+   * Whether core made its id for the list (GRA-2055,
+   * organization/staff-list-teams.ts `intoMembersTeams`): only under such an id
+   * does a confirm make a members' team, so a team deleted in Settings never
+   * comes back under its old id, with what was shared with it. Every row this
+   * code writes sets it (true only for an id core made, false for a members'
+   * team's). The default, minted, is for rows written before this column: they
    * keep their ids and what hangs on them, and an id the list has made a
    * team of before is still refused, in the statement that makes one
    * (`retired_team_ids`). Such a row holds whatever team id the admin's
@@ -172,9 +172,9 @@ export const links = sqliteTable("links", {
   /** When they deleted their interview: a copy left open can't save it back. */
   deletedAt: text("deleted_at"),
   /**
-   * When core erased them (organization/erasure/person-erasure.ts): their link is closed for
-   * good. No code is made for it again, so nothing is saved under the
-   * entry that stays on the list, until an admin takes them off it.
+   * When core erased them (organization/erasure/person-erasure.ts): their link
+   * is closed for good. No code is made for it again, so nothing is saved under
+   * the entry that stays on the list, until an admin takes them off it.
    */
   erasedAt: text("erased_at"),
   /**
@@ -519,36 +519,6 @@ export const moreVoices = sqliteTable("more_voices", {
 });
 
 /**
- * How the company's admin settled a piece of work told two ways that
- * nobody could explain: both ways kept, or which way holds, the way most
- * told it (`first`) or the other. Apart from the drawing, so drawing it
- * again keeps it; it goes with the piece of work.
- */
-export const settledWorks = sqliteTable("settled_works", {
-  work: text().primaryKey(),
-  holds: text({ enum: ["both", "first", "other"] }).notNull(),
-  at: text().notNull(),
-});
-
-/**
- * The pieces of work whose step told two ways the brain's intake checked
- * five or more people behind, each way (GRA-1084, drawing-support.ts),
- * and the drawing it checked: the review shows that difference only while
- * that drawing stands, and only as it was checked, the two ways with every
- * name the roster had then taken out (`way`, `other`), so a name changed
- * on the roster since never brings one back. Goes with the piece of work.
- */
-export const checkedDifferences = sqliteTable("checked_differences", {
-  work: text().primaryKey(),
-  drawnAt: text("drawn_at").notNull(),
-  /** The step as one way tells it, names taken out. */
-  way: text().notNull(),
-  /** The other way, names taken out. */
-  other: text().notNull(),
-  at: text().notNull(),
-});
-
-/**
  * The pieces of work Grasp counts as known by hand, before the rules say
  * so: when, and by which staff member. Goes with the piece of work.
  */
@@ -601,15 +571,15 @@ export const referrals = sqliteTable("referrals", {
 });
 
 /**
- * The addresses of someone core erased (organization/erasure/person-erasure.ts) that the store
- * still had when the erasure ran (GRA-2194 for one it no longer had), as the keyed
- * hash core keeps of one (auth/erased-people.ts `emailHashOf`), never the
- * address (GRA-2189): what the store's own transactions decide by, which
- * can't wait on core's database. A save writes such an address blank
- * while it isn't released. Who it was kept out for (`userId`) and whether
- * an admin released it since order a release and an erasure of one
- * address: an attempt of that erasure finding it released writes nothing
- * by it.
+ * The addresses of someone core erased (organization/erasure/person-erasure.ts)
+ * that the store still had when the erasure ran (GRA-2194 for one it no longer
+ * had), as the keyed hash core keeps of one (auth/erased-people.ts
+ * `emailHashOf`), never the address (GRA-2189): what the store's own
+ * transactions decide by, which can't wait on core's database. A save writes
+ * such an address blank while it isn't released. Who it was kept out for
+ * (`userId`) and whether an admin released it since order a release and an
+ * erasure of one address: an attempt of that erasure finding it released writes
+ * nothing by it.
  */
 export const erasedAddresses = sqliteTable("erased_addresses", {
   hash: text().primaryKey(),

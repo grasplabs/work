@@ -47,8 +47,8 @@ import {
 // marked so (`startSchemaOf`); whom it may name is a read of its own
 // (`workflowStartPeople`), made only once the Run dialog opens on such a
 // form, never as the page loads: the organization's people and teams, by
-// name and ID alone, as a workflow's share offers them (organization/sharing.ts,
-// `organizationPeopleAndTeams`). Whoever may
+// name and ID alone, as a workflow's share offers them
+// (organization/sharing.ts, `organizationPeopleAndTeams`). Whoever may
 // start it may name anyone in such a field (the start checks only that it
 // is a reference, and the run's decision that it is a person, team or role
 // its binding covers), so they learn names they need to pick, and no more: no

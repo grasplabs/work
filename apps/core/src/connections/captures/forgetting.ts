@@ -836,11 +836,11 @@ export const completeOwedForgets = async (
 
 /**
  * Finishes every erasure `personId`'s forgets still owe (`finished`), one
- * at a time, for their own erasure (organization/erasure/person-erasure.ts) before it drops
- * their rows, so none is dropped while the shared ledger may still lack
- * it: their own store answers an erasure alike once it was erased whole.
- * None is recorded once their erasure began. Throws, owing it still, when
- * a store failed: their erasure tries again.
+ * at a time, for their own erasure (organization/erasure/person-erasure.ts)
+ * before it drops their rows, so none is dropped while the shared ledger may
+ * still lack it: their own store answers an erasure alike once it was erased
+ * whole. None is recorded once their erasure began. Throws, owing it still,
+ * when a store failed: their erasure tries again.
  */
 export const finishOwedForgetsOf = async (
   env: Env,

@@ -13,8 +13,8 @@ import {
 // to the host (upstream.ts), which hibernates with it (socket-watchers.ts),
 // so an App with pages open and nothing happening costs nothing. The host
 // tells each, over its socket, when their role in the App may have dropped
-// (a revocation: permissions/access-revocations.ts), when another of its versions was
-// made current, and when its runs or their decisions changed
+// (a revocation: permissions/access-revocations.ts), when another of its
+// versions was made current, and when its runs or their decisions changed
 // (run-changes.ts); the connection looks again as its person, and nothing
 // of the App goes with a telling. Threat model, and how each is closed:
 //

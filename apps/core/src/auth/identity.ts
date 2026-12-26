@@ -252,8 +252,8 @@ export const membersAmong = async (
 /**
  * Who `userId` is now as someone an App may act for after their call
  * (a committed mutation's notification, app-notifications.ts): a member
- * (`memberOf`), or a guest (organization/guest-access.ts), an App's user in no team.
- * `undefined` for neither. What they may do in the App is then
+ * (`memberOf`), or a guest (organization/guest-access.ts), an App's user in no
+ * team. `undefined` for neither. What they may do in the App is then
  * `functionRoles`' to decide, as for their call itself.
  */
 export const appUserOf = async (
@@ -294,8 +294,8 @@ export interface ReadSession {
  * So is a guest's (roles.ts `guestRole`): their membership makes no member
  * of them, so every route that asks who a request comes from, the ones
  * added later included, answers a guest as nobody signed in. What is
- * open to guests is named in one place (organization/guest-access.ts), which alone
- * reads their identity (`guestIdentity`).
+ * open to guests is named in one place (organization/guest-access.ts), which
+ * alone reads their identity (`guestIdentity`).
  */
 const sessionIdentity = (
   session: ReadSession,

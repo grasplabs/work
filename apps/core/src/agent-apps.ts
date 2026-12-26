@@ -299,8 +299,8 @@ export class AppsApi extends RunApi {
               return answer;
             }
             // The connections this call read, as connect answered each
-            // (bindings/resource-connector.ts): the walk ran before the call, so
-            // a grant approved while it ran reaches only these.
+            // (bindings/resource-connector.ts): the walk ran before the call,
+            // so a grant approved while it ran reaches only these.
             const readNow = (answer.provenance?.connections ?? []).map(
               ({ connectionId }) => connectionId
             );

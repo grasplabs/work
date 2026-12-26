@@ -69,8 +69,8 @@ import type { StartFiles } from "./start-files.ts";
 // - A trigger hearing a connection it may not. It hears only with an
 //   active grant of its own of the event's read action on exactly that
 //   connection and part (`allowingPermissionSql`, as an App's calls are
-//   checked), which only an admin gives (permissions/permissions.ts); connect listens
-//   only where such a grant is (`triggerListeners`), for that action,
+//   checked), which only an admin gives (permissions/permissions.ts); connect
+//   listens only where such a grant is (`triggerListeners`), for that action,
 //   and only where it is the type's own (connect's events.ts). The grant
 //   is read again in the statement that admits the start, so one revoked
 //   meanwhile starts nothing. A revoked or disconnected connection

@@ -114,7 +114,8 @@ const capabilityFor = async (
   // App or workflow, and no confirmation of a held call, gets past it.
   await requireOfferedUse(env, connection.connectionId);
   // The chat's agent may call only the classes the company turned on for
-  // its person: one that is off never reaches connect (connections/tool-classes.ts).
+  // its person: one that is off never reaches connect
+  // (connections/tool-classes.ts).
   const classed = await requireToolClassOn(
     env,
     authority,
@@ -146,7 +147,8 @@ const capabilityFor = async (
       context,
       decision,
       // The chat's agent reaches the connection's own mailbox and those
-      // its company pointed it at for them, no other (connections/shared-mailboxes.ts).
+      // its company pointed it at for them, no other
+      // (connections/shared-mailboxes.ts).
       ...(authority.subject.type === "agent"
         ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
         : {}),
@@ -169,9 +171,9 @@ const capabilityFor = async (
  * to check again should connect hold it for them.
  * `decision` is what a person decided of a call waiting for them: a held
  * action confirmed, or a call of unknown outcome resolved, only ever
- * signed through `reauthorizedCapability` (connections/held-actions/decided-calls.ts).
- * Core makes capabilities here and nowhere else, and nothing outside core
- * reaches this function.
+ * signed through `reauthorizedCapability`
+ * (connections/held-actions/decided-calls.ts). Core makes capabilities here and
+ * nowhere else, and nothing outside core reaches this function.
  */
 export const signedCall = async (
   env: Env,
@@ -206,8 +208,8 @@ export const signedCall = async (
 
 /**
  * Signs the capability for a call of the chat's agent that needs no grant
- * (permissions/ungranted-reads.ts), checked here again whoever asks: of a connection
- * active and the chat's person's own, only a tool whose class reads,
+ * (permissions/ungranted-reads.ts), checked here again whoever asks: of a
+ * connection active and the chat's person's own, only a tool whose class reads,
  * signed read-only, so connect refuses anything but a read (the caller
  * holds it to a turn whose answer reaches its person alone); or of a
  * shared one whose audience holds the person, any tool,
@@ -301,8 +303,8 @@ export interface ConnectionGrant {
 }
 
 /**
- * A call with no grant (permissions/ungranted-reads.ts): signed by `signedUngrantedCall`, never authorized
- * by a permission.
+ * A call with no grant (permissions/ungranted-reads.ts): signed by
+ * `signedUngrantedCall`, never authorized by a permission.
  */
 export interface UngrantedRead {
   context: WorkContext;

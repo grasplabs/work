@@ -145,7 +145,9 @@ const nowhere: Reaches = {
   company: false,
 };
 
-/** How core's read of an audience starts (connections/audiences.ts `heldBy`). */
+/**
+ * How core's read of an audience starts (connections/audiences.ts `heldBy`).
+ */
 const audienceRead = 'select "team_id" from "connection_brain_audiences"';
 
 /** Whether `personId` reads `source`'s first version, as the Sources page does. */

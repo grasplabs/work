@@ -237,8 +237,8 @@ export const releaseHold = async (
  * statement revokes them all, chosen by their content as it runs, so one
  * sealed or made live meanwhile is revoked with them; one not sealed yet
  * is refused as it goes live (apps.ts, `contentUnrevokedSql`). The App's
- * open pages are told to look again (permissions/access-revocations.ts), so a live
- * query of a build of one ends now, not at the App's next change.
+ * open pages are told to look again (permissions/access-revocations.ts), so a
+ * live query of a build of one ends now, not at the App's next change.
  */
 export const revokeRelease = async (
   env: Env,

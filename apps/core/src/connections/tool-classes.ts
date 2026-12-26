@@ -55,8 +55,8 @@ import { connectionAccessOf } from "./owners.ts";
 // is made by someone other than the company's admins; a class offered
 // for some teams, as if that restricted anyone.
 //
-// The gate, after the connection's audience (permissions/ungranted-reads.ts): for a
-// connection to a connector or a native suite, the choice its admin or
+// The gate, after the connection's audience (permissions/ungranted-reads.ts):
+// for a connection to a connector or a native suite, the choice its admin or
 // owner stored for each tool, Never, Read or Write (`toolChoiceGate`,
 // GRA-2383). The class switches no longer gate a chat's call for its person: for Google
 // Workspace and Microsoft 365 they still say which rights Grasp asks for
@@ -492,8 +492,8 @@ export const checkedClassOf = (
  * suite (Google Workspace, Microsoft 365), as its admin or owner chose
  * (connect's tool-choices.ts, GRA-2383): the gate after the connection's
  * audience, which is checked where the connection is reached
- * (permissions/ungranted-reads.ts, `connectionGrants`). Neither the company's class
- * switches for the person, a pointer, nor an app's narrowing is asked.
+ * (permissions/ungranted-reads.ts, `connectionGrants`). Neither the company's
+ * class switches for the person, a pointer, nor an app's narrowing is asked.
  *
  * Blocked by an admin over it: `connect.tool_blocked`, whatever its choice.
  * Nobody chose it, or it is Never: `connect.tool_off`. Read: only a tool

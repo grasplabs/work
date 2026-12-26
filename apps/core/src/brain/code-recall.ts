@@ -107,10 +107,10 @@ export interface RecallCaller {
   readonly permissionId: PermissionId | null;
   /**
    * An App's or a workflow run's read with no grant, as core makes it for
-   * one that declares no permission to read the Brain (bindings/resource-brain.ts
-   * `brainByDefault`, GRA-2218; workflows/brain-calls.ts, GRA-2228): set
-   * by core alone, with a null `permissionId`, and read as the company
-   * alone.
+   * one that declares no permission to read the Brain
+   * (bindings/resource-brain.ts `brainByDefault`, GRA-2218;
+   * workflows/brain-calls.ts, GRA-2228): set by core alone, with a null
+   * `permissionId`, and read as the company alone.
    */
   readonly byDefault?: true;
   /**

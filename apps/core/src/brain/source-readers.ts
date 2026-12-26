@@ -52,9 +52,9 @@ import { entra } from "../directory-ties.ts";
 // before. Whoever reads as themselves claims the tokens of the accounts
 // they prove (`person`), the latest of them if two do; erasing a person
 // deletes the tokens they claimed, and those of the accounts core keeps of
-// them that nobody claimed (organization/erasure/person-erasure.ts `identity`), never one a
-// colleague claimed. Every list made before then names a token nobody
-// holds again, and a later list naming the account mints a new one. An
+// them that nobody claimed (organization/erasure/person-erasure.ts `identity`),
+// never one a colleague claimed. Every list made before then names a token
+// nobody holds again, and a later list naming the account mints a new one. An
 // erased person's address can be proved by nobody until an admin releases
 // it (auth/erased-people.ts), and an object ID is never anyone else's.
 //
@@ -93,10 +93,10 @@ import { entra } from "../directory-ties.ts";
  * providers' pages, each connection's token and each write. The platform's
  * limit is Workers' subrequests per invocation (D1 queries count too;
  * on-prem workerd has none), which the admin sets to 1,000,000 on every
- * client upload (connections/captures/shared-reads.ts `brainCallsPerTick` says how). Cloudflare
- * doesn't say whether what a service binding's callee sends counts against
- * its caller, so it is taken to: this is a share of the clock's own
- * invocation, the same as the shared reads' erasures take, sized to
+ * client upload (connections/captures/shared-reads.ts `brainCallsPerTick` says
+ * how). Cloudflare doesn't say whether what a service binding's callee sends
+ * counts against its caller, so it is taken to: this is a share of the clock's
+ * own invocation, the same as the shared reads' erasures take, sized to
  * Cloudflare's default of 10,000 so a run does as much as before. A read
  * longer than one run goes on in the next.
  */
@@ -657,9 +657,9 @@ export const keptAccountKeysOf = async (
  * Deletes the tokens the person `userId` claimed, and those nobody claimed
  * of the accounts core keeps of them (`keptKeys`, `keptAccountKeysOf`), for
  * their erasure, in the batch that deletes their accounts
- * (organization/erasure/person-erasure.ts `identity`): by what core stored, never by connect or
- * the sign-in config now. A token a colleague claimed stays theirs,
- * whatever address of the person's was stale.
+ * (organization/erasure/person-erasure.ts `identity`): by what core stored,
+ * never by connect or the sign-in config now. A token a colleague claimed stays
+ * theirs, whatever address of the person's was stale.
  */
 export const forgetTokens = (
   db: DrizzleD1Database,

@@ -109,8 +109,8 @@ import type {
 // Connections for a chat's code: `await tools.connectionsCall({ connection:
 // "OUTLOOK", action: "mail.search", input: { query } })`. A shared connection whose audience holds
 // the person, and their own personal ones for reads, by their IDs with no
-// grant (permissions/ungranted-reads.ts); beside them the agent's grants, each under
-// its binding name, one on a shared connection only within its audience.
+// grant (permissions/ungranted-reads.ts); beside them the agent's grants, each
+// under its binding name, one on a shared connection only within its audience.
 // All used as the chat's agent acting for its person:
 // every call is checked against the permission again, signed by core and
 // carried out by connect, which audits it, refuses a personal connection
@@ -215,8 +215,8 @@ const withServerWords = (error: unknown): unknown => {
 /**
  * Whether the chat's agent uses `owner` with no grant in the turn of
  * `scope`, as far as the turn goes: a shared one whose audience is in
- * `shared` (connections/audiences.ts `sharedFor`) in any turn, the person's own only in a turn
- * whose answer reaches them alone.
+ * `shared` (connections/audiences.ts `sharedFor`) in any turn, the person's own
+ * only in a turn whose answer reaches them alone.
  */
 const usedWithoutGrant = (
   owner: { id: string; ownerUserId: string | null },
@@ -657,9 +657,10 @@ const onlyReads = ({ readOnly, paid }: ActionShape): boolean =>
  * In a chat that came through a chat platform: what connect goes by for
  * `action` (`ActionShape`), after refusing a write, or a read that costs
  * money, which connect holds as one, where Stephen only answers
- * (channels/stephen-reach.ts `requireActs`), and then one the chat's person didn't
- * give the values of (channels/stephen-rules.ts), before connect holds it. `undefined` in Grasp's own app, where the person sees the
- * whole call in Grasp before confirming it.
+ * (channels/stephen-reach.ts `requireActs`), and then one the chat's person
+ * didn't give the values of (channels/stephen-rules.ts), before connect holds
+ * it. `undefined` in Grasp's own app, where the person sees the whole call in
+ * Grasp before confirming it.
  */
 const checkedForChatApp = async (
   env: Env,
@@ -740,8 +741,8 @@ export const markIfNotEveryones = async (
 
 /**
  * A call of `action` of the connection `connectionId` with no grant in
- * the turn of `scope` (permissions/ungranted-reads.ts, checked again as it is signed):
- * a shared one whose audience holds its person, or in a turn of its
+ * the turn of `scope` (permissions/ungranted-reads.ts, checked again as it is
+ * signed): a shared one whose audience holds its person, or in a turn of its
  * person's own chat their own, when `action` only reads. Refused as a
  * connection there isn't otherwise.
  */
@@ -865,8 +866,8 @@ export const heldReadOf = async (
   );
   const heldCall = { action: held.action, idempotencyKey: held.idempotencyKey };
   // Or, with none, a call the agent makes with no grant
-  // (permissions/ungranted-reads.ts): a write through a shared connection, or a read
-  // held because it would visit a web address or is paid, by the same rule
+  // (permissions/ungranted-reads.ts): a write through a shared connection, or a
+  // read held because it would visit a web address or is paid, by the same rule
   // now.
   const { capability, scope: call } =
     grant === undefined
@@ -1329,8 +1330,8 @@ export class ConnectionsApi extends RunApi {
       },
     };
     // The consent of the connection, for the call's capture
-    // (connections/captures/capture.ts `Read`): read before its admission, so the
-    // admission stays the last check before it is sent, and a read under
+    // (connections/captures/capture.ts `Read`): read before its admission, so
+    // the admission stays the last check before it is sent, and a read under
     // way across its item's choice to keep it again is never kept. Never
     // fails the call.
     const consent = await captureConsentOf(

@@ -44,7 +44,8 @@ export const notBanned = (
 /**
  * That an admin removed `userId` (an ID, or the column holding one), as
  * a SQL condition: banned for good (`removed`), the one ban the
- * directory never lifts. What erasure needs first (organization/erasure/person-erasure.ts).
+ * directory never lifts. What erasure needs first
+ * (organization/erasure/person-erasure.ts).
  */
 export const removedSql = (
   userId: string | SQLiteColumn | SQL
@@ -171,9 +172,9 @@ export const activeMember = (
 };
 
 /**
- * That a member row of something shared (organization/sharing.ts) is `userId`'s as the
- * statement runs: their own, or a team's they are in then, whatever teams
- * their session said.
+ * That a member row of something shared (organization/sharing.ts) is `userId`'s
+ * as the statement runs: their own, or a team's they are in then, whatever
+ * teams their session said.
  */
 export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
   sql`((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
@@ -226,8 +227,8 @@ export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
  * address or account of theirs, carries `NOT` it in its own statement:
  * computed from what was read before the erasure, it writes nothing once
  * the erasure began, and nothing is left after its `identity` area ran
- * (organization/erasure/person-erasure.ts). Better Auth's own writes of `accounts` carry it in
- * a trigger (migration 0272).
+ * (organization/erasure/person-erasure.ts). Better Auth's own writes of
+ * `accounts` carry it in a trigger (migration 0272).
  */
 export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;

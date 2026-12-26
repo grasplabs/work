@@ -172,14 +172,14 @@ const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
 
 /**
  * `person`'s `decision` on a write held for them in their chat `chat`,
- * made with connect as the Inbox makes it (connections/held-actions/pending-actions.ts), only on
- * one held in that chat: `decided`; `duplicate` for one connect no longer
- * holds for them (decided already, by another press, a tab or the Inbox,
- * whose decision stands); `refused` with why before connect took it, which
- * leaves it waiting (its permission gone, its input changed) or, for one
- * of another chat or an App, decides nothing; or, once connect took it,
- * `unknown` when it was sent and nobody can tell whether it took effect,
- * else `failed` with why.
+ * made with connect as the Inbox makes it
+ * (connections/held-actions/pending-actions.ts), only on one held in that chat:
+ * `decided`; `duplicate` for one connect no longer holds for them (decided
+ * already, by another press, a tab or the Inbox, whose decision stands);
+ * `refused` with why before connect took it, which leaves it waiting (its
+ * permission gone, its input changed) or, for one of another chat or an App,
+ * decides nothing; or, once connect took it, `unknown` when it was sent and
+ * nobody can tell whether it took effect, else `failed` with why.
  */
 const decidedWithConnect = async (
   env: Env,

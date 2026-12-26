@@ -828,7 +828,8 @@ describe("a mutation's ctx.notifyPeople", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (organization/guest-access.ts).
+    // identity only the routes open to guests make
+    // (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"

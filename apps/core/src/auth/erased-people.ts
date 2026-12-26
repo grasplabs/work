@@ -7,10 +7,11 @@ import { erasedSubjects, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { hmacKeyFrom } from "../derived-keys.ts";
 
-// Who was erased (GRA-903, organization/erasure/person-erasure.ts), by the email that was
-// theirs: their address is gone from `users`, so this is what keeps them
-// out when they sign in (auth.ts) or are invited (organization/members.ts) again under
-// it. Kept apart so sign-in reads it without the erasure itself.
+// Who was erased (GRA-903, organization/erasure/person-erasure.ts), by the
+// email that was theirs: their address is gone from `users`, so this is what
+// keeps them out when they sign in (auth.ts) or are invited
+// (organization/members.ts) again under it. Kept apart so sign-in reads it
+// without the erasure itself.
 //
 // The hash is an HMAC under a key derived for this purpose alone from the
 // deployment's erasure key (`ERASURE_KEY`), which core holds for nothing
@@ -29,8 +30,8 @@ import { hmacKeyFrom } from "../derived-keys.ts";
 //
 // The hash keeps out an address, not a person: one the company gives to
 // someone else later stays out too, until an admin releases it
-// (`releaseAddress`, organization/members.ts), audited. Released, it lets in whoever
-// signs in under it: the erased person too, if their IdP still has it.
+// (`releaseAddress`, organization/members.ts), audited. Released, it lets in
+// whoever signs in under it: the erased person too, if their IdP still has it.
 
 // Their sign-in identities too, by the verified subject each IdP or
 // chat platform names them with (`subjectsOf`): the email alone keeps out

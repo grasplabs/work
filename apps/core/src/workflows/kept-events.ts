@@ -19,8 +19,8 @@ import { personalWorkspaceId } from "../personal-workspace.ts";
 // the personal connections' ones that lost their use, with their
 // payloads in their owners' Workspace objects: by the act that ended
 // their use, in its own batch (an approval revoked or replaced:
-// bindings/approvals.ts; a grant revoked: permissions/permissions.ts), which reach
-// here without the routing and its imports.
+// bindings/approvals.ts; a grant revoked: permissions/permissions.ts), which
+// reach here without the routing and its imports.
 
 /** What a connection's origin starts with (event-waits.ts `connectionOriginOf`). */
 export const connectionPrefix = "connection:";

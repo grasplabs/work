@@ -501,7 +501,10 @@ describe("sharing an App", () => {
   });
 });
 
-/** A permission row's subject and object types, as permissions/permissions.ts names them. */
+/**
+ * A permission row's subject and object types, as permissions/permissions.ts
+ * names them.
+ */
 type SubjectType = "app" | "workflow";
 type ObjectType = "connection" | "workflow";
 

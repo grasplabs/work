@@ -162,7 +162,7 @@
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       { "name": "TEAMMATES", "class_name": "Teammate" },
       // One object per client connector's draft, named by its subject: the
-      // draft and the pages that follow it (src/connections/draft.ts).
+      // draft and the pages that follow it (src/connections/connector-draft.ts).
       { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release

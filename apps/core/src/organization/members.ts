@@ -181,8 +181,8 @@ const membershipOf = async (
  * The Apps `userId` has a role in as a member in role `role`, with the
  * teams they are in when the statement runs, as a condition on `apps`
  * (`revocationsOf`): what lowering their role can take away, for those
- * Apps' hosts to tell their open pages (permissions/access-revocations.ts). Every
- * App for an admin; a role that isn't ours reaches nothing.
+ * Apps' hosts to tell their open pages (permissions/access-revocations.ts).
+ * Every App for an admin; a role that isn't ours reaches nothing.
  */
 const reachedAs = (userId: string, role: string): SQL | undefined => {
   const known = roleSchema.safeParse(role);
@@ -334,8 +334,8 @@ const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
  * their membership and teams are still there to say what they reached, a
  * revocation for every App they reached in the role they have as it runs
  * (every App for an admin, as one row however many Apps there are:
- * permissions/access-revocations.ts; otherwise the Apps they own or are shared with)
- * and the removal's audit event; then the ban and the end of every
+ * permissions/access-revocations.ts; otherwise the Apps they own or are shared
+ * with) and the removal's audit event; then the ban and the end of every
  * session they have. Those hold only while the ban is this one's to make
  * and the admin making it still is one, checked in the same statements,
  * so a batch that landed already records and revokes nothing again; the
@@ -946,8 +946,8 @@ const inviteMember = async (
     throw refusal(by, memberErrors.create("member.invite_email"));
   }
   // Someone erased: their address is gone from `users`, but they were
-  // removed, and stay out (organization/erasure/person-erasure.ts). Checked by the insert
-  // itself, as an erasure that finishes after a read would let the
+  // removed, and stay out (organization/erasure/person-erasure.ts). Checked by
+  // the insert itself, as an erasure that finishes after a read would let the
   // address in again: once erased, it is no longer a removed member's.
   const db = drizzle(env.DB);
   const erased = sql`EXISTS (

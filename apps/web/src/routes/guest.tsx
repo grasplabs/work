@@ -19,8 +19,8 @@ import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
 import { loadFromCore, NotLoaded } from "../load-from-core.tsx";
 
 // Where a guest lands (GRA-2235): someone from outside the company, who
-// reaches only the Apps shared with them (core's organization/guest-access.ts). A plain
-// list of those Apps, each opened full page (apps.$app.full.tsx), and a
+// reaches only the Apps shared with them (core's organization/guest-access.ts).
+// A plain list of those Apps, each opened full page (apps.$app.full.tsx), and a
 // way to sign out: nothing of the platform is shown or reachable from
 // here, and core refuses a guest everything else anyway.
 

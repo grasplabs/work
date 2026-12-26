@@ -366,7 +366,10 @@ const errorLog = async (
 export class PagesRpc extends CoreRpcTarget implements PagesApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
-  /** The connection's check for a method a guest may call too (organization/guest-access.ts). */
+  /**
+   * The connection's check for a method a guest may call too
+   * (organization/guest-access.ts).
+   */
   readonly #open: (method: GuestRpc) => SessionCheck;
   /** The session the connection is signed in with, which a frame's code is bound to. */
   readonly #sessionId: string;

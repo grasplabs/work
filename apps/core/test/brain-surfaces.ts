@@ -13173,8 +13173,8 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
 };
 
 /**
- * Forgetting a capture (connections/captures/forgetting.ts), or letting it be kept
- * again, by `act`: every hidden source, someone else's capture among
+ * Forgetting a capture (connections/captures/forgetting.ts), or letting it be
+ * kept again, by `act`: every hidden source, someone else's capture among
  * them, answers as a capture no one kept and changes nothing; so does one
  * named by the markers, and one of another kind. The reader's own capture,
  * forgotten then let go, as an answer too: it holds nothing of anyone

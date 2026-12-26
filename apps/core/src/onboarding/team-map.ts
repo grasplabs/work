@@ -173,8 +173,8 @@ export const mapOf = (
 
 /**
  * What the company is called: the deployment's one organization, once
- * someone signed in. Read here rather than through organization/organization.ts, which
- * reaches back to the onboarding store.
+ * someone signed in. Read here rather than through
+ * organization/organization.ts, which reaches back to the onboarding store.
  */
 export const companyName = async (env: Env): Promise<string> => {
   const [row] = await drizzle(env.DB)

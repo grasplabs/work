@@ -15,8 +15,8 @@ import { accounts, directoryPeople } from "./db/core/schema.ts";
 // that ties them, by the provider's ID and the tenant a verified sign-in
 // named, never an address; used by the daily read (directory-people.ts)
 // for every row, by sign-in (auth.ts) for the person signing in, and by
-// erasure (organization/erasure/person-erasure.ts) to find a person's rows. Apart from the
-// read, which reaches connect, so sign-in imports none of it.
+// erasure (organization/erasure/person-erasure.ts) to find a person's rows.
+// Apart from the read, which reaches connect, so sign-in imports none of it.
 
 /**
  * A directory the daily read keeps the people of, and how a sign-in names
@@ -45,7 +45,10 @@ export interface DirectoryKind {
    * no other comparison of it changes.
    */
   signedInAs: SQLiteColumn;
-  /** The subject erasure keeps of a person with provider ID `id` (auth/erased-people.ts). */
+  /**
+   * The subject erasure keeps of a person with provider ID `id`
+   * (auth/erased-people.ts).
+   */
   subjectOf: (id: string) => string;
   /** The tenant the deployment signs people in from, which alone its directory may be. */
   tenantIn: (config: SignInConfig) => string | undefined;
@@ -210,14 +213,14 @@ export const tieSignedIn = async (env: Env, userId: string): Promise<void> => {
 };
 
 /**
- * Deletes the directory's rows of a person being erased (organization/erasure/person-erasure.ts,
- * the identity area), in the batch that deletes their accounts, before it
- * does: the rows tied to `userId`, and those of every ID any account of
- * theirs carries, whichever provider's, tied or not (the tie lasts only
- * while they are a member, and is only ever a sign-in's; the directory
- * made Teams writers members under an account of its own). The read
- * writes none of them again: the keyed hash of each subject stays
- * (auth/erased-people.ts).
+ * Deletes the directory's rows of a person being erased
+ * (organization/erasure/person-erasure.ts, the identity area), in the batch
+ * that deletes their accounts, before it does: the rows tied to `userId`, and
+ * those of every ID any account of theirs carries, whichever provider's, tied
+ * or not (the tie lasts only while they are a member, and is only ever a
+ * sign-in's; the directory made Teams writers members under an account of its
+ * own). The read writes none of them again: the keyed hash of each subject
+ * stays (auth/erased-people.ts).
  */
 export const forgetDirectoryPeople = (db: DrizzleD1Database, userId: string) =>
   db.delete(directoryPeople).where(

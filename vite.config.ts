@@ -195,7 +195,14 @@ const brainCallerImports = [
 ];
 
 const brainIndexImport = {
-  group: ["./index", "./index.ts", "./index.js", "../index.ts"],
+  group: [
+    "./index",
+    "./index.ts",
+    "./index.js",
+    "../index",
+    "../index.ts",
+    "../index.js",
+  ],
   message: brainModuleImports.message,
 };
 

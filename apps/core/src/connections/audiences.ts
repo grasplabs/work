@@ -41,13 +41,13 @@ import { connectionAccessOf } from "./owners.ts";
 // models and the decisions are on the issues). An admin connects a system
 // once for a group and says who it is for: one team or everyone, the
 // choice an uploaded document has, and nobody until an admin chooses.
-// That group alone uses it in chat, with no grant (permissions/ungranted-reads.ts),
-// reaches an App that read it, itself or through the workflows it reaches
-// and standalone workflows (app-provenance.ts), and reads
-// in the Brain what agents read through it. Access is then decided inside
-// Grasp, where every call and read already checks it; nothing mirrors the
-// other system's own permissions, and the admin answers for the scope
-// they choose.
+// That group alone uses it in chat, with no grant
+// (permissions/ungranted-reads.ts), reaches an App that read it, itself or
+// through the workflows it reaches and standalone workflows
+// (app-provenance.ts), and reads in the Brain what agents read through it.
+// Access is then decided inside Grasp, where every call and read already checks
+// it; nothing mirrors the other system's own permissions, and the admin answers
+// for the scope they choose.
 //
 // What is kept goes to the shared store for the connection's own group
 // (brain/readers.ts `connectionGroup`), never for the team or the company
@@ -107,8 +107,8 @@ export const audiencesRead = (db: DrizzleD1Database) =>
     })
     .from(connectionAudiences)
     // Never one of a connection being erased or closed by a disconnect:
-    // none has an audience (connections/captures/shared-reads.ts), and a read never trusts one
-    // that would.
+    // none has an audience (connections/captures/shared-reads.ts), and a read
+    // never trusts one that would.
     .where(openable(connectionAudiences.connectionId))
     // In one order, with the places of each (`sharedPlacesRead`): a reader
     // past the bound of groups leaves out the same places each read
@@ -144,8 +144,8 @@ export const sharedFor = async (
  * gives nobody what the Brain kept of it, and keeps all of it: signing in
  * again to the same account makes the same connection active, and it is
  * read as before. One connect doesn't know gives nobody anything either.
- * Only a disconnect in Grasp, or an un-pick, erases (connections/captures/shared-reads.ts,
- * brain/sync.ts).
+ * Only a disconnect in Grasp, or an un-pick, erases
+ * (connections/captures/shared-reads.ts, brain/sync.ts).
  */
 export const activeAudiences = async <Row extends AudienceRow>(
   env: Pick<Env, "CONNECT">,
@@ -408,13 +408,13 @@ const requireOpenable = async (
 /**
  * The statement, for the batch of a change that takes a shared connection
  * from anyone (its audience narrowed, or gone with an erasure or a
- * disconnect: connections/captures/shared-reads.ts), that keeps a revocation for everyone of
- * every App once `landed` (that the change's write changed a row) holds
- * when it runs: an App that may have read the connection, itself or
+ * disconnect: connections/captures/shared-reads.ts), that keeps a revocation
+ * for everyone of every App once `landed` (that the change's write changed a
+ * row) holds when it runs: an App that may have read the connection, itself or
  * through what it reaches (app-provenance.ts), is refused from then on to
  * those the change leaves out, and their open pages look again at once
- * (permissions/access-revocations.ts). Every App, one row expanded later, as what
- * reached the connection is decided in memory; such a change is an
+ * (permissions/access-revocations.ts). Every App, one row expanded later, as
+ * what reached the connection is decided in memory; such a change is an
  * admin's, and rare. Returns the rows kept, for `tellKept`.
  */
 export const audienceRevocations = (db: DrizzleD1Database, landed: SQL) =>
@@ -520,8 +520,8 @@ export const setConnectionAudience = async (
     }
     // Never opened while what the Brain kept of it is being erased, nor
     // once a disconnect closed it, though connect said it was connected a
-    // moment ago (connections/captures/shared-reads.ts): checked again in the statement that
-    // writes it.
+    // moment ago (connections/captures/shared-reads.ts): checked again in the
+    // statement that writes it.
     if (wanted !== undefined && unopenable === "closed") {
       throw connectionErrors.create("connection.invalid");
     }

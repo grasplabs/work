@@ -404,8 +404,8 @@ const mustHold = (
  * The connection a call may use, as `usableConnection` says; for a held
  * action, only while it reaches the account it reached when the action was
  * held (CN15). A call no grant allows may change something only through a
- * shared connection (core's permissions/ungranted-reads.ts): through a personal one,
- * it may only read. A call of the person's own Home reaches their own
+ * shared connection (core's permissions/ungranted-reads.ts): through a personal
+ * one, it may only read. A call of the person's own Home reaches their own
  * personal connections alone, and may change something there
  * (`mustHold`).
  */
