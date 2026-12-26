@@ -252,9 +252,9 @@ export const secretsWaiting = (account: ClientSetup["account"]): boolean =>
 /**
  * Whether its last deploy failed and waits for staff: failed or set aside
  * where the pass leaves it to them (its row's state, the deployer's
- * `standingOf`), never one the pass deploys again by itself. One the pass doesn't read (not
- * placed: no row) is never deployed again by it, so its failure on the
- * release it should run waits for staff.
+ * `standingOf`), never one the pass deploys again by itself. One the pass
+ * doesn't read (not placed: no row) is never deployed again by it, so its
+ * failure on the release it should run waits for staff.
  */
 const deployNeedsStaff = ({ standing, deploy, target }: ClientSetup): boolean =>
   deploy !== null &&
