@@ -482,7 +482,7 @@ const typeRules: readonly {
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
-  // key (core's and connect's ai-providers.ts).
+  // key (core's ai-providers.ts, connect's ai-provider-keys.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
