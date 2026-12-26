@@ -551,7 +551,7 @@ export const workModelBucket = sqliteTable(
  * The rules the word indexes (`chunk_words`, `chunk_stems`) were built
  * with (words.ts `wordsVersion`), and the rebuild under way when they
  * change: the rules it writes, and the last chunk it rewrote. One row; a
- * store whose `version` is behind rebuilds a batch a tick (words.ts
+ * store whose `version` is behind rebuilds a batch a tick (word-index.ts
  * `reindexWords`).
  */
 export const wordIndex = sqliteTable(

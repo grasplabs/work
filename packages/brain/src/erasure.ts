@@ -1896,7 +1896,7 @@ export const replayStep = async ({
   return stepEnded(storage, stopped, page.truncated);
 };
 
-// A person's own store, erased whole (store.ts): when the person is
+// A person's own store, erased whole (whole-erasure.ts): when the person is
 // erased, their store is deleted, not searched for what is theirs, since
 // all of it is. The record of it is one object in the store's own part of
 // the bucket, `erased`, outside the ledger's listing and never deleted:
