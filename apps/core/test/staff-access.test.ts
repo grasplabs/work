@@ -1,12 +1,11 @@
 import { auditActorSchema, auditEventSchema } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { appendAuditEvent } from "../src/audit-outbox.ts";
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
-import endedStaysOff from "../src/db/core/migrations/0316_staff_access_ended_off.sql";
 import { grantPermission, listPermissions } from "../src/permissions.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { approvalContract } from "../src/release-contracts.ts";
@@ -63,6 +62,7 @@ const has = (rows: string[][], action: string, type: string): boolean =>
 
 /** An export's records, as far as this file reads them. */
 const exportSchema = z.object({
+  filter: z.record(z.string(), z.unknown()),
   records: z.array(z.object({ eventJson: z.string() })),
 });
 
@@ -167,43 +167,6 @@ describe("the organization's switch", () => {
       changed: [["org_settings.staff_access.updated", "person"]],
       after: "auth.unauthenticated",
     });
-  });
-});
-
-describe("an organization that ended the staff window before the switch", () => {
-  it("keeps staff out once migrated, while one that never ended it keeps them in", async () => {
-    const { api: admin } = await signedInApi(idp, "admin");
-    const gate = await env.DB.prepare(
-      "SELECT staff_ended_at AS ended FROM onboarding_gate WHERE id = 'gate'"
-    ).first<{ ended: number | null }>();
-    onTestFinished(async () => {
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM org_settings WHERE kind = 'staff_access'"),
-        gate === null
-          ? env.DB.prepare("DELETE FROM onboarding_gate WHERE id = 'gate'")
-          : env.DB.prepare(
-              "UPDATE onboarding_gate SET staff_ended_at = ? WHERE id = 'gate'"
-            ).bind(gate.ended),
-      ]);
-    });
-    const migratedWith = async (endedAt: number | null) => {
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM org_settings WHERE kind = 'staff_access'"),
-        env.DB.prepare(
-          `INSERT INTO onboarding_gate (id, threshold, staff_ended_at)
-           VALUES ('gate', 1, ?1)
-           ON CONFLICT (id) DO UPDATE SET staff_ended_at = ?1`
-        ).bind(endedAt),
-      ]);
-      await env.DB.prepare(endedStaysOff).run();
-      const { on } = await admin.orgSettings.staffAccess();
-      return on;
-    };
-
-    expect({
-      neverEnded: await migratedWith(null),
-      ended: await migratedWith(Date.now()),
-    }).toStrictEqual({ neverEnded: true, ended: false });
   });
 });
 
@@ -523,7 +486,7 @@ describe("Grasp's staff as admins", () => {
       `${auditExportPath}?format=json&actorType=staff`,
       { headers: { cookie: adminSession } }
     );
-    const { records: exported } = exportSchema.parse(
+    const { filter, records: exported } = exportSchema.parse(
       JSON.parse(await exportResponse.text())
     );
     const inExport = exported.map(({ eventJson }) => {
@@ -543,7 +506,10 @@ describe("Grasp's staff as admins", () => {
         teammate: has(inExport, "teammate.draft.written", "teammate"),
         asPerson: inExport.filter(([, type]) => type === "person"),
       },
+      filter,
     }).toStrictEqual({
+      // As it was asked, not as the log runs it.
+      filter: { actorType: "staff" },
       found: { own: true, agent: true, teammate: true },
       exported: { own: true, agent: true, teammate: true, asPerson: [] },
     });

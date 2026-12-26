@@ -64,10 +64,10 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import {
   commitKey,
   manifestKey,
-  mapConcurrently,
   proofAudience,
   proofKey,
   releaseManifestSchema,

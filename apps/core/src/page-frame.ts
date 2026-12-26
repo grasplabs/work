@@ -37,6 +37,7 @@ import {
   pageModulePath,
 } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { parse as parseImports } from "es-module-lexer/js";
@@ -56,7 +57,6 @@ import {
 } from "./packages/files.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
 import type { FileStatus, ServedFrom } from "./release-in-force.ts";
-import { jsonOf } from "./request-body.ts";
 import { artifactKey, generationsOf } from "./sealed-artifacts.ts";
 import {
   inertAppPolicy,
@@ -339,7 +339,7 @@ const encoder = new TextEncoder();
 // release as it opens, every artifact read checked against the SHA-256
 // its manifest names (app-releases.ts `sealedPages`), and each module is
 // served from the release's artifact of it, only when storage recorded it
-// as that SHA-256 (`servedReleasedFile`), at a name core's MAC binds to
+// as that SHA-256 (`releasedFileResponse`), at a name core's MAC binds to
 // the App, scope, SHA-256 and generation.
 //
 // On top of that, the import map names the sha384 of each module the
@@ -350,7 +350,7 @@ const encoder = new TextEncoder();
 // would let a tampered object sit in R2 until the build is staged again.
 // The check on serve holds for every browser, so it is the one this
 // relies on, and the only one for the modules a preview's frame loads
-// later (`previewScripts`): the document names the integrity the manifest
+// later: the document names the integrity the manifest
 // recorded as the build was staged, and reads no module for it, as core
 // serves each module exactly as it staged it; an import map can't change once modules
 // loaded, a second one only in Chromium, and that inline script would
@@ -1986,7 +1986,7 @@ const moduleHeaders = {
  * Who asks for a module of the App's address (app-hosts.ts). `ask` is
  * asked before anything is read from storage for the asker: `refused`
  * when they may not load the App's modules there, `limited` when they ask
- * more than they may (`AppHost.admitRequest`), else where `from` stands,
+ * more than they may (`App.admitRequest`), else where `from` stands,
  * `served` for none, read with who asks in one read. `mayDrop` says
  * whether one more file found gone or not as core staged it may let go
  * of the manifest standing for it now: counted, so asking for files that

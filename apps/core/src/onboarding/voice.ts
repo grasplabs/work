@@ -22,8 +22,9 @@ import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { LinkCaller, ListeningRefusal } from "./store.ts";
+import type { LinkCaller } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
+import type { ListeningRefusal } from "./usage.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
 // agent (`platformAi.agent`), as the page asks for it over core's

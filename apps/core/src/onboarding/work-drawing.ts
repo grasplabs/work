@@ -16,8 +16,8 @@ import { z } from "zod";
 
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
-import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // A piece of work, drawn from the facts everyone who told it agreed to
 // (GRA-366): how it runs today, each person's own numbers, and what the

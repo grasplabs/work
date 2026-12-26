@@ -1197,6 +1197,28 @@ describe("connector events", () => {
     });
   });
 
+  it("read mail whose headers make a page too large to read a few at a time", async () => {
+    const outlook = await connected();
+    await sync([listener(outlook)]);
+    // 256 KB of short headers, as a mail carries them ("a:b\r\n").
+    const headers = Array.from({ length: (256 * 1024) / 5 }, () => ({
+      name: "a",
+      value: "b",
+    }));
+    const mails = Array.from({ length: 10 }, (_, at) => ({
+      ...invoiceMail(outlook.oid, at + 1, now()),
+      internetMessageHeaders: headers,
+    }));
+    for (const mail of mails) {
+      graph.receive(outlook.oid, mail);
+    }
+    later();
+    await sync([listener(outlook)]);
+    const events = await outboxed();
+
+    expect(events.map(({ id }) => id)).toStrictEqual(mails.map(({ id }) => id));
+  });
+
   it("leave out a message shown again long after it arrived, only because it changed", async () => {
     const outlook = await connected();
     await sync([listener(outlook)]);

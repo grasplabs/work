@@ -47,6 +47,8 @@
 import { z } from "zod";
 
 import { toHex } from "./encoding.ts";
+import { sha256Schema } from "./ids.ts";
+import { mapConcurrently } from "./map-concurrently.ts";
 import { releaseIdSchema } from "./release-id.ts";
 
 /**
@@ -117,13 +119,12 @@ export const observabilitySchema = z.strictObject({
   traces: z.strictObject({ enabled: z.boolean().optional() }).optional(),
 });
 
-const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const assetHash = z.string().regex(/^[0-9a-f]{32}$/u);
 const size = z.int().nonnegative();
 
 const fileRef = z.strictObject({
   name: z.string(),
-  sha256,
+  sha256: sha256Schema,
   size,
   r2Key: z.string(),
 });
@@ -460,40 +461,6 @@ type Expectation =
 
 /** Blobs read at once while verifying, unless the caller says otherwise. */
 const VERIFY_CONCURRENCY = 8;
-
-/**
- * Runs `task` on each of `items`, at most `limit` at a time, and returns
- * the results in the order of `items`. The first failure stops it taking
- * more (the tasks already running finish) and is what it throws.
- */
-export const mapConcurrently = async <T, R>(
-  items: readonly T[],
-  limit: number,
-  task: (item: T) => Promise<R>
-): Promise<R[]> => {
-  const results: R[] = [];
-  // One iterator shared by every worker: each takes the next item.
-  const entries = items.entries();
-  let failed = false;
-  const work = async (): Promise<void> => {
-    for (const [index, item] of entries) {
-      if (failed) {
-        return;
-      }
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- each worker runs one task at a time
-        results[index] = await task(item);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, work)
-  );
-  return results;
-};
 
 /** A blob a release names, and what its bytes must be at each place it's named. */
 export interface ReleaseBlob {
