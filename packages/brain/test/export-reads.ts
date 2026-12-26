@@ -7,6 +7,7 @@ import type { Reader } from "@grasp-os/brain/contract";
 
 import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -102,7 +103,11 @@ export const everyRead = async (
       ...questions.map((question): [string, () => Promise<unknown>] => [
         `reader ${index} recalls ${question}`,
         async () =>
-          await store.recall({ question, reader, budget: { tokens: 4000 } }),
+          await recallFrom(store, {
+            question,
+            reader,
+            budget: { tokens: 4000 },
+          }),
       ]),
     ]
   );

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import type { Store } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf } from "./store-copy.ts";
 
 const fleet = (): Store => env.FLEET_STORE.getByName("brain");
@@ -116,7 +117,7 @@ describe("host vocabularies", () => {
       expect(
         areas.memories.map((memory) => memory.value ?? "").toSorted()
       ).toStrictEqual(["Baltic", "NORTH SEA"]);
-      const { memories } = await open().recall({
+      const { memories } = await recallFrom(open(), {
         reader,
         question: "What is vessel Aurora’s operating area?",
         budget: { tokens: 1000 },
@@ -160,7 +161,7 @@ describe("host vocabularies", () => {
         })),
       ],
     });
-    const pack = await store.recall({
+    const pack = await recallFrom(store, {
       reader,
       question: "When are Celeste’s inspections due?",
       budget: { tokens: 1000 },

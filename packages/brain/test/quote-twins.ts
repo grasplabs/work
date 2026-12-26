@@ -6,6 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { sequenceOf } from "../src/words.ts";
 import { audience, shared } from "./entity-helpers.ts";
 import { refusingAsk, tick as quietTick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 
 export const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -342,7 +343,7 @@ const surfaces = async (
   const now = await readAll(side, reader, {});
   const current = now.flatMap((read) => read.memories);
   const paged = await readAll(side, reader, { history: true, limit: 1 });
-  const pack = await shared().recall({
+  const pack = await recallFrom(shared(), {
     question: `${side.name} Group pays`,
     reader,
     budget: { tokens: 20_000 },

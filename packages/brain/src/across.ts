@@ -35,7 +35,7 @@ import type { WordMemo } from "./words.ts";
 // store's `find`): the stores a reader may read from are searched apart,
 // and their lists are merged here into the lists one store holding all of
 // them would have found, then fused and packed (pack.ts) as recall.ts
-// specifies. A store's own `recall` is this over that store alone.
+// specifies.
 //
 // How each way combines the stores' lists before fusion:
 //

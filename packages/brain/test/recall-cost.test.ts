@@ -1,15 +1,21 @@
 import type {
   Access,
   ChunkRef,
-  Reader,
+  PersonReader,
+  RecallRequest,
   VectorModel,
 } from "@grasp-os/brain/contract";
 import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recallBudgetMax, vectorsPerPutMax } from "../src/contract.ts";
+import {
+  recallBudgetMax,
+  vectorModelNameOf,
+  vectorsPerPutMax,
+} from "../src/contract.ts";
 import { asMigrated } from "./blocks-migrated.ts";
+import { recallFrom, recallInChat } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { drawsOf } from "./seeded-draws.ts";
 
@@ -55,7 +61,7 @@ const countedStore = async () => {
 
 // Groups only one person is in: the shared store keeps nothing one
 // person's alone.
-const reader: Reader = { person: "reader", groups: ["team:reader"] };
+const reader: PersonReader = { person: "reader", groups: ["team:reader"] };
 const own: Access = { kind: "audience", group: "team:reader" };
 
 /** The `index`th hidden source's readers: a group of its own. */
@@ -88,9 +94,11 @@ const passagesOf = (count: number): string =>
     `${words} ${index} `.padEnd(650, "x")
   ).join("\n\n");
 
+const embedModel = { name: "cost-test", build: "1" };
+
 /** A vector model of 8 dimensions, centred on 0. */
 const model: VectorModel = {
-  name: "cost-test@1",
+  name: vectorModelNameOf(embedModel),
   centre: Array.from({ length: 8 }, () => 0),
 };
 
@@ -118,14 +126,17 @@ const putVectorsOf = async (
   }
 };
 
-/** The ways recall reads, each asked of the store as the reader. */
-const waysOf = (stub: Store) => {
-  const recall = (question: string) => async () =>
-    await stub.recall({
-      question,
-      reader,
-      budget: { tokens: recallBudgetMax },
-    });
+/** The ways recall reads, each asked of the store as the reader by `asked`. */
+const waysOf = (stub: Store, asked: typeof recallInChat = recallFrom) => {
+  const recall =
+    (question: string, more: Pick<RecallRequest, "meaning"> = {}) =>
+    async () =>
+      await asked(stub, {
+        question,
+        reader,
+        budget: { tokens: recallBudgetMax },
+        ...more,
+      });
   return {
     // Telling words and stop words: the words way, its stop words counted.
     words: recall("invoice of the warehouse"),
@@ -135,85 +146,91 @@ const waysOf = (stub: Store) => {
     exact: recall("INV-2024-0042"),
     // A date written otherwise: the exact way by its day, its cap.
     date: recall("14 maart 2026"),
-    vectors: async () =>
-      await stub.searchVectors({
-        model: model.name,
-        vector: drawnVector(),
-        reader,
-        limit: 10,
-      }),
+    // A word no chunk holds: what the vectors alone find.
+    vectors: recall("zebra", {
+      meaning: { model: embedModel, vector: drawnVector(), floor: -1 },
+    }),
   };
 };
 
 type Way = keyof ReturnType<typeof waysOf>;
 
 describe("what a recall reads of what the reader may not read", () => {
-  it("reads, for each way, the same rows however many hidden chunks the store holds", async () => {
-    const { stub, rowsReadBy } = await countedStore();
-    const ownChunks: ChunkRef[] = [];
-    for (let index = 0; index < 3; index += 1) {
-      const source = `upload:own-${index}`;
-      // oxlint-disable-next-line no-await-in-loop -- one add at a time
-      const { version } = await stub.addSource({
-        source,
-        change: crypto.randomUUID(),
-        text: `${words} ${index}`,
-        access: own,
-      });
-      ownChunks.push({ source, version, position: 0 });
-    }
-    await putVectorsOf(stub, ownChunks);
-    const ways = waysOf(stub);
-    const names: readonly Way[] = [
-      "words",
-      "stopWords",
-      "exact",
-      "date",
-      "vectors",
-    ];
-    const read = new Map<Way, number[]>(names.map((name) => [name, []]));
-    let held = 0;
-    for (const size of hiddenSizes) {
-      const hidden: ChunkRef[] = [];
-      for (; held < size; held += 1) {
-        const source = `upload:hidden-${held}`;
+  it.each([
+    ["a search", recallFrom],
+    ["a chat's turn", recallInChat],
+  ] as const)(
+    "reads, for each way of %s, the same rows however many hidden chunks the store holds",
+    async (_name, asked) => {
+      const { stub, rowsReadBy } = await countedStore();
+      const ownChunks: ChunkRef[] = [];
+      for (let index = 0; index < 3; index += 1) {
+        const source = `upload:own-${index}`;
         // oxlint-disable-next-line no-await-in-loop -- one add at a time
         const { version } = await stub.addSource({
           source,
           change: crypto.randomUUID(),
-          text: passagesOf(hiddenPassages),
-          access: someoneElse(held),
+          text: `${words} ${index}`,
+          access: own,
         });
-        hidden.push(
-          ...Array.from({ length: hiddenPassages }, (_, position) => ({
+        ownChunks.push({ source, version, position: 0 });
+      }
+      await putVectorsOf(stub, ownChunks);
+      const ways = waysOf(stub, asked);
+      const names: readonly Way[] = [
+        "words",
+        "stopWords",
+        "exact",
+        "date",
+        "vectors",
+      ];
+      const read = new Map<Way, number[]>(names.map((name) => [name, []]));
+      let held = 0;
+      for (const size of hiddenSizes) {
+        const hidden: ChunkRef[] = [];
+        for (; held < size; held += 1) {
+          const source = `upload:hidden-${held}`;
+          // oxlint-disable-next-line no-await-in-loop -- one add at a time
+          const { version } = await stub.addSource({
             source,
-            version,
-            position,
-          }))
-        );
+            change: crypto.randomUUID(),
+            text: passagesOf(hiddenPassages),
+            access: someoneElse(held),
+          });
+          hidden.push(
+            ...Array.from({ length: hiddenPassages }, (_, position) => ({
+              source,
+              version,
+              position,
+            }))
+          );
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one size at a time
+        await putVectorsOf(stub, hidden);
+        for (const name of names) {
+          // oxlint-disable-next-line no-await-in-loop -- one way at a time
+          read.get(name)?.push(await rowsReadBy(ways[name]));
+        }
       }
-      // oxlint-disable-next-line no-await-in-loop -- one size at a time
-      await putVectorsOf(stub, hidden);
-      for (const name of names) {
-        // oxlint-disable-next-line no-await-in-loop -- one way at a time
-        read.get(name)?.push(await rowsReadBy(ways[name]));
-      }
-    }
 
-    // Each way's rows at each size, and whether they stay within
-    // `seekMargin` of its rows beside no hidden chunk.
-    const measured = Object.fromEntries(
-      names.map((name) => {
-        const rows = read.get(name) ?? [];
-        return [name, { rows, flat: flat(rows) }];
-      })
-    );
-    expect(measured).toStrictEqual(
-      Object.fromEntries(
-        names.map((name) => [name, { rows: measured[name]?.rows, flat: true }])
-      )
-    );
-  });
+      // Each way's rows at each size, and whether they stay within
+      // `seekMargin` of its rows beside no hidden chunk.
+      const measured = Object.fromEntries(
+        names.map((name) => {
+          const rows = read.get(name) ?? [];
+          return [name, { rows, flat: flat(rows) }];
+        })
+      );
+      expect(measured).toStrictEqual(
+        Object.fromEntries(
+          names.map((name) => [
+            name,
+            { rows: measured[name]?.rows, flat: true },
+          ])
+        )
+      );
+    }
+  );
 
   it("reads the same rows on a store made before the blocks, however many hidden chunks its sets add since", async () => {
     const { stub, rowsReadBy } = await countedStore();
@@ -254,7 +271,7 @@ describe("what a recall reads of the reader's own sources", () => {
   it("reads the same rows for a word no chunk holds, however many sources the reader's own set holds", async () => {
     const { stub, rowsReadBy } = await countedStore();
     const ask = async () =>
-      await stub.recall({
+      await recallFrom(stub, {
         question: "zebra",
         reader,
         budget: { tokens: recallBudgetMax },

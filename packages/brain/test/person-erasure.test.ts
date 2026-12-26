@@ -20,6 +20,7 @@ import { replayHashesPerStep } from "../src/people.ts";
 import { shared, word } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -133,7 +134,7 @@ const everything = async (
       async (identifier) => await store.findEntities({ reader, identifier })
     ),
     (async () => {
-      const pack = await store.recall({
+      const pack = await recallFrom(store, {
         question: names.join(" "),
         reader,
         budget: { tokens: 4000 },

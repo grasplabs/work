@@ -19,6 +19,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { shared } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -119,7 +120,7 @@ const readsOf = async (
       reader,
     }),
     listed: await shared().listSources({ reader, prefixes: [source] }),
-    recalled: await shared().recall({
+    recalled: await recallFrom(shared(), {
       question,
       reader,
       budget: { tokens: 2000 },

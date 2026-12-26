@@ -23,6 +23,7 @@ import {
   restoredAfterLoss,
 } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -656,7 +657,7 @@ describe("a company's export, round trip", () => {
       access: { kind: "audience", group: "team:one" },
     });
     const found = async () => {
-      const { items } = await shared().recall({
+      const { items } = await recallFrom(shared(), {
         reader: { person: "reader", groups: ["company"] },
         question: "Rotterdam depot",
         budget: { tokens: 2000 },

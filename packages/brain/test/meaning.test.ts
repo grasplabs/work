@@ -26,6 +26,7 @@ import {
 import { blockSize, compactTails, repackDue } from "../src/vectors.ts";
 import { repackPerTick } from "../src/work.ts";
 import { noEmbedders, workRequest } from "./quiet-host.ts";
+import { recallFrom, recallWithOwn } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
@@ -86,7 +87,7 @@ const recall = async (
   vector?: number[],
   more: Partial<RecallRequest> = {}
 ): Promise<Pack> =>
-  await store().recall({
+  await recallFrom(store(), {
     question,
     reader,
     budget: whole,
@@ -810,7 +811,7 @@ describe("recall by meaning", () => {
     ]);
 
     const asReader = await recall("Wat is er nog?", along(0));
-    const asPerson = await theirStore.recall({
+    const asPerson = await recallWithOwn(theirStore, {
       question: "Wat is er nog?",
       reader: { person, groups: [] },
       budget: whole,
@@ -858,7 +859,7 @@ describe("recall by meaning", () => {
       question.map((value, at) => (at === 0 ? -0.5 : value))
     );
     const found = async (): Promise<string[]> => {
-      const { items } = await store().recall({
+      const { items } = await recallFrom(store(), {
         question: "Unheardof",
         reader: asking,
         budget: whole,

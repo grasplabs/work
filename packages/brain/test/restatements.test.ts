@@ -15,6 +15,7 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import { audience, readableIds, readerOf, shared } from "./entity-helpers.ts";
+import { recallFrom } from "./recalls.ts";
 
 const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -327,7 +328,7 @@ describe("merging what one lineage says twice", () => {
     );
     const ids = [...earlier.memories, ...later.memories];
     const shownTo = async (reader: PersonReader) => {
-      const pack = await shared().recall({
+      const pack = await recallFrom(shared(), {
         question: `${name} ships from Rotterdam`,
         reader,
         budget: { tokens: 20_000 },

@@ -47,6 +47,7 @@ import {
 } from "./model-provider.ts";
 import { recordedUsage } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import {
   auditedDuring,
   routed,
@@ -955,13 +956,14 @@ describe("the Brain's actions", () => {
       readers: { kind: "team", teamId },
     });
     const recalled = async (): Promise<number> => {
-      const { items } = await brainOf(
-        inJurisdiction(env, env.BRAIN_STORE)
-      ).recall({
-        question: marked,
-        reader: { person, groups: [`team:${teamId}`] },
-        budget: { tokens: 1000 },
-      });
+      const { items } = await recallFrom(
+        brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+        {
+          question: marked,
+          reader: { person, groups: [`team:${teamId}`] },
+          budget: { tokens: 1000 },
+        }
+      );
       return items.length;
     };
 

@@ -14,6 +14,7 @@ import { eraseMemoriesPerBatch } from "../src/erasure.ts";
 import { shared, word } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -71,7 +72,7 @@ const everything = async (
     ...names.map(async (name) => await store.findEntities({ reader, name })),
     // Its items: what was not found names the question's own words.
     (async () => {
-      const pack = await store.recall({
+      const pack = await recallFrom(store, {
         question: names.join(" "),
         reader,
         budget: { tokens: 4000 },

@@ -5,7 +5,6 @@ import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import { z } from "zod";
 
 import { accessEpochOf } from "./access-epoch.ts";
-import { packAcross } from "./across.ts";
 import { bucketUnder, countingWrites, keptUntilSettled } from "./bucket.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { readCard } from "./cards.ts";
@@ -61,7 +60,6 @@ import {
   readerSchema,
   findRequestSchema,
   recallOutcomeSchema,
-  recallRequestSchema,
   restoringNow,
   retireRequestSchema,
   retireWrittenRequestSchema,
@@ -165,7 +163,6 @@ import type {
   WriterErased,
   RecallOutcome,
   RecallRequest,
-  Pack,
   RestoreStatus,
   SourceErased,
   SourceErasure,
@@ -1374,34 +1371,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return read(withheld.size === 0 ? undefined : withheld);
   }
 
-  /** A pack of what the reader may read for the question, within its budget. */
-  async recall(request: RecallRequest): Promise<Pack> {
-    const asked = checked(recallRequestSchema, request);
-    this.#mayRead(asked.reader);
-    const readable = await this.#readable();
-    this.#countWithoutMeaning(asked);
-    if (!readable) {
-      countOutcome(this.#recallCounts, asked.mode, true);
-      return packAcross(asked.question, asked.budget.tokens, [
-        nothingFound(asked),
-      ]);
-    }
-    await this.#wakeForModel(asked);
-    const result = packAcross(asked.question, asked.budget.tokens, [
-      await this.#find(asked),
-    ]);
-    countOutcome(
-      this.#recallCounts,
-      asked.mode,
-      result.items.length === 0 && result.memories.length === 0,
-      result.truncated
-    );
-    return result;
-  }
-
   /**
-   * What `recall` finds, before it is packed (across.ts `packAcross`),
-   * each way counted as `recall` counts it.
+   * What the reader may read for the question, before the host packs it
+   * (across.ts `packAcross`), each way counted.
    */
   async find(request: FindRequest): Promise<Finding> {
     const asked = checked(findRequestSchema, request);

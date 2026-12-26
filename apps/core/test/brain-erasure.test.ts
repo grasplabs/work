@@ -56,6 +56,7 @@ import {
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
 import { seededRandom } from "./statistics.ts";
 
@@ -1910,7 +1911,7 @@ const erasedBesideLive = async () => {
   };
   /** The sources recall by meaning cites for the reader. */
   const foundByMeaning = async (): Promise<string[]> => {
-    const { items } = await brain().recall({
+    const { items } = await recallFrom(brain(), {
       question: "Unheardof",
       reader: { person: reader, groups: [`team:${team}`] },
       budget: { tokens: recallBudgetMax },
