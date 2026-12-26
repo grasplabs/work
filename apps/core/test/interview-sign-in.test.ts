@@ -2,8 +2,9 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { adoptDirectoryMember, organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import { adoptDirectoryMember } from "../src/auth/joining.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { openAsFinished } from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {

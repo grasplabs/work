@@ -44,16 +44,16 @@ import {
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
+import { banStatements } from "./auth/bans.ts";
+import { signInConfig } from "./auth/config.ts";
+import { signInCodeOf } from "./auth/guest-codes.ts";
 import {
   isRemoved,
   openInvitationAt,
   organizationId,
   removedSql,
   removedUser,
-} from "./auth/auth.ts";
-import { banStatements } from "./auth/bans.ts";
-import { signInConfig } from "./auth/config.ts";
-import { signInCodeOf } from "./auth/guest-codes.ts";
+} from "./auth/membership-sql.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { personOf } from "./connections.ts";
 import {
@@ -814,7 +814,7 @@ export const retryDisconnects = async (env: Env): Promise<void> => {
 
 // Invitations: people join by signing in through the organization's IdP,
 // as users, so an invitation is an admin naming the role someone gets on
-// that first sign-in (`ensureMember`, auth.ts). Grasp sends no email.
+// that first sign-in (`ensureMember`, joining.ts). Grasp sends no email.
 // They live in Better Auth's `invitations` table, whose routes stay off
 // (routes.ts): each change here is one conditional statement, audited,
 // that also requires the admin making it still to be one. Events carry

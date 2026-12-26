@@ -19,7 +19,7 @@ import {
   outboxedIfChanged,
   storedEvent,
 } from "../audit-outbox.ts";
-import { activeMember } from "../auth/auth.ts";
+import { activeMember } from "../auth/membership-sql.ts";
 import {
   brainGapStates,
   brainRecords,

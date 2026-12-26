@@ -18,8 +18,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { companyNameIn } from "./company-name.ts";
 import { organizations, teams } from "./db/core/schema.ts";
 import { keepsDataInEu } from "./durable-objects.ts";

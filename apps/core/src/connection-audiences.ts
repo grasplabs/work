@@ -23,8 +23,8 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import {
   brainSyncSources,

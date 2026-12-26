@@ -9,9 +9,9 @@ import { eachStep } from "@grasp-os/workflow-schema/format";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { organizationId } from "./auth/auth.ts";
 import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { approvalServing, declarationOfPinned } from "./binding-approvals.ts";
 import { teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";

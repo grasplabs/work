@@ -603,7 +603,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     const lea = await accountOfPerson(ids.lea);
     await settled();
     // The directory made her another member, adopted at her next sign-in
-    // (auth.ts): her interview moves to that account, and its copy there
+    // (joining.ts): her interview moves to that account, and its copy there
     // waits for the clock's add, which is held in flight.
     const cookie = await signedInAs(`moved-${unique()}@acme.test`);
     const moved = await accountOf({ cookie });

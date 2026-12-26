@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { organizations, teamMembers, teams } from "../src/db/core/schema.ts";
 
 // Teams for tests, written as the organization plugin keeps them: a team

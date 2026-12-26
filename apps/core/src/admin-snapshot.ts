@@ -18,8 +18,8 @@ import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
 import { adminAsked } from "./console-signed.ts";

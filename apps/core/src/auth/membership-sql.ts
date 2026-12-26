@@ -1,11 +1,13 @@
 import { guestRole } from "@grasp-os/shared/roles";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import {
   accounts,
+  invitations,
   members,
   personErasures,
   teamMembers,
@@ -18,8 +20,8 @@ import { staffAccessOnSql } from "../staff-access.ts";
 import { providerIds, signInConfig } from "./config.ts";
 
 // Who is a member of the organization now, as SQL: apart from auth.ts,
-// which reaches the access revocations, so the access checks those read
-// can use it without a cycle.
+// which reaches the access revocations and loads the sign-in library, so
+// the access checks those read, and any other, need neither.
 
 /** The deployment's one organization, seeded by migration 0318. */
 export const organizationId = "organization";
@@ -81,6 +83,33 @@ export const mayAct = (userId: string | SQLiteColumn | SQL): SQL =>
       AND ${standingMembership.userId} = ${userId}
       AND ${standingMembership.role} = ${guestRole}
   )`;
+
+/**
+ * `userId`'s current membership of the organization, as a SQL condition on
+ * `members`: none once they may no longer act (`mayAct`).
+ */
+export const currentMembership = (userId: string): SQL | undefined =>
+  and(
+    eq(members.organizationId, organizationId),
+    eq(members.userId, userId),
+    mayAct(userId)
+  );
+
+/** Whether an admin removed `userId` from the organization (`removedSql`). */
+export const isRemoved = async (env: Env, userId: string): Promise<boolean> => {
+  const row = await drizzle(env.DB).get<{ removed: number }>(
+    sql`SELECT ${removedSql(userId)} AS removed`
+  );
+  return row.removed === 1;
+};
+
+/** Whether `userId` may no longer act or be read as (`mayAct`). */
+export const mayNotAct = async (env: Env, userId: string): Promise<boolean> => {
+  const row = await drizzle(env.DB).get<{ member: number }>(
+    sql`SELECT ${mayAct(userId)} AS member`
+  );
+  return row.member === 0;
+};
 
 /** `members`, as `activeMember` reads it: apart from any caller's. */
 const activeMembership = alias(members, "active_membership");
@@ -169,6 +198,22 @@ export const activeMember = (
   return sql`EXISTS (SELECT 1 FROM (SELECT ${userId} AS user_id) AS acting
     WHERE ${memberMayAct(acting, withRoles)} OR ${staffNow(env, acting)})`;
 };
+
+/**
+ * That an invitation (a row of `invitations`) is open at `now`, as SQL: in
+ * the organization, nobody has taken it up or withdrawn it, it hasn't
+ * lapsed, and whoever made it is still an admin, so an admin's demotion or
+ * removal also ends what they invited. Listing, inviting and joining all
+ * read it (`members.ts`), and joining checks it again in the statements
+ * that act on it.
+ */
+export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
+  and(
+    eq(invitations.organizationId, organizationId),
+    eq(invitations.status, "pending"),
+    sql`${invitations.expiresAt} > ${now}`,
+    activeMember(env, invitations.inviterId, ["admin"])
+  ) ?? sql`0`;
 
 /**
  * That a member row of something shared (sharing.ts) is `userId`'s as the

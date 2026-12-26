@@ -22,8 +22,13 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { placeholderDomain, realEmail } from "./auth/directory-members.ts";
+import {
+  activeMember,
+  guestNow,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { members, teamMembers, teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 

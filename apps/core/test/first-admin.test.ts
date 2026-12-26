@@ -16,7 +16,7 @@ import {
   withSignIn,
 } from "./sign-in.ts";
 
-// The company's first admin (auth.ts `restoreAdmin`). Once the company has
+// The company's first admin (joining.ts `restoreAdmin`). Once the company has
 // an admin it always keeps one (migration 0318), but its people may join
 // before any admin does, while its gate is open, and its config may then
 // name one of them, who joined as a user. Each test file starts with an
