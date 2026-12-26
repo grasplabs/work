@@ -23,11 +23,9 @@ import {
   allocateClientResources,
   clientInventory,
 } from "../src/hosting/inventory.ts";
-import {
-  ProvisionOperationError,
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
+import { ProvisionOperationError } from "../src/hosting/operation/state.ts";
 import { secretsBehindOf } from "../src/rollout/shared-secrets.ts";
 import { takeAttempt } from "../src/runners.ts";
 import type { HeldClient } from "../src/runners.ts";

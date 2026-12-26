@@ -205,12 +205,16 @@ describe("investigating an organization's Brain", () => {
     expect(needs()).toStrictEqual(["No issues found"]);
   });
 
-  it("reads its Brain again on request, as opening the section does, and asks again after its core didn't answer", async () => {
+  it("reads only its Brain again on request, and asks again after its core didn't answer", async () => {
     const answered = await openBrain(brainReport(1_000_000));
     const readsAtFirst = answered.reads.length;
+    const others = () =>
+      answered.calls.filter(({ fn }) => fn !== "fetchBrainReport").length;
+    const othersAtFirst = others();
     await press(control("button", "Refresh"));
     const again = {
       reads: answered.reads.length - readsAtFirst,
+      others: others() - othersAtFirst,
       shown: part("Brain health") !== undefined,
     };
 
@@ -223,7 +227,7 @@ describe("investigating an organization's Brain", () => {
       silentAsked: silent.reads.length - silentAtFirst,
       sent: silent.reads.at(-1),
     }).toStrictEqual({
-      again: { reads: 1, shown: true },
+      again: { reads: 1, others: 0, shown: true },
       silentAsked: 1,
       sent: { clientId: "acme" },
     });

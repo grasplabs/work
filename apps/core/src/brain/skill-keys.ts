@@ -69,6 +69,19 @@ export const skillAtSchema = z.union([
   }),
 ]);
 
+/** A listed or selected skill, taken as the skill at its version it names: what else it carries is dropped. */
+export const pickedSkillAtSchema = z
+  .looseObject({
+    scope: z.unknown(),
+    team: z.unknown().optional(),
+    name: z.unknown(),
+    version: z.unknown(),
+  })
+  .transform(({ scope, team, name, version }) =>
+    scope === "team" ? { scope, team, name, version } : { scope, name, version }
+  )
+  .pipe(skillAtSchema);
+
 /** A skill at one version: what a selection pins, and a read takes. */
 export type SkillAt = z.infer<typeof skillAtSchema>;
 
@@ -126,17 +139,7 @@ export const skillOfKey = (key: SourceId): Skill | null => {
  * else it carries (a selection's description).
  */
 export const skillVersionRefOf = (given: SkillAt): SkillVersionRef => {
-  const at = checked(
-    skillAtSchema,
-    given.scope === "team"
-      ? {
-          scope: given.scope,
-          team: given.team,
-          name: given.name,
-          version: given.version,
-        }
-      : { scope: given.scope, name: given.name, version: given.version }
-  );
+  const at = checked(pickedSkillAtSchema, given);
   return {
     source: {
       producer: skillsKind,

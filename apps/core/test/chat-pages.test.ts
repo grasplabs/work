@@ -259,8 +259,11 @@ const turnsSaid = (from: number, to: number): string[] =>
     `Answer ${from + index}`,
   ]).flat();
 
-/** The rows of pi's log a chat of `turns` turns reads to open, its object asleep. */
-const toOpen = async (turns: number) => {
+/**
+ * The rows of pi's log a chat of `turns` turns reads, its object asleep:
+ * to `open` it, and as a page comes `back` that has all of it.
+ */
+const toFollow = async (turns: number, from: "open" | "back") => {
   const ann = await person();
   const chat = await startedChat(ann, "Long");
   const ids = await kept(ann, chat.id, turns);
@@ -283,11 +286,13 @@ const toOpen = async (turns: number) => {
   );
   told.stop();
   await asleep(object);
+  const after = from === "back" ? ids.at(-1) : "";
   return await piRowsOf(object, async (instance) => {
     const opened = await instance.fetch(
-      new Request(`https://chat/watch?person=${ann.userId}&after=&seen=`, {
-        headers: { Upgrade: "websocket" },
-      })
+      new Request(
+        `https://chat/watch?person=${ann.userId}&after=${after}&seen=`,
+        { headers: { Upgrade: "websocket" } }
+      )
     );
     opened.webSocket?.accept();
     opened.webSocket?.close(1000, "Done");
@@ -553,15 +558,18 @@ describe("a long chat read newest page first", () => {
     });
   });
 
-  it("opens a chat that slept reading no more rows of pi's log for a long chat than for a shorter one", async () => {
-    const [short, page, long] = [
-      await toOpen(10),
-      await toOpen(80),
-      await toOpen(400),
-    ];
-    expect({ short: short <= page, long }).toStrictEqual({
-      short: true,
-      long: page,
-    });
-  });
+  it.each(["open", "back"] as const)(
+    "reads no more rows of pi's log for a long chat that slept than for a shorter one: %s",
+    async (from) => {
+      const [short, page, long] = [
+        await toFollow(10, from),
+        await toFollow(80, from),
+        await toFollow(400, from),
+      ];
+      expect({ short: short <= page, long }).toStrictEqual({
+        short: true,
+        long: page,
+      });
+    }
+  );
 });

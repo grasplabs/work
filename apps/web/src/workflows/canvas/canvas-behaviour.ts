@@ -26,11 +26,12 @@ import { STAGE_HEAD } from "./canvas-layout.ts";
 // - `createRovingFocus` with `spatialMove` makes the steps one tab stop:
 //   the arrow keys go to the nearest step that way on the drawing, from
 //   where the layout placed each card, and Enter or Space opens it.
-// - The open step (`chosen`) is the page's option, copied into the state
-//   as it changes (`onOptions`) and read by each step through `selects`,
-//   as the tab stop is: opening a step renders the step it leaves and the
-//   one it opens, not all. Not `sync`: a synced option is rendered ahead
-//   through every part, which would render every step.
+// - The open step (`chosen`) and what isn't saved (`unsaved`) are the
+//   page's options, copied into the state as they change (`onOptions`) and
+//   read by each step and its menu through `selects`, as the tab stop is:
+//   opening a step renders the step it leaves and the one it opens, not
+//   all. Not `sync`: a synced option is rendered ahead through every part,
+//   which would render every step.
 //
 // The world's style is the viewport's, the ground's dots move with it, and
 // the ways on past the frame's edges (`beyond`) hide by an attribute, all
@@ -106,6 +107,8 @@ export interface CanvasBehaviourOptions {
   zoomWords?: (zoom: number) => string;
   /** The step open, by its ID; null for none. */
   chosen?: string | null;
+  /** What holds something typed that isn't saved, its panel closed, by its ID. */
+  unsaved?: readonly string[];
 }
 
 // The canvas's view: it opens at full size, or a little under where that
@@ -124,6 +127,9 @@ const MIN_ZOOM = 0.2;
 /** It never opens smaller than this: every word still reads. */
 export const LEAST_OPEN = 0.85;
 const MAX_ZOOM = 1.5;
+
+/** Everything typed is saved. */
+const allSaved: readonly string[] = [];
 
 /** No step has had focus yet: the first takes the tab stop. */
 const noFocus: string | null = null;
@@ -196,11 +202,13 @@ export const canvasBehaviour = definePrimitive({
     onOpen: "callback",
     zoomWords: "value",
     chosen: "value",
+    unsaved: "value",
   },
   state: (options: CanvasBehaviourOptions) => ({
     viewport: { x: 0, y: 0, zoom: 1 } satisfies Viewport,
     focused: noFocus,
     chosen: options.chosen ?? null,
+    unsaved: options.unsaved ?? allSaved,
     // The frame's size and the drawing's box, for what stands past its edges.
     size: { width: 0, height: 0 },
     drawing: options.bounds ?? noRect,
@@ -412,6 +420,10 @@ export const canvasBehaviour = definePrimitive({
       const chosen = options.chosen ?? null;
       if (context.store.get().chosen !== chosen) {
         context.store.set({ chosen });
+      }
+      const unsaved = options.unsaved ?? allSaved;
+      if (context.store.get().unsaved !== unsaved) {
+        context.store.set({ unsaved });
       }
       if (
         options.rects === rects &&
@@ -695,15 +707,19 @@ export const canvasBehaviour = definePrimitive({
     }),
     // A step's card: one tab stop for them all, the arrows to the nearest
     // step that way, Enter or Space to open it.
-    step: slot<{ value: string }, { chosen: boolean }>({
+    step: slot<{ value: string }, { chosen: boolean; unsaved: boolean }>({
       props: { value: "string" },
       // Moving the tab stop, or opening another step, renders the two
       // steps it leaves and lands on, not all.
       selects: selects({
         focused: ({ key }) => [key, null],
         chosen: ({ key }) => [key],
+        unsaved: ({ key }) => [key],
       }),
-      state: (state, { key }) => ({ chosen: state.chosen === key }),
+      state: (state, { key }) => ({
+        chosen: state.chosen === key,
+        unsaved: state.unsaved.includes(key),
+      }),
       attrs: (state, part) => ({
         type: "button",
         tabindex: part.api.roving.tabIndex(state, part),
@@ -726,6 +742,16 @@ export const canvasBehaviour = definePrimitive({
         },
       },
       bind: (el, part) => part.api.roving.bind(el, part),
+    }),
+    // Where a step's menu stands, which shows while its step is open.
+    menu: slot<{ value: string }, { chosen: boolean }>({
+      props: { value: "string" },
+      selects: selects({
+        focused: [],
+        chosen: ({ key }) => [key],
+        unsaved: [],
+      }),
+      state: (state, { key }) => ({ chosen: state.chosen === key }),
     }),
     // The zoom, as a figure between the zoom buttons: the one part that
     // renders again as the view zooms.
