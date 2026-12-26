@@ -3973,7 +3973,6 @@ msgstr "Na stap {position} gaan sommigen naar {system}: {step}"
 
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/app/words.ts
 msgid "Agent"
 msgstr "Agent"
 
@@ -5990,10 +5989,6 @@ msgstr "Uitsplitsing"
 #: src/connections/connector-prompts.ts
 msgid "Brief me before my next customer call: their deals, recent contact and anything open"
 msgstr "Bereid me voor op mijn volgende klantgesprek: hun deals, het laatste contact en alles wat nog openstaat"
-
-#: src/connections/connector-prompts.ts
-msgid "Brief me before my next customer call: their deals, recent emails and open tickets"
-msgstr "Bereid me voor op mijn volgende klantgesprek: hun deals, recente e-mails en openstaande tickets"
 
 #: src/connections/connector-prompts.ts
 msgid "Brief me on my next meeting: who is coming, what we last emailed about, and three questions to raise"
@@ -26259,8 +26254,8 @@ msgid "Still to talk"
 msgstr "Moeten nog praten"
 
 #: src/connections/revocations-by-hand.tsx
-msgid "Still trying · {tries} tries"
-msgstr "Nog bezig · {tries} pogingen"
+msgid "Still trying · {tries, plural, one {# try} other {# tries}}"
+msgstr "Nog bezig · {tries, plural, one {# poging} other {# pogingen}}"
 
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
