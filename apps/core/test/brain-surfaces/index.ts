@@ -54,7 +54,7 @@ import { skillProbes } from "./skills.ts";
 import { sourcesProbes } from "./sources.ts";
 import { storeProbes } from "./store.ts";
 
-/** One way into the Brain: a module, or the store's class, and its probes. */
+/** One way into the Brain: a module, or a class, and its probes. */
 interface Surface {
   name: string;
   module: object;

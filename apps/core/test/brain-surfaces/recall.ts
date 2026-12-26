@@ -27,7 +27,9 @@ import { answer, readersAgent, stranger, showingEntities } from "./probe.ts";
 import { recallFixture } from "./recall-fixture.ts";
 import { pairedOverTeamSkills } from "./skill-pairs.ts";
 
-// Probes of core's brain/code-recall.ts: code's recall.
+// Probes of core's brain/code-recall.ts, code's recall, and of core's
+// automatic recall (`automaticRecallProbe`), which the harness calls
+// beside the registry (brain-leaks-harness.ts).
 
 // Marker and twin questions have different vectors. Compare their
 // automatic packs at the same instant (words and exact parts), then

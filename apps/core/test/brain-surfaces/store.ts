@@ -67,8 +67,9 @@ import {
 } from "./ticks.ts";
 
 // Probes of the Brain's store, one per public method; most of those on
-// memories and entities, and those on cards and vectors, are in the
-// store-*.ts files.
+// memories and entities are in store-memories.ts, those on entities' cards
+// and profiles in store-cards.ts, and what `find` and `work` probe of
+// vectors in store-vectors.ts.
 
 /** A person's erasure in the shared store, as the Brain takes it. */
 const sharedErasureOf = (person: string, identifiers: unknown[]) => ({
