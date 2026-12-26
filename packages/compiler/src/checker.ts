@@ -1,9 +1,6 @@
 import { toHex } from "@grasp-os/shared/encoding";
-import {
-  checkTypesBytes,
-  packageTypesSchema,
-  sha256Schema,
-} from "@grasp-os/shared/packages";
+import { sha256Schema } from "@grasp-os/shared/ids";
+import { checkTypesBytes, packageTypesSchema } from "@grasp-os/shared/packages";
 /**
  * The type checker, as it runs in an isolate of its own: it type-checks
  * the App files it is handed against the kit's type chunks, with tsrs

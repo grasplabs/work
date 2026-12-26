@@ -507,7 +507,7 @@ const rosterConfirmedSchema = z.object({
 
 /**
  * What the new Brain was last given of the company's teams: under which of
- * its ids (`rosterBrainIdKey`), the key of that change (a count that only
+ * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
  * confirmed save gives the Brain the teams afresh.
@@ -5891,8 +5891,19 @@ export class Onboarding extends CoreObject {
     seconds: number,
     now: string = new Date().toISOString()
   ): void {
+    const day = now.slice(0, 10);
+    const add = counted(seconds);
     this.ctx.storage.transactionSync(() => {
-      this.#countSeconds(who, { purpose, model: "voice", seconds }, now);
+      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
+      this.#db
+        .insert(voiceUse)
+        .values({ who, day, seconds: add })
+        .onConflictDoUpdate({
+          target: [voiceUse.who, voiceUse.day],
+          set: { seconds: sql`${voiceUse.seconds} + ${add}` },
+        })
+        .run();
+      this.meter({ purpose, model: "voice", seconds: add }, now);
     });
   }
 
@@ -6498,46 +6509,6 @@ export class Onboarding extends CoreObject {
       }
       return true;
     });
-  }
-
-  /**
-   * Counts a recording written down for `who` (hear.ts): its seconds,
-   * against the same budget as live transcription's, and in the
-   * onboarding's use. Never anything heard.
-   */
-  countHeard(
-    who: string,
-    purpose: Took["purpose"],
-    seconds: number,
-    now: string = new Date().toISOString()
-  ): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#countSeconds(
-        who,
-        { purpose, model: "transcription", seconds },
-        now
-      );
-    });
-  }
-
-  /** Adds `took`'s seconds to `who`'s today, and to the onboarding's use; the days before today go. */
-  #countSeconds(
-    who: string,
-    took: Took & { seconds: number },
-    now: string
-  ): void {
-    const day = now.slice(0, 10);
-    const add = counted(took.seconds);
-    this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-    this.#db
-      .insert(voiceUse)
-      .values({ who, day, seconds: add })
-      .onConflictDoUpdate({
-        target: [voiceUse.who, voiceUse.day],
-        set: { seconds: sql`${voiceUse.seconds} + ${add}` },
-      })
-      .run();
-    this.meter({ ...took, seconds: add }, now);
   }
 
   /** The AI used, by day, purpose and model. */
@@ -7814,8 +7785,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team that didn't take part takes part from now on, as the company's
-   * list then says: its lead's link goes out first, by the plan. False for
-   * a team not on the list.
+   * list then says: it starts as a late one, its lead first (`#lateTeams`),
+   * and is due to be given to the Brain again. False for a team not on the
+   * list.
    */
   askIn(team: string, by: AuditActor): boolean {
     const [row] = this.#db
@@ -7827,12 +7799,18 @@ export class Onboarding extends CoreObject {
       return false;
     }
     if (row.off) {
+      const before = this.#roster();
       this.ctx.storage.transactionSync(() => {
         this.#db
           .update(teams)
           .set({ off: false })
           .where(eq(teams.id, team))
           .run();
+        const roster = this.#roster();
+        if (roster !== null) {
+          this.#lateTeams(before, roster, new Date().toISOString());
+        }
+        this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
       this.#deliverAudit();

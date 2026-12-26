@@ -15,7 +15,9 @@
  * - A resent message (a platform retries a delivery it thinks failed) is
  *   taken once: the door keeps each message's id for a day, before
  *   anything else, so a resend sends no second line and costs no second
- *   token. The Chat SDK dedupes again for its handlers.
+ *   token. Only one whose checks failed is forgotten, for its resend to be
+ *   taken; a resend during them is refused, to be sent again. The Chat
+ *   SDK dedupes again for its handlers.
  * - A flood from one person. Messages are limited per sender, by the id
  *   the platform verified, before anything is looked up; past the limit
  *   they are dropped, with one line a minute to say so.
@@ -40,9 +42,10 @@
  *   never signed in since, is answered only while the directory still
  *   holds them, looked up again at most once an hour.
  * - One of the client's own people Grasp hasn't seen yet and the directory
- *   can't vouch for (Teams' roster says they are of the client's tenant,
- *   and no guest) is sent a link to
- *   the deployment's own sign-in, once a day: it carries no token and
+ *   can't vouch for, or who signed in and is no member yet (their first
+ *   sign-in under way, or an interview alone), is sent a link to the
+ *   deployment's own sign-in, if Teams' roster says they are of the
+ *   client's tenant and no guest, once a day: it carries no token and
  *   binds nothing, as their sign-in's ID token names them by the object
  *   id their messages carry. Their first question is kept for the hour,
  *   and answered with their next message once they have signed in.
@@ -68,9 +71,10 @@ import { durableObjectState } from "@grasp-os/chat/state";
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { Chat } from "chat";
-import type { Message, StateAdapter, Thread } from "chat";
+import type { Message, Root, StateAdapter, Thread } from "chat";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -83,7 +87,6 @@ import { channelConversations } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { inJurisdiction } from "../durable-objects.ts";
 import { errorResponse } from "../errors.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
 import { stephenFor } from "../stephen-reach.ts";
 import { offerChannelLink } from "./accounts.ts";
 import { answerInChat } from "./answer.ts";
@@ -91,7 +94,7 @@ import {
   cancelAction,
   confirmAction,
   helpfulAction,
-  lineCard,
+  postableLine,
   notHelpfulAction,
   signInCard,
   startAction,
@@ -99,9 +102,10 @@ import {
 } from "./cards.tsx";
 import { inertInMessage } from "./inert.ts";
 import { pressCard } from "./press.ts";
-import { withoutQuotedReply } from "./quoted-reply.ts";
+import { markedQuotes, teamsWords, wordsWithQuotes } from "./quoted-reply.ts";
 import { isSetUp } from "./set-up.ts";
 import { countSignal } from "./signals.ts";
+import { SlackWords } from "./slack-words.ts";
 import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
 import { rateRequest } from "./stephen-requests.ts";
 import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
@@ -172,19 +176,52 @@ const notHeldMs = 5 * 60 * 1000;
 const seenTtlMs = 24 * 60 * 60 * 1000;
 
 /**
+ * How long the mark of a message still being checked stays: past any
+ * check, so a resend is taken again soon after one that never ended (the
+ * isolate stopped).
+ */
+const checkingTtlMs = 60 * 1000;
+
+/** The longest taking a kept question holds its lock (`keptIn`). */
+const takingMs = 10_000;
+
+/**
+ * What `take` makes of a delivery whose mark is `key`: undefined for one
+ * taken before. One it fails on isn't taken: its mark goes, so the
+ * platform's resend is. A resend that comes while it is still at work
+ * throws, so the platform sends it once more: acknowledged, it would be
+ * the last, and lost if `take` then failed.
+ */
+const takenOnce = async <T>(
+  state: StateAdapter,
+  key: string,
+  take: () => Promise<T>
+): Promise<T | undefined> => {
+  if (!(await state.setIfNotExists(key, "checking", checkingTtlMs))) {
+    const mark = await state.get(key);
+    // None: the check it came during has just failed.
+    if (mark === null || mark === "checking") {
+      throw new Error("This message is still being checked");
+    }
+    return undefined;
+  }
+  let taken: T;
+  try {
+    taken = await take();
+  } catch (error) {
+    await state.delete(key);
+    throw error;
+  }
+  await state.set(key, "taken", seenTtlMs);
+  return taken;
+};
+
+/**
  * Each sender's messages and lines, per isolate: a restart starts them
  * full. The router's limit per client address bounds the rest.
  */
 const messages = new TokenBuckets(messageRate);
 const told = new TokenBuckets(toldRate);
-
-/**
- * The clock the door's limits count by: the real one. A test that sends
- * one person's many messages in a row moves this one on
- * (test/permission-probing.ts), not the whole clock, which also dates the
- * grant core signs for each model call, which connect checks by its own.
- */
-export const doorClock = { now: (): number => Date.now() };
 
 /** The lines the door sends: each instead of reading what was sent. */
 type DoorLine =
@@ -216,6 +253,7 @@ const activitySchema = z.object({
     id: z.string().min(1).max(1024),
     conversationType: z.enum(["personal", "groupChat", "channel"]),
   }),
+  attachments: z.array(z.unknown()).optional(),
   // Only whether it names a meeting (`isMeeting`): any value counts.
   channelData: z.looseObject({ meeting: z.unknown().optional() }).optional(),
   entities: z
@@ -365,8 +403,8 @@ const sendLine = async (
 /**
  * Why a Teams sender Grasp doesn't know can't be helped: a guest in the
  * client's tenant, someone from another company, or one of the client's
- * people who never signed in to Grasp. Read from the conversation's
- * roster; if Teams can't say, they are taken for someone from outside.
+ * people who is no member yet. Read from the conversation's roster; if Teams
+ * can't say, they are taken for someone from outside.
  */
 const unknownLine = async (
   env: Env,
@@ -394,7 +432,7 @@ const unknownLine = async (
 };
 
 /**
- * Keeps `text`, the first question of someone Grasp doesn't know yet asked
+ * Keeps `asked`, the first question of someone Grasp doesn't know yet asked
  * in their direct message, under `key` for the hour: answered first with
  * their next message once they signed in (`keptIn`). A later one within
  * the hour keeps nothing; nothing written keeps nothing.
@@ -402,9 +440,9 @@ const unknownLine = async (
 const keepFirstQuestion = async (
   state: StateAdapter,
   key: string,
-  text: string | undefined
+  asked: Root
 ): Promise<void> => {
-  const question = text?.trim().slice(0, maxKeptChars) ?? "";
+  const question = wordsWithQuotes(asked).trim().slice(0, maxKeptChars);
   if (question !== "") {
     await state.setIfNotExists(key, question, keptMs);
   }
@@ -419,12 +457,17 @@ const keepFirstQuestion = async (
  */
 const newcomer = async (
   state: StateAdapter,
+  adapter: ConnectedTeamsAdapter,
   activity: Activity,
   oid: string
 ): Promise<{ line?: DoorLine }> => {
   const inDirect = activity.conversation.conversationType === "personal";
   if (inDirect) {
-    await keepFirstQuestion(state, keptKey("teams", oid), activity.text);
+    await keepFirstQuestion(
+      state,
+      keptKey("teams", oid),
+      adapter.parseMessage(activity).formatted
+    );
   }
   const offered = await state.setIfNotExists(
     `door:teams:sign-in:${oid}`,
@@ -539,9 +582,9 @@ const placeOf = async (
 
 /**
  * What a member asked before Grasp knew them (kept under `key`), if it is
- * still kept: taken once, and only in their direct message, where it was
- * asked. Written anywhere else, it waits there for their next direct
- * message.
+ * still kept: taken once, of messages at once by the first (the key's
+ * lock), and only in their direct message, where it was asked. Written
+ * anywhere else, it waits there for their next direct message.
  */
 const keptIn = async (
   state: StateAdapter,
@@ -551,12 +594,20 @@ const keptIn = async (
   if (place?.kind !== "direct") {
     return undefined;
   }
-  const kept = await state.get<string>(key);
-  if (kept === null) {
+  const lock = await state.acquireLock(key, takingMs);
+  if (lock === null) {
     return undefined;
   }
-  await state.delete(key);
-  return kept;
+  try {
+    const kept = await state.get<string>(key);
+    if (kept === null) {
+      return undefined;
+    }
+    await state.delete(key);
+    return kept;
+  } finally {
+    await state.releaseLock(lock);
+  }
 };
 
 /**
@@ -587,9 +638,9 @@ const heldInDirectory = async (
 };
 
 /**
- * Someone neither a sign-in nor the directory vouches for: the sign-in
- * link if Teams' roster has them as one of the client's own people,
- * otherwise the line for who they are.
+ * Someone neither a sign-in nor the directory vouches for, or who signed
+ * in and is no member yet: the sign-in link if Teams' roster has them as
+ * one of the client's own people, otherwise the line for who they are.
  */
 const notKnown = async (
   env: Env,
@@ -599,56 +650,40 @@ const notKnown = async (
   oid: string
 ): Promise<{ line?: DoorLine }> => {
   const line = await unknownLine(env, adapter, activity);
-  return line === "signIn" ? await newcomer(state, activity, oid) : { line };
+  return line === "signIn"
+    ? await newcomer(state, adapter, activity, oid)
+    : { line };
 };
 
-/**
- * What the door does with a message before the Chat SDK sees it: the line
- * it sends and nothing more, or the member it is from.
- */
-const gate = async (
-  env: Env,
-  state: StateAdapter,
-  adapter: ConnectedTeamsAdapter,
-  activity: Activity
-): Promise<{
+/** The line the door sends and nothing more, or the member a message is from. */
+interface LetIn {
   line?: DoorLine;
   userId?: string;
   /** Where what they asked before Grasp knew them is kept (`keptIn`). */
   keptAt?: string;
   place?: ChannelPlace;
-}> => {
-  // A message without an id can't be told from its resends: dropped.
-  if (activity.id === undefined) {
-    return {};
-  }
-  const { conversationType } = activity.conversation;
-  // In a group chat or channel, only what is said to Stephen is his.
-  if (conversationType !== "personal" && !mentionsBot(env, activity)) {
-    return {};
-  }
-  const first = await state.setIfNotExists(
-    `door:teams:${activity.conversation.id}:${activity.id}`,
-    true,
-    seenTtlMs
-  );
-  if (!first) {
-    return {};
-  }
+}
+
+/** Who a message in Teams the door takes is from, and whether it lets them in. */
+const letIn = async (
+  env: Env,
+  state: StateAdapter,
+  adapter: ConnectedTeamsAdapter,
+  activity: Activity
+): Promise<LetIn> => {
   // Teams always says who wrote by their object id; without one, nobody
   // can be known.
   const sender = activity.from.aadObjectId ?? `id:${activity.from.id}`;
-  if (!messages.take(`teams:${sender}`, doorClock.now())) {
+  if (!messages.take(`teams:${sender}`)) {
     log.info("channel.limited", { platform: "teams" });
-    return told.take(`teams:${sender}`, doorClock.now())
-      ? { line: "tooFast" }
-      : {};
+    return told.take(`teams:${sender}`) ? { line: "tooFast" } : {};
   }
   if (activity.from.aadObjectId === undefined) {
     return { line: "otherCompany" };
   }
   const oid = activity.from.aadObjectId;
   const writer = await writerOf(env, "teams", oid);
+  let userId: string;
   switch (writer.kind) {
     case "member": {
       // Known only from the directory: answered while it still holds them.
@@ -658,18 +693,8 @@ const gate = async (
       ) {
         return await notKnown(env, state, adapter, activity, oid);
       }
-      // Settings › Chat apps: whether he answers them here at all, asked
-      // before anything they wrote is read.
-      const reach = await stephenFor(env, writer.userId, "teams");
-      if (!reach.reaches) {
-        return { line: "notTurnedOn" };
-      }
-      const place = await placeOf(env, adapter, activity);
-      return {
-        userId: writer.userId,
-        keptAt: keptKey("teams", oid),
-        place,
-      };
+      ({ userId } = writer);
+      break;
     }
     case "removed": {
       return { line: "removed" };
@@ -681,30 +706,61 @@ const gate = async (
       if (person === null) {
         return await notKnown(env, state, adapter, activity, oid);
       }
-      const userId = await memberFromDirectory(env, oid, person);
-      if (userId === null) {
+      const made = await memberFromDirectory(env, oid, person);
+      if (made === null) {
         return { line: "removed" };
       }
-      // Settings › Chat apps, as for any member.
-      const reach = await stephenFor(env, userId, "teams");
-      if (!reach.reaches) {
-        return { line: "notTurnedOn" };
+      if (made === undefined) {
+        return await notKnown(env, state, adapter, activity, oid);
       }
-      // As before the place was said: their first message is taken in
-      // their direct message alone, and left unanswered anywhere else.
-      if (conversationType !== "personal") {
-        return { userId };
-      }
-      return {
-        userId,
-        keptAt: keptKey("teams", oid),
-        place: direct,
-      };
+      userId = made;
+      break;
     }
     default: {
       return writer satisfies never;
     }
   }
+  // Settings › Chat apps: whether he answers them here at all, asked
+  // before anything they wrote is read.
+  const reach = await stephenFor(env, userId, "teams");
+  if (!reach.reaches) {
+    return { line: "notTurnedOn" };
+  }
+  return {
+    userId,
+    keptAt: keptKey("teams", oid),
+    place: await placeOf(env, adapter, activity),
+  };
+};
+
+/**
+ * What the door does with a message before the Chat SDK sees it: the line
+ * it sends and nothing more, or the member it is from.
+ */
+const gate = async (
+  env: Env,
+  state: StateAdapter,
+  adapter: ConnectedTeamsAdapter,
+  activity: Activity
+): Promise<LetIn> => {
+  // A message without an id can't be told from its resends: dropped.
+  if (activity.id === undefined) {
+    return {};
+  }
+  // In a group chat or channel, only what is said to Stephen is his.
+  if (
+    activity.conversation.conversationType !== "personal" &&
+    !mentionsBot(env, activity)
+  ) {
+    return {};
+  }
+  return (
+    (await takenOnce(
+      state,
+      `door:teams:${activity.conversation.id}:${activity.id}`,
+      async () => await letIn(env, state, adapter, activity)
+    )) ?? {}
+  );
 };
 
 /**
@@ -750,13 +806,13 @@ const onPresses = (
       locale,
     });
     // The workflow's name, which the model may have written, inert
-    // (inert.ts); on Slack on a card, where no mention in it resolves.
+    // (inert.ts).
     const line = pressSaid(
       pressed.line,
       locale,
       inertInMessage(platform)(pressed.workflow ?? "")
     );
-    await event.thread.post(platform === "slack" ? lineCard(line) : line);
+    await event.thread.post(postableLine(platform, line));
   });
 };
 
@@ -824,7 +880,6 @@ const slackPressResponse = async (
     adapters: { slack: slackAdapter(env) },
     state,
     logger: "silent",
-    concurrency: "queue",
   });
   // Slack names no language a person reads: in English, as its lines are.
   onPresses(env, chat, {
@@ -907,22 +962,11 @@ const slackThreadOf = (event: SlackEvent): string => {
 const slackGate = async (
   env: Env,
   state: StateAdapter,
-  eventId: string,
   event: SlackEvent & { user: string }
 ): Promise<{ line?: DoorLine; link?: true; userId?: string }> => {
-  const first = await state.setIfNotExists(
-    `door:slack:${eventId}`,
-    true,
-    seenTtlMs
-  );
-  if (!first) {
-    return {};
-  }
-  if (!messages.take(`slack:${event.user}`, doorClock.now())) {
+  if (!messages.take(`slack:${event.user}`)) {
     log.info("channel.limited", { platform: "slack" });
-    return told.take(`slack:${event.user}`, doorClock.now())
-      ? { line: "tooFast" }
-      : {};
+    return told.take(`slack:${event.user}`) ? { line: "tooFast" } : {};
   }
   // A direct message only as Slack names one, both ways it does: its
   // event's type and its conversation's id. A group DM (`mpim`) or a
@@ -935,9 +979,16 @@ const slackGate = async (
   }
   const writer = await writerOf(env, "slack", event.user);
   if (writer.kind === "member") {
-    return { userId: writer.userId };
+    // Settings › Chat apps, as for Teams: whether he answers them in Slack
+    // at all, asked before anything they wrote is read.
+    const reach = await stephenFor(env, writer.userId, "slack");
+    return reach.reaches ? { userId: writer.userId } : { line: "notTurnedOn" };
   }
-  await keepFirstQuestion(state, keptKey("slack", event.user), event.text);
+  await keepFirstQuestion(
+    state,
+    keptKey("slack", event.user),
+    new SlackWords().toAst(event.text ?? "")
+  );
   return { link: true };
 };
 
@@ -1008,6 +1059,7 @@ const slackResponse = async (
   handoff: ChannelHandoff | undefined
 ): Promise<Response> => {
   if (!(await verifiedSlackRequest(env, request, body))) {
+    ctx.waitUntil(countSignal(env, "slack", "refused"));
     return new Response("Unauthorized", { status: 401 });
   }
   // A press on a button comes form-encoded, every event as JSON.
@@ -1040,7 +1092,12 @@ const slackResponse = async (
   }
   const from = { ...event, user: event.user };
   const state = durableObjectState(inJurisdiction(env, env.CHAT_STATE));
-  const { line, link, userId } = await slackGate(env, state, eventId, from);
+  const taken = await takenOnce(
+    state,
+    `door:slack:${eventId}`,
+    async () => await slackGate(env, state, from)
+  );
+  const { line, link, userId } = taken ?? {};
   const { origin } = new URL(request.url);
   if (line !== undefined || link !== undefined) {
     ctx.waitUntil(sendSlackLine(env, origin, from, line ?? "link"));
@@ -1048,21 +1105,14 @@ const slackResponse = async (
   if (userId === undefined) {
     return new Response(null, { status: 200 });
   }
-  // Settings › Chat apps, as for Teams: whether he answers them in Slack at
-  // all, asked before anything they wrote is read.
-  const reach = await stephenFor(env, userId, "slack");
-  if (!reach.reaches) {
-    ctx.waitUntil(sendSlackLine(env, origin, from, "notTurnedOn"));
-    return new Response(null, { status: 200 });
-  }
-  // As for Teams: one turn at a time per conversation, answered by the
-  // same agent in the person's own chat for Slack (answer.ts).
+  // As for Teams: each message by its own request, answered by the same
+  // agent in the person's own chat for Slack (answer.ts).
   const chat = new Chat({
     userName: "Stephen",
     adapters: { slack: slackAdapter(env) },
     state,
     logger: "silent",
-    concurrency: "queue",
+    concurrency: "concurrent",
   });
   const takeOn = handoff ?? answerInChat(env);
   chat.onDirectMessage(async (thread, message) => {
@@ -1072,9 +1122,7 @@ const slackResponse = async (
       userId,
       thread,
       message,
-      // What they asked before they linked their account, answered first:
-      // taken as the message is handled, so a message queued behind it,
-      // which this handler answers too, doesn't ask it again.
+      // What they asked before they linked their account, answered first.
       kept: await keptIn(state, keptKey("slack", from.user), direct),
       place: direct,
     });
@@ -1148,15 +1196,21 @@ export const channelResponse = async (
   if (!parsed.success || parsed.data.type !== "message") {
     return new Response(null, { status: 200 });
   }
-  // In a direct message, what they said, without a message their reply
-  // quotes (quoted-reply.ts): read so by the door and every handler after
-  // it. Only there, where `remember` may keep their words: in a group chat
-  // or channel the quote is the only copy the turn gets of what it answers.
+  // What they quote marked as such, and in a direct message without the
+  // message their reply quotes (quoted-reply.ts): read so by the door and
+  // every handler after it. In a group chat or channel that quote stays:
+  // the only copy the turn gets of what it answers.
+  const alone = parsed.data.conversation.conversationType === "personal";
   const text =
-    parsed.data.text === undefined ||
-    parsed.data.conversation.conversationType !== "personal"
-      ? parsed.data.text
-      : await withoutQuotedReply(parsed.data.text);
+    parsed.data.text === undefined
+      ? undefined
+      : await markedQuotes(
+          // Only there does the agent keep their words as their own.
+          alone
+            ? teamsWords(parsed.data.text, parsed.data.attachments ?? [])
+            : parsed.data.text,
+          { direct: alone }
+        );
   const activity = { ...parsed.data, text };
   const theirs =
     text === parsed.data.text
@@ -1177,14 +1231,17 @@ export const channelResponse = async (
     return new Response(null, { status: 200 });
   }
 
-  // One turn at a time per conversation: a message sent while one is
-  // answered waits for it, in order, rather than being dropped.
+  // Each message is handled by its own request, as `userId`'s: queued
+  // behind another in its thread, the Chat SDK would hand it to whoever's
+  // request is being handled, and all but the newest that waits would be
+  // dropped. One sent while a turn works joins it in the person's own
+  // conversation (channel-conversation.ts).
   const chat = new Chat({
     userName: "Stephen",
     adapters: { teams: adapter },
     state,
     logger: "silent",
-    concurrency: "queue",
+    concurrency: "concurrent",
   });
   const takeOn = handoff ?? answerInChat(env);
   chat.onDirectMessage(async (thread, message) => {
@@ -1205,8 +1262,6 @@ export const channelResponse = async (
       userId,
       thread,
       message,
-      // Taken as the message is handled, so a message queued behind it,
-      // which this handler answers too, doesn't ask it again.
       kept:
         keptAt === undefined ? undefined : await keptIn(state, keptAt, place),
       place,

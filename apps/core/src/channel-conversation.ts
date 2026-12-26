@@ -19,7 +19,6 @@ import { turnNotedEvent } from "./brain/origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
 import {
   afterAnswers,
-  channelPoster,
   heldCards,
   lineFor,
   lineForFailure,
@@ -28,7 +27,8 @@ import {
 } from "./channels/answer.ts";
 import type { PostedAnswer, RefusedLine } from "./channels/answer.ts";
 import { answerCards, rememberedCard } from "./channels/cards.tsx";
-import type { Conversation } from "./channels/connect-own.ts";
+import { channelPoster } from "./channels/poster.ts";
+import type { Conversation } from "./channels/poster.ts";
 import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocaleOf, channelLocales, say } from "./channels/words.ts";

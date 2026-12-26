@@ -1,10 +1,10 @@
+import { chatChannelSchema } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatWorkflowOffers } from "../db/core/schema.ts";
 import { inertInMessage } from "./inert.ts";
-import { teamsAdapter } from "./teams.ts";
 import { channelLocaleOf, say } from "./words.ts";
 
 // A run a press on one of Stephen's cards started (workflow-offers.ts),
@@ -54,24 +54,31 @@ export const tellOfferedRunEnd = async (
         and(
           eq(chatWorkflowOffers.runId, run.id),
           isNull(chatWorkflowOffers.toldAt),
-          isNotNull(chatWorkflowOffers.threadId),
-          eq(chatWorkflowOffers.platform, "teams")
+          isNotNull(chatWorkflowOffers.threadId)
         )
       )
       .returning();
-    const adapter = told.length === 0 ? undefined : await teamsAdapter(env);
+    if (told.length === 0) {
+      return;
+    }
+    // What posts brings the Chat SDK and Slack's client, which core loads
+    // when first used, not with every run (GRA-1349).
+    const [{ postableLine }, { channelPoster, postLine }] = await Promise.all([
+      import("./cards.tsx"),
+      import("./poster.ts"),
+    ]);
     for (const offer of told) {
-      if (adapter === undefined || offer.threadId === null) {
+      if (offer.threadId === null) {
         continue;
       }
+      const platform = chatChannelSchema.parse(offer.platform);
       // oxlint-disable-next-line no-await-in-loop -- at most one per run
-      await adapter.postMessage(
-        offer.threadId,
-        // The workflow's name as the line shows it, inert (inert.ts).
-        say(line, channelLocaleOf(offer.locale), {
-          workflow: inertInMessage("teams")(offer.workflowName),
-        })
-      );
+      const poster = await channelPoster(env, platform, offer.threadId);
+      // The workflow's name as the line shows it, inert (inert.ts).
+      const workflow = inertInMessage(platform)(offer.workflowName);
+      const said = say(line, channelLocaleOf(offer.locale), { workflow });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await postLine(env, platform, poster, postableLine(platform, said));
     }
   } catch (error) {
     log.warn("channel.run_end_untold", {

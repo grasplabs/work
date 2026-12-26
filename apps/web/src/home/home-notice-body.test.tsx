@@ -57,6 +57,12 @@ const says = async (title: string) => {
   );
 };
 
+/** How the Soul's face stands on the card of chat `title`. */
+const moodOf = async (title: string) => {
+  const card = await pickRow(`teammateChat:${title}`);
+  return card.querySelector<HTMLElement>("[data-mood]")?.dataset.mood;
+};
+
 describe("a Soul's chat on Home", () => {
   afterEach(closeHome);
 
@@ -91,5 +97,21 @@ describe("a Soul's chat on Home", () => {
         answered: ["Open"],
       });
     });
+  });
+
+  it("keeps a Soul awake that waits for the person, and has only one that stopped asleep", async () => {
+    await openHome({
+      items: [
+        chatOfAda("Asks", "asks"),
+        chatOfAda("Stopped", "stopped"),
+        chatOfAda("Done", "done"),
+      ],
+      chatMessages: {},
+    });
+    expect({
+      asks: await moodOf("Asks"),
+      stopped: await moodOf("Stopped"),
+      done: await moodOf("Done"),
+    }).toStrictEqual({ asks: "watching", stopped: "paused", done: "watching" });
   });
 });

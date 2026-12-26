@@ -7,7 +7,6 @@ import {
   bytesOfBase64,
 } from "@grasp-os/shared/admin-kickoff";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import {
   kickoffErrors,
   transcriptFileMaxBytes,
@@ -15,15 +14,11 @@ import {
 import type { KickoffInput, KickoffView } from "@grasp-os/shared/kickoff";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
-import {
-  orgSettingsErrors,
-  staffAccessOffCode,
-} from "@grasp-os/shared/org-settings";
 import type { z } from "zod";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
-import { adminSigned } from "./console-signed.ts";
+import { adminAsked, staffShutOut } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
 import { readKickoff, transcriptOf } from "./onboarding/kickoff.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
@@ -38,7 +33,7 @@ import { staffAccessOn } from "./staff-access.ts";
 //   key reaches it (console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
 //   (staff-access.ts), and once more after the reading, which takes a
-//   while, before anything is kept.
+//   while, before anything of it is kept but what the reading took.
 // - The admin gets what it brought and the questions it left, never the
 //   words it rests on (`adminKickoffViewOf`).
 
@@ -62,7 +57,7 @@ const transcriptInput = (
   return { file: { name: transcript.file.name, bytes } };
 };
 
-/** Brings `ask`'s transcript in and reads it; nothing is kept when the company shut Grasp out meanwhile. */
+/** Brings `ask`'s transcript in and reads it; nothing of it is kept when the company shut Grasp out meanwhile. */
 const save = async (
   env: Env,
   ask: Extract<AdminAsk, { kind: "save" }>,
@@ -75,9 +70,11 @@ const save = async (
     env,
     transcriptInput(ask.transcript)
   );
-  const reading = await readKickoff(env, text, ask.locale, by);
+  const { reading, took } = await readKickoff(env, text, ask.locale, by);
+  await store.meter(took);
   // The reading takes a while: the company may have ended Grasp's
-  // access meanwhile. Nothing is kept unless they are still in.
+  // access meanwhile. Nothing of it is kept unless they are still in, only
+  // what the reading took.
   if (!(await staffAccessOn(env))) {
     return "shut_out";
   }
@@ -130,39 +127,16 @@ export const adminKickoffResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "POST") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  const asked = await adminSigned(request, env, {
+  const asked = await adminAsked(request, env, requestId, {
     purpose: adminKickoffPurpose,
     schema: adminKickoffRequestSchema,
     maxBytes: adminKickoffMaxBytes,
     maxSkewMs: adminKickoffMaxSkewMs,
+    needsStaffAccess: true,
+    refusedAs: "admin.kickoff.refused",
   });
-  if (typeof asked === "string") {
-    log.info("admin.kickoff.refused", { reason: asked });
-    return asked === "unsigned" || asked === "bad_signature"
-      ? errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
-      : errorResponse(
-          403,
-          requestErrors.create("request.forbidden"),
-          requestId
-        );
-  }
-  const shutOut = (): Response => {
-    log.info("admin.kickoff.refused", { reason: "staff_not_let_in" });
-    return errorResponse(
-      403,
-      orgSettingsErrors.create(staffAccessOffCode),
-      requestId
-    );
-  };
-  if (!(await staffAccessOn(env))) {
-    return shutOut();
+  if (asked instanceof Response) {
+    return asked;
   }
   const by: AuditActor = {
     type: "staff",
@@ -172,7 +146,7 @@ export const adminKickoffResponse = async (
   try {
     const kickoff = await answerOf(env, asked.ask, by, requestId);
     if (kickoff === "shut_out") {
-      return shutOut();
+      return staffShutOut(requestId, "admin.kickoff.refused");
     }
     return Response.json(adminKickoffViewOf(kickoff), {
       headers: { "cache-control": "no-store" },
