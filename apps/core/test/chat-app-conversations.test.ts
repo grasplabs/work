@@ -7,10 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { ChannelConversation } from "../src/channel-conversation.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { channelConversation } from "../src/durable-objects.ts";
 import {
   decideDependency,
@@ -238,7 +238,7 @@ const savedUnseen = async () => {
       statement,
       quote: statement,
     }),
-    // The second check (agent-remember.ts): it is theirs.
+    // The second check (chat/assistant/remember.ts): it is theirs.
     says(JSON.stringify({ theirs: true })),
     says("Noted.")
   );

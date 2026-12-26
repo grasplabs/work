@@ -6,10 +6,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { stepsOpenText } from "../src/agent-task.ts";
-import { piTablePrefix } from "../src/chat-entries.ts";
-import { openViewer } from "../src/chat-shown.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { stepsOpenText } from "../src/chat/assistant/task.ts";
+import { piTablePrefix } from "../src/chat/entries.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { openViewer } from "../src/chat/shown.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   codeStep,

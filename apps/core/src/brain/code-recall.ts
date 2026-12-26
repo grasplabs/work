@@ -50,7 +50,7 @@ export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 
 // The Brain's recall for code: an App's action (resource-brain.ts), a
 // workflow's step (workflows/brain-calls.ts) and a chat's code
-// (agent-brain.ts) all come here, with the same request and the same pack
+// (chat/assistant/brain-api.ts) all come here, with the same request and the same pack
 // (`BrainRecall`, `BrainPack` in @grasp-os/runtime). The threat model is
 // on GRA-1731. In order:
 //
@@ -80,7 +80,7 @@ export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 //   direct message on a chat app, in a turn they started
 //   (`RecallCaller.reach`); anywhere else (a turn a schedule or an event
 //   woke) as the company alone, as the
-//   recall before the question reads there (GRA-1820, turn-recall.ts).
+//   recall before the question reads there (GRA-1820, chat/assistant/turn-recall.ts).
 //   The person is always the one the call acts for
 //   (`onBehalfOf`, set by core from the session or the run, never by the
 //   code), and must still be a member; the Brain filters inside its own
@@ -116,7 +116,7 @@ export interface RecallCaller {
   /**
    * For a chat's code and its `searchBrain` alone: `teams` reads its
    * person's teams and the company, only in their own chat, in Grasp or
-   * their direct message, in a turn they started (agent-brain.ts);
+   * their direct message, in a turn they started (chat/assistant/brain-api.ts);
    * absent, it reads the company
    * alone, wherever else it is called. Set by core from where the call is
    * made, never by the code. An App's and a workflow's reach is their
@@ -302,7 +302,7 @@ export const recallFor = async (
 // it finds for the asker, each with the one passage of theirs that recall
 // found first, its text as recall packs it, pinned with it. For a chat's
 // code alone
-// (agent-brain.ts `whoKnows`), never an App's or a workflow's, whose data
+// (chat/assistant/brain-api.ts `whoKnows`), never an App's or a workflow's, whose data
 // can reach people the asker isn't. How it can fail, and how it fails
 // closed:
 //
@@ -627,7 +627,7 @@ export const skillsCallFor = async (
 
 // The Brain's entities for code (GRA-1837 and GRA-1894, threat models on
 // the issues): an App's action (resource-brain.ts), a workflow's step
-// (workflows/brain-calls.ts) and a chat's code (agent-brain.ts) read an
+// (workflows/brain-calls.ts) and a chat's code (chat/assistant/brain-api.ts) read an
 // entity's card and find entities. In order, as a recall's:
 //
 // - The request first, strictly (`isCodeEntitiesRequest`): it can't name

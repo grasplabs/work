@@ -302,7 +302,7 @@ export const listSkillsAs = async (
     reach: SkillsReach;
     /**
      * `personId` as a member, read a moment ago for the same turn's setup
-     * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
+     * (chat/turn.ts `memberTakingTurn`): taken in place of reading them again.
      */
     member?: Member;
     search?: {

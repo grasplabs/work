@@ -23,23 +23,23 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { BuildApi } from "../src/agent-builds.ts";
-import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
-import type { AgentConversation } from "../src/agent-conversation.ts";
-import { isMessage } from "../src/agent-messages.ts";
-import type { AgentScope } from "../src/agent-scope.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
-import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
-import { resultRunId } from "../src/agent.ts";
 import type { ChannelConversation } from "../src/channel-conversation.ts";
-import { questionKind, ShownDoc } from "../src/chat-entries.ts";
-import type { TurnStop } from "../src/chat-harness.ts";
-import type { ShownBody } from "../src/chat-messages.ts";
-import type { ChatSession } from "../src/chat-session.ts";
-import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
-import { turnStopError } from "../src/chat-turn.ts";
-import type { AskedQuestion } from "../src/chat-turn.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { resultRunId } from "../src/chat/assistant/agent.ts";
+import { BuildApi } from "../src/chat/assistant/builds.ts";
+import { ConnectorBuildApi } from "../src/chat/assistant/connector-build.ts";
+import type { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { isMessage } from "../src/chat/assistant/messages.ts";
+import type { AgentScope } from "../src/chat/assistant/scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { WorkflowBuildApi } from "../src/chat/assistant/workflow-build.ts";
+import { questionKind, ShownDoc } from "../src/chat/entries.ts";
+import type { TurnStop } from "../src/chat/harness.ts";
+import type { ShownBody } from "../src/chat/messages.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import type { ChatSession } from "../src/chat/session.ts";
+import { messageIdOf, withheldCopy } from "../src/chat/transcript.ts";
+import { turnStopError } from "../src/chat/turn.ts";
+import type { AskedQuestion } from "../src/chat/turn.ts";
 import { memberOf } from "../src/connections.ts";
 import {
   channelConversation,
@@ -174,7 +174,7 @@ export const connectBefore = (
 export type WorkspaceStub = ReturnType<typeof workspace>;
 
 /**
- * Chat `chatId`'s own object (chat-session.ts), of the workspace `stub` is
+ * Chat `chatId`'s own object (chat/session.ts), of the workspace `stub` is
  * the object of: where its turns' state lives, its code runs, what they
  * read, its held writes and its follow.
  */
@@ -214,7 +214,7 @@ const objectOf = async (stub: WorkspaceStub, chatId: string) => {
       });
 };
 
-/** The conversation a conversation's object composes (agent-conversation.ts). */
+/** The conversation a conversation's object composes (chat/assistant/conversation.ts). */
 export const conversationIn = (instance: object): AgentConversation =>
   // SAFETY: both conversation objects compose theirs as `conversation`.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -281,7 +281,7 @@ export const queueIn = async (
 
 /**
  * The transcript of the conversation whose object is `object`, oldest
- * first, as it shows it from pi's log (chat-transcript.ts): what its
+ * first, as it shows it from pi's log (chat/transcript.ts): what its
  * person reads of it, each result of a run an erasure took shown withheld.
  */
 export const transcriptIn = async (
@@ -341,7 +341,7 @@ const stops = new Set<string>([
 const isStop = (code: string | null): code is TurnStop =>
   code !== null && stops.has(code);
 
-/** The records of chat `chatId`'s turns in workspace `workspaceId` (turn-records.ts). */
+/** The records of chat `chatId`'s turns in workspace `workspaceId` (chat/turn-records.ts). */
 const turnRecordsOf = async (workspaceId: string, chatId: string) => {
   const { results } = await env.DB.prepare(
     "SELECT id, outcome, code FROM chat_turns WHERE workspace_id = ? AND chat_id = ?"
@@ -571,7 +571,7 @@ interface AskedChat {
 /**
  * The last words of chat `chat`'s agent once its own object holds no turn
  * (`AgentConversation.activeTurn`), and its Workspace no longer shows one
- * running (`running:<chat>`, as the chat's object tells it, workspace.ts
+ * running (`running:<chat>`, as the chat's object tells it, chat/workspace.ts
  * `chatChanged`): what a turn that went on after its step waited ended in,
  * with nobody's call waiting on it. The object first, as a run parked on
  * its person's decision shows as not running while its turn still goes on.
@@ -601,7 +601,7 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
     : "";
 };
 
-/** Tells `personId`'s chat `chatId` that they allowed request `id`, as `chat-connections.ts` does: its agent, then that it may go on. */
+/** Tells `personId`'s chat `chatId` that they allowed request `id`, as `chat/connections.ts` does: its agent, then that it may go on. */
 export const toldAllowed = async (
   stub: WorkspaceStub,
   chatId: string,
@@ -620,7 +620,7 @@ export const toldAllowed = async (
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
-/** The kind of pi entry a stored message of each role is (chat-shown.ts `shownOf`). */
+/** The kind of pi entry a stored message of each role is (chat/shown.ts `shownOf`). */
 const kindOf: Record<string, string> = {
   user: questionKind,
   assistant: "pi.assistant",
@@ -716,7 +716,7 @@ export const storedInChat = async (
             kind: "test.unasked",
             edits: entries.map((target) => ({ target, action: "omit" })),
           });
-          // Shown as far as they go (chat-harness.ts `ShownDoc`).
+          // Shown as far as they go (chat/harness.ts `ShownDoc`).
           const shown = await tx.doc(ShownDoc);
           shown.after = unasked.id;
           return kept;
@@ -787,7 +787,7 @@ export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
   return kept;
 };
 
-/** How the notice of a turn's check begins (agent-builds.ts, `turnCheck`). */
+/** How the notice of a turn's check begins (chat/assistant/builds.ts, `turnCheck`). */
 const turnCheckStart = "Grasp checked the drafts you wrote this turn";
 
 /** Every string in `value`, however deep. */
@@ -803,7 +803,7 @@ const stringsIn = (value: unknown): string[] => {
 
 /**
  * What each turn's check of the chat's drafts found, as the model read it
- * (agent-builds.ts, `turnCheck`): the drafts that failed, one entry for
+ * (chat/assistant/builds.ts, `turnCheck`): the drafts that failed, one entry for
  * each check that found something, as the last request to the model
  * carried them. A notice is the turn's own, never one of the chat's
  * messages, so the request is where it shows.
@@ -964,7 +964,7 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   );
 };
 
-/** A result as the model reads it, by field (code-mode.ts `describeRun`). */
+/** A result as the model reads it, by field (chat/assistant/code-mode.ts `describeRun`). */
 const resultSchema = z.strictObject({
   readFrom: z.array(z.string()).optional(),
   returned: z.unknown().optional(),
@@ -1021,7 +1021,7 @@ export const returnedText = (value: unknown): string =>
 
 /**
  * Whether a tool call is the recall before a question, which every turn
- * runs as a step of its own (turn-recall.ts names its calls `recall_…`).
+ * runs as a step of its own (chat/assistant/turn-recall.ts names its calls `recall_…`).
  */
 const isRecall = (toolCallId: string): boolean =>
   toolCallId.startsWith("recall_");
@@ -1254,7 +1254,7 @@ const toldRunning = (turn: unknown): boolean =>
  * Asks in `personId`'s chat `chatId` with `ask`, and restarts the chat's
  * own object once its list was told the turn runs and nothing after: what
  * a deploy just then leaves, its list told so with no turn under way. The
- * list is told in the background (chat-session.ts `#tellList`) as the
+ * list is told in the background (chat/session.ts `#tellList`) as the
  * turn goes on, so the turn ends before pi has its question, at its
  * setup's own check of its person (`withMembershipReads`), as D1 out of
  * reach ends it; the list's tell of that end is held, and the restart

@@ -25,7 +25,7 @@ import { channelResponse } from "../src/channels/door.ts";
 import type { ChannelHandoff, ChannelPlace } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
-import { keepAudience } from "../src/chat-audiences.ts";
+import { keepAudience } from "../src/chat/audiences.ts";
 import { channelConversation } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
 import {

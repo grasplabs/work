@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { ChatSession } from "../src/chat-session.ts";
+import { ChatSession } from "../src/chat/session.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import {
   appName,

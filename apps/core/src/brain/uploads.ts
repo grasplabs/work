@@ -72,7 +72,7 @@ import { uploadSource } from "./origins.ts";
 // may read it: only them, one of their teams, or everyone. The file is
 // checked as every upload is, by what arrived (its size, and that it
 // starts as the type its name says), and its text read by the local
-// extractor in its sandbox, as a chat's file is (chat-files.ts), so
+// extractor in its sandbox, as a chat's file is (chat/files.ts), so
 // the parser sends nothing outside the deployment. Only an explicit choice
 // for this file lets the Brain send its text to the model for memories.
 // The uploader is not necessarily the author. Never attribute the text to

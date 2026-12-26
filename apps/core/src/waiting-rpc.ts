@@ -61,6 +61,7 @@ import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
 import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
+import type { HeldStartsRpc } from "./chat/held/starts-rpc.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
@@ -74,7 +75,6 @@ import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import { workspace } from "./durable-objects.ts";
-import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { refreshHomeFirst } from "./home-auto-refresh.ts";
 import { expired } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
@@ -608,7 +608,7 @@ const handovers = async (
 };
 
 /**
- * What the person's own routines (routines.ts) and the chats they asked a
+ * What the person's own routines (chat/routines.ts) and the chats they asked a
  * Soul in (`Workspace.teammateChatNews`) have to tell them, each with its
  * Soul's face.
  */

@@ -5,9 +5,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import type { AgentScope } from "../src/agent-scope.ts";
-import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
@@ -16,8 +13,17 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
-import { brainVersionRead, encodeBrainPin } from "../src/history-access.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import {
+  brainVersionRead,
+  encodeBrainPin,
+} from "../src/chat/assistant/history-access.ts";
+import type { AgentScope } from "../src/chat/assistant/scope.ts";
+import { WorkflowsApi } from "../src/chat/assistant/workflows.ts";
+import {
+  confirmHeldStart,
+  sweepHeldStartInputs,
+} from "../src/chat/held/starts.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runsEvidence } from "../src/workflows/resource-reads.ts";
@@ -34,7 +40,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A chat's agent asking to start an independent workflow
-// (agent-workflows.ts, `start`; held-starts.ts), from its threat model:
+// (chat/assistant/workflows.ts, `start`; chat/held/starts.ts), from its threat model:
 // nothing runs until the person it acts for confirms it in Grasp, so a
 // start an instruction it read steered it to stays held; only that person
 // confirms, exactly what they were shown; the agent's own grant and the

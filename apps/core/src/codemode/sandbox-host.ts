@@ -11,13 +11,13 @@ import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
 
-import { codeLimits, codeTimeoutMs } from "../code-mode.ts";
+import { codeLimits, codeTimeoutMs } from "../chat/assistant/code-mode.ts";
 import { sandbox } from "../sandbox.ts";
 import { sessionHost } from "../sandboxed.ts";
 import { quickjsAsset, quickjsModule, sandboxAsset } from "./asset.ts";
 import { sessionRemote } from "./sandbox-session.ts";
 
-// Where a chat's scripts run (pi's code mode, chat-agent.ts): pi's own
+// Where a chat's scripts run (pi's code mode, chat/assistant/chat-agent.ts): pi's own
 // sandbox (sandbox.ts in this folder), built into core's static assets.
 // On Cloudflare, each person's in a Dynamic Worker the Loader keeps under
 // their name and the sandbox's build: their chats share it, nobody else's
@@ -220,7 +220,7 @@ const endingNestsPast = (message: CodemodeRemoteMessage): boolean => {
  * boundary for all a script makes the chat hold. At most
  * `codeLimits.subRequests` calls an execution, its tools' and pi's own
  * helpers' (`describeTool`, `searchTools`) alike, so a script that
- * catches each refusal of its run's lease (agent-scope.ts) makes no more;
+ * catches each refusal of its run's lease (chat/assistant/scope.ts) makes no more;
  * each call's input within `codeLimits.inputChars` characters and
  * `inputDepth` levels, and all of them together within
  * `codeLimits.inputChars` too, so calls made at once hold no more than one
@@ -352,7 +352,7 @@ export const codemodeRemote = (
 
 /**
  * The code tool call whose script runs now, as pi's code tool runs it
- * (agent.ts `codeParts`): the run a script's sandbox serves is found by it
+ * (chat/assistant/agent.ts `codeParts`): the run a script's sandbox serves is found by it
  * (`CodeRuns.of`), also when pi takes the script up again after a restart.
  */
 export const scriptCall = new AsyncLocalStorage<string>();

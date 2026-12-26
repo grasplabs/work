@@ -177,7 +177,7 @@ const platformObjectSchema = z.strictObject({
  * resource in it, such as one mailbox), an independent workflow (to follow its runs, `read`, start it, `start`,
  * or send events to its runs, `send`, which neither of the others
  * implies), an App's sealed functions, for an agent (reading with
- * `read`, writing with `write`: core's agent-apps.ts), one of an App's
+ * `read`, writing with `write`: core's chat/assistant/apps.ts), one of an App's
  * functions, for an independent workflow (`function`, the stable ID the
  * App's definition gives it, with the one action `call`: core's
  * workflows/app-calls.ts), or the platform's own Brain.

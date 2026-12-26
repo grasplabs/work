@@ -10,11 +10,11 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
-import { withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import { turnRecallMethod } from "../src/brain/search.ts";
-import { codeLimits } from "../src/code-mode.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { codeLimits } from "../src/chat/assistant/code-mode.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askDeclining,

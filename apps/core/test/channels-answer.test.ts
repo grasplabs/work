@@ -6,7 +6,7 @@ import { z } from "zod";
 import { refusalOf } from "../src/channels/answer.ts";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
-import { ChatTranscript } from "../src/chat-transcript.ts";
+import { ChatTranscript } from "../src/chat/transcript.ts";
 import { DeliveryMarks } from "../src/delivery-marks.ts";
 import { codeStep, keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";

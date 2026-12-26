@@ -8,9 +8,9 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import type { ChatSession } from "../src/chat-session.ts";
-import { ChatTranscript } from "../src/chat-transcript.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import type { ChatSession } from "../src/chat/session.ts";
+import { ChatTranscript } from "../src/chat/transcript.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   activeTurnIn,
@@ -30,7 +30,7 @@ import { setObjectDb } from "./object-db.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // A chat's transcript as its person reads it, from pi's log in the chat's
-// own object (chat-transcript.ts), read a page at a time; and what the
+// own object (chat/transcript.ts), read a page at a time; and what the
 // chat is, which that object asks its person's object once
 // (`Workspace.chatFacts`).
 

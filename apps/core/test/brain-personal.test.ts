@@ -10,7 +10,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   addInstructionFile,
   addSource,
@@ -27,12 +26,13 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   readableSources,
   brainVersionRead,
   encodeBrainPin,
-} from "../src/history-access.ts";
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { ageOwnErasure, breakOwnStore } from "./brain-own-store.ts";
 import { holdNextBucketPut, ledgerOf } from "./brain-traces.ts";

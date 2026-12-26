@@ -3,7 +3,7 @@
 // (an item type ending in `schema.skype.com/Reply`), naming who wrote it.
 // What is quoted is someone else's words, often Stephen's own answer,
 // never what the person said now. In their direct message, where the
-// agent may keep what they say as their own word (agent-remember.ts, the
+// agent may keep what they say as their own word (chat/assistant/remember.ts, the
 // check that a memory quotes their words), it is taken out before
 // anything reads the message (door.ts): the message it answers is in
 // that conversation already. Anywhere else it stays, as the only copy of

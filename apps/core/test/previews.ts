@@ -16,7 +16,7 @@ import { z } from "zod";
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { sealDraftRelease } from "../src/app-releases.ts";
 import { appKind, draftDefinition } from "../src/apps.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
 import {

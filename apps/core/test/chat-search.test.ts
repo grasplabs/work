@@ -6,9 +6,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { ChatSearchIndex } from "../src/chat-search-index.ts";
-import { saidOf, snippetOf } from "../src/chat-search.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { ChatSearchIndex } from "../src/chat/search-index.ts";
+import { saidOf, snippetOf } from "../src/chat/search.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { conversationIn, model, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
@@ -45,7 +45,7 @@ const chatObjectOf = ({ userId }: { userId: string }, chatId: string) =>
 
 /**
  * Waits until the chat's own object told its person's list, and so the
- * search index, everything it keeps (chat-session.ts `#tellListNow`).
+ * search index, everything it keeps (chat/session.ts `#tellListNow`).
  */
 const told = async (someone: Person, chatId: string) => {
   await vi.waitFor(

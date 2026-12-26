@@ -207,7 +207,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   every generation an entry, count or decision used. Workspace fences
 //   the claim on deletion and checks restored keys against the ledger.
 // - Two presses at once, or a run that dies: the claim and its lapse
-//   (workspace.ts, `claimHomeBrief`).
+//   (chat/workspace.ts, `claimHomeBrief`).
 // - Their erasure while a run is under way: home-refresh.ts checks it after
 //   the brief is kept; a read of their store after it began fails, and the
 //   last brief stays as it was.

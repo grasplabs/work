@@ -9,7 +9,7 @@ import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // What a chat's turn may send, and which writes of a chat app it may hold,
-// decided in the chat's own object (chat-session.ts `turnGuard`,
+// decided in the chat's own object (chat/session.ts `turnGuard`,
 // `heldWriteRefusal`): the behaviour its Workspace's checks have
 // (chat-history.test.ts, agent.test.ts, chat-app-writes.test.ts),
 // asserted again where they now live.
@@ -30,7 +30,7 @@ describe("a chat's turn check in its own object", () => {
   // A run kept as having read a Knowledge collection, or a document
   // version it was handed there: nothing checks either now, so it can
   // never be shown readable again. Withheld, as any pin no check confirms
-  // (history-access.ts), never sent.
+  // (chat/assistant/history-access.ts), never sent.
   it("withholds a run whose history pins a Knowledge collection or document from every later request, and audits it once", async () => {
     const chat = await chatFor();
     const run = await chat.object.openCodeRun(

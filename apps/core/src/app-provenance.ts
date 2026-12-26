@@ -72,8 +72,8 @@ type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 // (replies to a run's mail: run-inboxes.ts). Such a source
 // names no reader either: nobody's own store, and the address or URL is
 // the builder's to hand out, so it limits neither whom an App is shared
-// with nor the private-read mark (private-reads.ts); it counts as a
-// source for the outside-text mark (agent-apps.ts) and for guests
+// with nor the private-read mark (chat/private-reads.ts); it counts as a
+// source for the outside-text mark (chat/assistant/apps.ts) and for guests
 // (`guestRefusalOf`). So does an App the graph reaches that was ever
 // shared with a guest (`guestsIn`, a fact the share writes and nothing
 // clears): someone outside the company wrote to its store through its
@@ -1227,7 +1227,7 @@ export const unreadableTeamsBy = (
 
 /**
  * Whether every App in `apps` has no team-restricted Brain grants and no
- * unresolved provenance (used by history-access.ts `brainReadsAreCompanyWide`).
+ * unresolved provenance (used by chat/assistant/history-access.ts `brainReadsAreCompanyWide`).
  */
 export const appBrainReadsAreCompanyWide = async (
   env: Env,

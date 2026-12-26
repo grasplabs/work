@@ -35,6 +35,7 @@ import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { mayReadWorkflowData } from "./app-provenance.ts";
+import type { DraftAbout } from "./chat/assistant/history-access.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
@@ -45,7 +46,6 @@ import {
   emailKeyVersion,
   normalizedEmail,
 } from "./erased-people.ts";
-import type { DraftAbout } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import {
@@ -545,7 +545,7 @@ const unedited = (draft: Draft, gone: Gone): Draft => {
 /**
  * Whom what a chat reads of a draft is about, `also` of whoever's access or
  * edit is in its text: erasing one of them takes it from the chat
- * (history-access.ts `erasedDrafts`). An address only as its keyed hash.
+ * (chat/assistant/history-access.ts `erasedDrafts`). An address only as its keyed hash.
  * With the workflow whose data is in it, which its reader may read.
  */
 const aboutOf = (
@@ -875,7 +875,7 @@ export class Teammate extends CoreObject {
   }
   /**
    * The playbook as it stands, for a chat with it of someone who may read
-   * it (chat-teammate.ts): read with nothing awaited after the check of
+   * it (chat/teammate.ts): read with nothing awaited after the check of
    * their right to it.
    */
   async instructions(
@@ -986,7 +986,7 @@ export class Teammate extends CoreObject {
     return version;
   }
   /**
-   * What `by` tells it for good (chat-teammate-notes.ts), in the words they
+   * What `by` tells it for good (chat/teammate-notes.ts), in the words they
    * were shown: a line of the playbook, or a fact about one person.
    */
   async tell(by: Identity, { about, ...note }: Input<"tell">): Promise<void> {
@@ -1557,7 +1557,7 @@ export class Teammate extends CoreObject {
    * (workflows/teammate-calls.ts): the draft its step asked for, once for
    * each key, never one someone asked for beside it. A run looked at no form,
    * so it gives no generation and takes the teammate as it is. Nor did a chat
-   * (chat-teammate-tools.ts), whose files are read already, whose mail may
+   * (chat/teammate-tools.ts), whose files are read already, whose mail may
    * say no address (`to`), and where the person may say of it, in words of
    * their `own`, how to answer.
    */

@@ -885,7 +885,7 @@ export const createApp = async (
   input: unknown,
   /** Admits the write, called right before it is committed: throws to refuse it. */
   admit?: () => Promise<void>,
-  /** Its ID, where one was kept for it before (chat-binding.ts `parts`). */
+  /** Its ID, where one was kept for it before (chat/binding.ts `parts`). */
   id: string = crypto.randomUUID()
 ): Promise<App> => {
   requireBuilder(by);

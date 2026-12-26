@@ -36,19 +36,22 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
+import {
+  appRead,
+  brainVersionRead,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
-import { appRead, brainVersionRead } from "../src/history-access.ts";
 import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {

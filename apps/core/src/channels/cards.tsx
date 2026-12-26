@@ -470,7 +470,7 @@ export interface HeldWriteView {
   /** The hash of its exact input, which a press confirms. */
   inputHash: string;
   /**
-   * For a write to an App (held-app-calls.ts): the chat it is held in,
+   * For a write to an App (chat/held/app-calls.ts): the chat it is held in,
    * which a press decides it in. It is held because the chat used
    * something only its person can read, which its card says. None for
    * connect's.

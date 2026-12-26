@@ -12,10 +12,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { checkedDraft } from "../src/agent-builds.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { sweepBuilds } from "../src/builds.ts";
+import { checkedDraft } from "../src/chat/assistant/builds.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import { kitEntries } from "../src/kit-changes.ts";

@@ -9,8 +9,12 @@ import {
   summarize,
 } from "../../../scripts/chat-eval-scoring.ts";
 import type { Observation, Trial } from "../../../scripts/chat-eval-scoring.ts";
-import { chatAgentId, chatAuthority, chatContext } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
+import {
+  chatAgentId,
+  chatAuthority,
+  chatContext,
+} from "../src/chat/assistant/scope.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { parseModelRef } from "../src/model-catalog.ts";
 import { models } from "../src/models.ts";

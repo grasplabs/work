@@ -3,7 +3,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ChatSearchIndex } from "../src/chat-search-index.ts";
+import { ChatSearchIndex } from "../src/chat/search-index.ts";
 import { migrateOnWake } from "../src/db/migrate.ts";
 import type { Migrations } from "../src/db/migrate.ts";
 import migrations from "../src/db/workspace/migrations/migrations.js";

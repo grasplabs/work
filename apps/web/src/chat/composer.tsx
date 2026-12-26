@@ -207,7 +207,7 @@ const foldOf = (inFooter: boolean, crowded: boolean) => {
 
 /**
  * The longest question core takes (`questionSchema` in
- * apps/core/src/workspace.ts): the box stops there, so a longer one never
+ * apps/core/src/chat/workspace.ts): the box stops there, so a longer one never
  * makes the round trip only to fail.
  */
 const maxQuestionLength = 100_000;

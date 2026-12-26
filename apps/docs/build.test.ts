@@ -122,7 +122,7 @@ describe("the docs' build", () => {
   });
 
   it("writes the search index the agent's docs tools read, and each page it lists as Markdown", () => {
-    // As core's `searchDocs` and `readDocs` read them (apps/core/src/agent-docs.ts).
+    // As core's `searchDocs` and `readDocs` read them (apps/core/src/chat/assistant/docs.ts).
     const listed = searchIndex();
 
     expect(listed.map(({ route }) => route)).toStrictEqual(

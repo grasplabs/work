@@ -8,7 +8,7 @@ import type { BrainSourceProducer } from "./brain-sources.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 // What the Brain keeps of what a person says in their own chat (core's
-// agent-remember.ts): the chat shows a notice of each memory saved, and
+// chat/assistant/remember.ts): the chat shows a notice of each memory saved, and
 // the person can undo it there, which retires the memory: it stops being
 // used, and stays as history.
 

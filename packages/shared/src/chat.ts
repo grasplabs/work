@@ -40,7 +40,7 @@ import type { ThinkingStep } from "./thinking.ts";
 import { uploadTypes } from "./uploads.ts";
 
 // A person's chats with the organization's agent, as the frontend sees them
-// (core's chats-rpc.ts). Each chat belongs to the person who made it: only
+// (core's chat/rpc.ts). Each chat belongs to the person who made it: only
 // they list, rename, delete, ask in or follow it.
 
 /**
@@ -167,7 +167,7 @@ const seedMaxLength = 80;
  * names the chat with as it makes it; of files alone, the first one's name,
  * which core leaves as it is. Core names it anew
  * from that question in the background, only while it is still this
- * (core's chat-titles.ts), so the page and core must make the same seed,
+ * (core's chat/titles.ts), so the page and core must make the same seed,
  * and it must be the title the chat keeps of it:
  * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
  *   the next line, the `\r` of a `\r\n`), without a leading quote mark
@@ -697,7 +697,7 @@ const scriptOptionsLine = /^\s*\/\/ @options:/u;
 
 /**
  * What a script says it does: its first comment line (`// Counting this
- * month's invoices`, as core's agent.ts `codeSection` asks), after pi's
+ * month's invoices`, as core's chat/assistant/agent.ts `codeSection` asks), after pi's
  * line of options if it starts with one, without control and format
  * characters; cut to
  * {@link chatCodeDescriptionMax} characters. Empty for a script that
@@ -731,7 +731,7 @@ export interface ChatCode {
 
 /**
  * The agent's tools that change an App's definition (core's
- * agent-tools.ts), as their calls name them: the thread says of each that
+ * chat/assistant/tools.ts), as their calls name them: the thread says of each that
  * it changed the App's definition.
  */
 export const definitionToolNames = [
@@ -757,7 +757,7 @@ export const definitionToolNames = [
 
 /**
  * The agent's tools for what it does most and its docs tools (core's
- * agent-tools.ts and agent-docs.ts), as their stored calls name them: the
+ * chat/assistant/tools.ts and chat/assistant/docs.ts), as their stored calls name them: the
  * chat shows each call as one line.
  */
 export const dedicatedToolNames = [
@@ -796,7 +796,7 @@ export type DedicatedToolName = (typeof dedicatedToolNames)[number];
 
 /**
  * A call of one of the agent's tools made for what it does most (core's
- * agent-tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
+ * chat/assistant/tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
  * one line saying what it did, where a code step shows its code. Its
  * result is a `result` message by the same `callId`, as a code step's is.
  */
@@ -1876,7 +1876,7 @@ export interface ChatStop {
 
 /**
  * What of a chat waits for its person, by kind. A new kind is one more
- * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
+ * here, a reader in core (chat/session.ts `#waitsRead`) and a card on the
  * page (waiting-for-you.tsx).
  */
 export interface ChatWaitingKinds {
@@ -2033,7 +2033,7 @@ export interface ChatUpdate {
   binding?: ChatBinding;
   /**
    * Whether the turn checks the drafts it wrote now, past its answer
-   * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
+   * (core's chat/assistant/builds.ts, `turnCheck`): a question sent meanwhile
    * joins the turn (`ChatsApi.send`).
    */
   checking: boolean;
@@ -2197,7 +2197,7 @@ export interface ChatSubscriptionApi {
 /**
  * A write to an App the chat's agent asked for after the chat used
  * something only its person may read, or read from outside (core's
- * private-reads.ts), held until that person confirms
+ * chat/private-reads.ts), held until that person confirms
  * or declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
  * it would run; confirming names its `requestHash`.
  */

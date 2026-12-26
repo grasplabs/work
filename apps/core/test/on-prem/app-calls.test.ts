@@ -20,7 +20,7 @@ import { signedInApi } from "../sign-in.ts";
 
 // `tools.appsCall` in a chat's code on-prem: the code runs in a sandbox
 // session, and each App function it calls in a child session of the run's,
-// through core's real AppsApi (agent-apps.ts), with `SANDBOX_HOST` bound to
+// through core's real AppsApi (chat/assistant/apps.ts), with `SANDBOX_HOST` bound to
 // the sandbox supervisor this project starts.
 
 const idp = mockIdp();

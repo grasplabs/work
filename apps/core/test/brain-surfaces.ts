@@ -82,7 +82,6 @@ import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -106,7 +105,8 @@ import {
 import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
 import { BrainStore } from "../src/brain/store.ts";
 import { noChoice } from "../src/capture-generations.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -141,7 +141,7 @@ export interface Probing {
   personal: boolean;
   /**
    * Whether core's recalls are asked as the company alone (`company`), as
-   * a turn others read recalls (turn-recall.ts), whatever `personal` says.
+   * a turn others read recalls (chat/assistant/turn-recall.ts), whatever `personal` says.
    */
   company?: true;
   /** A word in the reader's own source and in every marked one. */

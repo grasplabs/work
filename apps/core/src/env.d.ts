@@ -93,7 +93,7 @@ interface __BaseEnv_Env {
   /**
    * `cloudflare` where core runs on Cloudflare's runtime, which enforces
    * Code Mode's CPU limit; anything else, unset included, is taken as a
-   * runtime that doesn't (src/code-mode.ts). Tests, local development and
+   * runtime that doesn't (src/chat/assistant/code-mode.ts). Tests, local development and
    * on-prem say `workerd`.
    */
   RUNTIME_PROFILE?: string;
@@ -180,18 +180,18 @@ interface __BaseEnv_Env {
    * (src/workflows/connector-events.ts).
    */
   CONNECTOR_EVENTS_PER_RUN?: string;
-  /** Tests only: a shorter wall-clock limit for one code run (src/code-mode.ts). */
+  /** Tests only: a shorter wall-clock limit for one code run (src/chat/assistant/code-mode.ts). */
   CODE_RUN_TIMEOUT_MS?: string;
   /**
    * Tests only: fewer restarts that may cut a chat's task off before pi
-   * parks it (`restartLimit`, src/chat-harness.ts).
+   * parks it (`restartLimit`, src/chat/harness.ts).
    */
   CHAT_RESTART_LIMIT?: string;
   /** Tests only. Hold time during automatic recall in a scripted turn. */
   TEST_RECALL_CLOCK?: () => Disposable;
   /**
    * Tests only: a shorter time a chat's turn may go without progress
-   * before it is stopped as overdue (`turnIdleMs`, src/chat-harness.ts).
+   * before it is stopped as overdue (`turnIdleMs`, src/chat/harness.ts).
    */
   CHAT_TURN_IDLE_MS?: string;
   /** Tests only: a shorter limit for one call into an App (src/app.ts). */

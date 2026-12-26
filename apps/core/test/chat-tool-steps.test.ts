@@ -2,7 +2,7 @@ import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import { chatToolPreviewChars } from "@grasp-os/shared/chat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatMessageOf, partialOf } from "../src/chat-messages.ts";
+import { chatMessageOf, partialOf } from "../src/chat/messages.ts";
 
 // A response's tool calls as the thread shows them, beside its code steps:
 // where each stands among the code steps, and, while the response is

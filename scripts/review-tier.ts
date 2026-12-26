@@ -63,7 +63,7 @@ const securityPaths: readonly RegExp[] = [
   // Guards whose names don't say so: where App code and pages run and what
   // they reach, which App an address is, what only one person may read, and
   // which servers and company networks connect may reach.
-  /^apps\/core\/src\/(?:function-host|page-frame|app-hosts|frame-codes|private-reads)\.ts$/u,
+  /^apps\/core\/src\/(?:function-host|page-frame|app-hosts|frame-codes|chat\/private-reads)\.ts$/u,
   /^apps\/connect\/src\/(?:mcp-discovery|company-network)\.ts$/u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).

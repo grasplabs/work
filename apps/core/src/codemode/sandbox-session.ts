@@ -1,6 +1,6 @@
 import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable";
 
-import { codeLimits } from "../code-mode.ts";
+import { codeLimits } from "../chat/assistant/code-mode.ts";
 import { holdRunSession } from "../run-sessions.ts";
 import {
   functionCapability,

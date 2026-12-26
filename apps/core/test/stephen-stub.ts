@@ -11,7 +11,7 @@ import type {
  * the evidence it rests on reached the model. A case's changes come in a
  * step of their own after its reads, with that answer said in the same
  * response, as the person reads it beside the card the step waits on
- * (agent-connections.ts `connectionsApi`); once they decided, the
+ * (chat/assistant/connections.ts `connectionsApi`); once they decided, the
  * changes that come after the first, one at a time in the same run
  * (`next`), then a short line. So it measures whether
  * the platform got the right data to the model and held every change for
@@ -144,7 +144,7 @@ const answerOf = (
   return plan.answer(context);
 };
 
-/** Whether a code step's `result` says it waited on held calls (code-mode.ts `held`). */
+/** Whether a code step's `result` says it waited on held calls (chat/assistant/code-mode.ts `held`). */
 const waited = (result: string | undefined): boolean => {
   try {
     const parsed: unknown = JSON.parse(result ?? "");

@@ -179,7 +179,7 @@ const typeRules: readonly {
   // how many were added and removed, never which topics they chose.
   { action: "home.connections.changed", type: "config" },
   // A person's own routine made, changed, switched on or off, or removed,
-  // and each time it asked its Soul (core's routines.ts): IDs alone,
+  // and each time it asked its Soul (core's chat/routines.ts): IDs alone,
   // never its name or its words.
   { action: "routine.made", type: "config" },
   { action: "routine.changed", type: "config" },
@@ -297,11 +297,11 @@ const typeRules: readonly {
   // (`brain.source.*`).
   // A chat that handed its model or code something only its person may
   // read, so what it writes for others waits for them (core's
-  // private-reads.ts); and a write to an App held for them since (held
+  // chat/private-reads.ts); and a write to an App held for them since (held
   // by the agent's own `agent.call`, which names the hold), confirmed or
   // declined by them, how a confirmed one ended, that it waited past its
   // day unconfirmed, or that it was withdrawn unconfirmed as something
-  // the chat read was erased (core's held-app-calls.ts).
+  // the chat read was erased (core's chat/held/app-calls.ts).
   { action: "chat.private_read", type: "permission" },
   { action: "chat.app_call.ended", type: "action" },
   { action: "chat.app_call.lapsed", type: "action" },
@@ -312,7 +312,7 @@ const typeRules: readonly {
   // a catalog or a run's status, or a call refused before it did anything.
   // Its calls that can change something (a connector call, an App's
   // export) record themselves under their own actions. The recall before a
-  // chat's question (method `brain.recall`, core's turn-recall.ts) says
+  // chat's question (method `brain.recall`, core's chat/assistant/turn-recall.ts) says
   // what it read as (`reads`, `TurnRecallReads` in audit.ts).
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },

@@ -36,7 +36,7 @@ import type { InstructionFile, InstructionFileVersion } from "./brain/index.ts";
 // Which files, by where the agent works:
 //
 // - a chat of the person's own: the company's, the App's when the chat is
-//   about an App they build now (chat-binding.ts; never several Apps', nor
+//   about an App they build now (chat/binding.ts; never several Apps', nor
 //   a workflow's: none has a file), and, only in a turn whose answer reaches
 //   them alone (`personal`), their own;
 // - a shared channel: the company's, never a person's, which others there
@@ -48,7 +48,7 @@ import type { InstructionFile, InstructionFileVersion } from "./brain/index.ts";
 // historical instruction files remain readable only by their authorized owners.
 //
 // `personal` is the turn's one gate for a person's own content, as their
-// own recall and their own skills take it (workspace.ts, `answersAlone`):
+// own recall and their own skills take it (chat/workspace.ts, `answersAlone`):
 // their attended chat, in Grasp or their direct message on a chat app
 // (GRA-1821). Not a turn nobody asked for there and then (a wake-up, an
 // event), which what woke it steers.
@@ -65,7 +65,7 @@ import type { InstructionFile, InstructionFileVersion } from "./brain/index.ts";
  * the App they work on and whether its answer reaches them alone
  * (`personal`). Both are vouched for by the chat's host, which knows
  * whether the chat is shared on its platform and who asked the turn
- * (workspace.ts); an `Authority` carries neither. The App is checked
+ * (chat/workspace.ts); an `Authority` carries neither. The App is checked
  * here: its file is given only to one of its builders.
  */
 const instructionContextSchema = z.discriminatedUnion("conversation", [
@@ -166,7 +166,7 @@ const filesOf = async (
  * Working on an App they don't build, its file is left out; where the
  * answer doesn't reach them alone (`personal` false), the person's own.
  * `member`, the person as their turn's setup read them a moment ago
- * (chat-turn.ts `memberTakingTurn`), is taken in place of reading them again;
+ * (chat/turn.ts `memberTakingTurn`), is taken in place of reading them again;
  * read now without it.
  */
 export const instructionFilesFor = async (

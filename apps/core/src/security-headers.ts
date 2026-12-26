@@ -340,7 +340,7 @@ export const setSecurityHeaders = (
     // (workflows/run-file-downloads.ts, brain/export-routes.ts), always an
     // attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
-    // (chat-file-route.ts) or an App version's (app-pictures.ts), an
+    // (chat/file-route.ts) or an App version's (app-pictures.ts), an
     // image only: should a
     // browser open one as a document anyway, a sandbox that runs nothing,
     // loads nothing and isn't read by another site.

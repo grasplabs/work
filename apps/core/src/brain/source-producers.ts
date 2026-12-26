@@ -14,7 +14,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { workflowsWithoutSources } from "../app-provenance.ts";
 import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
 import { membersAmong } from "../auth/identity.ts";
-import { chatTurnOf, chatsOf } from "../chat-source-keys.ts";
+import { chatTurnOf, chatsOf } from "../chat/source-keys.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,
@@ -93,7 +93,7 @@ import { runSourceInUse } from "./run-sources.ts";
 //   from anyone): recalled into its person's chats, a third party's words
 //   would read as the company's own, where the Brain's own copy of a
 //   connection's data is keyed to that connection and named as outside
-//   data (code-mode.ts `describeRun`).
+//   data (chat/assistant/code-mode.ts `describeRun`).
 //
 // - A turn of a person's own chat (`chat:<person>/<chat>/<answer>`), in
 //   their own store alone, in its chat's group (brain/origins.ts):
@@ -104,7 +104,7 @@ import { runSourceInUse } from "./run-sources.ts";
 //   person losing it, until GRA-1855 gives an answer a record of what it
 //   used. Only while the chat is still theirs, in Grasp's
 //   own app, shared with no one and not being deleted, as
-//   their Workspace holds it now (workspace.ts `turnForBrain`), which reads
+//   their Workspace holds it now (chat/workspace.ts `turnForBrain`), which reads
 //   the question from the chat's own transcript by its own message ID; a
 //   turn nobody asked for there and then is never noted. Deleting the chat
 //   erases them all in one call before its rows go (`eraseChat`).

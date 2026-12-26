@@ -22,7 +22,7 @@ const styles = stylex.create({
 });
 
 /**
- * A routine proposed in a chat of the person's (core's chat-routines.ts):
+ * A routine proposed in a chat of the person's (core's chat/routine-proposals.ts):
  * all of it, as a yes keeps it, as the form would, or, of a change, what
  * becomes different; and with which Soul, in any chat but its own. Of a new
  * one's brief its first paragraph shows, which says what they get, and the

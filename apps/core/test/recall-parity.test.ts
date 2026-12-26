@@ -3,11 +3,11 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   askIn,

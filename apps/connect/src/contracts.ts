@@ -219,7 +219,7 @@ const outlineKeys: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * What a search shows of an input schema (core's tool-search.ts): its
+ * What a search shows of an input schema (core's chat/assistant/tool-search.ts): its
  * types and limits `levels` schemas deep, without descriptions or
  * anything else, so a connector of thousands of tools hands each search a
  * small answer.

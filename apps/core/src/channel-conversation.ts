@@ -7,13 +7,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
-import { declineInConnect } from "./agent-connections.ts";
-import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
-import type {
-  ConversationSurface,
-  Said,
-  TurnOver,
-} from "./agent-conversation.ts";
 import { doublingMs } from "./backoff.ts";
 import { turnNotedEvent } from "./brain/origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
@@ -33,14 +26,24 @@ import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocaleOf, channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
-import { answersAlone } from "./chat-turn.ts";
+import type { ToolCall } from "./chat/assistant/chat-tool-events.ts";
+import { declineInConnect } from "./chat/assistant/connections.ts";
+import {
+  AgentConversation,
+  deleteOutside,
+} from "./chat/assistant/conversation.ts";
+import type {
+  ConversationSurface,
+  Said,
+  TurnOver,
+} from "./chat/assistant/conversation.ts";
+import { retireUnseen } from "./chat/assistant/unseen-memories.ts";
+import { answersAlone } from "./chat/turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { requireActs } from "./stephen-reach.ts";
-import { retireUnseen } from "./unseen-memories.ts";
 
 // A person's conversation with the platform's assistant in a chat app
 // thread (Teams, Slack): their direct message, or their own one for a
@@ -713,7 +716,7 @@ export class ChannelConversation extends ConversationObject {
 
   /**
    * Declines the writes to an App `ids` of `where`'s person that no card
-   * can show, as a Cancel would (held-app-calls.ts `declineHeldAppCall`),
+   * can show, as a Cancel would (chat/held/app-calls.ts `declineHeldAppCall`),
    * each best effort.
    */
   async #declineUnshown(where: Row, ids: readonly string[]): Promise<void> {
@@ -1165,7 +1168,7 @@ export class ChannelConversation extends ConversationObject {
     );
   }
 
-  // Stephen's rules for its agent's code (agent-connections.ts), which a
+  // Stephen's rules for its agent's code (chat/assistant/connections.ts), which a
   // chat in Grasp has none of; the rest it shares (`ConversationObject`).
 
   async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {

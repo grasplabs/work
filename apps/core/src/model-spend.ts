@@ -288,18 +288,18 @@ const monthRunsOf = async (
 };
 
 /**
- * What a person's chat turn is called for (chat-harness.ts,
- * workspace.ts): the month's spend counts chat by it.
+ * What a person's chat turn is called for (chat/harness.ts,
+ * chat/workspace.ts): the month's spend counts chat by it.
  */
 export const chatTurnPurpose = "chat.turn";
 
 /**
- * What naming a chat is called for (chat-titles.ts): counted in chat's
+ * What naming a chat is called for (chat/titles.ts): counted in chat's
  * spend with its turns.
  */
 export const chatTitlePurpose = "chat.title";
 
-/** What reading one of a chat's many files is called for (agent-read-alone.ts). */
+/** What reading one of a chat's many files is called for (chat/assistant/read-alone.ts). */
 export const chatReadAlonePurpose = "chat.read_alone";
 
 /** What counts as chat in the month's spend. */

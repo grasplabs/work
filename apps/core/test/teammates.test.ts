@@ -20,13 +20,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
+import {
+  encodeBrainPin,
+  readableSources,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { dayInWords } from "../src/company-day.ts";
 import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { teammateObject } from "../src/durable-objects.ts";
-import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { busySpans } from "../src/home-calls.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { availableTimes } from "../src/teammate-calendar.ts";

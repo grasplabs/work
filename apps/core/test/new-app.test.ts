@@ -40,7 +40,7 @@ const createdAt = async (app: string, at: number): Promise<void> => {
 describe("an App, however it was made", slow, () => {
   it("stays with nothing committed, long after it was made", async () => {
     const builder = await signedInApi(idp, "builder");
-    // As a chat's agent creates one (agent-builds.ts).
+    // As a chat's agent creates one (chat/assistant/builds.ts).
     const byAgent = await createApp(env, acting(builder.userId), {
       name: `Sketch ${unique()}`,
     });

@@ -8,15 +8,15 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { turnCheck } from "../src/agent-builds.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   appDrafted,
   appDraftedAt,
   draftOf,
   saveDraft,
 } from "../src/app-drafted.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { turnCheck } from "../src/chat/assistant/builds.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
 import { gatedFilesDuring } from "./agent-builds-harness.ts";

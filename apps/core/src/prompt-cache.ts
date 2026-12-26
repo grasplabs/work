@@ -13,7 +13,7 @@ import { z } from "zod";
 // one, four, Anthropic's most.
 //
 // The shared part is what every chat is told, up to `</codemode>`, and
-// then, in a chat that builds, the guides (agent-docs.ts). Each is a block of
+// then, in a chat that builds, the guides (chat/assistant/docs.ts). Each is a block of
 // its own, with the breakpoint on the last: Anthropic looks back from a
 // breakpoint for what another request cached at an earlier block's end, so
 // a chat that builds reads what a plain chat cached, and one that writes a
@@ -28,7 +28,7 @@ import { z } from "zod";
 // requests on one cache, so other chats reach that prefix only as far as
 // OpenAI's routing happens to share it.
 
-/** The end of what every chat is told, whatever it does: pi's code mode (agent.ts `sectionsOf`). */
+/** The end of what every chat is told, whatever it does: pi's code mode (chat/assistant/agent.ts `sectionsOf`). */
 const toldEnd = "</codemode>";
 
 /** The elements that go on from there in a chat that builds, in order. */
@@ -47,7 +47,7 @@ const payloadSchema = z.looseObject({
 /**
  * Where each part of the system prompt `text` that chats share ends: a
  * guide only right after the part before it, as one a chat came to need
- * later is past what is its own (chat-guides.ts).
+ * later is past what is its own (chat/assistant/chat-guides.ts).
  */
 const sharedEnds = (text: string): number[] => {
   const told = text.indexOf(toldEnd);
@@ -99,9 +99,9 @@ export const withSharedPrefixCached = (payload: unknown): unknown => {
 };
 
 /**
- * How the note on what a person has open beside the chat starts (agent.ts
+ * How the note on what a person has open beside the chat starts (chat/assistant/agent.ts
  * `viewingNoteText`): the last part of the newest question, and in no
- * later turn's requests (chat-agent.ts `viewingShown`).
+ * later turn's requests (chat/assistant/chat-agent.ts `viewingShown`).
  */
 export const viewingNoteStart = "As they ask this, the person has the ";
 

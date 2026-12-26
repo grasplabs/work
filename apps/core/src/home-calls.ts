@@ -17,9 +17,9 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 
-import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { signInConfig } from "./auth/config.ts";
 import { signedHomeCall } from "./bindings.ts";
+import { chatAgentId, chatAuthority } from "./chat/assistant/scope.ts";
 import { dayStart } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { workspace } from "./durable-objects.ts";

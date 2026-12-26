@@ -13,15 +13,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { endedRunsKept } from "../src/chat-code-runs.ts";
+import { endedRunsKept } from "../src/chat/assistant/chat-code-runs.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
 import { exchangeRefusals } from "../src/codemode/sandbox-host.ts";
 import {
   channelConversation,
   chatSession,
   workspace,
 } from "../src/durable-objects.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   askIn,
   chatObjectOf,

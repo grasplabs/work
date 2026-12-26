@@ -53,7 +53,7 @@ import { organizationId } from "./auth/auth.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
-import { personalWorkspaceSql } from "./chat-ref.ts";
+import { personalWorkspaceSql } from "./chat/ref.ts";
 import {
   apps,
   auditOutbox,
@@ -88,7 +88,7 @@ import {
 // same batch as its audit event.
 //
 // A connection the chat's agent asks for in a chat holds in that chat
-// alone (chat-connections.ts): its person grants their own personal
+// alone (chat/connections.ts): its person grants their own personal
 // connection there, and every read and check here leaves it out anywhere
 // else (`holdsIn`). A shared one is never asked for in a chat: its
 // audience decides who uses it (GRA-2322).
@@ -250,7 +250,7 @@ export interface Where {
 /**
  * The permissions that hold `where`, as SQL: those that hold wherever
  * their subject works, and, in a chat, those of that chat alone
- * (chat-connections.ts), for the person who asked for them there. In SQL
+ * (chat/connections.ts), for the person who asked for them there. In SQL
  * that is: its chat's ID, its `requested_by` the person the check acts
  * for, and its workspace that person's own (`personalWorkspaceId`), which
  * the context's workspace is, checked here first. Together that is the

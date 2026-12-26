@@ -132,7 +132,7 @@ export const codeReaderOf = async (
  * code anywhere but its person's own chat do; or its person's teams and
  * the company, as no person (`teams`), as a chat's code does in their own
  * chat alone, in Grasp or their direct message on a chat app
- * (agent-brain.ts), the reach its recall reads at there. Set by core,
+ * (chat/assistant/brain-api.ts), the reach its recall reads at there. Set by core,
  * never by the code.
  */
 export type CodeReach = Extract<Reach, "teams" | "company">;

@@ -10,24 +10,24 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { readableWorkflows } from "../app-provenance.ts";
+import type { Member } from "../auth/identity.ts";
+import { memberOf } from "../auth/identity.ts";
+import { memberMayAct } from "../auth/membership-sql.ts";
+import { readableSources } from "../chat/assistant/history-access.ts";
 import {
   admitEffect,
   chatAuthority,
   chatContext,
   fromChatApp,
-} from "../agent-scope.ts";
-import type { AgentScope } from "../agent-scope.ts";
-import { readableWorkflows } from "../app-provenance.ts";
-import type { Member } from "../auth/identity.ts";
-import { memberOf } from "../auth/identity.ts";
-import { memberMayAct } from "../auth/membership-sql.ts";
-import { chatRefOf, ofChat } from "../chat-ref.ts";
+} from "../chat/assistant/scope.ts";
+import type { AgentScope } from "../chat/assistant/scope.ts";
+import { requireWorkContext } from "../chat/assistant/work-contexts.ts";
+import { chatRefOf, ofChat } from "../chat/ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
 import { conversation } from "../durable-objects.ts";
-import { readableSources } from "../history-access.ts";
 import { actsAsItRuns, requireActs } from "../stephen-reach.ts";
-import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import {
   acceptedInput,
@@ -77,7 +77,7 @@ import type { ChannelLocale, LineName } from "./words.ts";
 //   start: an offer names the workflow, never a version, and one published
 //   since checks the input again (refused if it no longer takes it).
 // - Data from a chat others share carried into a run: such a chat has
-//   no workflows API at all (workspace.ts).
+//   no workflows API at all (chat/workspace.ts).
 // - A stale card: an offer is good for a day unpressed.
 //
 // The run's end is told where it was pressed (offered-runs.ts).
@@ -146,7 +146,7 @@ export const shownValues = (
 /**
  * Offers workflow `workflowId` with `input` to the person the chat's
  * agent acts for, as `scope` says, for the chat's answer to put on a card.
- * Only in a chat app's chat that is its agent's (work-contexts.ts); only
+ * Only in a chat app's chat that is its agent's (chat/assistant/work-contexts.ts); only
  * a workflow they could start themselves whose owner lets people ask for
  * it, with input its live version's contract takes, few and short enough
  * for a card;

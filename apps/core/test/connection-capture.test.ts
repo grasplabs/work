@@ -10,8 +10,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { ConnectionsApi } from "../src/agent-connections.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
@@ -38,6 +36,8 @@ import {
 } from "../src/capture-forgetting.ts";
 import { consentOf, noChoice } from "../src/capture-generations.ts";
 import type { Consent } from "../src/capture-generations.ts";
+import { ConnectionsApi } from "../src/chat/assistant/connections.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { personOf } from "../src/connections.ts";

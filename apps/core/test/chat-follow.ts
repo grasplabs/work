@@ -17,8 +17,8 @@ import { z } from "zod";
 import type { chatSession } from "../src/durable-objects.ts";
 
 // A page's follow of a chat, as the tests open it: a socket on the chat's
-// own object (chat-session.ts `fetch`), sent the chat's updates as JSON
-// frames (chat-updates.ts), closed once the test is over.
+// own object (chat/session.ts `fetch`), sent the chat's updates as JSON
+// frames (chat/updates.ts), closed once the test is over.
 
 /** What a frame must carry, as far as the tests read it (`ChatUpdate`). */
 const frameSchema = z.looseObject({

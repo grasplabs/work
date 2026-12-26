@@ -29,12 +29,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import {
-  defineInDraft,
-  draftDefinitions,
-  planBasisOf,
-  saveDraftChanges,
-} from "./agent-builds.ts";
-import {
   dataModelOf,
   definitionPlan,
   operationDetail,
@@ -57,6 +51,12 @@ import {
 } from "./apps.ts";
 import type { Member } from "./auth/identity.ts";
 import { inspectAppCode, buildPages } from "./builds.ts";
+import {
+  defineInDraft,
+  draftDefinitions,
+  planBasisOf,
+  saveDraftChanges,
+} from "./chat/assistant/builds.ts";
 import {
   workflowResources,
   workflowResourceVersions,
@@ -582,7 +582,7 @@ export const draftDataModel = async (
  * Writes `changes` (new content by path, or null to delete a file) into
  * App `app`'s draft for `by`, one of its builders, over `revision`, the
  * one they read (`draft.conflict` otherwise), as their own checkpoint,
- * refused as a chat's agent's write is (agent-builds.ts,
+ * refused as a chat's agent's write is (chat/assistant/builds.ts,
  * `saveDraftChanges`): TypeScript fixed and formatted as the lint does
  * safely (`drafts.write`). Its definition changes only through
  * `defineDraft`: a write of a file generated from it is refused
@@ -615,7 +615,7 @@ export const writeAppDraft = async (
 
 /**
  * Changes the definition in App `app`'s draft by `operation`, by `by`
- * themselves, as a chat's agent's definition tools do (agent-builds.ts,
+ * themselves, as a chat's agent's definition tools do (chat/assistant/builds.ts,
  * `defineInDraft`), or writes it whole (`setDefinition`), audited as
  * theirs: only while they build the App and it isn't archived, and over
  * `revision`, the one they read (`draft.conflict` otherwise), as

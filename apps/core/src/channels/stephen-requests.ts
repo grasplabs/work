@@ -17,7 +17,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberMayAct } from "../auth/membership-sql.ts";
-import type { ToolCall } from "../chat-tool-events.ts";
+import type { ToolCall } from "../chat/assistant/chat-tool-events.ts";
 import {
   stephenRequestCards,
   stephenRequestQuestions,

@@ -62,7 +62,7 @@ const readIn = (said: string, pattern: RegExp): string => {
   return found;
 };
 
-/** The App a question is about, as the note beside it names it (core's agent.ts). */
+/** The App a question is about, as the note beside it names it (core's chat/assistant/agent.ts). */
 const ownApp = /about the App .*? \((?<found>[^)\s]+)\): /u;
 
 /**
@@ -89,7 +89,7 @@ const writesTally = (
 
 /**
  * A docs page's title, as `readDocs` reads the page's Markdown (core's
- * agent-docs.ts): in its frontmatter, which the guides in the system
+ * chat/assistant/docs.ts): in its frontmatter, which the guides in the system
  * prompt leave out.
  */
 const docsPage = /^title: (?<found>.+)$/mu;
@@ -111,7 +111,7 @@ const codeOf = withoutDefinition;
 
 /**
  * The workflow a chat's question is about, asked beside, or just made by
- * Build it, as core's note names it (core's agent.ts, the web's chat-subject.ts).
+ * Build it, as core's note names it (core's chat/assistant/agent.ts, the web's chat-subject.ts).
  */
 const besideWorkflow = /the workflow ".*?" \((?<found>[^)\s]+)\)/u;
 
@@ -724,7 +724,7 @@ const textOf = (content: unknown): string => {
 
 /**
  * The person's own words in a question's `content`: its first part, as
- * core puts them first (core's chat-agent.ts, `questionContent`). The
+ * core puts them first (core's chat/assistant/chat-agent.ts, `questionContent`). The
  * parts after them are core's: notes on what the question is about, and
  * what the recall before it found in the Brain, which can quote the same
  * person's other chats, other tests' among them.

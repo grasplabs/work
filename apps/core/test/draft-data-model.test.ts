@@ -25,7 +25,7 @@ import { publishAs } from "./workflow-publishing.ts";
 // The data model of a chat's draft of an App, changed by its person from
 // the App's workspace (`chats.dataModel`, `chats.defineDraft`), with the
 // definition's own operations as the chat's agent's tools make them
-// (agent-builds.ts, `defineInDraft`). These tests start from the ways it
+// (chat/assistant/builds.ts, `defineInDraft`). These tests start from the ways it
 // can fail: someone who doesn't build the App, or builds it but changes
 // another person's chat, changes its definition; an archived App is
 // changed; a preview saves what it only shows; a change the definition

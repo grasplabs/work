@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // What a `chart` code block in an answer holds, and the words around it,
 // as the agent is told to write it (core's `charts` section,
-// apps/core/src/agent.ts): one series of points, the parts of a whole, or
+// apps/core/src/chat/assistant/agent.ts): one series of points, the parts of a whole, or
 // two to four series side by side.
 
 /** A line of words, trimmed; none when it is empty or null, as a model may write one it left out. */

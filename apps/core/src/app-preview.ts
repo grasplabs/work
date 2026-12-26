@@ -102,7 +102,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // its caller, with their own roles, on one store of test data the
 // preview's builders share: only the data is shared. Core checks the
 // caller builds the App before every call reaches this object
-// (app-preview-rpc.ts, agent-builds.ts, draft-runs.ts); this object holds
+// (app-preview-rpc.ts, chat/assistant/builds.ts, draft-runs.ts); this object holds
 // what the preview shares:
 //
 // - the seed its one test store is named by, and every store it named,
@@ -2311,7 +2311,7 @@ export class AppPreview extends CoreObject {
   /**
    * What the preview of the draft at `revision` ran into, and what its
    * server code logged, for the agent's checks of the draft
-   * (agent-builds.ts): while someone has it open, waiting up to `waitMs`
+   * (chat/assistant/builds.ts): while someone has it open, waiting up to `waitMs`
    * for it to report on that revision at all, as a check may come right
    * after the write. `seen` is false when it didn't: nobody has it open
    * (answered at once), or its pages neither called the server nor

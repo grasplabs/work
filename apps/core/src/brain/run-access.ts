@@ -28,7 +28,7 @@ import { detailsRemoved } from "../workflows/run-retention.ts";
 // `runsWithReadableSources`). Then the run page and the App page refuse them its
 // result at once, but their own store still holds the copy: their recall,
 // the source and its history, the Sources page, and every chat pin and
-// run that rests on a version of it (history-access.ts, resource-reads.ts)
+// run that rests on a version of it (chat/assistant/history-access.ts, resource-reads.ts)
 // would keep serving it until the clock takes it out of use
 // (brain/run-sources.ts), which can take hours for many revocations and
 // never comes for a run an App started.

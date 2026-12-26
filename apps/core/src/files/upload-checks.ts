@@ -2,7 +2,7 @@ import type { UploadExtension } from "@grasp-os/shared/uploads";
 
 // What a file is checked by before its text is kept, wherever it came in:
 // a Knowledge upload (uploads.ts), a file attached to a chat
-// (chat-files.ts), a document given to an agent (agent-documents.ts). By
+// (chat/files.ts), a document given to an agent (agent-documents.ts). By
 // the bytes that arrived, never by what anyone said of them.
 
 /** Bytes, as the first bytes of a file are compared. */

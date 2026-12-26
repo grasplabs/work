@@ -14,7 +14,6 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { onTestFinished, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { draftOf } from "../src/app-drafted.ts";
 import { defineDraft, writeAppDraft } from "../src/app-review.ts";
 import {
@@ -26,6 +25,7 @@ import {
   findApp,
   latestVersion,
 } from "../src/apps.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";

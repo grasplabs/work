@@ -5,7 +5,7 @@ import {
   outsideReadOf,
   encodeBrainPin,
   brainVersionRead,
-} from "../src/history-access.ts";
+} from "../src/chat/assistant/history-access.ts";
 
 // What a run's record of a Brain read names as read from outside
 // (`outsideReadOf`), which the recall before a question and `searchBrain`

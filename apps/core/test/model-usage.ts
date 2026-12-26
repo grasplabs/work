@@ -141,7 +141,7 @@ export const providerHealthRows = async () =>
   await drizzle(env.DB).select().from(providerHealth);
 
 /**
- * The records of `chatId`'s turns (src/turn-records.ts), in the order they
+ * The records of `chatId`'s turns (src/chat/turn-records.ts), in the order they
  * were asked, once there are `count`: each is written in the background
  * as its turn settles.
  */

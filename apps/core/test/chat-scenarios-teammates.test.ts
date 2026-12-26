@@ -14,8 +14,8 @@ import { z } from "zod";
 import { liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { withheldSummary } from "../src/chat-agent.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { withheldSummary } from "../src/chat/assistant/chat-agent.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import {
   chatSession,
   teammateObject,
@@ -1676,7 +1676,7 @@ describe("a chat with a teammate", slow, () => {
     const building = ["proposePlan", "readDocs", "searchDocs"];
     const builds = (request: SentRequest | undefined) => ({
       tools: building.filter((name) => toolsIn(request).includes(name)),
-      // Its instructions on what to read before it builds (agent-docs.ts).
+      // Its instructions on what to read before it builds (chat/assistant/docs.ts).
       docs: JSON.stringify(bodyOf(request).system).includes("readDocs"),
     });
     const parts = partsIn(first);

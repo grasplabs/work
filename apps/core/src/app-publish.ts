@@ -13,8 +13,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { checkedDraft, planBasisOf } from "./agent-builds.ts";
-import type { DraftCheck } from "./agent-builds.ts";
 import {
   definitionPlan,
   functionIdsOf,
@@ -39,6 +37,8 @@ import {
   versionFiles,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { checkedDraft, planBasisOf } from "./chat/assistant/builds.ts";
+import type { DraftCheck } from "./chat/assistant/builds.ts";
 import { appVersions } from "./db/core/schema.ts";
 import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";

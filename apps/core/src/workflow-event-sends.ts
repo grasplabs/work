@@ -18,8 +18,8 @@ import { z } from "zod";
 
 import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
+import { readableSources } from "./chat/assistant/history-access.ts";
 import { holds } from "./db/d1.ts";
-import { readableSources } from "./history-access.ts";
 import { attemptsExhausted, defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import {

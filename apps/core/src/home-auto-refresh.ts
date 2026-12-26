@@ -141,7 +141,7 @@ export const autoRefreshHomeBrief = async (
       return { status: "failed" };
     }
     // Someone erased meanwhile keeps none of it: their object then holds
-    // no card for it to be kept on (workspace.ts `keepHomeCards`).
+    // no card for it to be kept on (chat/workspace.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
     return { status: "refreshed" };
   } catch (error) {
@@ -196,7 +196,7 @@ const awayAfterMs = 4 * 24 * 60 * 60 * 1000;
  * of someone away stays as it is, due as they sign in again. Someone in
  * their 5-minute cooldown, whose brief is being made already, or whose
  * refresh failed is put off in place, so no mail is dropped. Each refresh
- * runs in that person's own object (workspace.ts `refreshHome`): every clock
+ * runs in that person's own object (chat/workspace.ts `refreshHome`): every clock
  * task shares this invocation, and what it may ask of D1. `clock` says what
  * time it is.
  */

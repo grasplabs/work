@@ -14,7 +14,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -36,7 +35,8 @@ import { recordSource } from "../src/brain/origins.ts";
 import { selectSkillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { noChoice } from "../src/capture-generations.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import {
   captureIdOf,
   sharedReadHashOf,

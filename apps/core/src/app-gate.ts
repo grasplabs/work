@@ -58,7 +58,7 @@ import { stagedPreview } from "./preview-build.ts";
 // parts it changed; its server code
 // type-checked as its seal holds it (`draftServerBuild`); and Ultracite's
 // lint of the TypeScript it changes, whose every error left blocks. Every finding is
-// answered at once, none hiding another (agent-builds.ts
+// answered at once, none hiding another (chat/assistant/builds.ts
 // `writtenDiagnostics`). The draft's frame takes a build only once it
 // passed: a refused change leaves the last good build running, and the
 // change itself is never refused, as it was written before the gate ran.
@@ -180,7 +180,7 @@ const storedKey = (key: string): string => `${compilerVersion}/${key}`;
 
 /**
  * Most findings a gate answers and keeps of each build, what breaks the
- * App first: far more than any answer names (agent-builds.ts
+ * App first: far more than any answer names (chat/assistant/builds.ts
  * `maxReported`), and a verdict's row far within SQLite's limit however
  * many a build found. The write that waited for the gate and a later
  * lookup of its verdict answer the same.

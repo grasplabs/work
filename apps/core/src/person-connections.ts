@@ -12,7 +12,7 @@ import {
 } from "./socket-watchers.ts";
 
 // A person's open connections, and the pages that follow their list of
-// chats, as their own object (workspace.ts) knows them. Each signed-in
+// chats, as their own object (chat/workspace.ts) knows them. Each signed-in
 // connection of theirs (a tab, rpc.ts) holds a socket to it that
 // hibernates with it (socket-watchers.ts, upstream.ts), so a
 // person with tabs open and nothing happening costs nothing. Whatever ends

@@ -11,7 +11,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   addSource,
   changeSourceReaders,
@@ -20,8 +19,12 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import {
+  readableSources,
+  brainVersionRead,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { readableSources, brainVersionRead } from "../src/history-access.ts";
 import worker from "../src/index.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {

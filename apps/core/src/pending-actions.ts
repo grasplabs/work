@@ -18,8 +18,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { serviceWordsOf } from "@grasp-os/shared/service-words";
 import { z } from "zod";
 
-import { declineInConnect } from "./agent-connections.ts";
-import type { HeldOutcome } from "./chat-held-calls.ts";
+import { declineInConnect } from "./chat/assistant/connections.ts";
+import { requireWorkContext } from "./chat/assistant/work-contexts.ts";
+import type { HeldOutcome } from "./chat/held/calls.ts";
+import { isPrivateRead } from "./chat/private-reads.ts";
 import { personOf } from "./connections.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import {
@@ -29,13 +31,11 @@ import {
   workspace,
 } from "./durable-objects.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
-import { isPrivateRead } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { requireActs } from "./stephen-reach.ts";
-import { requireWorkContext } from "./work-contexts.ts";
 
 // Side effects that connect holds for their person (threat model R7):
 // from chat and from a person using an App; as core shows them to that
@@ -53,7 +53,7 @@ import { requireWorkContext } from "./work-contexts.ts";
 /**
  * Tells the chat a held action came from that connect decided it
  * (`Workspace.heldDecided`), so it reads how it ended and stops waiting
- * on it (chat-harness.ts `#react`): only that chat's own person's
+ * on it (chat/harness.ts `#react`): only that chat's own person's
  * decision, whichever way it came (the chat's card, the Inbox, a Teams
  * card). Right after the decision, which connect keeps: the two can't be
  * one write. A failure is logged, and the decision stands: the chat asks
@@ -412,8 +412,8 @@ export const declinePendingAction = async (
 /**
  * What to warn of a held action from `context` (`PendingAction.warning`):
  * `privateRead` for a chat that read what only its person may read
- * (private-reads.ts `isPrivateRead`), `unknown` for a context that
- * couldn't be checked (work-contexts.ts), nothing otherwise.
+ * (chat/private-reads.ts `isPrivateRead`), `unknown` for a context that
+ * couldn't be checked (chat/assistant/work-contexts.ts), nothing otherwise.
  */
 const warningFor = async (
   env: Env,

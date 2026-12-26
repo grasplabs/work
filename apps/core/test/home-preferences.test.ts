@@ -18,7 +18,7 @@ import {
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// What a person chose for their Home (home-rpc.ts, workspace.ts
+// What a person chose for their Home (home-rpc.ts, chat/workspace.ts
 // `homePreferences`), kept in their own Workspace object. The ways it can
 // fail, attacks included, first:
 //

@@ -3,11 +3,14 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
+import {
+  withheldResponse,
+  withheldResult,
+} from "../src/chat/assistant/agent.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
 import { chatTurnPurpose } from "../src/model-spend.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
@@ -101,7 +104,7 @@ describe("a chat's history", setUpTime, () => {
 
   // A run whose history pins a source no check names (a bare name, a
   // document key of no current form): nothing can show it readable, so it
-  // is withheld, as any pin no check confirms (history-access.ts), never
+  // is withheld, as any pin no check confirms (chat/assistant/history-access.ts), never
   // sent.
   it("withholds a run whose history pins a source no check names from every later request, and audits it once", async () => {
     const person = await newPerson();

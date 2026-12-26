@@ -6,9 +6,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
 import { recallPassagesAs } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { brainUploads, teamMembers, users } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {

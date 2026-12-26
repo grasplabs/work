@@ -46,18 +46,18 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
+import { appRead } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { personOf } from "../src/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
-import { appRead } from "../src/history-access.ts";
 import {
   defaultMaxAttempts,
   UnconfirmedDeliveryError,

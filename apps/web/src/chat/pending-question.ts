@@ -133,7 +133,7 @@ const keptForMs = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * How long a question may be sent again: core knows its key for a day
- * (workspace.ts `requestKeyMs`), after which it would take it twice. An
+ * (chat/workspace.ts `requestKeyMs`), after which it would take it twice. An
  * hour less, for a slow send.
  */
 const sentAgainForMs = 23 * 60 * 60 * 1000;

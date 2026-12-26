@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // What the SDK docs' build (apps/docs) writes for the chat's agent, as
-// core reads it from a release's static files (apps/core/src/agent-docs.ts)
+// core reads it from a release's static files (apps/core/src/chat/assistant/docs.ts)
 // and the docs' own build test holds the build to it.
 
 /**

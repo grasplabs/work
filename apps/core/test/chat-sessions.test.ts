@@ -8,14 +8,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
-import { ChatHarness } from "../src/chat-harness.ts";
-import { questionDataOf } from "../src/chat-shown.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
+import { ChatHarness } from "../src/chat/harness.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { questionDataOf } from "../src/chat/shown.ts";
 import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   activeTurnIn,
@@ -60,7 +60,7 @@ import { outcome as codeOf, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
 
-// A chat's own object (chat-session.ts), through its Workspace: pi-durable
+// A chat's own object (chat/session.ts), through its Workspace: pi-durable
 // keeps the chat's transcript there, on the object's SQLite in tables of
 // its own, compacts it through the model gateway as the chat's, and goes
 // with the chat, or with its person.

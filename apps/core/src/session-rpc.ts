@@ -136,7 +136,7 @@ export const sessionAreas = (
       return new NotificationsRpc(env, check);
     }),
     heldStarts: once(ended, async () => {
-      const { HeldStartsRpc } = await import("./held-starts-rpc.ts");
+      const { HeldStartsRpc } = await import("./chat/held/starts-rpc.ts");
       return new HeldStartsRpc(env, check);
     }),
     onboarding: once(ended, async () => {
@@ -144,7 +144,7 @@ export const sessionAreas = (
       return new OnboardingRpc(env, check);
     }),
     chats: once(ended, async () => {
-      const { ChatsRpc } = await import("./chats-rpc.ts");
+      const { ChatsRpc } = await import("./chat/rpc.ts");
       return new ChatsRpc(env, check, closed);
     }),
     apps: once(ended, async () => {

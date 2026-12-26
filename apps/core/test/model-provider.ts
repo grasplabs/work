@@ -409,7 +409,7 @@ const titleOpening = "You name a chat.";
 const isTitle = (body: unknown): boolean =>
   (JSON.stringify(body) ?? "").includes(titleOpening);
 
-/** No title: the chat keeps its seed (src/chat-titles.ts). */
+/** No title: the chat keeps its seed (src/chat/titles.ts). */
 const noTitle: ProviderReply = { text: "", inputTokens: 10, outputTokens: 1 };
 
 /** A provider the tests answer for, and what reached it. */
@@ -422,7 +422,7 @@ export interface FakeProvider {
   requests: SentRequest[];
   /**
    * Its replies to the analysis alongside a chat's recall before its
-   * question (src/turn-recall.ts), in the order a test queues them, apart
+   * question (src/chat/assistant/turn-recall.ts), in the order a test queues them, apart
    * from its script. Without a scripted decision, search as written.
    */
   analysisReplies: ProviderReply[];
@@ -430,7 +430,7 @@ export interface FakeProvider {
   analyses: SentRequest[];
   /**
    * Its replies to core asking for a new chat's title as its first turn
-   * begins (src/chat-titles.ts), in the order a test queues them, apart
+   * begins (src/chat/titles.ts), in the order a test queues them, apart
    * from its script; once none is left, no title, so the chat keeps its
    * seed.
    */

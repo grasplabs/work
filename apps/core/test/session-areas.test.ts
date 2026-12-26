@@ -623,7 +623,7 @@ describe("an area of a session, loaded at the first call into it", () => {
 
     // Both sent before either is answered, the area not loaded yet: the
     // second waits for the chat the first starts only on the same object
-    // (chats-rpc.ts `#starts`).
+    // (chat/rpc.ts `#starts`).
     const [started, title] = await Promise.all([
       outcome(
         api.chats.attachFile(

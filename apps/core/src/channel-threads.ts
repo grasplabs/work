@@ -9,7 +9,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { outboxed } from "./audit-outbox.ts";
-import type { ChatFacts } from "./chat-transcript.ts";
+import type { ChatFacts } from "./chat/transcript.ts";
 import { channelThreads } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { channelConversation } from "./durable-objects.ts";
@@ -126,7 +126,7 @@ export const channelThreadAt = async (
     facts: {
       personId: userId,
       via: platform.data,
-      // A direct message answers its person alone (chat-turn.ts
+      // A direct message answers its person alone (chat/turn.ts
       // `answersAlone`); any other thread is read by all in it.
       thread: row.direct ? null : row.threadId,
     },

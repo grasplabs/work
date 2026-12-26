@@ -22,9 +22,9 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { chatTurnPurpose } from "../src/model-spend.ts";
@@ -169,7 +169,7 @@ const pageOf = async (cookie: string) => {
 
 /** Follows a chat, keeping every update. */
 /**
- * Whether `message` is the recall before a question (turn-recall.ts names
+ * Whether `message` is the recall before a question (chat/assistant/turn-recall.ts names
  * its calls `recall_…`): a step of its own every turn shows, which these
  * tests of how a chat streams leave aside (turn-recall.test.ts holds it).
  */

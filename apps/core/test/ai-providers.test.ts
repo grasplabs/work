@@ -53,7 +53,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   graspAiModelsOf,
   graspAiOf,
@@ -61,6 +60,8 @@ import {
   smallModelOf,
   usableModels,
 } from "../src/ai-model-choice.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
 import { modelUsage, graspAiRequests } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { parseModelRef, pricedModelOf } from "../src/model-catalog.ts";
@@ -71,7 +72,6 @@ import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   adminCommands,
   adminSnapshot,

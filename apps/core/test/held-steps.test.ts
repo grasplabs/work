@@ -13,7 +13,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   activeTurnIn,
@@ -57,7 +57,7 @@ import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A code step that held a call for its person ends with it, and its run
-// waits on their decision (src/held-steps.ts): connect decides it,
+// waits on their decision (src/chat/held/steps.ts): connect decides it,
 // whoever presses (the chat's card, the Inbox), and the run that waited
 // is told what became of it, and goes on.
 // These tests start from the ways it can fail: the model is asked again

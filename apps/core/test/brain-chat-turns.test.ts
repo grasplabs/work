@@ -51,11 +51,11 @@ import {
   producersOf,
   relayHandOvers,
 } from "../src/brain/source-producers.ts";
-import { chatTurnOf } from "../src/chat-source-keys.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatTurnOf } from "../src/chat/source-keys.ts";
+import { Workspace } from "../src/chat/workspace.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { Workspace } from "../src/workspace.ts";
 import {
   askIn,
   codeStep,

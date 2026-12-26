@@ -50,7 +50,8 @@ import {
 import { endHandOversOf } from "./brain/source-producers.ts";
 import { finishOwedForgetsOf } from "./capture-forgetting.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
-import { personalWorkspaceId } from "./chats-rpc.ts";
+import { dropHeldStarts } from "./chat/held/starts.ts";
+import { personalWorkspaceId } from "./chat/rpc.ts";
 import {
   accounts,
   appFrameCodes,
@@ -115,7 +116,6 @@ import {
   subjectKeyVersion,
   subjectsOf,
 } from "./erased-people.ts";
-import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";

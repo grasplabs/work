@@ -23,7 +23,7 @@ import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
-import { chatTurnOf } from "../chat-source-keys.ts";
+import { chatTurnOf } from "../chat/source-keys.ts";
 import { connectionAccessOf } from "../connection-owners.ts";
 import { skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
@@ -480,7 +480,7 @@ const checkedMemories = async (
  * Of `versions`, those the member `personId` may read now, as
  * `readSourceVersionAs` decides it, in the order given and each once,
  * without reading their text: for core to check what a chat once read
- * before it sends it again (history-access.ts), or a run what it
+ * before it sends it again (chat/assistant/history-access.ts), or a run what it
  * recalled (workflows/resource-reads.ts): as far as `reach` goes, as the
  * recall that handed them read; a skill's version too, as a run that
  * read it keeps it (`skillVersionRefOf`). Of the shared store, and of
@@ -571,7 +571,7 @@ const memoryPlacesSchema = z.array(
  * person must still belong to the relevant teams. The chat's own-store
  * reads have a different rule (personal confirmation). Only a personal
  * recall can have such a version, and only the owner's store can prove it.
- * A memory with `about` (a standing pin in history-access.ts) is
+ * A memory with `about` (a standing pin in chat/assistant/history-access.ts) is
  * checked against that entity, a read per entity,
  * as its replay asks it: retired or not, while it is still about it.
  */
@@ -655,7 +655,7 @@ export interface ReadablePlacedMemory extends PlacedMemory {
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is
  * never asked. For core to check what a chat once handed over before it
- * sends it again (history-access.ts). Each is asked of the store it
+ * sends it again (chat/assistant/history-access.ts). Each is asked of the store it
  * names, and of no other: the shared one, or their own. Their own store
  * refusing answers none of its own; failing, it throws (`refusedOr`), as
  * what can't be checked is never taken as unreadable. Refused once they
@@ -843,7 +843,7 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * Of `sources` and `memories` a chat of the member `personId`'s once
  * read, those an erasure took for good, as the erasure ledger says it
  * (`erasedOf`), whoever may read them now, in the order given: for core
- * to replace what the chat shows of them (history-access.ts
+ * to replace what the chat shows of them (chat/assistant/history-access.ts
  * `erasedSources`). Never one whose readers only changed, a retired
  * memory, an older version, nor a memory a lost storage lacks: the chat
  * keeps showing those. Skills are checked only in their own store. Other

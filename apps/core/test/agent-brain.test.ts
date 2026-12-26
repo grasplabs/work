@@ -5,9 +5,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { brainResults, withheldResult } from "../src/agent.ts";
 import { addSource, forgetAs, rememberAs } from "../src/brain/index.ts";
 import { turnRecallMethod } from "../src/brain/search.ts";
+import { brainResults, withheldResult } from "../src/chat/assistant/agent.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
@@ -90,7 +90,7 @@ describe("a chat's brain", setUpTime, () => {
 
     const calls = await gapCalls(agent.agentId, 1);
     // The turn recalls for the question before the model's first request
-    // (turn-recall.ts): its own search step, then the model's code step
+    // (chat/assistant/turn-recall.ts): its own search step, then the model's code step
     // and its tool's call.
     const [read] = await codeResults(stub, chat.id);
     const [recalled] = await toolResults(stub, chat.id, { recalls: true });

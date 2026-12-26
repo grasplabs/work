@@ -6,8 +6,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { workspaceAgentIdSchema } from "./agent-scope.ts";
 import { organizationId } from "./auth/membership-sql.ts";
+import { workspaceAgentIdSchema } from "./chat/assistant/scope.ts";
 import { agents } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 

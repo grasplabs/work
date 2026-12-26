@@ -9,7 +9,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain/index.ts";
@@ -21,11 +20,12 @@ import {
   recalledTokens,
   rememberAs,
 } from "../src/brain/index.ts";
-import { heldAppCallsPage } from "../src/chat-held-calls.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { turnRecallBudget } from "../src/chat/assistant/turn-recall.ts";
+import { heldAppCallsPage } from "../src/chat/held/calls.ts";
+import { heldStartMs } from "../src/chat/held/starts.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { heldStartMs } from "../src/held-starts.ts";
-import { turnRecallBudget } from "../src/turn-recall.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -82,7 +82,7 @@ import { connectDb, testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
-// may read (GRA-1843, private-reads.ts, held-app-calls.ts), through real
+// may read (GRA-1843, chat/private-reads.ts, chat/held/app-calls.ts), through real
 // turns: the Workspace, its ChatSession, the code's isolates, the
 // gateway, connect, the Brain and the App's sealed release are real; the
 // model provider is the fake behind connect. From the threat model on the

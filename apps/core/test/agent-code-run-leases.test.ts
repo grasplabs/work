@@ -6,7 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { codeRuntime } from "../src/code-mode.ts";
+import { codeRuntime } from "../src/chat/assistant/code-mode.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   callsInto,
@@ -107,7 +107,7 @@ describe("chat agent code run leases", () => {
   it("admits no write of a run whose lease closed, whatever it writes", async () => {
     const { stub, chat, personId } = await newChat();
     const object = chatObjectOf(stub, chat.id);
-    // What a write asks right before it lands (agent-scope.ts,
+    // What a write asks right before it lands (chat/assistant/scope.ts,
     // `admitEffect`): an App's draft, which lives in core's database, too.
     const admitted = async (runId: string) => {
       const { call } = await object.admitFromCodeRun(personId, runId);

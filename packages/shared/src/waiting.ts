@@ -221,7 +221,7 @@ export interface SkillShareItem extends ItemBase {
  * One item from the person's own Home brief: a meeting today or tomorrow,
  * or a mail thread that waits for their reply. Its content lives only in
  * the person's own Workspace object; its `id` is a per-person HMAC-SHA256
- * of `entry.key` derived in `Workspace` (`workspace.ts`), which is the
+ * of `entry.key` derived in `Workspace` (`chat/workspace.ts`), which is the
  * only identifier stored in D1 `home_item_state`.
  */
 export interface BriefItem extends ItemBase {

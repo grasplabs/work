@@ -6,7 +6,7 @@ import type { apiOf } from "./people.ts";
 // through core's own write of the draft, which keeps it in the App's
 // object (core's draft-store.ts), its checkpoint then named for the chat
 // as the agent's is, through the object API (`executeInObject`), and the
-// App as the chat's work in the chat's own object (core's chat-work.ts):
+// App as the chat's work in the chat's own object (core's chat/work.ts):
 // the local stack reaches no model.
 
 /**

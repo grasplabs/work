@@ -363,7 +363,7 @@ const shown = async (
   // Each change of what waits, as core counts them (`ChatWaits.at`).
   let at = 0;
   // Each call named as connect's record names it, which core sends with
-  // its state, whether or not it still waits (held-steps.ts `heldStateOf`).
+  // its state, whether or not it still waits (chat/held/steps.ts `heldStateOf`).
   const step: ChatHeldStep = {
     step: "call-1",
     calls: actions.map(
@@ -2215,7 +2215,7 @@ describe("a step's held calls", () => {
     "say what became of a call pressed %s here as connect's record says it is %s, its reason with it, for as long as the card shows: as the same run answers, once it ended, and in the next turn after the step went on",
     async (choice, state, words, reason) => {
       // Core keeps the step among what waits, as connect decided it, until
-      // the person's next question (agent-conversation.ts `decidedKey`).
+      // the person's next question (chat/assistant/conversation.ts `decidedKey`).
       const page = await shown([email], {
         running: false,
         answer: async (decisions) => {

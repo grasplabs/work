@@ -7,14 +7,14 @@ import { redact } from "@grasp-os/shared/redact";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatAuthority } from "./agent-scope.ts";
-import type { AgentScope } from "./agent-scope.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
 import { addSource } from "./brain/index.ts";
 import type { SourceReaders, SourceRef } from "./brain/index.ts";
 import { captureGroupOf } from "./brain/origins.ts";
 import { captureIdAt, consentOf } from "./capture-generations.ts";
 import type { Consent } from "./capture-generations.ts";
+import { chatAuthority } from "./chat/assistant/scope.ts";
+import type { AgentScope } from "./chat/assistant/scope.ts";
 import { captureIdOf, sharedReadHashOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { nativeItemReads } from "./native-tool-classes.gen.ts";
@@ -26,7 +26,7 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 // Capture (GRA-1730): what a chat's agent reads through its person's own
 // connection is kept in the Brain, an item a source, so every connected
 // system feeds it with nothing built per connector. Core relays every
-// call (agent-connections.ts) and captures there, after the agent has its
+// call (chat/assistant/connections.ts) and captures there, after the agent has its
 // answer; connect and the Brain never call each other. The threat model
 // and the decisions are on GRA-1730; in short:
 //
@@ -59,7 +59,7 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //   No cap of its own: the Brain's own limit on a source refuses what is
 //   past it, and the item fails. Outside text is content: a captured
 //   source is never an instruction file, and the model reads it as
-//   evidence, cited as `capture:` (turn-recall.ts).
+//   evidence, cited as `capture:` (chat/assistant/turn-recall.ts).
 // - When it was read is the version's, not its text's: each capture
 //   carries when its tool answered (`readAt`), which the Brain keeps per
 //   read and gives as the version's latest read time, on the person's

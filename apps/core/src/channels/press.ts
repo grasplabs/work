@@ -11,17 +11,17 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ActionEvent, StateAdapter } from "chat";
 
-import { heldCallOf } from "../agent-connections.ts";
-import { chatAgentId } from "../agent-scope.ts";
 import { channelThreadFound } from "../channel-threads.ts";
-import type { HeldAppCallEnd } from "../chat-held-calls.ts";
-import { memberOf } from "../connections.ts";
+import { heldCallOf } from "../chat/assistant/connections.ts";
+import { chatAgentId } from "../chat/assistant/scope.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
   ownChat,
   shownAppCalls,
-} from "../held-app-calls.ts";
+} from "../chat/held/app-calls.ts";
+import type { HeldAppCallEnd } from "../chat/held/calls.ts";
+import { memberOf } from "../connections.ts";
 import {
   askChatAfter,
   confirmPendingAction,
@@ -103,7 +103,7 @@ import type { ChannelLocale } from "./words.ts";
 //   once; the writes run after, as the request's background work, and the
 //   card is edited in place as each ends.
 //
-// A write to an App held in the chat (held-app-calls.ts, GRA-1929; its
+// A write to an App held in the chat (chat/held/app-calls.ts, GRA-1929; its
 // threat model is on the issue) is on the same card and decided by the
 // same press, through the functions Grasp's own chat decides one by: the
 // press names its chat, which must be the presser's own, come through this

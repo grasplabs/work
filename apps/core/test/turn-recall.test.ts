@@ -25,8 +25,6 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
-import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addAs,
@@ -48,7 +46,17 @@ import type {
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain/search.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { encodeBrainPin } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId, recordRunReads } from "../src/chat/assistant/scope.ts";
+import {
+  analysisPurpose,
+  recallTimeoutReason,
+  turnRecallBudget,
+  analysisWaitMs,
+} from "../src/chat/assistant/turn-recall.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { Workspace } from "../src/chat/workspace.ts";
 import {
   chatAudiences,
   connectionAudiences,
@@ -56,15 +64,7 @@ import {
   teams,
 } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { encodeBrainPin } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
-import {
-  analysisPurpose,
-  recallTimeoutReason,
-  turnRecallBudget,
-  analysisWaitMs,
-} from "../src/turn-recall.ts";
-import { Workspace } from "../src/workspace.ts";
 import {
   askDeclining,
   askIn,
@@ -325,7 +325,7 @@ const stringsIn = (value: unknown): string[] => {
   return [];
 };
 
-/** A question's recall part, as chat-agent.ts `questionContent` writes it. */
+/** A question's recall part, as chat/assistant/chat-agent.ts `questionContent` writes it. */
 const recallPart =
   /^<recall run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/recall>$/u;
 
@@ -5724,7 +5724,7 @@ const unrankedNamesake = async (teamStatus?: string) => {
 };
 
 // Memories a recall handed over, read again on every later request
-// (history-access.ts), as a passage is: withheld once
+// (chat/assistant/history-access.ts), as a passage is: withheld once
 // the person may no longer read it or its writer retired it; kept when a
 // newer memory replaced it (a correction, a source's newer version
 // extracted again), as an older version of a source stays readable. From

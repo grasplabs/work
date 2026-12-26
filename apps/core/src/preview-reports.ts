@@ -5,7 +5,7 @@ import type { ServerLog } from "@grasp-os/shared/pages";
 import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 
 // What an App's preview of its draft ran into (app-preview.ts), for the
-// next check of the draft by any builder's agent (agent-builds.ts): a
+// next check of the draft by any builder's agent (chat/assistant/builds.ts): a
 // plain list, read as it is when the check runs, and failing it while it
 // has anything. The App's preview, open by any of its builders, adds what
 // its page reported (uncaught errors,
@@ -20,14 +20,14 @@ import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 // the preview reported on that revision at all (a problem, or a server
 // call of its page; never the agent's calls or logs): a check right
 // after a write waits a moment for the preview to catch up
-// (agent-builds.ts), and says when it didn't. It waits only while
+// (chat/assistant/builds.ts), and says when it didn't. It waits only while
 // someone has the preview open (loaded, called or reported on lately):
 // any builder's open preview takes the draft's writes at once
 // (app-preview.ts); the agent's own calls don't count.
 //
 // A problem is text the draft's code wrote, or what the person typed into
 // the preview. It reaches the agent only as data in a check's result,
-// never as instructions (agent-builds.ts). A preview reads no real data
+// never as instructions (chat/assistant/builds.ts). A preview reads no real data
 // (draft-runs.ts: a store of test data, no resources), so it carries
 // none.
 

@@ -15,13 +15,13 @@ import { readableWorkflows, mayReadWorkflowData } from "../app-provenance.ts";
 import type { AppSources } from "../app-provenance.ts";
 import { readableMemoriesAs, readableVersionsAs } from "../brain/index.ts";
 import type { PinnedVersionRef } from "../brain/index.ts";
+import { readableSources } from "../chat/assistant/history-access.ts";
 import {
   runChatSources,
   runStateWriters,
   workflowResourceRuns,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { readableSources } from "../history-access.ts";
 import { authorize } from "../permissions.ts";
 import {
   brainDefaultId,
@@ -272,7 +272,7 @@ const ownEvidenceChecked = async (
   // version erased or narrowed away from the company is no longer
   // readable; nor is a memory a person's erasure took, its writer retired
   // or took back (a share), or resting on a source erased or narrowed, as
-  // a chat's history decides it (history-access.ts): someone who takes a
+  // a chat's history decides it (chat/assistant/history-access.ts): someone who takes a
   // memory back wants others to stop getting it (GRA-1985). One a newer
   // memory ended stays. Paged by the Brain's check, 500 a call.
   const principalOf = (runId: string): string =>

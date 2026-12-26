@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

@@ -5,7 +5,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
  * a definite no to the reader (not found, forbidden, erased, withdrawn).
  * Anything else, a database or an object away, a timeout, is thrown: a
  * check of what may be read that failed answers nothing, so nothing is
- * taken as unreadable for an outage (history-access.ts).
+ * taken as unreadable for an outage (chat/assistant/history-access.ts).
  */
 export const refusedOr = async <T>(
   read: () => Promise<T>,

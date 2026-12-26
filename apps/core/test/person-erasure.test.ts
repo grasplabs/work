@@ -13,14 +13,14 @@ import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { addSource } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import {
   chatSession,
   inJurisdiction,
   workspace,
 } from "../src/durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
-import { brainVersionRead } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import {

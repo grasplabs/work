@@ -78,8 +78,6 @@ import type { Speech } from "@grasp-os/shared/voice";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatWork } from "./agent-scope.ts";
-import type { AgentScope } from "./agent-scope.ts";
 import {
   aiRoutesOf,
   graspAiOf,
@@ -90,6 +88,8 @@ import {
   usableModels,
 } from "./ai-model-choice.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
+import { chatWork } from "./chat/assistant/scope.ts";
+import type { AgentScope } from "./chat/assistant/scope.ts";
 import { allInOrder } from "./in-order.ts";
 import {
   adapterFor,
@@ -543,7 +543,7 @@ const sessionShape = {
       z.strictObject({ platform: z.literal("provider_test") }),
       /**
        * Core's own reading of an agent's instructions for the apps it
-       * needs (agent-apps.ts), on the organization's models: the words of
+       * needs (chat/assistant/apps.ts), on the organization's models: the words of
        * whoever manages the agent, made for them, counted as theirs. Only
        * core's own code makes such a call.
        */
@@ -4751,7 +4751,7 @@ const isPrivateWebChat = (scope: Omit<AgentScope, "runId">): boolean =>
  * `onWait` is told while one waits on a rate limit or another model
  * answers instead (`ModelWait`). `admitChat` and `loopOf` are the same
  * in two: the session admitted up front, then its loop, for a caller that
- * admits before it sets the loop up (a chat's turn, agent-conversation.ts).
+ * admits before it sets the loop up (a chat's turn, chat/assistant/conversation.ts).
  *
  * `await models(env).speak({ model, text, voice, language, purpose,
  * trigger, work }, signal)` has a speech model say a line, with Grasp's

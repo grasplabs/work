@@ -28,7 +28,6 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatAgentId } from "./agent-scope.ts";
 import { heldBy, outsideHeld, readableWorkflows } from "./app-provenance.ts";
 import { appRoleSql } from "./app-roles-sql.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
@@ -44,6 +43,7 @@ import {
   orgReads,
   requireTargetServes,
 } from "./binding-targets.ts";
+import { chatAgentId } from "./chat/assistant/scope.ts";
 import {
   permissions,
   triggerResources,
@@ -1019,7 +1019,7 @@ const deniedAt = async (
 
 /**
  * The chat whose agent is behind a start by `invoker`: the agent's own
- * start from its chat (held-starts.ts), or an App's start an agent's call
+ * start from its chat (chat/held/starts.ts), or an App's start an agent's call
  * made. None for any other start.
  */
 const startingChatOf = (invoker: StartInvoker): StartingAgent | undefined => {
