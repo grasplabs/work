@@ -3,7 +3,8 @@ import { z } from "zod";
 
 import type { ToolErrorCode } from "./server.ts";
 
-// A connector's recorded vendor answers (its fixtures): what its tools sent
+// `@grasp-os/runtime/connector/fixtures`, for connect's build and tests:
+// a connector's recorded vendor answers (its fixtures), what its tools sent
 // and what the vendor answered, recorded on a real connection through
 // connect's egress, and replayed with the vendor faked. They live beside
 // the connector's entry as `fixtures.json`; connect's build replays each

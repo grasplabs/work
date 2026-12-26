@@ -582,6 +582,7 @@ describe("threat model", () => {
   it("AP7: an API key goes only to the app, in its header, and nowhere else", async () => {
     const { person, account } = personWithAccount("sample-key");
     const key = apps.keyFor(account);
+    let kept: (typeof connectionTokens.$inferSelect)[] = [];
     const lines = await logged(async () => {
       const { connectionId } = await exports.default.connectWithKey({
         classes: classesNow.classes,
@@ -616,6 +617,10 @@ describe("threat model", () => {
           key: `${key}\nx-other: header`,
         })
       );
+      kept = await drizzle(env.DB)
+        .select()
+        .from(connectionTokens)
+        .where(eq(connectionTokens.connectionId, connectionId));
       const disconnected = await exports.default.disconnect({
         person,
         connectionId,
@@ -668,15 +673,11 @@ describe("threat model", () => {
       { url: `https://${sampleKeyApiHost}/v1/whoami`, key },
       { url: `https://${sampleKeyApiHost}/v1/whoami`, key: `${key}-revoked` },
     ]);
-    const [stored] = await drizzle(env.DB)
-      .select()
-      .from(connectionTokens)
-      .innerJoin(connections, eq(connections.id, connectionTokens.connectionId))
-      .where(eq(connections.accountId, account.id));
+    expect(kept).toHaveLength(1);
     const seen = [
       lines,
       JSON.stringify(await audit.events()),
-      JSON.stringify(stored ?? {}),
+      JSON.stringify(kept),
       ...internet.sent.map(({ path }) => path),
     ].join("\n");
     expect(seen).not.toContain(key);
@@ -829,34 +830,27 @@ describe("threat model", () => {
     expect(apps.revocations()).toStrictEqual([]);
   });
 
-  it("AP9: a record can't take a suite's path, and a provider without one can't be started", async () => {
+  it("AP9: a provider without a record or a tenant can't be started, and a tenant named for an app is no part of its flow", async () => {
     const { person } = personWithAccount("sample-oauth");
     const start = async (provider: string, tenant?: string) =>
-      await outcome(
-        exports.default.startConnection({
-          person,
-          provider,
-          scope: "personal",
-          origin: clientOrigin,
-          returnTo: "/",
-          ...(tenant === undefined ? {} : { tenant }),
-        })
-      );
+      await exports.default.startConnection({
+        person,
+        provider,
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/",
+        ...(tenant === undefined ? {} : { tenant }),
+      });
     expect({
       // No connector in the release carries its record.
-      unknown: await start("no-such-app"),
+      unknown: await outcome(start("no-such-app")),
       // A suite is pinned to the organization's tenant: none, none.
-      suite: await start("microsoft"),
-      // An app has no tenant to choose.
-      withTenant: await start("sample-oauth", "evil.test"),
+      suite: await outcome(start("microsoft")),
     }).toStrictEqual({
       unknown: "connection.provider_unavailable",
       suite: "connection.provider_unavailable",
-      withTenant: "ok",
     });
-    // The tenant a request named for an app is no part of its flow.
-    const url = await startApp(person);
-    expect(url.searchParams.has("hd")).toBeFalsy();
-    expect(url.searchParams.has("tenant")).toBeFalsy();
+    const { url } = await start("sample-oauth", "evil.test");
+    expect(url).not.toContain("evil.test");
   });
 });

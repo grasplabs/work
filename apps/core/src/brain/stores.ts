@@ -158,7 +158,7 @@ export interface OwnStoresTotals {
   /** When the item waiting longest across them was added; null while none waits. */
   oldestWaitingAt: Date | null;
   parked: number;
-  /** Stores whose tick last failed a step, whose queue is paused, or whose ledger isn't read through. */
+  /** Stores whose last tick failed, or failed a step, whose queue is paused, or whose ledger isn't read through. */
   failing: number;
   /** Stores whose rebuild for the shipped model isn't done. */
   notRebuilt: number;

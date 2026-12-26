@@ -2325,6 +2325,16 @@ describe("when a workflow runs, in its Settings", () => {
         reason: "automatic",
       },
       { outcome: "refused", at: "2026-12-20T09:00:00.000Z", reason: null },
+      {
+        outcome: "waiting",
+        at: "2026-12-19T09:00:00.000Z",
+        reason: "cannot_start",
+      },
+      {
+        outcome: "dropped",
+        at: "2026-12-18T09:00:00.000Z",
+        reason: "cannot_start",
+      },
     ];
     await shown(true, false, false, [ownMail]);
     const before = arrivalReads.length;
@@ -2352,6 +2362,14 @@ describe("when a workflow runs, in its Settings", () => {
           says: "Didn't start a run: it was an automatic message.",
         },
         { at: "2026-12-20T09:00:00.000Z", says: "Didn't start a run." },
+        {
+          at: "2026-12-19T09:00:00.000Z",
+          says: "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again.",
+        },
+        {
+          at: "2026-12-18T09:00:00.000Z",
+          says: "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished.",
+        },
       ],
     });
   });

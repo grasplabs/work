@@ -1,3 +1,4 @@
+import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type {
   Agreed,
   Company,
@@ -140,4 +141,18 @@ export const membersOf = (
         resent: state.resent[member.id] ?? null,
       };
     });
+};
+
+/** Which background jobs don't do their work, and how each fares, in a sentence. */
+export const failingJobsLine = (jobs: readonly AdminFailingJob[]): string => {
+  const each = jobs.map(({ name, failures }) =>
+    failures === 0
+      ? `${name} (not running on time)`
+      : `${name} (${failures} ${failures === 1 ? "failure" : "failures"} in a row)`
+  );
+  const said =
+    jobs.length === 1
+      ? "A background job isn’t doing its work"
+      : `${jobs.length} background jobs aren’t doing their work`;
+  return `${said}: ${each.join(", ")}. The organization’s logs say why.`;
 };

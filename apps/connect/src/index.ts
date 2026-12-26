@@ -96,7 +96,7 @@ import type {
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import type { HrConnection, HrRead } from "@grasp-os/shared/hr";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorFields, log, withoutQueryValues } from "@grasp-os/shared/log";
 import type {
   NpmAdvisories,
   NpmMalwareReports,
@@ -107,7 +107,10 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
-import type { ClockRegistration } from "@grasp-os/workerflow/clock";
+import type {
+  ClockRegistration,
+  ClockTaskState,
+} from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { checkAiProviderKey } from "./ai-key-check.ts";
@@ -435,6 +438,13 @@ export default class Connect
     using registration = await clock(this.env).ensureRegistered();
     const { armed, tasks } = registration;
     return { armed, tasks };
+  }
+
+  /** The tasks connect's clock runs, as they stand, for core's report of the ones that fail. */
+  async clockTasks(): Promise<ClockTaskState[]> {
+    // As data, as `ensureClock` hands on its answer.
+    using tasks = await clock(this.env).tasks();
+    return tasks.map((task) => ({ ...task }));
   }
 
   /**
@@ -1394,9 +1404,10 @@ export default class Connect
         mailbox: progress.mailbox,
         ...versionAudited(progress),
       });
+      // The runtime logs what leaves connect uncaught: never the call's input.
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
-        : error;
+        : withoutQueryValues(error);
     }
     // Nothing is returned, or stored for a repeat, that the audit log
     // doesn't have: a side effect's answer is stored with its events. If

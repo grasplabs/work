@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   lengthOf,
-  narrationOf,
   readingTiming,
   saidBy,
   timingOf,
@@ -10,21 +9,6 @@ import {
 } from "./timing.ts";
 
 // How a line's words are timed, from the voice or at the pace of speech.
-
-describe(narrationOf, () => {
-  it.each([
-    [
-      "Hi Ann, I’m Stephen",
-      "Which language?",
-      "Hi Ann, I’m Stephen. Which language?",
-      21,
-    ],
-    ["Who’s who?", "A staff list.", "Who’s who? A staff list.", 11],
-    ["Ready", "  ", "Ready", 5],
-  ])("joins %j and %j as one line", (title, sentence, line, from) => {
-    expect(narrationOf(title, sentence)).toStrictEqual({ line, from });
-  });
-});
 
 describe(timingOf, () => {
   it("lights each word over the time the voice says it, and passes the space after it at once", () => {

@@ -5289,7 +5289,8 @@ export const coreProbes = {
         await personalBrainOf(
           inJurisdiction(env, env.BRAIN_STORE),
           personId
-        ).workOverview()
+        ).workOverview(),
+        false
       );
       const { ownStores } = await coreBrain.brainStaffReport(env);
       return { model: host.embedders.model, totals: ownStores };

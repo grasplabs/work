@@ -52,7 +52,17 @@ export const DeleteChatDialog = ({
     }
   };
   return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
+    <AlertDialog
+      onOpenChange={(next, details) => {
+        // On its way, it can't be called off, and the dialog says if it fails.
+        if (busy) {
+          details.cancel();
+        } else {
+          onOpenChange(next);
+        }
+      }}
+      open={open}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>

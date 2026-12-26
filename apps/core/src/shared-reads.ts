@@ -25,6 +25,7 @@ import {
   outboxedEventWithDetailWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
+import { isBrainRestoring } from "./brain/index.ts";
 import { erasingAtOnce, eraseSources } from "./brain/origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
@@ -480,12 +481,12 @@ export const stepErasure = async (
  * invocation (`brainCallsPerTick`): once it is spent, the rest wait for
  * the next run. One that fails is logged with its connection and its
  * error's name (`logErasureOwed`), and tried again at the clock's next run. The
- * clock runs it each minute.
+ * clock runs it each minute. Answers how many failed.
  */
 export const completeOwedErasures = async (
   env: Env,
   given?: Budget
-): Promise<void> => {
+): Promise<number> => {
   const budget = given ?? { left: brainCallsPerTick };
   const owed = await drizzle(env.DB)
     .select({
@@ -495,20 +496,24 @@ export const completeOwedErasures = async (
     .from(connectionBrainErasures)
     .where(eq(connectionBrainErasures.erasing, true))
     .orderBy(asc(connectionBrainErasures.requestedAt));
+  let failed = 0;
   for (const { connectionId, requestedAt } of owed) {
     if (budget.left <= 0) {
-      return;
+      break;
     }
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
       await stepErasure(env, connectionId, budget);
     } catch (error) {
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
       logErasureOwed("brain.shared_reads.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**
