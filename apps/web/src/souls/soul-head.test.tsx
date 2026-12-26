@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
+import { withRoomFor } from "../test-storage.ts";
 
 // A Soul is always to be seen: as a plain head where the browser has no
 // WebGL2, as here, and by its still where the browser stores nothing. Each
@@ -78,25 +79,12 @@ describe("a Soul", () => {
     const { keepStill, keptStill } = await fresh();
     localStorage.setItem("grasp.chat.draft.one.chat-1", "Who owes us?");
     keepStill("orb-coral-open-40", still, true);
+    // One of a head as it was drawn before.
+    localStorage.setItem("grasp-soul-head-1:orb-coral-open-40", still);
     const stored = localStorage;
-    const roomForTwo: Storage = {
-      length: stored.length,
-      key: (at) => stored.key(at),
-      getItem: (key) => stored.getItem(key),
-      removeItem: (key) => {
-        stored.removeItem(key);
-      },
-      clear: () => {
-        stored.clear();
-      },
-      setItem: (key, value) => {
-        if (stored.length > 1) {
-          throw new DOMException("Full", "QuotaExceededError");
-        }
-        stored.setItem(key, value);
-      },
-    };
-    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(roomForTwo);
+    vi.spyOn(globalThis, "localStorage", "get").mockReturnValue(
+      withRoomFor(2, stored)
+    );
     keepStill("orb-mint-open-40", still, true);
     expect([stored.key(0), stored.key(1), stored.key(2)]).toStrictEqual([
       "grasp.chat.draft.one.chat-1",

@@ -1,5 +1,5 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
-import { schemaFromDescriptor, schemaHash } from "@grasp-os/runtime/host";
+import { readValueSchema, schemaHash } from "@grasp-os/runtime/host";
 import type { ManifestTable } from "@grasp-os/runtime/host";
 import {
   appDataErrors,
@@ -98,9 +98,9 @@ import { StoreReader } from "./store-reader.ts";
 //   off again, so text round-trips.
 // - Bulk reads and writes nobody can trace: each export and import is in
 //   the audit log (`app.data.exported`, `app.data.imported`), with the
-//   table and how many rows; each record an import inserts is in the
-//   store's history. A table its schema declares sensitive is recorded on
-//   every read besides (`app.data.read`, sensitive-reads.ts): each page
+//   table, and an import with how many rows; each record it inserts is
+//   in the store's history. A table its schema declares sensitive is
+//   recorded on every read besides (`app.data.read`, sensitive-reads.ts): each page
 //   and record the browser reads of it, and an export's pages, once as
 //   the export ends.
 
@@ -403,13 +403,13 @@ export const testDataOf = async (
 // CSV, as RFC 4180 has it: written here (quoting is all there is to it),
 // read with a conformant parser (csv-parse).
 
-/** The kinds whose values are text in a CSV cell, never JSON. */
 /**
  * How many records each page of an export reads: each page reads the
  * person's teams and session again first, so fewer, fuller pages.
  */
 const exportPageSize = 100;
 
+/** The kinds whose values are text in a CSV cell, never JSON. */
 const textKinds: ReadonlySet<string> = new Set(["string", "enum", "id"]);
 
 /** A text cell a spreadsheet would read as a formula, or the guard itself. */
@@ -721,15 +721,13 @@ const checkedRows = (
     field === null
       ? null
       : (read.columns.find((_column, at) => mapped.get(at) === field) ?? null);
-  const whole = schemaFromDescriptor(
-    JSON.stringify({
-      descriptorVersion: 1,
-      kind: "object",
-      presence: "required",
-      nullable: false,
-      fields: table.fields,
-    })
-  );
+  const whole = readValueSchema({
+    descriptorVersion: 1,
+    kind: "object",
+    presence: "required",
+    nullable: false,
+    fields: table.fields,
+  });
   const rows: StoreFields[] = [];
   for (const [index, cells] of read.rows.entries()) {
     const row = index + 1;

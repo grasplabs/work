@@ -8,6 +8,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { lazyPromise } from "@grasp-os/shared/lazy";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -113,6 +114,11 @@ export interface LiveHandlers {
    */
   stopped: () => void;
   /**
+   * Whether his summary is up for them to read and answer: saying nothing
+   * then, their microphone muted, is no sign that nobody is there.
+   */
+  reading: () => boolean;
+  /**
    * They asked to type from now on, and Stephen said he'd go on in writing (`typeFunction`): the
    * page goes on typed, once his line is said.
    */
@@ -187,26 +193,83 @@ export const stopFunction = "stop_for_now";
  * goes on in writing, and the page goes on typed once that line is said.
  */
 export const typeFunction = "type_instead";
-/**
- * Asking out loud to type instead, in the languages of the interview: a wish ("I want", "ik wil",
- * "lieber") with typing or writing in the same sentence, or typing "instead". The page's own ear for
- * it, beside the agent's tool, so a spoken "I wanna type instead" always switches (Ruben,
- * 2026-11-30).
- */
-const typeAsks = [
-  // "I wanna type", "let me type", "can I just type", "I'd rather type": type as what they'd do.
-  /\b(?:wanna|want to|like to|prefer to|let me|can i|could i|may i|rather|i'll|i will|go on and)\s+(?:just\s+)?type\b/iu,
-  /\btype (?:it )?(?:instead|from now on)\b/iu,
-  /\b(?:want|wanna|like|prefer|rather|let me|can i|switch to|go to)\b.*\btyping\b/iu,
-  /\b(?:wil|wilde|liever|mag ik|kan ik|zou|laat me)\b.*\b(?:typen|tikken)\b/iu,
-  /\b(?:möchte|will|lieber|kann ich|darf ich|lass mich)\b.*\btippen\b/iu,
-  /\b(?:quiero|prefiero|preferiría|puedo|déjame)\b.*\b(?:escribir en vez|escribir a partir|teclear)\b/iu,
-  /\b(?:veux|voudrais|préfère|préférerais|peux|laissez-moi)\b.*\btaper\b/iu,
-];
+/** How a language asks to type: the wish, words that may stand after it, the typing itself, and what may still follow. */
+const typeWishes = [
+  {
+    wish: "i (?:actually |really |just )?(?:want to|wanna|would (?:like to|prefer(?: to)?|rather)|prefer(?: to)?)|i'd (?:(?:like|love|prefer) to|prefer|rather)|let me|let's|(?:can|could|may) (?:i|we)",
+    between: "just|rather|also|please|actually|really|maybe",
+    typing: "type(?: my answers)?|type it(?= instead)|typing|switch to typing",
+    after:
+      "instead(?: of (?:talking|speaking))?|than (?:talk|speak)|from now on|now|then|please",
+  },
+  {
+    wish: "ik (?:wil|wilde|zou)|(?:mag|kan|zou) ik|(?:kunnen|zullen) we|laat me|laten we|liever",
+    between:
+      "graag|liever|gewoon|nu|maar|ook|even|dan|eigenlijk|verder|toch|willen",
+    typing: "typen|tikken",
+    after:
+      "alsjeblieft|graag|nu|vanaf nu|(?:in plaats van|dan) (?:praten|spreken)",
+  },
+  {
+    wish: "ich (?:möchte|will|würde)|(?:kann|darf|könnte) ich|können wir|lass mich|lieber",
+    between: "lieber|gerne?|jetzt|einfach|auch|doch|bitte|weiter|stattdessen",
+    typing: "tippen",
+    after:
+      "bitte|jetzt|ab jetzt|(?:als|(?:an)?statt)(?: zu)? (?:reden|sprechen)",
+  },
+  {
+    wish: "quiero|prefiero|preferiría|puedo|podría|déjame|me gustaría",
+    between: "mejor|ahora|solo",
+    typing: "teclear|escribir(?= en vez| a partir)",
+    after: "en vez(?: de hablar)?|a partir de ahora|ahora|mejor|por favor",
+  },
+  {
+    wish: "je (?:veux|voudrais|préfère|préférerais)|(?:est-ce que )?je peux|puis-je|laissez-moi|laisse-moi",
+    between: "plutôt|juste|bien|maintenant",
+    typing: "taper",
+    after:
+      "plutôt|maintenant|à la place|au clavier|(?:au lieu de|plutôt que(?: de)?) parler|s'il (?:vous|te) plaît",
+  },
+] as const;
 
-/** Whether what they said asks to type instead of talk. */
+/** The one reason that may stand beside the ask: any other could be about their work. */
+const tired =
+  "i'm tired(?: of talking)?|ik ben moe|ich bin müde|je suis fatiguée?|estoy cansad[oa]";
+
+/** What may end the ask, besides that. */
+const afterAsk = "ok|okay|oké|stephen|thanks|thank you";
+
+/** What may stand before the wish, besides that: a hesitation, or a word that starts a sentence. */
+const beforeWish =
+  "uhm?|um|h+m+|eh|euh|oh|hey|hi|hé|ok|okay|oké|yes|yeah|no|sorry|so|well|and|but|actually|please|stephen|i|i think|ja|nee|en|maar|eigenlijk|ik|nein|und|aber|also|ich|sí|pues|pero|oui|non|mais|alors";
+
+/**
+ * Asking out loud to type instead, in the languages of the interview: a
+ * sentence that starts with the wish and says no more than the typing, or
+ * that they are tired. So typing as a part of their work ("I want to type
+ * the orders over", "when they call, I type it") is no ask. The page's own
+ * ear for it, beside the agent's tool, so a spoken "I wanna type instead"
+ * always switches (Ruben, 2026-11-30).
+ */
+const typeAsks = typeWishes.map(
+  ({ wish, between, typing, after }) =>
+    new RegExp(
+      `^(?:(?:${beforeWish}|${tired}),? )*(?:${wish}),? (?:(?:${between}),? )*(?:${typing})(?:,? (?:${after}))*(?:,? (?:${tired}|${afterAsk}))*$`,
+      "iu"
+    )
+);
+
+/** The longest turn, in words, taken for an ask: longer ones tell of their work, and are the agent's to judge. */
+const typeAskWordsMost = 12;
+
+/** Whether what they said, a short turn, asks to type instead of talk. */
 export const asksToType = (said: string): boolean =>
-  typeAsks.some((ask) => ask.test(said));
+  said.trim().split(/\s+/u).length <= typeAskWordsMost &&
+  said
+    .replaceAll("’", "'")
+    .split(/[.!?¿¡;:…]+/u)
+    .map((sentence) => sentence.trim().replaceAll(/\s+/gu, " "))
+    .some((sentence) => typeAsks.some((ask) => ask.test(sentence)));
 
 /** However his line goes, how long after the call the page goes on typed, at most, in ms. */
 const typeAtMostMs = 6000;
@@ -261,7 +324,7 @@ const euResidency = {
  * page's policy lets scripts come from nowhere else, and refuses them
  * inline.
  */
-const loadSdkOnce = async (): Promise<StartAgent> => {
+const loadSdk = async (): Promise<StartAgent> => {
   const [{ Conversation }, raw, concat] = await Promise.all([
     import("@elevenlabs/client"),
     import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
@@ -277,11 +340,8 @@ const loadSdkOnce = async (): Promise<StartAgent> => {
     });
 };
 
-let sdkLoading: Promise<StartAgent> | null = null;
-const loadAgentSdk = async (): Promise<StartAgent> => {
-  sdkLoading ??= loadSdkOnce();
-  return await sdkLoading;
-};
+/** Loaded once; a load that failed is tried again by whoever asks next. */
+const loadAgentSdk = lazyPromise(loadSdk);
 
 /** Fetches the SDK ahead, while the guide plays: the conversation then opens without waiting for its code. */
 export const warmAgent = (): void => {
@@ -290,7 +350,6 @@ export const warmAgent = (): void => {
       await loadAgentSdk();
     } catch {
       // Fetched again when the conversation opens.
-      sdkLoading = null;
     }
   })();
 };
@@ -376,6 +435,7 @@ export const joinAgent = async (
     notThem: later(page.notThem),
     discard: later(page.discard),
     stopped: later(page.stopped),
+    reading: page.reading,
     typeInstead: later(page.typeInstead),
     failed: later(page.failed),
   };
@@ -473,6 +533,8 @@ export const joinAgent = async (
   /** Their turns without words in a row, and when they last said or typed anything. */
   let quietTurns = 0;
   let heardAt = performance.now();
+  /** When his summary was last up for them to read: their quiet counts from there. */
+  let readAt = heardAt;
   let quietWatch: number | undefined;
   let firstLineTimer: number | undefined;
   const listenForAgent = () => {
@@ -492,6 +554,13 @@ export const joinAgent = async (
     }
     ending ??= "stopped";
     endNotThem?.();
+  };
+  /** A turn of theirs without words: after a few, it stops for now, but never over his summary. */
+  const heardNothing = (): void => {
+    quietTurns = on.reading() ? 1 : quietTurns + 1;
+    if (quietTurns >= quietTurnsMost) {
+      stopQuiet();
+    }
   };
   const endAs = (how: "notThem" | "stopped"): void => {
     if (how === "stopped") {
@@ -681,11 +750,8 @@ export const joinAgent = async (
         }
         if (role === "user") {
           if (isQuiet(message)) {
-            // Nothing said: no line of theirs, and after a few, it stops for now.
-            quietTurns += 1;
-            if (quietTurns >= quietTurnsMost) {
-              stopQuiet();
-            }
+            // Nothing said: no line of theirs.
+            heardNothing();
             return;
           }
           heardThem();
@@ -788,12 +854,17 @@ export const joinAgent = async (
             return;
           }
           if (begun() && details.reason === "agent") {
-            if (summaryAt !== null && turns > summaryAt) {
+            if (
+              summaryAt !== null &&
+              turns > summaryAt &&
+              performance.now() - heardAt <= quietMostMs
+            ) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
             } else {
-              // He hung up before any summary (a timeout of the agent's, or it broke off): never
-              // the end of the interview, nor anything agreed to. It waits for them, paused.
+              // He hung up before any summary (a timeout of the agent's, or it broke off), or long
+              // after their last word: never the end of the interview, nor anything agreed to.
+              // It waits for them, paused.
               endAs("stopped");
             }
             return;
@@ -851,8 +922,14 @@ export const joinAgent = async (
       }
     }
     // Long without a word or a key from them, however the turns went: it stops for now too.
+    // Counted from when they were done with his summary, not while they read it.
     quietWatch = window.setInterval(() => {
-      if (!closed && performance.now() - heardAt > quietMostMs) {
+      if (on.reading()) {
+        readAt = performance.now();
+      } else if (
+        !closed &&
+        performance.now() - Math.max(heardAt, readAt) > quietMostMs
+      ) {
         stopQuiet();
       }
     }, 5000);

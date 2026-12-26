@@ -3910,6 +3910,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const before = placeholder();
+    const box = document.querySelector('[role="textbox"]');
     await act(async () => {
       send?.({
         messages: [
@@ -3949,6 +3950,8 @@ describe(AppWorkspace, () => {
     expect({
       before,
       after: placeholder(),
+      // The very box, with the cursor of whoever is typing in it.
+      sameBox: document.querySelector('[role="textbox"]') === box,
       plan:
         document.querySelector(
           'section[aria-label="Here\'s what Grasp will make"]'
@@ -3956,6 +3959,7 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       before: "Say what should change",
       after: "Change something about the plan",
+      sameBox: true,
       plan: true,
     });
   });
@@ -5778,7 +5782,7 @@ describe(AppWorkspace, () => {
 
     expect({
       count: line.includes("2 unpublished changes"),
-      what: line.includes("2 pages"),
+      what: line.includes("What changed: 2 pages."),
       showing: line.includes("You’re seeing your version."),
       main,
       published,

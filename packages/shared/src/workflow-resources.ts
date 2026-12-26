@@ -121,8 +121,6 @@ export const workflowResourceErrors = defineErrorFamily({
     "This run failed because a step got or gave data in the wrong form. Ask Grasp in the chat to fix the workflow.",
   "workflow.arguments_too_deep":
     "This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.",
-  "workflow.branch_cancelled":
-    "Skipped: another path of the workflow finished first.",
   "workflow.loop_limit":
     "This run visited too many items across its loops. Split the work into smaller runs.",
   "workflow.collection_invalid":
@@ -1208,7 +1206,6 @@ export interface WorkflowDefinitionProblem {
  */
 export const uncheckedProblemCode = "definition.unchecked";
 
-/** Independent workflows over `/rpc`. */
 /**
  * A file a run of a workflow wrote: what it is and which run wrote it,
  * never its bytes. Seen as a run's results are: by the person the run
@@ -1262,6 +1259,7 @@ export type WorkflowActivity =
  */
 export type WorkflowRunTold = Record<string, never>;
 
+/** Independent workflows over `/rpc`. */
 export interface WorkflowResourcesApi {
   /**
    * Creates a workflow the caller owns, named `name`; for builders.

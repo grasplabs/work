@@ -1,4 +1,8 @@
-import { erasedFact, factTags } from "@grasp-os/shared/interview-links";
+import {
+  erasedFact,
+  factTags,
+  interviewLimits,
+} from "@grasp-os/shared/interview-links";
 import type { StephenTurn } from "@grasp-os/shared/interview-turn";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
@@ -460,6 +464,26 @@ describe("the interview's clock", () => {
     expect(
       minutesAt(begun(freshProgress, start, "type"), start + 600 * minute)
     ).toBe(240);
+  });
+});
+
+describe("a line longer than core keeps", () => {
+  const long = "word ".repeat(interviewLimits.line);
+  const kept = long.slice(0, interviewLimits.line);
+
+  it("is cut to what core keeps, heard, typed or put right, so the interview goes on being saved", () => {
+    const heard = withSpoken(said, { from: "person", text: long });
+    const typed = withLine(said, { from: "person", text: long, typed: true });
+    const right = withLineText(typed, typed.lines.length - 1, `So ${long}`);
+    expect({
+      heard: heard.lines.at(-1)?.text,
+      typed: typed.lines.at(-1)?.text,
+      right: right.lines.at(-1)?.text,
+    }).toStrictEqual({
+      heard: kept,
+      typed: kept,
+      right: `So ${long}`.slice(0, interviewLimits.line),
+    });
   });
 });
 

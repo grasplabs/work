@@ -48,6 +48,7 @@ import type {
   IdleDeadline,
   Stopped,
 } from "@grasp-os/shared/deadline";
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import { alignedWordsOf } from "@grasp-os/shared/interview-speech";
 import { isRecord } from "@grasp-os/shared/json";
@@ -71,6 +72,7 @@ import {
   workContextSchema,
 } from "@grasp-os/shared/permissions";
 import type { PlatformAiFeature } from "@grasp-os/shared/platform-ai";
+import { retryAfterSecondsOf } from "@grasp-os/shared/retry-after";
 import { maxDirectionChars, maxSpeechChars } from "@grasp-os/shared/voice";
 import type { Speech } from "@grasp-os/shared/voice";
 import { drizzle } from "drizzle-orm/d1";
@@ -1200,9 +1202,6 @@ const requestFateOf = (
   return tookNothing(status) ? "refused" : "maybe_billed";
 };
 
-/** A `retry-after` in whole seconds, as opposed to a date. */
-const wholeSecondsPattern = /^\d+$/u;
-
 /** A `retry-after-ms`: a number of milliseconds, perhaps with a fraction. */
 const decimalPattern = /^\d+(?:\.\d+)?$/u;
 
@@ -1215,30 +1214,20 @@ const rateLimitBounds = {
 
 /**
  * The wait a provider's rate limit calls for, in seconds, read from its
- * refusal's `retry-after-ms` or `retry-after` (seconds, or a date) as a
+ * refusal's `retry-after-ms` or `retry-after` (`retryAfterSecondsOf`) as a
  * hint, never trusted: held between {@link rateLimitBounds}, its default
  * where it names none that can be read. Core sets the bounds, so no
  * provider, or anything between, makes a caller wait for ever or hammer
  * it.
  */
-const rateLimitedSeconds = (headers: Headers, now = Date.now()): number => {
+const rateLimitedSeconds = (headers: Headers): number => {
   const { leastSeconds, mostSeconds, defaultSeconds } = rateLimitBounds;
   // A blank or unreadable `retry-after-ms` is none: it never stands in
   // for a readable `retry-after`.
   const msTold = headers.get("retry-after-ms")?.trim() ?? "";
-  const ms = decimalPattern.test(msTold) ? Number(msTold) : Number.NaN;
-  const told = headers.get("retry-after");
-  let seconds = Number.NaN;
-  if (Number.isFinite(ms)) {
-    seconds = ms / 1000;
-  } else if (told !== null && wholeSecondsPattern.test(told.trim())) {
-    seconds = Number(told.trim());
-  } else if (told !== null) {
-    seconds = (Date.parse(told) - now) / 1000;
-  }
-  if (!Number.isFinite(seconds)) {
-    return defaultSeconds;
-  }
+  const seconds = decimalPattern.test(msTold)
+    ? Number(msTold) / 1000
+    : (retryAfterSecondsOf(headers.get("retry-after")) ?? defaultSeconds);
   return Math.min(mostSeconds, Math.max(leastSeconds, Math.ceil(seconds)));
 };
 
@@ -3678,7 +3667,7 @@ const speechRequestOf = (
 /** Base64 as bytes; `undefined` for text that isn't base64. */
 const bytesOf = (base64: string): Uint8Array | undefined => {
   try {
-    return Uint8Array.from(atob(base64), (char) => char.codePointAt(0) ?? 0);
+    return fromBase64(base64);
   } catch {
     return undefined;
   }

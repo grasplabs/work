@@ -15,13 +15,13 @@ import {
   isExpectedError,
   requestErrors,
 } from "@grasp-os/shared/errors";
+import { sha256Schema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   appFunctionPath,
-  artifactSchema,
   pageBuildHeader,
   pageLiveProtocol,
   pageEnterPath,
@@ -39,6 +39,7 @@ import {
   streamCallActions,
 } from "@grasp-os/shared/pages";
 import type { PageFrameOpen, StreamCallAction } from "@grasp-os/shared/pages";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { parseCookies } from "better-auth/cookies";
 import { and, eq, gt, sql } from "drizzle-orm";
@@ -80,7 +81,6 @@ import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 import { RecentChecks } from "./recent-checks.ts";
 import { fileStatusOf, fileStatusRead } from "./release-in-force.ts";
 import type { FileStatus, ServedFrom } from "./release-in-force.ts";
-import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
@@ -205,7 +205,7 @@ import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 //   frame's bootstrap locks `document.cookie` (frame/bootstrap.ts), and core
 //   writes only this host's.
 
-/** What a frame's one-time code opens, kept in the App's object (app.ts). */
+/** What a frame's one-time code opens, kept in core's database (frame-codes.ts). */
 export interface FrameGrant {
   userId: string;
   sessionId: string;
@@ -395,7 +395,7 @@ const frameRunOf = async (
     target === undefined ||
     mac === undefined ||
     more.length > 0 ||
-    !artifactSchema.safeParse(artifact).success
+    !sha256Schema.safeParse(artifact).success
   ) {
     return undefined;
   }
@@ -882,7 +882,7 @@ const enterResponse = async (
 // App with charts, tables and PDFs: 35 and more), each MAC-signed by core,
 // before the first read of who asks is kept, and across isolates. Were
 // each counted as one of the person's requests of the App's pages
-// (`AppHost.admitRequest`, a burst of `browserRequestBurst`), those past
+// (`App.admitRequest`, a burst of `browserRequestBurst`), those past
 // it would be refused as asking too much, and the App break as it opens.
 // So a user not known to be refused on this host reads who asks uncounted,
 // up to `callerCheckConcurrency` concurrent reads in this isolate (without
@@ -1196,7 +1196,7 @@ type AppHostStub = ReturnType<typeof appHost>;
 /** Counts one ask of `userId`'s of the App: whether it may go on. */
 type Admit = (host: AppHostStub, userId: string) => Promise<boolean>;
 
-/** A request of the person's of the App's pages (`AppHost.admitRequest`). */
+/** A request of the person's of the App's pages (`App.admitRequest`). */
 const admitRequest: Admit = async (host, userId) =>
   await host.admitRequest(userId);
 
@@ -1530,7 +1530,7 @@ const savedBuildOf = async (
   const until = url.searchParams.get("until") ?? "";
   const mac = url.searchParams.get("mac") ?? "";
   if (
-    !artifactSchema.safeParse(artifact).success ||
+    !sha256Schema.safeParse(artifact).success ||
     !markedVersion.test(version) ||
     !savedUntil.test(until) ||
     Number(until) < Date.now()
@@ -1724,7 +1724,7 @@ const recordGateChecks = (
 };
 
 /**
- * Whether an uncached check must charge `AppHost.admitRequest` before
+ * Whether an uncached check must charge `App.admitRequest` before
  * reading D1: `admitFirst` (unrecognized `/_app/*` path), this user was
  * found refused on this host recently, its asker probed an unserved asset,
  * or either reads too many at once. `refresh` extends any held refusal or
@@ -1763,7 +1763,7 @@ const upfrontAdmit = (
  * stands (`ModuleGate`), each kept a moment once it passed
  * (`moduleChecks`): read in one batch, so one round trip at most, as
  * `callerAt` decides it and as `fileStatusRead` says. A read of who
- * asks is counted (`AppHost.admitRequest`) only for a user found
+ * asks is counted (`App.admitRequest`) only for a user found
  * refused recently, for unrecognized `/_app/*` paths (`admitFirst`), or
  * once it is found refused; each drop, and an unserved asset, always.
  */

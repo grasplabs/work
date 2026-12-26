@@ -2,11 +2,12 @@ import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import {
+  holdAlarm,
   interviewOf,
   openedAs,
   participate,
@@ -25,6 +26,8 @@ import { auditedDuring, outcome, unique } from "./sign-in.ts";
 //   that names the person, or holds their words (the company's admin
 //   reads the audit log).
 // - The one reminder going twice, or to someone who already talked.
+// - Everyone in a team asked in late getting their link at once, with no
+//   map of its work from its lead.
 
 /** Words nobody else uses, to look for where they must not be. */
 const sentinel = "Quince barometer satchel";
@@ -46,14 +49,19 @@ const progress = (): InterviewProgress => ({
 });
 
 /**
- * An onboarding running since yesterday: Ops (no lead), whose two
+ * An onboarding running since `days` ago: Ops (no lead), whose two
  * people's links are out, Oli having talked; and Labs, which doesn't take
- * part, led by Lia.
+ * part, led by Lia, with Lou in it.
  */
-const running = async () => {
+const running = async (days = 1) => {
   const store = onboardingStore(env);
   const id = unique();
-  const ids = { oli: `oli-${id}`, ona: `ona-${id}`, lia: `lia-${id}` };
+  const ids = {
+    oli: `oli-${id}`,
+    ona: `ona-${id}`,
+    lia: `lia-${id}`,
+    lou: `lou-${id}`,
+  };
   const roster: Roster = {
     teams: [
       { id: "ops", name: "Ops", lead: null, does: "", off: false },
@@ -63,6 +71,7 @@ const running = async () => {
       { id: ids.oli, name: "Oli Olsen", team: "ops" },
       { id: ids.ona, name: "Ona Ek", team: "ops" },
       { id: ids.lia, name: "Lia Berg", team: "labs" },
+      { id: ids.lou, name: "Lou Dam", team: "labs" },
     ].map((one) => ({
       ...one,
       email: `person-${unique()}@acme.test`,
@@ -73,9 +82,9 @@ const running = async () => {
   const by = { type: "system" } as const;
   await store.setPaused(false, by);
   await store.saveRoster(roster, by);
-  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const start = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   await store.savePlan(
-    { start: yesterday.toISOString().slice(0, 10), days: 14 },
+    { start: start.toISOString().slice(0, 10), days: 14 },
     by
   );
   await store.setAgreements(
@@ -100,6 +109,11 @@ const running = async () => {
 };
 
 describe("the interviews, as Grasp's admin sees and steers them", () => {
+  // Lifts the hold on the store's alarm (`holdAlarm`).
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("show staff where everyone stands by name, without a word anyone said, and every read is on record", async () => {
     const { ids } = await running();
 
@@ -166,18 +180,27 @@ describe("the interviews, as Grasp's admin sees and steers them", () => {
     });
   });
 
-  it("ask a team in that didn't take part: its lead's link goes out", async () => {
-    const { ids } = await running();
+  it("ask a team in that didn't take part, a week after the others: its lead goes first, the rest wait, and the Brain is given the team again", async () => {
+    // Past the days a team waits for its lead, counted from the plan's start.
+    const { store, ids } = await running(7);
+    await holdAlarm();
+    // Labs is due where the list saved replaced another test's lead of it.
+    await store.intakeNext();
+    const nothingDue = await store.intakeNext();
 
     await adminCommands().askIn("labs");
     const { roster, links } = await adminSnapshot();
     expect({
       off: roster?.teams.find(({ id }) => id === "labs")?.off,
       lia: links.find(({ person }) => person === ids.lia)?.state,
+      lou: links.find(({ person }) => person === ids.lou)?.state,
+      due: [nothingDue, await store.intakeNext()],
       unknown: await outcome(adminCommands().askIn("nowhere")),
     }).toStrictEqual({
       off: false,
       lia: "invited",
+      lou: "waiting",
+      due: [null, "brain:labs"],
       unknown: "onboarding.no_team",
     });
   });

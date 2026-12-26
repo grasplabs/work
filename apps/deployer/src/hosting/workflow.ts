@@ -35,13 +35,10 @@ import {
   deployStepConfig,
   endedEarlier,
 } from "../workflow-steps.ts";
-import {
-  ProvisionOperationError,
-  provisionOf,
-  recordUnstarted,
-  runClientProvision,
-  startClientProvision,
-} from "./operation.ts";
+import { runClientProvision } from "./operation.ts";
+import { recordUnstarted } from "./operation/failure.ts";
+import { startClientProvision } from "./operation/start.ts";
+import { ProvisionOperationError, provisionOf } from "./operation/state.ts";
 
 /** What an attempt is started with. */
 const provisionPlacedParamsSchema = z.object({ clientId: z.string() });

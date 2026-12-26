@@ -17,6 +17,7 @@ import { z } from "zod";
 import { pruneWebSearchUsage } from "../src/web-search/index.ts";
 import { fromDateFor } from "../src/web-search/linkup.ts";
 import { auditEvents, connectWith } from "./connect.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 const { events } = auditEvents();
 const configured = {
@@ -324,7 +325,10 @@ describe("web search", () => {
       const connect = connectWith(configured);
       const http = vi
         .spyOn(globalThis, "fetch")
-        .mockImplementationOnce(async () => await Promise.resolve(response()));
+        .mockImplementation(
+          async (input, init) =>
+            await asFetchAnswers(new Request(input, init), response)
+        );
       await expect(connect.webSearch(await request())).rejects.toThrow(Error);
       await expect(connect.webSearchPolicy()).resolves.toBeNull();
       expect(http).toHaveBeenCalledOnce();
