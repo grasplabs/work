@@ -21,7 +21,7 @@ import type { QuotaLimits } from "./quotas.ts";
 // ended, cancelled or taken over) gives it back as the run's object says
 // so (quotas.ts, `sharesReleased`). An attempt with no slot free is
 // refused (`workflow.queued`) and its step asks again after its backoff
-// (step-waits.ts, `askAgainMs`): nothing is queued, and nothing is ordered.
+// (`askAgainMs`): nothing is queued, and nothing is ordered.
 
 /** The seconds a refusal for a full slot limit tells the step to wait. */
 export const busyRetryAfterSeconds = 5;
