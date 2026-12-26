@@ -109,7 +109,6 @@ import { chunks, inList } from "./db/d1.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
-  auditOutbox,
   chatDeletes,
   chatRequestKeys,
   chats,
@@ -158,6 +157,7 @@ import {
   homeThreadKeys,
   withoutHomeSources,
 } from "./home-sources.ts";
+import { ObjectOutbox } from "./object-outbox.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -238,12 +238,6 @@ const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
   make: makeOf(chat),
 });
-
-/**
- * How long the object waits to deliver its audit events again while the
- * log is out of reach: at first, and at most, doubling in between.
- */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /**
  * The pauses before a chat's deletion is tried again (`#tryDelete`): the
@@ -523,7 +517,7 @@ export class Workspace extends CoreObject {
       this.#outboxEntry(entry);
     },
     deliver: () => {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     },
     chat: (id) => this.#routineChat(id),
     cutOff: (id) => this.#cutOffAlone(id),
@@ -541,8 +535,8 @@ export class Workspace extends CoreObject {
   /** The deletions under way in this instance (`#finishDelete`), by chat. */
   readonly #finishing = new Map<ChatId, Promise<void>>();
 
-  /** How long the alarm waits before delivering audit events again. */
-  #auditRetryMs = auditRetryMs.first;
+  /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
+  readonly #outbox: ObjectOutbox;
 
   /**
    * Where each chat stood before the questions sent in it still being
@@ -572,6 +566,12 @@ export class Workspace extends CoreObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      const at = this.#outbox.nextWake();
+      if (at !== null) {
+        ctx.waitUntil(this.#alarmBy(at));
+      }
+    });
     // A deletion marked before a restart that cut its wake-up short.
     void ctx.blockConcurrencyWhile(async () => {
       await this.#armDeletes();
@@ -808,7 +808,7 @@ export class Workspace extends CoreObject {
       }
       return made;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(id);
     return chat;
   }
@@ -914,8 +914,8 @@ export class Workspace extends CoreObject {
   /**
    * Stores the audit event of a change to chat `chatId` in this object's
    * outbox: call it in the change's transaction, so both are kept or
-   * neither, then `#deliverAudit`. Names the chat and this object, never
-   * the chat's title, which may quote a question.
+   * neither, then deliver it (`ObjectOutbox.deliverSoon`). Names the chat
+   * and this object, never the chat's title, which may quote a question.
    */
   #outboxed(
     by: AuditActor,
@@ -938,46 +938,7 @@ export class Workspace extends CoreObject {
 
   /** Stores `entry`'s event in the outbox, as `#outboxed` does. */
   #outboxEntry(entry: AuditEntry): void {
-    const event = createAuditEvent(entry, "core");
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
-  }
-
-  /**
-   * Delivers the outbox's events to the audit log now, in the background;
-   * while any are left (the log out of reach), the alarm tries again,
-   * waiting longer each time.
-   */
-  #deliverAudit(): void {
-    // Beside every other change of the request: no note tried alone.
-    this.ctx.waitUntil(this.#drainAudit(0));
-  }
-
-  /**
-   * Drains the outbox, trying at most `loneNotes` notes alone
-   * (brain/handover-notes.ts `handOverNotes`): none after a change, which may
-   * be one of many in a request; a drain's share from the alarm, which
-   * runs alone.
-   */
-  async #drainAudit(loneNotes: number): Promise<void> {
-    const left = await drainObjectOutbox(
-      this.env,
-      this.ctx.storage.sql,
-      loneNotes
-    );
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    await this.#alarmBy(Date.now() + retryMs);
+    this.#outbox.add(createAuditEvent(entry, "core"));
   }
 
   /**
@@ -1033,16 +994,8 @@ export class Workspace extends CoreObject {
     if (chat === undefined) {
       return;
     }
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .onConflictDoNothing({ target: auditOutbox.id })
-      .run();
-    this.#deliverAudit();
+    this.#outbox.add(event);
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -1125,11 +1078,16 @@ export class Workspace extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
@@ -1610,7 +1568,7 @@ export class Workspace extends CoreObject {
     await this.expireEventPayloads();
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
-    await this.#drainAudit(loneNotesPerDrain);
+    await this.#outbox.drain(loneNotesPerDrain);
     await this.#routines.ask(Date.now());
     // What deletions made room for, among what waits to be indexed: last,
     // as it reads chats' own objects.
@@ -2307,7 +2265,7 @@ export class Workspace extends CoreObject {
       this.#db.update(chats).set({ title }).where(eq(chats.id, id)).run();
       this.#outboxed(by, "chat.renamed", id);
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(id);
   }
 
@@ -2339,7 +2297,7 @@ export class Workspace extends CoreObject {
         chat.id
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#listChanged(chat.id);
   }
 
@@ -2683,7 +2641,7 @@ export class Workspace extends CoreObject {
     if (asked !== undefined) {
       this.#tellAsker(asked);
     }
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -3110,7 +3068,7 @@ export class Workspace extends CoreObject {
       throw homePreferencesErrors.create("home.preferences_changed");
     }
     if (saved.audited) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return { preferences: chosen.data, version: saved.version };
   }
