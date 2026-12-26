@@ -2039,7 +2039,7 @@ msgstr "{reads, plural, one {Todos a quienes se la abras pueden usar su # herram
 msgid "{records, plural, one {# record · {date}} other {# records · {date}}}"
 msgstr "{records, plural, one {# registro · {date}} other {# registros · {date}}}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "{records, plural, one {# record kept} other {# records kept}}"
 msgstr "{records, plural, one {# registro guardado} other {# registros guardados}}"
 
@@ -2691,7 +2691,7 @@ msgstr "Un día y una hora"
 msgid "A decision was put to people, or answered"
 msgstr "Se planteó una decisión a personas, o se respondió"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "A deleted team"
 msgstr "Un equipo eliminado"
 
@@ -2737,7 +2737,7 @@ msgstr "Un antiguo miembro"
 msgid "A formula. Grasp can change it for you in the chat."
 msgstr "Una fórmula. Grasp puede cambiarla por ti en el chat."
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "A gap: this connection can’t tell Grasp what changed in it, so Grasp sees only what is done there through Grasp."
 msgstr "Un hueco: esta conexión no puede decirle a Grasp qué cambió en ella, así que Grasp solo ve lo que se hace allí a través de Grasp."
 
@@ -2828,7 +2828,7 @@ msgstr "Se publica una nueva versión"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "Hay una versión nueva lista: se abre en cuanto se guarden tus cambios."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "A new version is uploading."
 msgstr "Subiendo una versión nueva."
 
@@ -2984,7 +2984,7 @@ msgstr "Una lista de personal en CSV o Excel, una fila por persona"
 msgid "A step of this workflow failed."
 msgstr "Un paso de este flujo de trabajo falló."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "A system's word"
 msgstr "La palabra de un sistema"
 
@@ -2992,7 +2992,7 @@ msgstr "La palabra de un sistema"
 msgid "A team"
 msgstr "Un equipo"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "A team can read this upload."
 msgstr "Un equipo puede leer este archivo subido."
 
@@ -4155,7 +4155,7 @@ msgstr "Permitir acciones aquí"
 msgid "Allow AI to read the selected files and save facts as memories."
 msgstr "Permite que la IA lea los archivos seleccionados y guarde datos como recuerdos."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Allow AI to read this file and save facts as memories."
 msgstr "Permite que la IA lea este archivo y guarde datos como recuerdos."
 
@@ -4304,7 +4304,7 @@ msgstr "Un administrador lo conecta para la empresa."
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Un administrador los fijó a mano, y el directorio los deja así."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "An agent's word"
 msgstr "La palabra de un agente"
 
@@ -4437,7 +4437,7 @@ msgstr "Un índice, para ordenar y filtrar por un campo"
 msgid "An old format: save it as PDF or a newer file"
 msgstr "Un formato antiguo: guárdalo como PDF o en un archivo más reciente"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "An outside party's word"
 msgstr "La palabra de una parte externa"
 
@@ -4446,7 +4446,7 @@ msgstr "La palabra de una parte externa"
 msgid "An owner of your organization at {app} still has to approve Grasp's app."
 msgstr "Un propietario de tu organización en {app} todavía tiene que aprobar la app de Grasp."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "An upload"
 msgstr "Un archivo subido"
 
@@ -4527,7 +4527,7 @@ msgstr "Otro campo ya tiene este nombre. Elige uno distinto."
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Otro enlace espera tu respuesta, o acabas de rechazar uno. Vuelve a intentarlo en un momento."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
 msgstr "Otra versión de un hecho en disputa"
@@ -4536,7 +4536,7 @@ msgstr "Otra versión de un hecho en disputa"
 msgid "Another system calls an address an admin made."
 msgstr "Otro sistema llama a una dirección creada por un administrador."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Another upload is being erased."
 msgstr "Se está borrando otra subida."
 
@@ -5740,7 +5740,7 @@ msgstr "Volver a la referencia {number}-{mark}"
 msgid "Back to Souls"
 msgstr "Volver a Souls"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
 
@@ -6124,7 +6124,7 @@ msgctxt "a change's source"
 msgid "by an import"
 msgstr "por una importación"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "By common words only"
 msgstr "Solo por palabras comunes"
@@ -6148,17 +6148,17 @@ msgstr "A mano o desde un chat"
 msgid "By invitation for now"
 msgstr "Solo por invitación, de momento"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "By its words"
 msgstr "Por sus palabras"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "By its words"
 msgstr "Por sus palabras"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "By meaning"
 msgstr "Por el significado"
@@ -6844,6 +6844,7 @@ msgstr "Tipo de gráfico"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/brain/producer-label.ts
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Chat"
@@ -6858,7 +6859,7 @@ msgstr "Chat"
 msgid "Chat accounts, invitations and notifications"
 msgstr "Cuentas de chat, invitaciones y notificaciones"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Chat app"
 msgstr "App de chat"
@@ -7149,7 +7150,7 @@ msgstr "Elige un modelo predeterminado para seguir usando Mi IA o vuelve a IA de
 msgid "Choose a file"
 msgstr "Elige un archivo"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Choose a file first."
 msgstr "Primero elige un archivo."
 
@@ -7379,7 +7380,7 @@ msgstr "Seleccionado"
 msgid "Chosen for each connection"
 msgstr "Se elige en cada conexión"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Clear"
 msgstr "Borrar"
 
@@ -7735,7 +7736,7 @@ msgstr "Confirma tu aprobación"
 msgid "Confirmed"
 msgstr "Confirmado"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "a memory a person confirmed"
 msgid "Confirmed"
 msgstr "Confirmado"
@@ -8242,7 +8243,7 @@ msgstr "Copiado para {to}, sin precios."
 msgid "Copied for {to}."
 msgstr "Copiado para {to}."
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Copied from a connected system"
 msgstr "Copiado de un sistema conectado"
@@ -9063,7 +9064,7 @@ msgstr "retraso esperar pausa pausar"
 #: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 #: src/chat/chat-more.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
@@ -9136,7 +9137,7 @@ msgstr "Eliminar documento"
 
 #: src/apps/app-remove.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Delete for good"
 msgstr "Eliminar definitivamente"
@@ -9180,11 +9181,11 @@ msgstr "Eliminar también este registro"
 msgid "Delete this trigger?"
 msgstr "¿Eliminar este disparador?"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Delete this upload"
 msgstr "Eliminar este archivo subido"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Delete this upload?"
 msgstr "¿Eliminar este archivo subido?"
 
@@ -10752,7 +10753,7 @@ msgstr "Las entradas hasta {purged} se eliminaron al terminar su conservación; 
 msgid "Erase"
 msgstr "Borrar"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Erase {name} for good"
 msgstr "Borrar {name} para siempre"
 
@@ -10765,7 +10766,7 @@ msgid "Erase {name}’s retained data?"
 msgstr "¿Borrar los datos conservados de {name}?"
 
 #: src/apps/app-data-confirmation.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Erase for good"
 msgstr "Borrar para siempre"
@@ -10778,11 +10779,11 @@ msgstr "Borrar datos conservados"
 msgid "Erase them"
 msgstr "Bórralos"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Erase this upload for good"
 msgstr "Borrar este archivo subido para siempre"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Erase this upload for good?"
 msgstr "¿Borrar este archivo subido para siempre?"
 
@@ -11057,7 +11058,8 @@ msgstr "Primero se comprueba cada fila. Si una es incorrecta, no se añade nada.
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Se borran todos los registros de prueba, para todas las personas que construyen esta App. Los datos reales de la App no se tocan."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
+#: src/brain/source-upload.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Cada versión se borra del Cerebro para todas las personas que podían leerla. No se puede deshacer. Lo que un workflow guardó de ello entre sus ejecuciones no se borra, pero ya no se muestra ni se usa."
 
@@ -11079,7 +11081,7 @@ msgstr "Cada palabra ayuda a {who} a mejorar en esto."
 
 #: src/brain/interview-rows.ts
 #: src/brain/memory-share.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 #: src/brain/upload-files-dialog.tsx
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
@@ -11094,7 +11096,7 @@ msgstr "Todo el equipo de {company}"
 msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 msgstr "Todas las personas de tu empresa que pueden usar esta conexión pierden el acceso a ella, igual que las Apps, los agentes y los workflows que la usan. Las acciones pendientes de ella se descartan y Grasp elimina el acceso que guardaba. Para volver a usarla, conéctala de nuevo."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Everyone can read this upload."
 msgstr "Todo el mundo puede leer este archivo subido."
 
@@ -11247,7 +11249,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Evidencia"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "Exact match"
 msgstr "Coincidencia exacta"
@@ -11468,7 +11470,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Función"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Fetched from a connection"
 msgstr "Obtenido de una conexión"
@@ -13803,7 +13805,7 @@ msgstr "La forma en que trabaja {name} ha cambiado desde que se escribió. Prime
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 msgstr "Cómo se hace una tarea aquí, con tus palabras. Si guardas una skill con un nombre que ya tienes, será su siguiente versión."
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Cómo trabaja un equipo"
@@ -13952,7 +13954,7 @@ msgstr "¿Cómo verá la empresa que se ha cumplido?"
 msgid "How you work:"
 msgstr "Procesos de trabajo:"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "How your connections feed the Brain"
 msgstr "Cómo tus conexiones alimentan el cerebro"
 
@@ -14431,6 +14433,7 @@ msgstr "Integridad"
 msgid "Integrity and archive"
 msgstr "Integridad y archivo"
 
+#: src/brain/producer-label.ts
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Interview"
@@ -15438,6 +15441,7 @@ msgstr "Última vez escuchado"
 msgid "Last heard {day}"
 msgstr "Última vez escuchado {day}"
 
+#: src/brain/connection-feeds.tsx
 #: src/brain/sources-page.tsx
 msgid "Last read {lastRead}"
 msgstr "Leído por última vez {lastRead}"
@@ -16480,7 +16484,7 @@ msgstr "Gestiona proyectos, tareas y hojas de horas"
 msgid "Manage roadmaps, product plans, and customer feedback"
 msgstr "Gestiona hojas de ruta, planes de producto y opiniones de clientes"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Manage shared uploads…"
 msgstr "Gestionar archivos subidos compartidos…"
 
@@ -16954,7 +16958,7 @@ msgstr "Más a la izquierda"
 msgid "More to the right"
 msgstr "Más a la derecha"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "Se encontró más de lo que cabe: esto es lo mejor."
 
@@ -16980,7 +16984,7 @@ msgstr "Más, {name}"
 msgid "More, {title}"
 msgstr "Más, {title}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "More, sources"
 msgstr "Más, fuentes"
 
@@ -17429,7 +17433,7 @@ msgstr "Nueva tabla"
 msgid "New team"
 msgstr "Nuevo equipo"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "New version"
 msgstr "Nueva versión"
 
@@ -17775,6 +17779,7 @@ msgstr "Ningún archivo cambiado."
 msgid "No finished runs to assess yet."
 msgstr "Aún no hay ejecuciones terminadas que evaluar."
 
+#: src/brain/source-inspector.tsx
 #: src/brain/sources-page.tsx
 msgid "No first line"
 msgstr "Sin primera línea"
@@ -18130,7 +18135,7 @@ msgstr "Ninguna herramienta que Grasp pueda usar"
 msgid "No trigger matches this type. A test event starts no workflow."
 msgstr "Ningún disparador coincide con este tipo. Un evento de prueba no inicia ningún flujo de trabajo."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "No uploads are shared with a team or everyone."
 msgstr "No hay archivos subidos compartidos con un equipo o con todos."
 
@@ -18189,7 +18194,7 @@ msgstr "Nadie respondió a tiempo, así que esta decisión se ha cerrado."
 msgid "Nobody answered in time. Review the reply before trying again."
 msgstr "Nadie respondió a tiempo. Revisa la respuesta antes de volver a intentarlo."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Nobody can find or read it from then on, you included, and it can't be brought back. The Brain keeps its history until an admin erases it."
 msgstr "Desde entonces nadie puede encontrarlo ni leerlo, tú tampoco, y no se puede recuperar. El Cerebro guarda su historial hasta que un administrador lo borre."
 
@@ -18989,11 +18994,11 @@ msgstr "Nada aún."
 msgid "Nothing you can read"
 msgstr "Nada que puedas leer"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Nothing you may read holds {missing}."
 msgstr "Nada de lo que puedes leer contiene {missing}."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Nothing you may read matched."
 msgstr "Nada de lo que puedes leer coincide."
 
@@ -19124,7 +19129,7 @@ msgstr "Evento más antiguo"
 msgid "Older events were archived while exporting. Export again."
 msgstr "Se archivaron eventos antiguos durante la exportación. Vuelve a exportar."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Older versions"
 msgstr "Versiones anteriores"
 
@@ -19349,7 +19354,7 @@ msgstr "Solo se puede liberar el nombre de un flujo de trabajo eliminado."
 msgid "Only admins can change teams."
 msgstr "Solo los administradores pueden cambiar los equipos."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Only an admin can erase an upload shared with a team or everyone."
 msgstr "Solo un administrador puede borrar un archivo subido compartido con un equipo o con todos."
 
@@ -19484,7 +19489,7 @@ msgstr "Solo tú"
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-words.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "a memory nobody else may read"
 msgid "Only you"
 msgstr "Solo tú"
@@ -19498,7 +19503,7 @@ msgstr "Solo tú"
 msgid "Only you and the admins can open it."
 msgstr "Acceso solo para ti y los administradores."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Only you can read this upload."
 msgstr "Solo tú puedes leer este archivo subido."
 
@@ -19801,7 +19806,7 @@ msgctxt "until when a decision can be answered"
 msgid "Open until"
 msgstr "Abierta hasta"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Open version {version}"
 msgstr "Abrir la versión {version}"
 
@@ -19952,7 +19957,7 @@ msgstr "La IA de la organización está desactivada. Cambia a Grasp AI o contact
 msgid "Organization name"
 msgstr "Nombre de la organización"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Organization record"
 msgstr "Registro de la organización"
@@ -20236,7 +20241,7 @@ msgstr "Parte de lo que se enviará aparece recortado. Pulsa Mostrar más para l
 msgid "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm."
 msgstr "Parte de lo que se enviará no se muestra aquí. Abre Detalles para revisarlo todo antes de confirmar."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Passages"
 msgstr "Pasajes"
 
@@ -21003,7 +21008,7 @@ msgstr "Imprimir o guardar como PDF"
 msgid "Privacy"
 msgstr "Privacidad"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Private bookmark"
 msgstr "Marcador privado"
 
@@ -21495,7 +21500,7 @@ msgstr "Lee estados financieros y clasifica transacciones"
 msgid "Read from"
 msgstr "Leído de"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Read from {name} on {readOn}"
 msgstr "Leído de {name} el {readOn}"
 
@@ -21504,12 +21509,12 @@ msgstr "Leído de {name} el {readOn}"
 msgid "Read from {sources}"
 msgstr "Leído de {sources}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Read from a shared connection"
 msgstr "Leído de una conexión compartida"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Read from a shared connection on {readOn}"
 msgstr "Leído de una conexión compartida el {readOn}"
 
@@ -22343,7 +22348,7 @@ msgstr "Quitó una aplicación"
 msgid "Removed an integration from an App"
 msgstr "Quitó una integración de una aplicación"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Removed by its uploader, {removed}"
 msgstr "Quitado por quien lo subió, {removed}"
 
@@ -22745,7 +22750,7 @@ msgstr "Resultado"
 msgid "Result: not measured yet"
 msgstr "Resultado: aún sin medir"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Results"
 msgstr "Resultados"
 
@@ -23724,7 +23729,7 @@ msgid "Sealed a release of an App"
 msgstr "Selló una versión de una aplicación"
 
 #: src/apps/apps-overview.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 #: src/routes/_shell.teammates.tsx
 msgid "Search"
 msgstr "Buscar"
@@ -23946,7 +23951,7 @@ msgstr "Busca en libros técnicos, vídeos y cursos"
 msgid "Search the archive"
 msgstr "Buscar en el archivo"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search the Brain"
 msgstr "Buscar en el cerebro"
@@ -24027,7 +24032,7 @@ msgstr "Busca, escribe y organiza la base de conocimiento del equipo"
 msgid "Searched connected apps"
 msgstr "Se buscó en las apps conectadas"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "Searched live, nothing kept."
 msgstr "Se busca en directo, no se guarda nada."
 
@@ -24092,7 +24097,7 @@ msgstr "Buscando {query} en el cerebro"
 msgid "Searching the brain for your question"
 msgstr "Buscando tu pregunta en el cerebro"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Searching the Brain…"
 msgstr "Buscando en el cerebro…"
 
@@ -24783,7 +24788,7 @@ msgstr "Compartida en chats, Apps y flujos de trabajo. Después eliges los equip
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 msgstr "Compartida en chats, Apps y flujos de trabajo. Después eliges los equipos y las herramientas. Todo lo que se haga a través de ella se hace con tu cuenta de {app}."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Shared uploads"
 msgstr "Archivos subidos compartidos"
 
@@ -24956,6 +24961,7 @@ msgstr "Enséñame qué escribirías a mis tres últimos correos que son para ti
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
+#: src/brain/shared-uploads.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
@@ -25566,7 +25572,7 @@ msgstr "Alguien cuyo nombre no se muestra aquí"
 msgid "Someone's own word"
 msgstr "La palabra de alguien"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Someone's word"
 msgstr "La palabra de alguien"
 
@@ -25746,7 +25752,7 @@ msgctxt "where an answer comes from"
 msgid "Sources"
 msgstr "Fuentes"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Sources disagree"
 msgstr "Las fuentes no coinciden"
 
@@ -26724,11 +26730,11 @@ msgstr "Equipo (opcional)"
 msgid "Team {name}"
 msgstr "Equipo {name}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Team {team} can read this upload."
 msgstr "El equipo {team} puede leer este archivo subido."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Team {teamName}"
 msgstr "Equipo {teamName}"
 
@@ -26968,7 +26974,7 @@ msgctxt "a kind of value"
 msgid "Text"
 msgstr "Texto"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgctxt "a version of a source's text"
 msgid "Text"
 msgstr "Texto"
@@ -27420,7 +27426,7 @@ msgstr "El registro de auditoría"
 msgid "The audit trail's chain is broken"
 msgstr "La cadena del registro de auditoría está rota"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "The best part of its passage"
 msgstr "La mejor parte de su pasaje"
 
@@ -27458,11 +27464,11 @@ msgstr "El Cerebro todavía está borrando lo que guardó de esta conexión. Eli
 msgid "The Brain keeps nothing that only you may read yet, so your export holds nothing."
 msgstr "El Cerebro todavía no guarda nada que solo tú puedas leer, así que tu exportación no contiene nada."
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "The Brain keeps what agents read through these connections an admin shared, for the people the admin chose. It is what each system said when it was read, not kept up to date."
 msgstr "El Cerebro guarda lo que los agentes leen a través de estas conexiones que un administrador compartió, para las personas que eligió. Es lo que cada sistema decía al leerlo, no se mantiene al día."
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "El cerebro puede guardar, solo para ti, parte de lo que un agente lee para ti a través de esta conexión, mientras siga conectada."
 
@@ -27579,12 +27585,12 @@ msgstr "La empresa aún no tiene skills propias."
 msgid "The company's Brain"
 msgstr "El Cerebro de la empresa"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "The company's teams"
 msgstr "Los equipos de la empresa"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "The company's vision"
 msgstr "La visión de la empresa"
@@ -27951,7 +27957,7 @@ msgstr "Los administradores de la propia organización conectan aquí su proveed
 msgid "The packages are approved. Carry on."
 msgstr "Los paquetes están aprobados. Continúa."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "The passage around it"
 msgstr "El pasaje que lo rodea"
 
@@ -30094,7 +30100,7 @@ msgstr "Este disparador ya no existe o está desactivado."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "Esta subida no puede continuar. Vuelve a elegir el archivo para subirlo."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "This upload is being deleted."
 msgstr "Se está eliminando esta subida."
 
@@ -30290,7 +30296,7 @@ msgstr "A través del propio servidor MCP de {app}, que lleva a cabo lo que perm
 msgid "Through entry {through}…"
 msgstr "Hasta la entrada {through}…"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Por lo que preguntaste"
@@ -31308,7 +31314,7 @@ msgstr "No se pudieron actualizar los datos existentes de la aplicación, así q
 msgid "Upload"
 msgstr "Subir"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Upload"
 msgstr "Archivo subido"
@@ -31325,7 +31331,7 @@ msgstr "Sube un archivo o conecta un sistema, y lo que el cerebro aprenda de él
 msgid "Upload documents about how you work"
 msgstr "Sube documentos sobre cómo trabajáis"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Upload new version"
 msgstr "Subir nueva versión"
 
@@ -31337,7 +31343,7 @@ msgstr "Sube tu lista de personal"
 msgid "Uploaded a file into the Brain"
 msgstr "Subió un archivo al Cerebro"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Uploaded by {uploaderName}, {uploaded}"
 msgstr "Subido por {uploaderName}, {uploaded}"
 
@@ -31349,14 +31355,14 @@ msgstr "Subiendo {name}"
 msgid "Uploading, {percent}%"
 msgstr "Subiendo, {percent} %"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 #: src/brain/upload-files-dialog.tsx
 #: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Subiendo…"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Archivos subidos compartidos con un equipo o con todos, que solo un administrador puede borrar."
 
@@ -31684,7 +31690,8 @@ msgstr "versión {version}"
 
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
+#: src/brain/source-search.tsx
 #: src/chat/skill-preview-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -31702,7 +31709,7 @@ msgstr "La versión {version} de {name} está en producción, pero sus acciones 
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
 msgstr "La versión {version} de {name} está en producción, pero nada la inicia hasta que un administrador apruebe a qué accede: cada modelo y conexión que llama, y el Cerebro."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Version {version}, added {added}"
 msgstr "Versión {version}, añadida el {added}"
 
@@ -31718,7 +31725,7 @@ msgstr "Versión {version}; se está retirando"
 msgid "Version to review: {version}"
 msgstr "Versión para revisar: {version}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 #: src/drafts/draft-history.tsx
 msgid "Versions"
 msgstr "Versiones"
@@ -32357,7 +32364,7 @@ msgstr "Lo que recibe una ejecución al empezar, a mano o por un disparador, tal
 msgid "What a workflow asked"
 msgstr "Lo que pidió un flujo de trabajo"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "What agents read through shared connections"
 msgstr "Lo que los agentes leen a través de conexiones compartidas"
 
@@ -32647,7 +32654,7 @@ msgstr "Lo que te necesita"
 msgid "What people across the company say"
 msgstr "Lo que dicen las personas de toda la empresa"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "What people across the company say"
 msgstr "Lo que dicen las personas de toda la empresa"
@@ -32743,7 +32750,7 @@ msgid "What the Brain learns from, and who it may answer with each for."
 msgstr "De qué fuentes aprende el cerebro y a quién puede responder con cada una."
 
 #: src/brain/brain-overview.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "What the Brain remembers"
 msgstr "Lo que recuerda el Cerebro"
 
@@ -32920,7 +32927,7 @@ msgstr "Lo que pediste compartir"
 msgid "What you know"
 msgstr "Lo que sabes"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "What you may read about “{asked}”"
 msgstr "Lo que puedes leer sobre «{asked}»"
 
@@ -32952,7 +32959,7 @@ msgstr "Lo que cambiarías"
 msgid "What you’re responsible for"
 msgstr "De qué eres responsable"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "Lo que dijo tu equipo"
@@ -32990,7 +32997,7 @@ msgstr "Cuando {when}"
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 msgstr "Cuando {where, select, named {{account}} asker {la cuenta propia de {person}} someone {la cuenta propia de alguien} disconnected {una conexión que se desconectó} other {una conexión}} informa de un evento"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "Cuando un agente lee para ti a través de una cuenta que conectaste tú mismo, el cerebro guarda lo que leyó solo para ti, mientras esa cuenta siga conectada: un mensaje o un adjunto de Gmail, una página de OneNote, o la respuesta de una lectura en otra app, incluidos los registros de la empresa. Todo lo demás lo buscan los agentes en directo cuando lo pides, y el cerebro no guarda nada de ello."
 
@@ -33651,7 +33658,7 @@ msgstr "Menú del flujo de trabajo"
 msgid "Workflow not found"
 msgstr "Flujo de trabajo no encontrado"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Workflow run"
 msgstr "Ejecución de flujo de trabajo"
@@ -34211,7 +34218,7 @@ msgstr "No puedes abrir esta página"
 msgid "You can't read anything the Brain remembers about this."
 msgstr "No puedes leer nada de lo que el cerebro recuerda sobre esto."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "You can't read this version."
 msgstr "No puedes leer esta versión."
 
@@ -34905,7 +34912,7 @@ msgid "Your own ways around things"
 msgstr "Tus propios trucos"
 
 #: src/brain/memory-words.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Your own word"
 msgstr "Tu propia palabra"
 

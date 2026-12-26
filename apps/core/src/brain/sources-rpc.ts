@@ -57,7 +57,7 @@ import {
 // (source-listing.ts), which reads them with the teams core counts them in
 // now and answers only from what they may read. Search is `recallAs`
 // with a fixed budget, its pack of passages and memories handed on as it
-// is, and shown whole (sources-page.tsx): the page ranks nothing of its
+// is, and shown whole (source-search.tsx): the page ranks nothing of its
 // own, and nothing the budget was spent on is left out. Nothing here is
 // audited per read, as `recallAs` isn't: what a source is and who may
 // read it are the Brain's, and source-listing.ts checks every source and
