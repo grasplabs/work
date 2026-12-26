@@ -35,6 +35,7 @@ import type { CommandRefusal } from "../clients/commands.ts";
 import { wordsOf } from "../shared-words.ts";
 import { thenRefresh, useAction } from "../use-action.ts";
 import { Choice } from "./choice.tsx";
+import { coreRefusalWords } from "./words.ts";
 
 const styles = stylex.create({
   // A button, why its command didn't apply under it, at the end of its row.
@@ -63,11 +64,7 @@ const graspAiWords = wordsOf(graspAiErrors);
 
 /** What staff read when a command didn't apply, by why. */
 const refusals: Readonly<Record<CommandRefusal, string>> = {
-  not_deployed:
-    "This organization’s Grasp isn’t deployed yet or can’t be reached.",
-  shut_out:
-    "Grasp staff access is turned off for this organization. An organization admin can re-enable it in settings.",
-  refused: "This organization’s Grasp rejected the request.",
+  ...coreRefusalWords,
   pending: "That action is already in progress. Try again in a moment.",
   // Core's own, in its English (@grasp-os/shared/onboarding): one wording.
   "onboarding.no_link": onboardingWords("onboarding.no_link"),
@@ -86,8 +83,6 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
   "grasp_ai.no_key": graspAiWords("grasp_ai.no_key"),
   "grasp_ai.hold_not_releasable": graspAiWords("grasp_ai.hold_not_releasable"),
   "grasp_ai.hold_not_settleable": graspAiWords("grasp_ai.hold_not_settleable"),
-  not_answered:
-    "This organization’s Grasp didn’t respond. Try again in a moment.",
 };
 
 /**
