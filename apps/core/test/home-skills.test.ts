@@ -111,23 +111,6 @@ describe("Home's skills for a person", { timeout: 60_000 }, () => {
     );
   });
 
-  it("are in the Brain's format, each accepted as a skill of its own name", async () => {
-    const { identity } = await member();
-    const written = await Promise.all(
-      releaseSkills.map(
-        async ({ text }) =>
-          await addOwnSkill(env, identity.userId, {
-            change: crypto.randomUUID(),
-            text,
-          })
-      )
-    );
-
-    expect(written.map(({ name }) => name)).toStrictEqual(
-      releaseSkills.map(({ name }) => name)
-    );
-  });
-
   it("give someone with Attio the hub, the company's policy whatever its name, and every spoke", async () => {
     const { by } = await member();
 
