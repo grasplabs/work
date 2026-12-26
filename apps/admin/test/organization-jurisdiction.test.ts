@@ -13,10 +13,8 @@ import {
   clients,
 } from "../../deployer/src/db/schema.ts";
 import type { DeploySecrets } from "../../deployer/src/deploy/secrets.ts";
-import {
-  runClientProvision,
-  startClientProvision,
-} from "../../deployer/src/hosting/operation.ts";
+import { runClientProvision } from "../../deployer/src/hosting/operation.ts";
+import { startClientProvision } from "../../deployer/src/hosting/operation/start.ts";
 import { claimRun } from "../../deployer/src/runners.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
 import {

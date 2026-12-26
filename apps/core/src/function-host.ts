@@ -12,8 +12,7 @@ import {
   declaredBinding,
   declaredBindings,
   defaultBinding,
-  descriptorFromText,
-  schemaFromDescriptor,
+  readValueSchema,
   schemaHash,
   valueLimits,
 } from "@grasp-os/runtime/host";
@@ -721,8 +720,7 @@ const compiledApps = new WeakMap<AppManifest, Compiled>();
 
 const schemaOfDescriptor = (
   descriptor: unknown
-): ValueSchema<unknown, unknown> =>
-  schemaFromDescriptor(JSON.stringify(descriptor));
+): ValueSchema<unknown, unknown> => readValueSchema(descriptor);
 
 /** The strict object of `fields`, as a descriptor. */
 const objectOf = (fields: Readonly<Record<string, unknown>>) => ({
@@ -1860,7 +1858,7 @@ const allowsBrain = (
 /**
  * Whether `args` is an AI request: the request, and the descriptor of the
  * value its answer must be, when it asks for one, which must read as one
- * (`descriptorFromText`, its bounds included).
+ * (`readValueSchema`, its bounds included).
  */
 const isAiRequest = (args: readonly Json[]): boolean => {
   const [request, output] = args;
@@ -1875,7 +1873,7 @@ const isAiRequest = (args: readonly Json[]): boolean => {
     return true;
   }
   try {
-    descriptorFromText(JSON.stringify(output));
+    readValueSchema(output);
     return true;
   } catch {
     throw functionErrors.create("contract.invalid_args");

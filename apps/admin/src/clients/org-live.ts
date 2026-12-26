@@ -138,8 +138,7 @@ const onboardingOf = async (
   return call === null
     ? null
     : await onboardingSummaryOf({
-        core: call.address,
-        callSecret: call.callSecret,
+        core: call,
         signal: AbortSignal.any([signal, AbortSignal.timeout(healthTimeoutMs)]),
       });
 };

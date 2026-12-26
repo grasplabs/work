@@ -7429,7 +7429,6 @@ msgstr "Clear"
 msgid "Clear all"
 msgstr "Clear all"
 
-#: src/apps/app-code.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
@@ -7511,7 +7510,6 @@ msgctxt "put away the card of one item"
 msgid "Close"
 msgstr "Close"
 
-#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Close {name}"
@@ -9446,7 +9444,6 @@ msgid "Detail of the event"
 msgstr "Detail of the event"
 
 #: src/activity/audit-event.tsx
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
@@ -9479,7 +9476,6 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Details"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
@@ -9499,13 +9495,11 @@ msgstr "Details of {name}"
 msgid "Details they see"
 msgstr "Details they see"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Details: {name}"
 
-#: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
@@ -9625,6 +9619,10 @@ msgstr "Didn't start a run: it had too many attachments, or no room was left for
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it waited a day because too many emails came in."
 msgstr "Didn't start a run: it waited a day because too many emails came in."
+
+#: src/workflows/trigger-arrivals.tsx
+msgid "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
+msgstr "Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished."
 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it was an automatic message."
@@ -13080,10 +13078,6 @@ msgstr "Grasp couldn't sign you in. Try again."
 #: src/frame/person-menu.tsx
 msgid "Grasp couldn't sign you out"
 msgstr "Grasp couldn't sign you out"
-
-#: src/guest-sign-in.tsx
-msgid "Grasp couldn't sign you out. Try again."
-msgstr "Grasp couldn't sign you out. Try again."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp couldn't tell how this server signs in"
@@ -17887,10 +17881,6 @@ msgstr "No longer: {replaced}"
 msgid "No matches"
 msgstr "No matches"
 
-#: src/apps/app-code.tsx
-msgid "No matching files"
-msgstr "No matching files"
-
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "No microphone was found."
@@ -18931,10 +18921,6 @@ msgstr "Nothing is proposed to you right now."
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Nothing is shared until you’ve reviewed and approved it."
 
-#: src/guest-sign-in.tsx
-msgid "Nothing is shared with you yet"
-msgstr "Nothing is shared with you yet"
-
 #: src/routes/guest.tsx
 msgid "Nothing is shared with you yet."
 msgstr "Nothing is shared with you yet."
@@ -19504,10 +19490,6 @@ msgstr "Only the App's owner or an admin can remove this App."
 #: src/workflows/step-inspector.tsx
 msgid "Only the event whose"
 msgstr "Only the event whose"
-
-#: src/routes/decisions.$decision.tsx
-msgid "Only the people this decision is from can answer it."
-msgstr "Only the people this decision is from can answer it."
 
 #: src/workflows/run-detail.tsx
 msgid "Only the person it ran for and the organization's admins see what it returned or why it failed."
@@ -23918,10 +23900,6 @@ msgstr "Search expenses and reports, and summarize spending"
 msgid "Search fictional people"
 msgstr "Search fictional people"
 
-#: src/apps/app-code.tsx
-msgid "Search files"
-msgstr "Search files"
-
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
 msgstr "Search finds names and what memories you may read say. Try other words."
@@ -25214,10 +25192,6 @@ msgstr "Sign in to {app} again"
 msgid "Sign in to {label} again"
 msgstr "Sign in to {label} again"
 
-#: src/routes/decisions.$decision.tsx
-msgid "Sign in to answer"
-msgstr "Sign in to answer"
-
 #: src/error-words.ts
 msgid "Sign in to continue."
 msgstr "Sign in to continue."
@@ -25247,7 +25221,6 @@ msgid "Sign in with your work account to open your interview."
 msgstr "Sign in with your work account to open your interview."
 
 #: src/frame/person-menu.tsx
-#: src/guest-sign-in.tsx
 #: src/interview/route.tsx
 #: src/routes/_shell.settings.security.tsx
 #: src/routes/guest.tsx
@@ -32108,6 +32081,10 @@ msgid "Waiting on someone"
 msgstr "Waiting on someone"
 
 #: src/workflows/trigger-arrivals.tsx
+msgid "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+msgstr "Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again."
+
+#: src/workflows/trigger-arrivals.tsx
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."
 msgstr "Waiting: too many emails came in this hour. Grasp tries it again."
 
@@ -33601,6 +33578,10 @@ msgid "Withdrew a run's held start"
 msgstr "Withdrew a run's held start"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a skill's share by deleting the skill"
+msgstr "Withdrew a skill's share by deleting the skill"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "Withdrew a version of the company's own connector"
 
@@ -34524,10 +34505,6 @@ msgstr "You’re in control:"
 #: src/drafts/share-with-team.tsx
 msgid "You’re seeing your version."
 msgstr "You’re seeing your version."
-
-#: src/guest-sign-in.tsx
-msgid "You’re signed in as a guest with {email}. What someone shares with you shows here."
-msgstr "You’re signed in as a guest with {email}. What someone shares with you shows here."
 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."

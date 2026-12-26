@@ -3051,7 +3051,7 @@ const ThreadRow = ({
 );
 
 /** What the chat's messages say: worked out again as one comes, never for a word of an answer. */
-const useSaid = (messages: readonly ChatMessage[], running: boolean) => {
+const useThreadFacts = (messages: readonly ChatMessage[], running: boolean) => {
   const answerThinking = useAnswerThinking(messages, running);
   const turns = turnsOf(messages);
   return {
@@ -3227,7 +3227,7 @@ export const ChatThread = ({
   /** What the Soul does now. */
   const [works, setWorks] = useState<string | null>();
   const workingLabelOf = useWorkingLabel();
-  const said = useSaid(messages, running);
+  const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
   const { worked, recovered, built } = said;
   const { shown, doing, step } = progressOf(said.turns, partial, running);
