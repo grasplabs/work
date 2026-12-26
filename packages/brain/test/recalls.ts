@@ -25,7 +25,8 @@ export const recallWithOwn = async (
 /**
  * What a chat's turn recalls from the shared store `store` and its
  * person's own: only what bears on the question, with what the company may
- * read told apart from what the person's teams may.
+ * read told apart from what the person's teams may, and the sources
+ * core checks itself (its records) named, as core asks (brain/recall.ts).
  */
 export const recallInChat = async (
   store: BrainStoreHandle,
@@ -33,7 +34,11 @@ export const recallInChat = async (
 ): Promise<ClientPack> => {
   const { reader } = request;
   const own = personalBrainOf(env.BRAIN_STORE, reader.person);
-  const { pack } = await createBrainClient({ shared: store, own }).recallOwned(
+  const { pack } = await createBrainClient({
+    shared: store,
+    own,
+    checked: ["record:"],
+  }).recallOwned(
     { ...request, mode: "automatic" },
     { person: null, groups: ["company"] }
   );

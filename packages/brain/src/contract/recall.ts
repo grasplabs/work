@@ -313,7 +313,7 @@ export interface OrderedPassage extends FoundPassage {
  * (`Brain.find`): each way's passages with what they are ordered by, so
  * the lists of several stores merge into the lists one store holding all
  * of them would have found (across.ts `packAcross`). Only what the reader
- * may read, as for `find`.
+ * may read.
  */
 export interface Finding {
   /** A local epoch alone cannot validate candidates checked upstream. */

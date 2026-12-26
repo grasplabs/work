@@ -1385,11 +1385,13 @@ describe("what reading memories costs", () => {
     async (_name, asked) => {
       const { stub, rowsReadBy } = await countedStore();
       const group = `seen-${crypto.randomUUID()}`;
-      const reader = readerOf("reader", group);
+      const reader = readerOf("reader", "company", group);
       const [name, other] = [word(), word()];
+      // The company's: a chat's turn walks on only over what all of it
+      // may read.
       await add(
         stub,
-        group,
+        "company",
         [
           { key: "p", kind: "person", names: [name] },
           { key: "c", kind: "customer", names: [other] },
@@ -1403,18 +1405,28 @@ describe("what reading memories costs", () => {
           fact("c", `${other} pays on time`),
         ]
       );
+      // A hundred others first: a seek of the last rows of an index reads
+      // one row more, once, when any follow them, and a chat's walk seeks
+      // some 20 times (measured: 91 rows more, and none from then on).
+      await unrelated(stub, group, 100);
+      const ask = async () =>
+        await asked(stub, {
+          question: name,
+          reader,
+          budget: { tokens: 20_000 },
+        });
       const [alone, ...grown] = await rowsAsUnrelatedGrow(
         stub,
         rowsReadBy,
         group,
-        async () =>
-          await asked(stub, {
-            question: name,
-            reader,
-            budget: { tokens: 20_000 },
-          })
+        ask
       );
+      const { memories } = await ask();
 
+      // Only the walk finds this one: it doesn't hold the name.
+      expect(memories.map(({ statement }) => statement)).toContain(
+        `${other} pays on time`
+      );
       expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual(
         grownSizes.map(() => true)
       );

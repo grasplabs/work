@@ -1,6 +1,7 @@
 import type {
   Access,
   ChunkRef,
+  FoundBy,
   PersonReader,
   RecallRequest,
   VectorModel,
@@ -35,14 +36,14 @@ import { drawsOf } from "./seeded-draws.ts";
 // the stop words, 30 for an ID, 20 for a date. The vector scan read only
 // the reader's own groups' codes already.
 //
-// So each way reads the same rows beside 1,200 and 4,800 hidden chunks,
-// of 6 and 24 other groups, as beside none, every chunk holding the
-// question's words, stop words, ID and date: within `seekMargin` rows,
-// what an index seek touches more as the trees grow deeper (measured: 4
-// rows, 5 for a date, once, from none to 1,200, and none from 1,200 to
-// 4,800). A way that lists hidden chunks again (an index asked outside
-// the reader's blocks, a join that scans the chunks) reads a row or more
-// for each, thousands here, and fails.
+// So each way, of a search and of a chat's turn, reads the same rows
+// beside 1,400 and 5,000 hidden chunks, of 7 and 25 other groups, as
+// beside 200 of one, every chunk holding the question's words, stop words,
+// ID and date: within `seekMargin` rows, what an index seek touches more
+// as the trees grow deeper (measured: none). A way that lists hidden
+// chunks again (an index asked outside the reader's blocks, a join that
+// scans the chunks) reads a row or more for each, thousands here, and
+// fails.
 //
 // Two more hold where an add places chunks: a set's chunks share its block
 // (a word no chunk holds costs the same however many sources the reader's
@@ -61,8 +62,14 @@ const countedStore = async () => {
 
 // Groups only one person is in: the shared store keeps nothing one
 // person's alone.
-const reader: PersonReader = { person: "reader", groups: ["team:reader"] };
+const reader: PersonReader = {
+  person: "reader",
+  groups: ["team:reader", "company"],
+};
 const own: Access = { kind: "audience", group: "team:reader" };
+// A chat's turn hands over what meaning alone finds only when the whole
+// company may read it.
+const company: Access = { kind: "audience", group: "company" };
 
 /** The `index`th hidden source's readers: a group of its own. */
 const someoneElse = (index: number): Access => ({
@@ -73,8 +80,12 @@ const someoneElse = (index: number): Access => ({
 /** Passages in each hidden source. */
 const hiddenPassages = 200;
 
-/** How many hidden sources the store holds as each way is measured. */
-const hiddenSizes = [0, 6, 24];
+/**
+ * How many hidden sources the store holds as each way is measured, from
+ * one: a seek of the last rows of an index reads one row more, once, when
+ * any follow them.
+ */
+const hiddenSizes = [1, 7, 25];
 
 /** Rows an index seek may read more as the trees grow deeper. */
 const seekMargin = 8;
@@ -155,13 +166,32 @@ const waysOf = (stub: Store, asked: typeof recallInChat = recallFrom) => {
 
 type Way = keyof ReturnType<typeof waysOf>;
 
+/** What a passage found by each way says found it. */
+const foundBy: Record<Way, FoundBy> = {
+  words: "words",
+  stopWords: "stop words",
+  exact: "exact",
+  // Its year is a word they hold, which a passage found both ways says.
+  date: "words",
+  vectors: "meaning",
+};
+
 describe("what a recall reads of what the reader may not read", () => {
-  it.each([
-    ["a search", recallFrom],
-    ["a chat's turn", recallInChat],
-  ] as const)(
-    "reads, for each way of %s, the same rows however many hidden chunks the store holds",
-    async (_name, asked) => {
+  it.each<{ name: string; asked: typeof recallInChat; names: Way[] }>([
+    {
+      name: "a search",
+      asked: recallFrom,
+      names: ["words", "stopWords", "exact", "date", "vectors"],
+    },
+    {
+      name: "a chat's turn",
+      asked: recallInChat,
+      // Never by stop words alone.
+      names: ["words", "exact", "date", "vectors"],
+    },
+  ])(
+    "reads, for each way of $name, the same rows however many hidden chunks the store holds",
+    async ({ asked, names }) => {
       const { stub, rowsReadBy } = await countedStore();
       const ownChunks: ChunkRef[] = [];
       for (let index = 0; index < 3; index += 1) {
@@ -171,19 +201,12 @@ describe("what a recall reads of what the reader may not read", () => {
           source,
           change: crypto.randomUUID(),
           text: `${words} ${index}`,
-          access: own,
+          access: company,
         });
         ownChunks.push({ source, version, position: 0 });
       }
       await putVectorsOf(stub, ownChunks);
       const ways = waysOf(stub, asked);
-      const names: readonly Way[] = [
-        "words",
-        "stopWords",
-        "exact",
-        "date",
-        "vectors",
-      ];
       const read = new Map<Way, number[]>(names.map((name) => [name, []]));
       let held = 0;
       for (const size of hiddenSizes) {
@@ -213,8 +236,25 @@ describe("what a recall reads of what the reader may not read", () => {
         }
       }
 
+      // Each way hands over the reader's three sources, found by it.
+      const found = new Map<Way, FoundBy[]>();
+      for (const name of names) {
+        // oxlint-disable-next-line no-await-in-loop -- one way at a time
+        const { items } = await ways[name]();
+        found.set(
+          name,
+          items.map((item) => item.found)
+        );
+      }
+      expect([...found]).toStrictEqual(
+        names.map((name) => [
+          name,
+          [foundBy[name], foundBy[name], foundBy[name]],
+        ])
+      );
+
       // Each way's rows at each size, and whether they stay within
-      // `seekMargin` of its rows beside no hidden chunk.
+      // `seekMargin` of its rows beside the fewest.
       const measured = Object.fromEntries(
         names.map((name) => {
           const rows = read.get(name) ?? [];
