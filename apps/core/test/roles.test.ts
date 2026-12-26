@@ -158,6 +158,7 @@ describe("member and team changes", () => {
         actor,
         action: "team.created",
         target: { type: "team", id: teamId },
+        detail: {},
       }),
       expect.objectContaining({
         actor,
@@ -175,11 +176,13 @@ describe("member and team changes", () => {
         actor,
         action: "team.updated",
         target: { type: "team", id: teamId },
+        detail: {},
       }),
       expect.objectContaining({
         actor,
         action: "team.deleted",
         target: { type: "team", id: teamId },
+        detail: {},
       }),
     ]);
   });
