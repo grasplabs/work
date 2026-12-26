@@ -6,7 +6,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections } from "../src/db/schema.ts";
-import { failedLimit, inactiveWaitMs, pollIntervalMs } from "../src/events.ts";
+import { inactiveWaitMs, pollIntervalMs } from "../src/event-polling.ts";
+import { failedLimit } from "../src/event-sources.ts";
 import {
   auditEvents,
   classesNow,

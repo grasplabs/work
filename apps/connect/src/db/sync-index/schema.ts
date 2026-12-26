@@ -139,8 +139,8 @@ export const staged = sqliteTable("staged", {
     .notNull()
     .default(false),
   /**
-   * When the lease of the read that staged it ends (connect's events.ts),
-   * so an older read never replaces it.
+   * When the lease of the read that staged it ends (connect's
+   * event-polling.ts), so an older read never replaces it.
    */
   leaseEnds: integer("lease_ends"),
   /**

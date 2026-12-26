@@ -266,7 +266,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.opportunity_run_assessments": noPerson,
   "core.opportunity_dismissals": noPerson,
   "core.connection_brain_erasures": { company: "erasures an admin asked for" },
-  // Sync (brain/sync.ts): a source names its connection's person and their
+  // Sync (brain/sync/): a source names its connection's person and their
   // own account (`account`), deleted by the connect area (and by each
   // disconnect's drain). Its items name keys, the provider's IDs, the
   // Brain's versions and their place, never a reader; the connect area

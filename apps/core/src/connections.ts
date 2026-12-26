@@ -93,7 +93,7 @@ import {
 import { providerIds, signInConfig } from "./auth/config.ts";
 import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain/origins.ts";
-import { fenceDisconnect } from "./brain/sync.ts";
+import { fenceDisconnect } from "./brain/sync/disconnects.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
   readConnectionAudiences,
@@ -379,9 +379,9 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 // a connection to it either: core signs no call of one, whoever makes it
 // (`requireOfferedUse`, asked where every capability is signed, bindings.ts
 // `capabilityFor`), takes no events from one (workflows/connector-events.ts)
-// and has the Brain read none (brain/sync.ts `brainConnections`). Hiding
-// never touches the connection itself, its account, the permissions on it
-// or what the Brain has of it, so all of it works again once the entry is
+// and has the Brain read none (brain/sync/connections.ts `brainConnections`).
+// Hiding never touches the connection itself, its account, the permissions on
+// it or what the Brain has of it, so all of it works again once the entry is
 // offered again; disconnecting is separate.
 
 /** The connector a page names by its ID, as it came over the wire. */
@@ -1207,8 +1207,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // database before this answers, also when it was already stopped, so
     // no forget of one of its captures, and no sync, writes anything from
     // then on, whenever connect's record of it is drained
-    // (brain/sync.ts `fenceDisconnect`). Last, so a close that fails
-    // holds back none of the work above; it fails the disconnect, and
+    // (brain/sync/disconnects.ts `fenceDisconnect`). Last, so a close that
+    // fails holds back none of the work above; it fails the disconnect, and
     // disconnecting again closes it.
     if (owner?.id === connectionId && mayHoldCapturesOf(owner, person.userId)) {
       await fenceDisconnect(this.#env, connectionId);

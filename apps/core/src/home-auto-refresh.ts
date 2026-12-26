@@ -263,8 +263,8 @@ export const drainDueHomeBriefs = async (
   }: (typeof due)[number]): Promise<void> => {
     const outcome = await outcomeOf(userId);
     // The mark this run read alone: sync moves `marked_at` on with every
-    // mark (brain/sync.ts `marksHomeDue`), so a row marked since stays due
-    // as it was.
+    // mark (brain/sync/applying.ts `marksHomeDue`), so a row marked since stays
+    // due as it was.
     const observed = and(
       eq(homeBriefDue.userId, userId),
       eq(homeBriefDue.markedAt, markedAt)

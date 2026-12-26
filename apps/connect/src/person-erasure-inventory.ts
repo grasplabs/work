@@ -25,8 +25,8 @@ export const noPerson = { none: "holds no person" } as const;
  * and place: the ids and hashes of the records a source read, and the
  * vendor's checkpoints, of a person's personal connection too, read for
  * a workflow or for the Brain alike (`event_sources.consumer`). Erased with
- * its source, whenever it ends (events.ts `stopSource`), and by a person's
- * erasure for each source of their connections before their sources go
+ * its source, whenever it ends (event-sources.ts `stopSource`), and by a
+ * person's erasure for each source of their connections before their sources go
  * (person-erasure.ts), which completes only once each is. A shared
  * connection's is the company's, erased when its source ends.
  */
