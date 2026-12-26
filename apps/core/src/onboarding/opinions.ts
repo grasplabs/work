@@ -101,8 +101,8 @@ export interface OpinionsHost {
   goneSince: (began: Map<string, string | null>) => string[];
   /** The model's checks, counted as used at `at`. */
   checks: (at: string) => ReturnType<typeof opinionChecks>;
-  /** Whether an opinion may still be in use in the Brain. */
-  mayBeInUse: (source: FallingSource, erase: boolean) => boolean;
+  /** Whether an opinion owed its erasure may still be in use in the Brain. */
+  owedInUse: (source: FallingSource) => boolean;
   /** Notes an opinion for the hand-over to the Brain. */
   noteHandOver: (source: string) => void;
   /**
@@ -243,7 +243,7 @@ export class OnboardingOpinions {
     return held.flatMap(({ source, record, erase }) => {
       const id = { producer: "opinion" as const, id: source };
       if (erase) {
-        return this.#host.mayBeInUse(id, erase) ? [id] : [];
+        return this.#host.owedInUse(id) ? [id] : [];
       }
       const backers = this.#db
         .select({ person: opinionBackers.person })

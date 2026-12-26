@@ -803,8 +803,8 @@ const ownCountsSchema = z.array(
 const teamOpenedEvent = "links.opened";
 
 /**
- * A team's map or a piece of work, past those: tried again this often, this many times more (two
- * days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
+ * A team's map or a piece of work, past `drawRetryMs`: tried again this often, this many times more
+ * (two days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
  * with no map at all (a simulated run, 2026-11-28).
  */
 const mapRetryLaterMs = 6 * 60 * 60_000;
@@ -1561,7 +1561,7 @@ export class Onboarding extends CoreObject {
       opinionChecks(this.env, (took) => {
         this.meter(took, at);
       }),
-    mayBeInUse: (source, erase) => this.#mayBeInUse(source, erase),
+    owedInUse: (source) => this.#mayBeInUse(source, true),
     noteHandOver: (source) => {
       this.#noteHandOver("opinion", source);
     },
