@@ -852,7 +852,7 @@ const useWorkingLabel = (): ((
       });
     }
     if (modelWait?.kind === "rate_limited") {
-      const time = formatDuration(modelWait.seconds * 1000, "narrow");
+      const time = formatDuration(modelWait.seconds * 1000);
       return t({
         message: `Your AI provider is busy. Trying again in ${time}.`,
         comment:
@@ -1974,7 +1974,7 @@ const workTime = (durationMs: number) => {
     seconds % 60,
   ]
     .filter((amount) => amount > 0)
-    .map((amount) => formatDuration(amount * 1000, "narrow"))
+    .map((amount) => formatDuration(amount * 1000))
     .join(" ");
 };
 
@@ -1996,10 +1996,7 @@ const useWorkSummary = () => {
     }
     const time = worked
       ? workTime(durationMs)
-      : formatDuration(
-          Math.max(1, Math.round(durationMs / 1000)) * 1000,
-          "narrow"
-        );
+      : formatDuration(Math.max(1, Math.round(durationMs / 1000)) * 1000);
     return worked ? t`Worked for ${time}` : t`Thought for ${time}`;
   };
 };
