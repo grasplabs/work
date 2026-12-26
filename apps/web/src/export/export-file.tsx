@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { downloadText } from "../download.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { UiWords } from "../frame/ui-words.tsx";
+import { escapedLine, oneLine } from "../markdown-text.ts";
 
 // What every export in Grasp can become, by the person's choice: a
 // Markdown file, or a PDF. A PDF is made by the browser's own print dialog
@@ -102,12 +103,14 @@ const escaped = /\\(?<character>[!-/:-@[-`{-~])/gu;
 
 /**
  * `body` without a first `# heading` that only repeats `title`, its escapes
- * undone to compare (a chat's title with Markdown's characters in it is
- * written escaped); any other first line stays as written.
+ * undone to compare, or written as an export writes it (markdown-text.ts:
+ * an address in it is encoded, not escaped); any other first line stays as written.
  */
 export const withoutTitleLine = (body: string, title: string): string => {
   const [first = "", ...rest] = body.split("\n");
-  return first.trim().replaceAll(escaped, "$<character>") === `# ${title}`
+  const heading = oneLine(first);
+  return heading.replaceAll(escaped, "$<character>") ===
+    `# ${oneLine(title)}` || heading === `# ${escapedLine(title)}`
     ? rest.join("\n").trim()
     : body;
 };

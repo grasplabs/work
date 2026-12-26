@@ -1,5 +1,7 @@
 import type { BrainMemoryShown } from "@grasp-os/shared/brain-memories";
 
+import { escapedLine } from "../markdown-text.ts";
+
 // A memory document's Download (memory-document.tsx): what the Brain holds
 // about one thing, as Markdown the person keeps. Each memory is a list
 // item with the day it was learned, or until when it held; the history
@@ -18,19 +20,12 @@ export interface MemoryMarkdownWords {
   history: string;
 }
 
-/** What Markdown would read as its own syntax, written as the characters themselves. */
-const markup = /[\\`*_{}[\]<>()#+\-.!|~&]/gu;
-
-/** `text` on one line, its Markdown characters escaped. */
-const plainOf = (text: string): string =>
-  text.replaceAll(/\s+/gu, " ").trim().replaceAll(markup, "\\$&");
-
 /** The day of an ISO moment, as the file says it. */
 const dayOf = (at: string): string => at.slice(0, 10);
 
 const itemOf = (memory: MarkdownMemory): string => {
   const day = dayOf(memory.endedAt ?? memory.learnedAt);
-  return `- ${plainOf(memory.statement)} (${day})`;
+  return `- ${escapedLine(memory.statement)} (${day})`;
 };
 
 /**
@@ -45,26 +40,15 @@ export const memoryMarkdownOf = (
   words: MemoryMarkdownWords
 ): string => {
   const parts = [
-    `# ${plainOf(name)}`,
-    plainOf(kind),
+    `# ${escapedLine(name)}`,
+    escapedLine(kind),
     current.map((memory) => itemOf(memory)).join("\n"),
     ...(history.length === 0
       ? []
       : [
-          `## ${plainOf(words.history)}`,
+          `## ${escapedLine(words.history)}`,
           history.map((memory) => itemOf(memory)).join("\n"),
         ]),
   ];
   return `${parts.join("\n\n")}\n`;
-};
-
-/** A file name for `name`'s document: its letters and digits, joined by dashes. */
-export const memoryFileOf = (name: string): string => {
-  const slug = name
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll(/[^\p{L}\p{N}]+/gu, "-")
-    .replaceAll(/^-+|-+$/gu, "");
-  return `${slug === "" ? "memories" : slug}.md`;
 };
