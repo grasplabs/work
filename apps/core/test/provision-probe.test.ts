@@ -1,6 +1,4 @@
 import { modelFileKey, shippedModel } from "@grasp-os/embed/model-files";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { requestIdHeader } from "@grasp-os/shared/http";
 import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
@@ -28,6 +26,7 @@ import { putTestModel } from "../../../packages/embed/test/test-models.ts";
 import golden from "../../../scripts/release/testdata/golden-manifest.json" with { type: "json" };
 import { clock } from "../src/clock-start.ts";
 import worker from "../src/index.ts";
+import { signerFor } from "./admin-signing.ts";
 import { heldClockTasks } from "./brain-held.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -86,19 +85,8 @@ const releasedWorker = (name: "core" | "connect"): WorkerEntry => {
   return released;
 };
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
-const signatureOf = async (
-  body: string,
-  secret = env.BETTER_AUTH_SECRET,
-  purpose = provisionProbePurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the deployer makes it. */
+const signatureOf = signerFor(provisionProbePurpose, env.BETTER_AUTH_SECRET);
 
 const bodyAt = (sentAt = new Date().toISOString()) =>
   JSON.stringify({ sentAt });
@@ -316,16 +304,18 @@ describe("the console's provisioning probe", () => {
       { body: fresh },
       { body: fresh, signature: "0".repeat(64) },
       // Another client's console signature.
-      { body: fresh, signature: await signatureOf(fresh, otherClient) },
+      {
+        body: fresh,
+        signature: await signerFor(provisionProbePurpose, otherClient)(fresh),
+      },
       // The onboarding summary's, which the admin signs with this
       // client's key for another purpose.
       {
         body: fresh,
-        signature: await signatureOf(
-          fresh,
-          env.BETTER_AUTH_SECRET,
-          onboardingSummaryPurpose
-        ),
+        signature: await signerFor(
+          onboardingSummaryPurpose,
+          env.BETTER_AUTH_SECRET
+        )(fresh),
       },
       // Caught on its way and sent again later.
       { body: old, signature: await signatureOf(old) },
@@ -538,17 +528,19 @@ const connectWhose = (version: () => Promise<string | null>) =>
       property === "version" ? version : Reflect.get(target, property),
   });
 
+/** A body's signature as the deployer makes it for connect's version. */
+const versionSignatureOf = signerFor(
+  connectVersionPurpose,
+  env.BETTER_AUTH_SECRET
+);
+
 /** The admin's request, signed with this purpose's key, to core with `coreEnv`. */
 const asked = async (coreEnv = deployed): Promise<Response> => {
   const body = bodyAt();
   return await send({
     path: connectVersionPath,
     body,
-    signature: await signatureOf(
-      body,
-      env.BETTER_AUTH_SECRET,
-      connectVersionPurpose
-    ),
+    signature: await versionSignatureOf(body),
     coreEnv,
   });
 };
@@ -584,11 +576,7 @@ describe("the admin's request for connect's version", () => {
       // Caught on its way and sent again later.
       {
         body: old,
-        signature: await signatureOf(
-          old,
-          env.BETTER_AUTH_SECRET,
-          connectVersionPurpose
-        ),
+        signature: await versionSignatureOf(old),
       },
     ];
 

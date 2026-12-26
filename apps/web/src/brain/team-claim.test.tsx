@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -22,8 +21,6 @@ import { MentionLinks } from "./brain-article/mention-links.tsx";
 // team works, as its people told it, put together: wherever the Brain names it, it reads in
 // plain words, never in quotation marks as one person's. Anyone's own words stay
 // quoted.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 

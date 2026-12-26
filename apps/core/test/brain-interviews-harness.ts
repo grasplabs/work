@@ -541,21 +541,6 @@ export const askedOf = async (person: string): Promise<string> => {
   return context.work;
 };
 
-/** What a turn of `person`'s interview knows already (`TurnContext.known`). */
-export const knownTo = async (person: string): Promise<string> => {
-  const context = await turnOf(person);
-  return context.known;
-};
-
-/** What the tickets' drawing left open, as staff read it; null without a drawing. */
-export const openOfTickets = async (
-  teamId: string
-): Promise<string[] | null> => {
-  const pieces = await onboardingStore(env).teamWorks(teamId);
-  const tickets = pieces.find(({ name }) => name === "handling new tickets");
-  return tickets?.drawn?.open ?? null;
-};
-
 /** The names of a team's pieces of work, as Grasp's staff read them. */
 export const piecesOf = async (teamId: string): Promise<string[]> => {
   const pieces = await onboardingStore(env).teamWorks(teamId);

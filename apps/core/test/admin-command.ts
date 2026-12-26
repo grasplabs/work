@@ -15,8 +15,6 @@ import {
 } from "@grasp-os/shared/admin-snapshot";
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { OrgRules } from "@grasp-os/shared/admin/onboarding-admin";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import type { Agreements } from "@grasp-os/shared/onboarding";
 import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
@@ -25,8 +23,8 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // Commands from Grasp's admin as the admin delivers them (src/admin-command.ts):
 // an envelope signed with this company's key for commands, posted through
@@ -35,19 +33,8 @@ import { adminCallSecret } from "./test-env.ts";
 /** The staff member the tests' commands come from. */
 export const commandStaff = "grace.hopper@grasp.test";
 
-/** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
-export const commandSignature = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = adminCommandPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+export const commandSignature = signerFor(adminCommandPurpose);
 
 /** `command` in its envelope: a new id, issued now, by `commandStaff`, unless told otherwise. */
 export const envelopeOf = (
@@ -109,11 +96,8 @@ export const adminSnapshot = async (
       method: "POST",
       headers: {
         "content-type": "application/json",
-        [platformUpdateSignatureHeader]: await commandSignature(
-          body,
-          adminCallSecret(),
-          adminSnapshotPurpose
-        ),
+        [platformUpdateSignatureHeader]:
+          await signerFor(adminSnapshotPurpose)(body),
       },
       body,
     },
