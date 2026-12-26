@@ -1,13 +1,13 @@
 import type { Access, Reader } from "@grasp-os/brain/contract";
 import { reset, runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { chunkBlockRows } from "../src/chunk-blocks.ts";
 import { recallBudgetMax } from "../src/contract.ts";
 import { asMigrated } from "./blocks-migrated.ts";
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
@@ -23,8 +23,6 @@ import type { Copy } from "./store-copy.ts";
 // recall answers as it does with every block opened to every set: no
 // readable chunk is ever outside its set's blocks. What recall reads of hidden chunks on a store of adds is
 // recall-cost.test.ts's.
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const reader: Reader = { person: "reader", groups: ["team:reader"] };
 const own: Access = { kind: "audience", group: "team:reader" };

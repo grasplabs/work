@@ -3,8 +3,9 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import type { Store } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf } from "./store-copy.ts";
 
 const fleet = (): Store => env.FLEET_STORE.getByName("brain");
@@ -69,9 +70,7 @@ describe("host vocabularies", () => {
         speaker: { kind: "outside" },
       },
     });
-    await open().work({
-      at: new Date(),
-      contextTokens: null,
+    await tick(open(), {
       ask: async ({ purpose }) => {
         await Promise.resolve();
         const proposal = {
@@ -101,17 +100,6 @@ describe("host vocabularies", () => {
             purpose === "brain.extract" ? proposal : { supported: [0] }
           ),
         };
-      },
-      embedders: {
-        model: null,
-        embed: async () =>
-          await Promise.resolve({ kind: "unavailable" as const }),
-      },
-      handOvers: {
-        handOver: async (sources) =>
-          await Promise.resolve(
-            sources.map(() => ({ kind: "nothing" as const }))
-          ),
       },
     });
     const verify = async () => {

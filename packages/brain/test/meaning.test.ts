@@ -5,9 +5,7 @@
 // nearest is known.
 import type {
   Access,
-  AskModel,
   EmbedModel,
-  HandOvers,
   Pack,
   Reader,
   RecallRequest,
@@ -27,33 +25,11 @@ import {
 } from "../src/contract.ts";
 import { blockSize, compactTails, repackDue } from "../src/vectors.ts";
 import { repackPerTick } from "../src/work.ts";
+import { noEmbedders, workRequest } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
-
-/** The host's model calls: none are made here. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-/** The host's embedders, while no model runs. */
-/** No hand-overs: these tests hand nothing over. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
-
-const noEmbedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" as const };
-  },
-};
 
 /** This test's store: one of its own. */
 const store = () => env.BRAIN_STORE.getByName("brain");
@@ -130,13 +106,8 @@ const vectorLayout = async () =>
       .one()
   );
 
-const tickRequest = (active: EmbedModel | null = model) => ({
-  at: new Date(),
-  ask: quietAsk,
-  embedders: { ...noEmbedders, model: active },
-  handOvers: noHandOvers,
-  contextTokens: null,
-});
+const tickRequest = (active: EmbedModel | null = model) =>
+  workRequest({ embedders: { ...noEmbedders, model: active } });
 
 const tick = async (active: EmbedModel | null = model) => {
   await store().work(tickRequest(active));
@@ -939,13 +910,7 @@ describe("recall by meaning", () => {
     switched.failing = false;
     await store().eraseSource({ source: crowd.source, reason: "deleted" });
     const erased = await found();
-    await store().work({
-      ask: quietAsk,
-      at: new Date(),
-      embedders: noEmbedders,
-      handOvers: noHandOvers,
-      contextTokens: null,
-    });
+    await store().work(workRequest());
     const ticked = await found();
 
     expect({ before, failed, hidden, erased, ticked }).toStrictEqual({

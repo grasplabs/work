@@ -10,14 +10,12 @@ import type {
   ErasureLookup,
   ErasureStatus,
   Access,
-  AskModel,
-  Embedders,
   ErasedMemory,
-  HandOvers,
   NewMemory,
   Reader,
 } from "@grasp-os/brain/contract";
 import { shippedModel } from "@grasp-os/embed/model-files";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { DurableObject, env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -36,15 +34,15 @@ import {
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
-import { readableIds } from "./entity-helpers.ts";
+import { called, readableIds, shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
+import { tick } from "./quiet-host.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { drawsOf } from "./seeded-draws.ts";
+import { copyOf, kill, restore } from "./store-copy.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
-
-/** A store, as its namespace gives it. */
-type Store = DurableObjectStub<BrainStore>;
 
 /**
  * This test's person, and their own store, named as `personalBrainOf`
@@ -52,9 +50,6 @@ type Store = DurableObjectStub<BrainStore>;
  */
 let person = "";
 const own = (who = person): Store => env.BRAIN_STORE.getByName(`person:${who}`);
-
-/** The shared store, as the host names it. */
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const whole = { tokens: recallBudgetMax };
 const readerOf = (who: string): Reader => ({ person: who, groups: [] });
@@ -73,16 +68,6 @@ const add = async (
     access,
   });
 
-/** The SHA-256 of `text`, in hex. */
-const sha256 = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /** The keys in the bucket under `prefix`. */
 const keysUnder = async (prefix: string): Promise<string[]> => {
   const listed = await env.BRAIN_OBJECTS.list({ prefix });
@@ -91,7 +76,7 @@ const keysUnder = async (prefix: string): Promise<string[]> => {
 
 /** Where this test's person's store keeps its objects. */
 const ownPrefix = async (): Promise<string> =>
-  `people/${await sha256(person)}/`;
+  `people/${await sha256Hex(person)}/`;
 
 /** The store's own tables: none until it makes its schema. */
 const tablesOf = async (store: Store): Promise<string[]> =>
@@ -104,97 +89,6 @@ const tablesOf = async (store: Store): Promise<string[]> =>
       .toArray()
       .map(({ name }) => name)
   );
-
-/** Kills the store, as a crash, a restart or a restore would. */
-const kill = async (store: Store): Promise<void> => {
-  try {
-    await runInDurableObject(store, (_instance, state) => {
-      state.abort("Killed by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
-};
-
-/** A row of a table. */
-type Row = Record<string, SqlStorageValue>;
-
-/** Every table's schema and rows, and every index's and trigger's schema: a backup. */
-interface Copy {
-  tables: { name: string; created: string; virtual: boolean; rows: Row[] }[];
-  others: string[];
-}
-
-/** Tables a table of the store makes itself (the word indexes' pages). */
-const madeByAnother = /^(?:sqlite_|(?:chunk|memory|skill)_(?:words|stems)_)/u;
-
-/** A copy of all `store` holds, as a backup taken now. */
-const copyOf = async (store: Store): Promise<Copy> =>
-  await runInDurableObject(store, (_instance, state) => {
-    const { sql } = state.storage;
-    const tables = sql
-      .exec<{ name: string; sql: string }>(
-        `SELECT name, sql FROM sqlite_master WHERE type = 'table'
-        AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`
-      )
-      .toArray()
-      .filter(({ name }) => !madeByAnother.test(name))
-      .map(({ name, sql: created }) => {
-        const virtual = created.startsWith("CREATE VIRTUAL TABLE");
-        return {
-          name,
-          created,
-          virtual,
-          rows: sql
-            .exec<Row>(
-              virtual
-                ? `SELECT rowid AS rowid, * FROM "${name}"`
-                : `SELECT * FROM "${name}"`
-            )
-            .toArray(),
-        };
-      });
-    const others = sql
-      .exec<{ sql: string | null }>(
-        "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY type"
-      )
-      .toArray()
-      .flatMap(({ sql: created }) => (created === null ? [] : [created]));
-    return { tables, others };
-  });
-
-/**
- * `copy` put back in place of all `store` holds, as a restore of its
- * storage would, the bucket untouched, and the store killed, as a restore
- * restarts it.
- */
-const restore = async (store: Store, copy: Copy): Promise<void> => {
-  await runInDurableObject(store, async (_instance, state) => {
-    await state.storage.deleteAll();
-    const { sql } = state.storage;
-    state.storage.transactionSync(() => {
-      // Rows go back table by table: their references hold at the end.
-      sql.exec("PRAGMA defer_foreign_keys = ON");
-      for (const { created } of copy.tables) {
-        sql.exec(created);
-      }
-      for (const { name, rows } of copy.tables) {
-        for (const row of rows) {
-          const columns = Object.keys(row);
-          sql.exec(
-            `INSERT INTO "${name}" (${columns.map((column) => `"${column}"`).join(", ")})
-            VALUES (${columns.map(() => "?").join(", ")})`,
-            ...Object.values(row)
-          );
-        }
-      }
-      for (const created of copy.others) {
-        sql.exec(created);
-      }
-    });
-  });
-  await kill(store);
-};
 
 /** R2's call `name` on the host's bucket, as the store would make it. */
 const r2 = async (name: string, args: unknown[]): Promise<unknown> => {
@@ -302,12 +196,6 @@ const holdFileWrites = async (
     },
   };
 };
-
-/**
- * `rpc`'s outcome as a plain promise: an assertion reading an RPC call's
- * own promise would call the store again through it.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 /** The record of a store's erasure, as the store writes it. */
 const erasureRecordSchema = z.object({ reason: z.string(), at: z.number() });
@@ -908,7 +796,10 @@ describe("a person's own store", () => {
       )
     ).toStrictEqual(names.map(() => true));
     // Nothing reached the bucket, the shared store's part included.
-    const hashes = await Promise.all([sha256(privately), sha256(forEveryone)]);
+    const hashes = await Promise.all([
+      sha256Hex(privately),
+      sha256Hex(forEveryone),
+    ]);
     const keys = await keysUnder("");
     expect(
       keys.filter((key) => hashes.some((hash) => key.endsWith(hash)))
@@ -1154,7 +1045,7 @@ describe("a person's own store", () => {
     const text = `The same text, kept twice ${crypto.randomUUID()}`;
     await add(own(), text, theirs());
     await add(shared(), text, { kind: "audience", group: "company" });
-    const hash = await sha256(text);
+    const hash = await sha256Hex(text);
 
     await expect(
       keysUnder(`${await ownPrefix()}sources/`)
@@ -1260,7 +1151,7 @@ describe("a person's own store", () => {
     await add(own(), "Theirs", theirs());
     const vector = `${await ownPrefix()}vectors/${encodeURIComponent(vectorModelNameOf({ name: "m", build: "1" }))}/abc`;
     await env.BRAIN_OBJECTS.put(vector, new Uint8Array([1]));
-    const elsewhere = `people/${await sha256(`other-${person}`)}/sources/abc`;
+    const elsewhere = `people/${await sha256Hex(`other-${person}`)}/sources/abc`;
     await env.BRAIN_OBJECTS.put(elsewhere, "someone else's");
 
     await eraseWhole();
@@ -1543,43 +1434,6 @@ describe("a person's own store", () => {
   });
 });
 
-/** A model that answers nothing: no work here asks one. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-/** The host's embedders while no model ships. */
-const noModel: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-/**
- * No side of hand-overs: a person's own store never queues one, so a tick
- * of it is given one that hands nothing over.
- */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
-
-/** A tick of this test's person's store, or `who`'s, as its alarm runs one with no model. */
-const tick = async (who = person): Promise<void> => {
-  await own(who).work({
-    ask: quietAsk,
-    at: new Date(),
-    embedders: noModel,
-    handOvers: noHandOvers,
-    contextTokens: null,
-  });
-};
-
 /** Runs `change` in this test's person's store, or `who`'s, in its own storage. */
 const inStore = async (
   change: (sql: SqlStorage) => void,
@@ -1605,7 +1459,7 @@ const settled = async (
   who = person
 ): Promise<{ source: string; version: number }> => {
   const kept = await add(own(who), "Settled and done", theirs(who));
-  await tick(who);
+  await tick(own(who));
   await noAlarm(who);
   return kept;
 };
@@ -1689,7 +1543,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   proposeSkill: async (who) => {
     await own(who).proposeSkill({
       person: who,
-      key: await sha256(crypto.randomUUID()),
+      key: await sha256Hex(crypto.randomUUID()),
       about: "A routine.",
       subject: "routine@1",
     });
@@ -1715,7 +1569,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   },
   eraseSource: async (who) => {
     const kept = await add(own(who), "To erase", theirs(who));
-    await tick(who);
+    await tick(own(who));
     await noAlarm(who);
     await own(who).eraseSource({ source: kept.source, reason: "deleted" });
   },
@@ -1735,7 +1589,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
       vectors: chunks.map((chunk) => ({ chunk, vector: [1] })),
     });
     await sawModel("m@1", who);
-    await tick(who);
+    await tick(own(who));
     await noAlarm(who);
     await own(who).removeSources({ sources: [removed.source] });
   },
@@ -1744,7 +1598,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
     const kept = await add(own(who), "Erased, then swept", theirs(who));
     await own(who).eraseSource({ source: kept.source, reason: "deleted" });
     await noAlarm(who);
-    await tick(who);
+    await tick(own(who));
   },
   reembed: async (who) => {
     await sawModel("m@1", who);
@@ -1791,7 +1645,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   // Vectors of a build other than the one the store saw: to remove.
   putVectors: async (who) => {
     const kept = await add(own(who), "With a vector", theirs(who));
-    await tick(who);
+    await tick(own(who));
     await sawModel("m@1", who);
     await noAlarm(who);
     await own(who).putVectors({
@@ -1969,9 +1823,7 @@ describe("a person's own store's alarm", () => {
         },
       ],
     });
-    await own().work({
-      at: new Date(),
-      ask: quietAsk,
+    await tick(own(), {
       embedders: {
         model,
         embed: async ({ texts }) =>
@@ -1981,8 +1833,6 @@ describe("a person's own store's alarm", () => {
             results: texts.map(() => [1, 0]),
           }),
       },
-      handOvers: noHandOvers,
-      contextTokens: null,
     });
     const query = {
       question: "verlofbeleid",
@@ -2019,7 +1869,7 @@ describe("a person's own store's alarm", () => {
 
   it("purges only its own old vector files one page per alarm and stops listing across restarts", async () => {
     const prefix = `${await ownPrefix()}vectors/`;
-    const sharedKey = `vectors/model/${await sha256(person)}`;
+    const sharedKey = `vectors/model/${await sha256Hex(person)}`;
     const bucket = env.BRAIN_OBJECTS;
     await bucket.put(sharedKey, "shared");
     await Promise.all(
@@ -2057,10 +1907,10 @@ describe("a person's own store's alarm", () => {
       shared: await sharedVector?.text(),
       alarm: await alarmOf(own()),
     }).toStrictEqual({ remaining: [], shared: "shared", alarm: null });
-    await tick();
+    await tick(own());
     await kill(own());
     await observe();
-    await tick();
+    await tick(own());
     expect(lists).toStrictEqual([prefix, prefix]);
   });
 
@@ -2070,13 +1920,13 @@ describe("a person's own store's alarm", () => {
     await env.BRAIN_OBJECTS.put(key, "personal");
     await add(own(), "Still held", theirs());
     await breakBucket(own(), ["delete"]);
-    await tick();
+    await tick(own());
     await expect(keysUnder(prefix)).resolves.toStrictEqual([key]);
     await expect(own().workOverview()).resolves.toMatchObject({
       stepsFailed: { sweep: { reason: "failed" } },
     });
     await kill(own());
-    await tick();
+    await tick(own());
     await expect(keysUnder(prefix)).resolves.toStrictEqual([]);
   });
 
@@ -2099,7 +1949,7 @@ describe("a person's own store's alarm", () => {
         Date.now() + 20 * 60_000
       );
     });
-    await tick();
+    await tick(own());
     asleep.paused = await alarmOf(own());
     expect(asleep).toStrictEqual({
       noModel: null,
@@ -2191,7 +2041,7 @@ describe("a person's own store's alarm", () => {
     const kept = await settled();
     const backup = await copyOf(own());
     await own().eraseSource({ source: kept.source, reason: "deleted" });
-    await tick();
+    await tick(own());
     await noAlarm();
 
     await restore(own(), backup);
@@ -2515,8 +2365,8 @@ describe("a group in a person's own store", () => {
     const group = newGroup();
     await addIn(group, "1", "Dingo turn");
     await own().eraseSource({ source: group, reason: "deleted" });
-    await tick();
-    await tick();
+    await tick(own());
+    await tick(own());
 
     const states = await Promise.all(
       [`${group}/1`, `${group}/2`].map(async (key) => await own().keyState(key))
@@ -2819,7 +2669,7 @@ describe("a group in a person's own store", () => {
       added: added?.status === "rejected" ? String(added.reason) : "added",
       found: await foundFor("Wombat"),
       file: await keysUnder(
-        `${await ownPrefix()}sources/${await sha256(text)}`
+        `${await ownPrefix()}sources/${await sha256Hex(text)}`
       ),
     }).toStrictEqual({
       erased: { sources: 1 },
@@ -2962,7 +2812,7 @@ describe("a group in a person's own store", () => {
   it("brings no turn of an erased group back after a restore of an older copy", async () => {
     const group = newGroup();
     await addIn(group, "1", "Platypus turn");
-    await tick();
+    await tick(own());
     const copy = await copyOf(own());
     await own().eraseSource({ source: group, reason: "deleted" });
 
@@ -3003,10 +2853,10 @@ describe("a group in a person's own store", () => {
     await expect(foundFor("Echidna")).resolves.toStrictEqual([]);
     // Each step deletes a bounded part, and the next goes on from there.
     const held = [await versionsHeld()];
-    await tick();
+    await tick(own());
     held.push(await versionsHeld());
     await kill(own());
-    await tick();
+    await tick(own());
     held.push(await versionsHeld());
     const [afterCall = 0, afterTick = 0, afterRestart = 0] = held;
     expect({
@@ -3147,8 +2997,8 @@ describe("what an erasure took for good, asked of a person's own store", () => {
     await own().eraseSource({ source: erased.source, reason: "deleted" });
     await own().eraseSource({ source: group, reason: "deleted" });
     // What erasures hid, deleted.
-    await tick();
-    await tick();
+    await tick(own());
+    await tick(own());
     const never: ErasedMemory = {
       memory: crypto.randomUUID(),
       source: null,

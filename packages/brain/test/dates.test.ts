@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { recallBudgetMax } from "../src/contract.ts";
 import { datesIn } from "../src/dates.ts";
-import { tick } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 
 // The days a text mentions, read from CLDR's formats through workerd's own
 // `Intl` and from ISO 8601 (dates.ts), and kept with a chunk in the store.

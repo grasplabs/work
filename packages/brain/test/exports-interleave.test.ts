@@ -8,17 +8,16 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import {
   differences,
   everyRead,
   exportSettled,
   restoredAfterLoss,
 } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 /** Waits, on this context's own timers, until `done`: false after 10 s. */
 const until = async (done: () => boolean): Promise<boolean> => {

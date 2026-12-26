@@ -11,7 +11,6 @@ import type {
   MemoriesCursor,
   NewEntity,
   NewMemory,
-  PersonReader,
   Reader,
 } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
@@ -21,22 +20,20 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { memoriesByWords } from "../src/memories.ts";
 import { readerSetKeyOf } from "../src/reader-sets.ts";
 import type { BrainStore } from "../src/store.ts";
-import { readableIds } from "./entity-helpers.ts";
+import {
+  audience,
+  called,
+  readableIds,
+  readerOf,
+  shared,
+  unique,
+} from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 
-/** A store, as its namespace gives it. */
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
-
-const unique = (name: string): string => `${name}-${crypto.randomUUID()}`;
-const readerOf = (person: string, ...groups: string[]): PersonReader => ({
-  person,
-  groups,
-});
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 /** A source of its own in the shared store, readable as `access` says. */
 const addSource = async (
@@ -98,37 +95,6 @@ const statementsAbout = async (
 ): Promise<string[]> => {
   const { memories } = await store.readMemories({ entity, reader, ...extra });
   return memories.map(({ statement }) => statement);
-};
-
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
-
-/** One tick of the store's clock, with no model and nothing to hand over. */
-const tick = async (store: Store = shared()): Promise<void> => {
-  await store.work({
-    ask: async () => {
-      await Promise.resolve();
-      return { kind: "answer", text: "", model: "test/model" };
-    },
-    at: new Date(),
-    embedders: {
-      model: null,
-      embed: async () => {
-        await Promise.resolve();
-        return { kind: "unavailable" };
-      },
-    },
-    handOvers: {
-      handOver: async (sources) => {
-        await Promise.resolve();
-        return sources.map(() => ({ kind: "nothing" as const }));
-      },
-    },
-    contextTokens: null,
-  });
 };
 
 describe("a memory's lineage", () => {
@@ -471,6 +437,15 @@ const writerStatus = (writer: string, value: string) =>
     { kind: "writer", writer },
     { attribute: "status", value, statement: `Acme is ${value}` }
   );
+
+/** A system fact about `about`, by a writer of its own. */
+const say = (about: string, statement: string): NewMemory => ({
+  about,
+  type: "fact",
+  statement,
+  speaker: { kind: "system" },
+  basis: { kind: "writer", writer: unique("w") },
+});
 
 describe("who may read a memory", () => {
   // Threat 1 and 2: a memory never reads wider than the version it rests on.
@@ -999,22 +974,15 @@ describe("who may read a memory", () => {
       names,
       identifiers: [{ type: "email", value: email }],
     });
-    const about = (statement: string): NewMemory => ({
-      about: "p",
-      type: "fact",
-      statement,
-      speaker: { kind: "system" },
-      basis: { kind: "writer", writer: unique("w") },
-    });
     const first = await remember(
       audience(left),
       [person(["Anna"])],
-      [about("Anna works in sales")]
+      [say("p", "Anna works in sales")]
     );
     const second = await remember(
       audience(right),
       [person([secret])],
-      [about("Anna leads the secret project")]
+      [say("p", "Anna leads the secret project")]
     );
     // Linked only through what every reader of the add may read: the
     // other group's memory makes an entity of its own.
@@ -1147,13 +1115,6 @@ describe("who may read a memory", () => {
       key,
       kind: "supplier",
       identifiers: [{ type: "email", value: email }],
-    });
-    const say = (about: string, statement: string): NewMemory => ({
-      about,
-      type: "fact",
-      statement,
-      speaker: { kind: "system" },
-      basis: { kind: "writer", writer: unique("w") },
     });
     await remember(
       audience(unique("hidden")),
@@ -1521,7 +1482,7 @@ describe("erasure", () => {
     await expect(
       statementsAbout(entity, reader, { history: true })
     ).resolves.toStrictEqual([]);
-    await tick();
+    await tick(shared());
     const left = async () =>
       await runInDurableObject(
         shared(),
@@ -1547,7 +1508,7 @@ describe("erasure", () => {
       restsOnWords: [],
       restsOnMemories: [],
     });
-    await tick();
+    await tick(shared());
     await expect(left()).resolves.toBe(0);
   });
 });
@@ -1975,7 +1936,7 @@ describe("what hidden memories never decide, and when a fact ends", () => {
     await expect(shared().rebuildWords()).resolves.toBe("done");
     for (let ticks = 0; ticks < 50; ticks += 1) {
       // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-      await tick();
+      await tick(shared());
       // oxlint-disable-next-line no-await-in-loop -- read after each tick
       const overview = await shared().workOverview();
       if (overview.words === "current") {
@@ -2250,7 +2211,7 @@ describe("an instruction, a retire's repeat, and an extraction mark's readers", 
       change
     );
     await shared().eraseSource({ source, reason: "deleted" });
-    await tick();
+    await tick(shared());
     const again = await remember(
       audience(group),
       [customer()],
@@ -2314,7 +2275,7 @@ describe("what an erased rival leaves", () => {
       source: restricted.source,
       reason: "deleted",
     });
-    await tick();
+    await tick(shared());
     const confirmedFor = async (reader: Reader) => {
       const { memories } = await shared().readMemories({ entity, reader });
       return memories.map(({ confirmed }) => confirmed);
@@ -2828,7 +2789,7 @@ describe("a fact's sides, and one millisecond", () => {
         }
       }
     );
-    await tick();
+    await tick(shared());
 
     expect({
       read: left.read,

@@ -4,12 +4,9 @@
 // a new one shows within the hour.
 import { eventsKeptMs } from "@grasp-os/brain/contract";
 import type { NewEvent, ObservedRoutine } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Store } from "./export-reads.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
+import { shared } from "./entity-helpers.ts";
 
 const hourMs = 60 * 60 * 1000;
 

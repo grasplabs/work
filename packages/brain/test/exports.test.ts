@@ -7,8 +7,6 @@
 import type {
   Access,
   AskModel,
-  Embedders,
-  HandOvers,
   NewEntity,
   ErasedRequest,
   NewMemory,
@@ -16,6 +14,7 @@ import type {
   Reader,
 } from "@grasp-os/brain/contract";
 import { graspVocabulary } from "@grasp-os/shared/brain-code";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -38,52 +37,18 @@ import {
   checkInstructions,
   proposeInstructions as instructionsFor,
 } from "../src/extraction.ts";
-import type { BrainStore } from "../src/store.ts";
 import { workParksMax } from "../src/work.ts";
+import { called, shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
+import { tick } from "./quiet-host.ts";
+import { copyOf, kill, restore as putBack } from "./store-copy.ts";
+import type { Copy } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
 
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-/** No hand-overs: these tests hand nothing over. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
-
-const noEmbedders: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
-
-/** One tick of `store`, as the host's clock (or a person's own alarm) gives it. */
-const tick = async (store: Store): Promise<void> => {
-  await store.work({
-    ask: quietAsk,
-    at: new Date(),
-    embedders: noEmbedders,
-    handOvers: noHandOvers,
-    contextTokens: null,
-  });
-};
-
 const unique = (): string => crypto.randomUUID();
-
-/** An RPC call awaited in a plain promise, so its refusal is the assertion's alone. */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 const team = (name: string): Access => ({ kind: "audience", group: name });
 const alone = (person: string): Access => ({ kind: "owner", person });
@@ -116,14 +81,6 @@ const settled = async (store: Store, id: string) => {
   }
   throw new Error("The export was still being written after 10 ticks");
 };
-
-const sha256 = async (text: string): Promise<string> =>
-  Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-    (byte) => byte.toString(16).padStart(2, "0")
-  ).join("");
 
 const manifestSchema = z.object({
   versions: z.number(),
@@ -167,7 +124,7 @@ const linesOf = async (store: Store, id: string): Promise<Line[]> => {
       throw new Error("A part is missing");
     }
     // oxlint-disable-next-line no-await-in-loop -- a part at a time
-    await expect(sha256(body)).resolves.toBe(part.sha256);
+    await expect(sha256Hex(body)).resolves.toBe(part.sha256);
     const parsed = body
       .trimEnd()
       .split("\n")
@@ -214,84 +171,6 @@ const of = (lines: readonly Line[], sources: readonly string[]) =>
 const keysUnder = async (prefix: string): Promise<string[]> => {
   const { objects } = await env.BRAIN_OBJECTS.list({ prefix });
   return objects.map(({ key }) => key);
-};
-
-/** A row of a table. */
-type Row = Record<string, SqlStorageValue>;
-
-/** Every table's rows: a copy of the store as it was. */
-type Copy = { name: string; rows: Row[] }[];
-
-/** Tables a table of the store makes itself (the word indexes' pages). */
-// Every full-text index's own pages, whichever index: its table writes
-// them.
-const madeByAnother =
-  /^(?:sqlite_|_cf_|(?:chunk|memory|source|skill)_(?:words|stems)_)/u;
-
-const copyOf = async (store: Store): Promise<Copy> =>
-  await runInDurableObject(store, (_instance, state) =>
-    state.storage.sql
-      .exec<{ name: string; sql: string }>(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'table'"
-      )
-      .toArray()
-      .filter(({ name }) => !madeByAnother.test(name))
-      .map(({ name, sql: created }) => ({
-        name,
-        rows: state.storage.sql
-          .exec<Row>(
-            created.startsWith("CREATE VIRTUAL TABLE")
-              ? `SELECT rowid AS rowid, * FROM "${name}"`
-              : `SELECT * FROM "${name}"`
-          )
-          .toArray(),
-      }))
-  );
-
-/**
- * `copy` put back as the store's every row, as a restore of its storage
- * would, the bucket untouched, and the store killed, as a restore restarts
- * it: so a store copied empty holds nothing again, its record of erasures
- * included, and reads its ledger from the bucket as it starts.
- */
-const putBack = async (store: Store, copy: Copy): Promise<void> => {
-  await runInDurableObject(store, (_instance, state) => {
-    const { sql } = state.storage;
-    state.storage.transactionSync(() => {
-      sql.exec("PRAGMA defer_foreign_keys = ON");
-      const triggers = sql
-        .exec<{ name: string; sql: string }>(
-          "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'"
-        )
-        .toArray();
-      for (const { name } of triggers) {
-        sql.exec(`DROP TRIGGER "${name}"`);
-      }
-      for (const { name } of copy) {
-        sql.exec(`DELETE FROM "${name}"`);
-      }
-      for (const { name, rows } of copy) {
-        for (const row of rows) {
-          const columns = Object.keys(row);
-          sql.exec(
-            `INSERT INTO "${name}" (${columns.map((column) => `"${column}"`).join(", ")})
-            VALUES (${columns.map(() => "?").join(", ")})`,
-            ...Object.values(row)
-          );
-        }
-      }
-      for (const { sql: created } of triggers) {
-        sql.exec(created);
-      }
-    });
-  });
-  try {
-    await runInDurableObject(store, (_instance, state) => {
-      state.abort("Restored by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
 };
 
 /** The R2 calls the store makes, passed through to the test's bucket. */
@@ -478,17 +357,6 @@ const failingDeletes = async (
   };
 };
 
-/** Stops `store`, as a crash or a deploy would. */
-const stop = async (store: Store): Promise<void> => {
-  try {
-    await runInDurableObject(store, (_instance, state) => {
-      state.abort("Stopped by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
-};
-
 /** Ticks the shared store until the restore of `id` is no longer running: at most 10 ticks. */
 const restoreSettled = async (id: string) => {
   for (let ticks = 0; ticks < 10; ticks += 1) {
@@ -639,7 +507,7 @@ const rewriteParts = async (
       await env.BRAIN_OBJECTS.put(file, body);
       return {
         ...part,
-        sha256: await sha256(body),
+        sha256: await sha256Hex(body),
         bytes: new TextEncoder().encode(body).byteLength,
       };
     })
@@ -670,7 +538,7 @@ const exportFilesLeft = async (id: string): Promise<boolean> => {
 
 describe("exports and restores", () => {
   /** The shared store as it was before any test added to it: empty. */
-  let emptyShared: Copy = [];
+  let emptyShared: Copy = { tables: [], others: [] };
 
   beforeAll(async () => {
     emptyShared = await copyOf(shared());
@@ -694,7 +562,7 @@ describe("exports and restores", () => {
       }
       const suffix =
         stage === "source read"
-          ? `/sources/${await sha256(text)}`
+          ? `/sources/${await sha256Hex(text)}`
           : `/exports/${id}/${file}`;
       const held = await holdingBucket(
         store,
@@ -722,7 +590,7 @@ describe("exports and restores", () => {
       await tick(store);
       await tick(store);
       await expect(
-        keysUnder(`people/${await sha256(person)}/exports/${id}/`)
+        keysUnder(`people/${await sha256Hex(person)}/exports/${id}/`)
       ).resolves.toStrictEqual([]);
     }
   );
@@ -910,7 +778,7 @@ describe("exports and restores", () => {
       const text = `read while it is erased ${unique()}`;
       await add(shared(), source, text, team(`team:${unique()}`));
       const { id } = await shared().startExport("test");
-      const fileKey = `sources/${await sha256(text)}`;
+      const fileKey = `sources/${await sha256Hex(text)}`;
       const held = await holdingBucket(shared(), (key) => key === fileKey);
       try {
         const ticking = tick(shared());
@@ -1069,13 +937,7 @@ describe("exports and restores", () => {
       });
       const ticking = called(tick(shared())).catch(() => {});
       await until(() => flags.landed, "the part to land");
-      try {
-        await runInDurableObject(shared(), (_instance, state) => {
-          state.abort("Stopped between the part and its record");
-        });
-      } catch {
-        // The kill ends the call it was made in.
-      }
+      await kill(shared());
       await ticking;
       await shared().eraseSource({ source, reason: "deleted" });
       await settled(shared(), id);
@@ -1100,13 +962,7 @@ describe("exports and restores", () => {
       const source = `test:${unique()}`;
       await add(shared(), source, "words to keep", team(`team:${unique()}`));
       const { id } = await shared().startExport("test");
-      try {
-        await runInDurableObject(shared(), (_instance, state) => {
-          state.abort("Killed by the test");
-        });
-      } catch {
-        // The kill ends the call it was made in.
-      }
+      await kill(shared());
       await expect(settled(shared(), id)).resolves.toMatchObject({
         state: "done",
       });
@@ -1137,13 +993,7 @@ describe("exports and restores", () => {
         state: "running",
       });
       // Killed before it ran: it goes on as the store starts again.
-      try {
-        await runInDurableObject(shared(), (_instance, state) => {
-          state.abort("Killed by the test");
-        });
-      } catch {
-        // The kill ends the call it was made in.
-      }
+      await kill(shared());
       for (let ticks = 0; ticks < 10; ticks += 1) {
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
         await tick(shared());
@@ -1881,7 +1731,7 @@ describe("exports and restores", () => {
       await putBack(shared(), emptyShared);
       await shared().eraseSource({ source, reason: "deleted" });
       await shared().startRestore(id, "test");
-      await stop(shared());
+      await kill(shared());
       const served = await Promise.all(
         ["manifest.json", "part-0000.jsonl"].map(
           async (file) => await shared().exportFile({ id, file })
@@ -2208,12 +2058,8 @@ describe("exports and restores", () => {
       await failing.heal();
       for (let ticks = 1; ticks <= 3; ticks += 1) {
         // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-        await shared().work({
-          ask: quietAsk,
+        await tick(shared(), {
           at: new Date(Date.now() + ticks * 3_600_000),
-          embedders: noEmbedders,
-          handOvers: noHandOvers,
-          contextTokens: null,
         });
       }
       const left = await keysUnder(`exports/${id}/`);
@@ -2388,7 +2234,7 @@ describe("exports and restores", () => {
           "DELETE FROM work_items WHERE kind = 'brain.restore'"
         );
       });
-      await stop(shared());
+      await kill(shared());
       await ticking;
       const halfway = await versionsHeld();
       await tick(shared());
@@ -2467,7 +2313,7 @@ describe("exports and restores", () => {
             "DELETE FROM work_items WHERE kind = 'brain.restore'"
           );
         });
-        await stop(shared());
+        await kill(shared());
         await ticking;
         await tick(shared());
         const failed = await shared().restoreStatus(id);
@@ -2485,7 +2331,7 @@ describe("exports and restores", () => {
           reason: "deleted",
           change,
         });
-        await stop(shared());
+        await kill(shared());
         await shared().eraseWriter({
           writer: `app:${unique()}`,
           reason: "deleted",
@@ -2718,7 +2564,7 @@ describe("exports and restores", () => {
       });
       // As on an upgrade, an earlier memory has no local coordinates.
       const copy = await copyOf(shared());
-      const older = copy
+      const older = copy.tables
         .find(({ name }) => name === "memories")
         ?.rows.find((row) => row.source === earlier);
       if (!older) {
@@ -2769,11 +2615,7 @@ describe("exports and restores", () => {
         meaning: { model, vector: [1, 0], floor: 0.9 },
       };
       const embed = async () => {
-        await shared().work({
-          ask: quietAsk,
-          at: new Date(),
-          handOvers: noHandOvers,
-          contextTokens: null,
+        await tick(shared(), {
           embedders: {
             model,
             embed: async ({ texts }) =>
@@ -3158,12 +3000,8 @@ describe("exports and restores", () => {
           priority: "conversation",
         },
       });
-      await shared().work({
+      await tick(shared(), {
         ask: drawing,
-        at: new Date(),
-        embedders: noEmbedders,
-        handOvers: noHandOvers,
-        contextTokens: null,
       });
       /** What a done export `id` holds of the memories drawn from `source`. */
       const drawnIn = async (id: string) => {
@@ -3221,11 +3059,11 @@ describe("exports and restores", () => {
             statement: text,
             extractor: {
               read: {
-                prompt: await sha256(instructionsFor(graspVocabulary)),
+                prompt: await sha256Hex(instructionsFor(graspVocabulary)),
                 model: "test/careful",
               },
               check: {
-                prompt: await sha256(checkInstructions),
+                prompt: await sha256Hex(checkInstructions),
                 model: "test/quick",
               },
             },
@@ -3553,7 +3391,7 @@ describe("exports and restores", () => {
           if (holds && key.endsWith(".holds.json")) {
             const held = z.array(z.unknown()).parse(JSON.parse(body));
             // oxlint-disable-next-line no-await-in-loop -- one file at a time
-            body = JSON.stringify([...held, [await sha256(erased), 1]]);
+            body = JSON.stringify([...held, [await sha256Hex(erased), 1]]);
           }
           // oxlint-disable-next-line no-await-in-loop -- one file at a time
           await env.BRAIN_OBJECTS.put(key.replace(kept, other), body);
@@ -3692,7 +3530,7 @@ describe("exports and restores", () => {
         );
       }
       const { id } = await shared().startExport("test");
-      const lastKey = `sources/${await sha256(last)}`;
+      const lastKey = `sources/${await sha256Hex(last)}`;
       const held = await holdingBucket(shared(), (key) => key === lastKey);
       try {
         const ticking = tick(shared());

@@ -8,13 +8,11 @@
 import type {
   Access,
   AskModel,
-  Embedders,
   EntitiesCursor,
   Entity,
   EntityName,
   EntityNamesCursor,
   Extract,
-  HandOvers,
   Memory,
   MemoriesCursor,
   ModelReply,
@@ -22,6 +20,7 @@ import type {
   Reader,
 } from "@grasp-os/brain/contract";
 import { graspVocabulary } from "@grasp-os/shared/brain-code";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -36,28 +35,16 @@ import {
   isExtracted,
   proposeInstructions as instructionsFor,
 } from "../src/extraction.ts";
-import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
+import { audience, shared } from "./entity-helpers.ts";
+import type { Store } from "./entity-helpers.ts";
+import { workRequest } from "./quiet-host.ts";
 import { copyOf, restore as restoreStore } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-
 const open = (): Store => env.OPEN_STORE.getByName("brain");
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const audience = (group: string): Access => ({ kind: "audience", group });
-
-/** The host's embedders while no model ships. */
-const noModel: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
 
 /**
  * What the model answers a call, by the test whose token its message
@@ -73,14 +60,6 @@ type Answer = (request: ModelRequest) => ScriptedReply | Promise<ScriptedReply>;
 
 /** The model that answers a call of `role` unless a test says another. */
 const modelOf = (role: ModelRequest["role"]): string => `test/${role}`;
-
-/** No hand-overs: none is queued in these tests. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
 
 /** Each test's answers, by its token. */
 const answers = new Map<string, Answer>();
@@ -116,13 +95,7 @@ const tick = async (
   store: Store = shared()
 ): Promise<void> => {
   clock += minutes * 60_000;
-  await store.work({
-    ask,
-    at: new Date(clock),
-    embedders: noModel,
-    handOvers: noHandOvers,
-    contextTokens,
-  });
+  await store.work(workRequest({ ask, at: new Date(clock), contextTokens }));
 };
 
 /** The calls that held `token`: their purpose and role. */
@@ -296,15 +269,6 @@ const customersOf = async (
   } while (after !== undefined);
   return found.filter((name) => name.startsWith(prefix));
 };
-
-/** `text`'s SHA-256, as hex. */
-const sha256 = async (text: string): Promise<string> =>
-  Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-    (byte) => byte.toString(16).padStart(2, "0")
-  ).join("");
 
 /** A line of an export, as far as the tests read a memory's. */
 const exportLineSchema = z.looseObject({
@@ -2269,13 +2233,7 @@ describe("extracting memories", () => {
         });
       });
       try {
-        await store.work({
-          ask: askBatch,
-          at: new Date(clock),
-          embedders: noModel,
-          handOvers: noHandOvers,
-          contextTokens: null,
-        });
+        await store.work(workRequest({ ask: askBatch, at: new Date(clock) }));
       } finally {
         await runInDurableObject(store, (instance) => {
           Reflect.deleteProperty(instance, field);
@@ -3008,13 +2966,7 @@ describe("extracting memories", () => {
     // As the person's own store's alarm runs a tick: its host's model,
     // embedders and window; no hand-overs, which only the shared store
     // queues.
-    await store.work({
-      ask,
-      at: new Date(clock),
-      embedders: noModel,
-      handOvers: noHandOvers,
-      contextTokens: null,
-    });
+    await store.work(workRequest({ ask, at: new Date(clock) }));
     const reader = { person, groups: [] };
     const {
       entities: [entity],
@@ -3885,8 +3837,8 @@ describe("extracting memories", () => {
     // The piece's write is refused once: while the model is asked, its key
     // comes to be held by another change, so the item fails after its
     // calls, as a stop before the write would leave it.
-    const pieceKey = `extract:${await sha256(JSON.stringify([source, 1, 0]))}`;
-    const held = await sha256(pieceKey);
+    const pieceKey = `extract:${await sha256Hex(JSON.stringify([source, 1, 0]))}`;
+    const held = await sha256Hex(pieceKey);
     answers.set(token, async (request) => {
       if (request.purpose === "brain.extract") {
         asked += 1;
@@ -4193,10 +4145,10 @@ describe("extracting memories", () => {
     await tick(1, batchWindow);
 
     const read = {
-      prompt: await sha256(instructionsFor(graspVocabulary)),
+      prompt: await sha256Hex(instructionsFor(graspVocabulary)),
       model: "test/reader",
     };
-    const check = await sha256(checkInstructions);
+    const check = await sha256Hex(checkInstructions);
     const exported = await exportedMemoriesOf(source);
     expect(
       exported
@@ -4350,8 +4302,8 @@ describe("extracting memories", () => {
     // The piece's write is refused once: while the model is first asked,
     // its key comes to be held by another change, so the item fails after
     // its calls, as a stop before the write would leave it.
-    const pieceKey = `extract:${await sha256(JSON.stringify([source, 1, 0]))}`;
-    const refusedKey = await sha256(pieceKey);
+    const pieceKey = `extract:${await sha256Hex(JSON.stringify([source, 1, 0]))}`;
+    const refusedKey = await sha256Hex(pieceKey);
     let first = true;
     // Whatever each piece holds, the model proposes the facts it holds.
     answers.set(token, async (request) => {
@@ -4938,13 +4890,7 @@ describe("extracting memories", () => {
     });
     const tickOwn = async () => {
       clock += 60_000;
-      await store.work({
-        ask,
-        at: new Date(clock),
-        embedders: noModel,
-        handOvers: noHandOvers,
-        contextTokens: null,
-      });
+      await store.work(workRequest({ ask, at: new Date(clock) }));
     };
     await tickOwn();
     const reader = { person, groups: [] };
@@ -5013,7 +4959,7 @@ describe("extracting memories", () => {
             ],
           })(request);
         });
-        const change = `extract:${await sha256(JSON.stringify([source, 1, 0]))}`;
+        const change = `extract:${await sha256Hex(JSON.stringify([source, 1, 0]))}`;
         const spy = landingAtWrite(change, async () => {
           if (kind === "erased") {
             await shared().eraseSource({ source, reason: "deleted" });
@@ -5088,7 +5034,7 @@ describe("extracting memories", () => {
           ],
         })
       );
-      const change = `extract:${await sha256(JSON.stringify([source, 1, 0]))}`;
+      const change = `extract:${await sha256Hex(JSON.stringify([source, 1, 0]))}`;
       const spy = landingAtWrite(change, async () => {
         await shared().erasePersonShared({
           person: bob,
@@ -5167,23 +5113,11 @@ describe("extracting memories", () => {
       for (let round = 0; round < 3; round += 1) {
         clock += 60_000;
         // oxlint-disable-next-line no-await-in-loop -- the run, then the erasure carried through
-        await own.work({
-          ask,
-          at: new Date(clock),
-          embedders: noModel,
-          handOvers: noHandOvers,
-          contextTokens: null,
-        });
+        await own.work(workRequest({ ask, at: new Date(clock) }));
       }
       await Promise.all(asked);
       clock += 60_000;
-      await own.work({
-        ask,
-        at: new Date(clock),
-        embedders: noModel,
-        handOvers: noHandOvers,
-        contextTokens: null,
-      });
+      await own.work(workRequest({ ask, at: new Date(clock) }));
       const written = await runInDurableObject(
         own,
         (_instance, state) =>

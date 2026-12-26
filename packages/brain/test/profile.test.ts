@@ -13,7 +13,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Store } from "./entity-helpers.ts";
-import { shared, unique } from "./entity-helpers.ts";
+import { called, shared, unique } from "./entity-helpers.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 const own = (person: string): Store =>
@@ -22,12 +22,6 @@ const readerOf = (person: string): Reader & { person: string } => ({
   person,
   groups: [],
 });
-
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 const me: NewEntity = { key: "me", kind: "person", own: true };
 const whole = { tokens: 32_000 };
