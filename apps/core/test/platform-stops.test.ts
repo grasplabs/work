@@ -16,8 +16,8 @@ import { sandboxStopping } from "./sandbox-stopping.ts";
 import { unique } from "./sign-in.ts";
 
 // How the release's platform code (the App compiler; the package
-// builder's in packages.test.ts) is judged when the sandbox stops it (src/sandbox/platform-sandbox.ts),
-// from its threat model:
+// builder's in packages.test.ts) is judged when the sandbox stops it
+// (src/sandbox/platform-sandbox.ts), from its threat model:
 // - A stop the load caused (the shared machine's processes killed, waits
 //   pushing it past its deadline) is kept as the input's own verdict: a
 //   page pinned as "the compiler was stopped" until the next release, or
@@ -195,8 +195,8 @@ describe("a page the sandbox stops the compiler on", () => {
         verdict,
         ended: [stoppedOnce, stoppedOnce],
         // Each build's stop on the process kept for the compiler tried
-        // once more on a fresh one (sandbox/platform-sandbox.ts `onHost`), as on
-        // Cloudflare in a fresh isolate: two sessions a build.
+        // once more on a fresh one (sandbox/platform-sandbox.ts `onHost`), as
+        // on Cloudflare in a fresh isolate: two sessions a build.
         sessions: 4,
         kept: 0,
       });
@@ -224,8 +224,8 @@ describe("a page the sandbox stops the compiler on", () => {
         verdict,
         ended: [stoppedOnce, stoppedOnce],
         // Each build's stop on the process kept for the compiler tried
-        // once more on a fresh one (sandbox/platform-sandbox.ts `onHost`), as on
-        // Cloudflare in a fresh isolate: two sessions a build.
+        // once more on a fresh one (sandbox/platform-sandbox.ts `onHost`), as
+        // on Cloudflare in a fresh isolate: two sessions a build.
         sessions: 4,
         kept: 0,
       });

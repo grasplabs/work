@@ -17,8 +17,8 @@ import {
 import { onboardingLog } from "./onboarding-log.ts";
 import { mailOf, queued } from "./onboarding-state.ts";
 
-// The mail outbox (src/platform/mail-outbox.ts), in the onboarding's store, with
-// Email Sending stood in for (test/mail-capture.ts). The ways it can fail,
+// The mail outbox (src/platform/mail-outbox.ts), in the onboarding's store,
+// with Email Sending stood in for (test/mail-capture.ts). The ways it can fail,
 // tried here:
 //
 // - A mail going twice: queued twice, or delivered twice.

@@ -28,12 +28,12 @@ import { storeOfNewApp } from "./app-stores.ts";
 import { tiledPage } from "./split-pages.ts";
 import { accessedManifest, appliedTables } from "./store-schemas.ts";
 
-// Pages of a business store's records and their cursors (data-stores/cursors.ts,
-// data-stores/queries.ts `readPage`), through core's way into a store and its
-// Durable Object, built by `ctx.db` as App code builds them. The cases
-// follow the cursor's threat model: pages that add up to the whole, along
-// any index and order, whatever is left out or null; deep pages that cost
-// what they read; cursors that hold only what the page answered, are
+// Pages of a business store's records and their cursors
+// (data-stores/cursors.ts, data-stores/queries.ts `readPage`), through core's
+// way into a store and its Durable Object, built by `ctx.db` as App code builds
+// them. The cases follow the cursor's threat model: pages that add up to the
+// whole, along any index and order, whatever is left out or null; deep pages
+// that cost what they read; cursors that hold only what the page answered, are
 // refused for another query and expire with their generation; and forged
 // or carried cursors that still read only what their reader may.
 

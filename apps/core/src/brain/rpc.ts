@@ -59,9 +59,9 @@ import type {
   StandingDrawing,
   StandingOpinion,
 } from "../onboarding/store.ts";
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
 import {
   countedConversations,

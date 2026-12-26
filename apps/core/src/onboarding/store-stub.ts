@@ -10,8 +10,8 @@ export const onboardingStoreName = "onboarding";
 
 /**
  * The onboarding's object: within its own work (its hooks,
- * `OnboardingHooks`), the object itself, in process (platform/durable-objects.ts
- * `objectNamed`).
+ * `OnboardingHooks`), the object itself, in process
+ * (platform/durable-objects.ts `objectNamed`).
  */
 export const onboardingStore = (
   env: Pick<Env, "ONBOARDING" | "DURABLE_OBJECT_JURISDICTION">

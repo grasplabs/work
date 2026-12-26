@@ -1378,9 +1378,9 @@ export const diffFiles = (
 /**
  * Holds while `version` of `app` has a sealed release in force
  * (release-in-force.ts), and whose bound store, if any,
- * is neither deleted nor being deleted (data-stores/data-stores.ts), as the statement
- * runs: a deletion marks the store closing first, in a statement of its
- * own that requires no current version to bind it, so of a deletion and
+ * is neither deleted nor being deleted (data-stores/data-stores.ts), as the
+ * statement runs: a deletion marks the store closing first, in a statement of
+ * its own that requires no current version to bind it, so of a deletion and
  * an activation of a version bound to the store, one wins.
  */
 const runnableReleaseSql = (app: AppId, version: number) =>

@@ -61,9 +61,9 @@ import { clearReplyFiles, runFollowUp, sendReply } from "./home-send.ts";
 import { workspace } from "./platform/durable-objects.ts";
 import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { outOfSubrequests } from "./platform/subrequests.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { runFileTypeShown } from "./workflows/office-files.ts";
 import { isRunFileText } from "./workflows/run-files.ts";
 

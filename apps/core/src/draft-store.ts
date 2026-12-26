@@ -441,7 +441,10 @@ export class DraftStore {
     subject: Subject,
     versions: Versions,
     revised: (revision: number) => void,
-    /** Sets its object's one alarm for the soonest of its duties (platform/alarms.ts). */
+    /**
+     * Sets its object's one alarm for the soonest of its duties
+     * (platform/alarms.ts).
+     */
     wake: () => void
   ) {
     migrateOnWake(ctx, migrations);
@@ -872,7 +875,10 @@ export class DraftStore {
     await this.#outbox.drain();
   }
 
-  /** Hands what the store audited to the log (audit/object-outbox.ts): its object's alarm. */
+  /**
+   * Hands what the store audited to the log (audit/object-outbox.ts): its
+   * object's alarm.
+   */
   async drainAudit(loneNotes: number): Promise<void> {
     await this.#outbox.drain(loneNotes);
   }

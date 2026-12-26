@@ -31,8 +31,8 @@ import type { Wake } from "./wakes.ts";
 //   until it runs again: the provider, what it showed last, and since
 //   when (`aiWaitsOf`). Never which key or what the provider said.
 // - What ends the wait: replacing a key wakes every held run at once
-//   (`wakeAiWaits`, from models/ai-providers.ts), through the wakes core already
-//   owes runs (wakes.ts), sent again by the per-minute repair until the
+//   (`wakeAiWaits`, from models/ai-providers.ts), through the wakes core
+//   already owes runs (wakes.ts), sent again by the per-minute repair until the
 //   engine takes them. A provider that answers again, or lifts its limit,
 //   is found by the run's timed tries, a minute first, doubling up to 15
 //   minutes. A wake only makes the step try again: the provider's answer

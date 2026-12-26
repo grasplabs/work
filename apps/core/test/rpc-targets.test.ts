@@ -9,7 +9,7 @@ import type { Acting } from "../src/auth/identity.ts";
 import { connectionSession } from "../src/guest-access.ts";
 import { browserApi } from "../src/rpc.ts";
 import type { CoreRpc } from "../src/rpc.ts";
-import { CoreRpcTarget } from "../src/rpc/rpc-target.ts";
+import { CoreRpcTarget } from "../src/rpc/target.ts";
 import {
   sessionAreaNames,
   sessionAreas,
@@ -30,7 +30,7 @@ import { startedThrough } from "./started-chats.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Every object a browser can call over core's connection, held to the
-// bounds every argument of a call gets (rpc/rpc-target.ts). How that could
+// bounds every argument of a call gets (rpc/target.ts). How that could
 // fail, each tried below or by the type check of `calls`:
 // - A getter hands out a target that derives from RpcTarget some other
 //   way: through another module (workerflow's `Subscription`), which the

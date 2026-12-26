@@ -350,8 +350,9 @@ interface WrittenStages {
 export class AppPreview extends CoreObject {
   /**
    * The env of the object's own work: in it, this object is reached in
-   * process, never through a stub (platform/durable-objects.ts `withOwnObject`),
-   * as its builds reach it for the App's packages (`packageModules`).
+   * process, never through a stub (platform/durable-objects.ts
+   * `withOwnObject`), as its builds reach it for the App's packages
+   * (`packageModules`).
    */
   readonly #env = withOwnObject(this.env, this.ctx, this);
   /**

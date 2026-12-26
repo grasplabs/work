@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { allInOrder } from "../src/platform/in-order.ts";
 
-// Steps run at once settle as one after another would (src/platform/in-order.ts).
+// Steps run at once settle as one after another would
+// (src/platform/in-order.ts).
 
 const after = async <T>(ms: number, value: () => T): Promise<T> => {
   await scheduler.wait(ms);

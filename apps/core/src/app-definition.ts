@@ -178,8 +178,8 @@ const idsOf = (definition: AppDefinition): SchemaIds =>
 
 /**
  * The stable IDs of `schema`'s tables and fields, from `definition`, the
- * version's or draft's own (data-stores/schema-changes.ts): what its store matches
- * them by. `app.definition_invalid` when the definition doesn't name
+ * version's or draft's own (data-stores/schema-changes.ts): what its store
+ * matches them by. `app.definition_invalid` when the definition doesn't name
  * every one: the schema is generated from it, so only code that drifted
  * from its definition misses one.
  */

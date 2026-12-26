@@ -16,8 +16,8 @@ import {
 // The live queries a business store's object tells of its writes
 // (data-store.ts): each one core is keeping fresh for a page
 // (query-subscriptions.ts) is a socket core's Worker opened to the store
-// (rpc/upstream.ts), which hibernates with it (rpc/socket-watchers.ts), so a page
-// left open on a store nobody writes costs nothing. The socket carries the
+// (rpc/upstream.ts), which hibernates with it (rpc/socket-watchers.ts), so a
+// page left open on a store nobody writes costs nothing. The socket carries the
 // tables its query read and the generation it read each at, and is tagged
 // by each of those tables. Every write that moves a table's generation (a
 // commit, a schema change that rewrote records) is told here once its

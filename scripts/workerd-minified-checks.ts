@@ -5,8 +5,8 @@
  * compatibility date and flags. The on-prem smoke run (workerd-smoke.ts)
  * runs it on the bundle it serves.
  *
- * - Names: core reads class names at run time (src/staff-audit.ts names a
- *   staff audit entry's surface after its target's class), and so do its
+ * - Names: core reads class names at run time (src/audit/staff-audit.ts names
+ *   a staff audit entry's surface after its target's class), and so do its
  *   libraries. A worker imports core's shipped bundle, and its test fails
  *   naming every class or function core exports under a name other than
  *   its own: minifying without `keep_names` renames them all.
@@ -19,8 +19,8 @@
  * - Every class: a worker binds every Durable Object class core's
  *   wrangler.jsonc binds, as the bundle exports it, and wakes one object of
  *   each on plain workerd, where each loads its own code as its first
- *   object is made (apps/core/src/platform/lazy-object.ts). Its test fails naming
- *   every class whose object didn't come up, with what it answered: a
+ *   object is made (apps/core/src/platform/lazy-object.ts). Its test fails
+ *   naming every class whose object didn't come up, with what it answered: a
  *   class whose code fails to load, or that waits for ever as it loads.
  */
 import { execFileSync } from "node:child_process";

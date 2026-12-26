@@ -87,8 +87,8 @@ import { requireInForce } from "./release-in-force.ts";
 // - A session that ended. The connection reads it again with a call
 //   once its reading is a few seconds old, at once when the person's
 //   object says it may have ended, and again before the answer goes back
-//   (rpc.ts, platform/call-context.ts). Who they are now (a member and their role
-//   and teams, or a guest) is read with the call's admission, in its own
+//   (rpc.ts, platform/call-context.ts). Who they are now (a member and their
+//   role and teams, or a guest) is read with the call's admission, in its own
 //   batch (`callerNow`), and a keyed action's answer goes out only on a
 //   reading made for it (`recheckCall`).
 // - Skipping the rate limits. Every call is counted against the person's

@@ -111,8 +111,8 @@ export const sealedMainModule = "grasp-run.js";
  * the build's code has: the built-ins it keeps here (`Proxy`, `Error`,
  * `Object.hasOwn`) are the runtime's, whatever the workflow's module
  * puts in their place as it loads, as are the envelope's it rebuilds
- * failures with (sandbox/isolate-envelope.ts), and it builds with nothing else a
- * module could replace (no array or object method, and no assignment a
+ * failures with (sandbox/isolate-envelope.ts), and it builds with nothing else
+ * a module could replace (no array or object method, and no assignment a
  * setter on `Object.prototype` would see). So nothing the build's code does
  * at load is handed the bindings as they are wrapped. It is the isolate's
  * own convenience all the same: every call a binding makes is checked and

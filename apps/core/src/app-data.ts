@@ -46,9 +46,9 @@ import type { QueryAnswer } from "./data-stores/queries.ts";
 import { StoreReader } from "./data-stores/reader.ts";
 import { keepSensitiveReads } from "./data-stores/sensitive-reads.ts";
 import type { SensitiveReadContext } from "./data-stores/sensitive-reads.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // An App's data, from its page (`apps.data`): its builders and the
 // organization's admins browse its tables, read each record's change
@@ -100,9 +100,9 @@ import type { SessionCheck } from "./rpc/session-check.ts";
 //   the audit log (`app.data.exported`, `app.data.imported`), with the
 //   table, and an import with how many rows; each record it inserts is
 //   in the store's history. A table its schema declares sensitive is
-//   recorded on every read besides (`app.data.read`, data-stores/sensitive-reads.ts): each page
-//   and record the browser reads of it, and an export's pages, once as
-//   the export ends.
+//   recorded on every read besides (`app.data.read`,
+//   data-stores/sensitive-reads.ts): each page and record the browser reads of
+//   it, and an export's pages, once as the export ends.
 
 /** An App's current version's store, as `by` reads it here. */
 interface Opened {
@@ -282,7 +282,9 @@ const pageQuery = (
   terminal: { kind: "paginate", pageSize: size, cursor, endCursor: null },
 });
 
-/** Who `by`'s reads of `open` are recorded as (data-stores/sensitive-reads.ts). */
+/**
+ * Who `by`'s reads of `open` are recorded as (data-stores/sensitive-reads.ts).
+ */
 const readContext = (by: Identity, open: Opened): SensitiveReadContext => ({
   actor: actorOf(by),
   target: { type: "app", id: open.app.id },

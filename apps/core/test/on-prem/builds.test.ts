@@ -297,8 +297,8 @@ export default class extends WorkerEntrypoint {
     }
 
     // Tried once more on a fresh process, as a stop of a program kept
-    // loaded is (sandbox/platform-sandbox.ts `onHost`, as hosted tries a stop in
-    // its warm isolate again), and never split.
+    // loaded is (sandbox/platform-sandbox.ts `onHost`, as hosted tries a stop
+    // in its warm isolate again), and never split.
     expect({
       status: linted.status,
       diagnostics: linted.diagnostics,

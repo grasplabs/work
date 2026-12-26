@@ -16,10 +16,10 @@ import { companyNameOf } from "@grasp-os/shared/organization";
 import { z } from "zod";
 
 import { models } from "../models/models.ts";
+import { platformAi } from "../models/platform-ai.ts";
+import { usualHostsOf } from "../models/platform-hosts.ts";
 import { readOrganization } from "../organization.ts";
 import { derivedHmacKey } from "../platform/derived-keys.ts";
-import { platformAi } from "../platform/platform-ai.ts";
-import { usualHostsOf } from "../platform/platform-hosts.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkCaller } from "./store.ts";

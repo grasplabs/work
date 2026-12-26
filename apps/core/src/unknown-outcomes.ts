@@ -19,9 +19,9 @@ import { z } from "zod";
 
 import { personOf } from "./connections.ts";
 import { reauthorizedCapability } from "./decided-calls.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   callRunOf,
   callRunsEvidence,

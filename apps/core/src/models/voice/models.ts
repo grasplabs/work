@@ -24,7 +24,10 @@ const elevenLabsDollarsPer1000Chars = {
   eleven_flash_v2_5: 0.04,
 } as const;
 
-/** A speech model the gateway offers: ElevenLabs says every line (platform/platform-ai.ts). */
+/**
+ * A speech model the gateway offers: ElevenLabs says every line
+ * (models/platform-ai.ts).
+ */
 export interface VoiceRef {
   provider: "elevenlabs";
   id: keyof typeof elevenLabsDollarsPer1000Chars;

@@ -88,9 +88,9 @@ import {
   removedPeople,
 } from "./person-erasure.ts";
 import { identityChanged } from "./rpc/identity-changes.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // Offboarding (threat model ID4): an admin removes someone from the
 // organization, or ends their sessions. Sessions are rows Better Auth reads

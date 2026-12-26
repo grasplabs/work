@@ -32,9 +32,9 @@ import { orgSettings, sessions } from "./db/core/schema.ts";
 import { adminReaches } from "./http/console-signed.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { identityChanged } from "./rpc/identity-changes.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   staffAccessKind,
   staffAccessOn,

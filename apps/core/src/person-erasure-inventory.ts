@@ -659,12 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },
@@ -688,8 +684,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // when and which fields changed stay, the company's record of its
   // records' writes.
   "dataStore.sdk_record_changes": { erased: "apps" },
-  // An import's rows waiting to land (data-stores/host.ts, `stageImport`): theirs
-  // go with their erasure, and every one an hour after it was staged.
+  // An import's rows waiting to land (data-stores/host.ts, `stageImport`):
+  // theirs go with their erasure, and every one an hour after it was staged.
   "dataStore.sdk_import_rows": { erased: "apps" },
   // A migration's output, staged while its publish runs (data-stores/host.ts,
   // `stageMigration`): the App's records as they will be, gone as the

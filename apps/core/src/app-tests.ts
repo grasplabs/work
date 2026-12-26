@@ -2252,7 +2252,8 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts `storedOnHost`).
+  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];
   // The suites' time: the build is the compiler's, bounded on its own, its

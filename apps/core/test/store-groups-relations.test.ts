@@ -18,8 +18,8 @@ import { tiledPage } from "./split-pages.ts";
 import { accessedManifest, appliedTables } from "./store-schemas.ts";
 
 // Grouped aggregates and related records of a business store
-// (data-stores/queries.ts `groupsOf` and `withRelated`), through core's way into
-// a store and its Durable Object, asked as App code asks them (`ctx.db`).
+// (data-stores/queries.ts `groupsOf` and `withRelated`), through core's way
+// into a store and its Durable Object, asked as App code asks them (`ctx.db`).
 // The cases follow their threat model: groups that add up to every record
 // the query reads, values, null and absence kept apart, within a bound on
 // groups; related records loaded under the access the caller has to their

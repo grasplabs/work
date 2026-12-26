@@ -20,7 +20,7 @@ import type { z } from "zod";
 import { auditedBatch, outboxedEventWhere } from "./audit/outbox.ts";
 import { blueprints } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   createProfile,
   eligible,

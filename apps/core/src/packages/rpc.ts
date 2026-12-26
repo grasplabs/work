@@ -6,9 +6,9 @@ import type {
   DependencySubjectRef,
 } from "@grasp-os/shared/dependencies";
 
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { decideDependency, dependencyStatus } from "./requests.ts";
 
 /**

@@ -86,7 +86,10 @@ export const routedCorePort = corePort + 6;
  */
 export const builderPort = corePort + 7;
 
-/** The secret the router's stand-in and core share (apps/core/src/http/router-secret.ts). */
+/**
+ * The secret the router's stand-in and core share
+ * (apps/core/src/http/router-secret.ts).
+ */
 export const coreRouterSecret = "e2e-router-secret";
 
 /**

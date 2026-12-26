@@ -13,9 +13,9 @@ import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { sessions } from "./db/core/schema.ts";
 import { deviceOf } from "./http/user-agent.ts";
 import { identityChanged } from "./rpc/identity-changes.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // A person's own sessions, over `/rpc`: the browsers they are signed in
 // on, and ending one, say on a device they lost. Only their own, as the

@@ -26,7 +26,6 @@ import {
   modelUsage,
   orgSettings,
 } from "../db/core/schema.ts";
-import { usualHostsOf } from "../platform/platform-hosts.ts";
 import { wakeAiWaits } from "../workflows/ai-waits.ts";
 import {
   aiAccessKind,
@@ -41,6 +40,7 @@ import {
 } from "./ai-model-choice.ts";
 import { parseModelRef } from "./catalog.ts";
 import { quoteModel } from "./meter.ts";
+import { usualHostsOf } from "./platform-hosts.ts";
 import { frozenListNanos, nanosPerDollar } from "./prices.ts";
 import {
   graspAiLimit,

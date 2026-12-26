@@ -6,9 +6,9 @@ import { RpcPromise } from "capnweb";
 
 import { staffAudited } from "./audit/staff-audit.ts";
 import { membersOnly, openToGuests } from "./guest-access.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import type { WaitingRpc } from "./waiting-rpc.ts";
 
 /**
@@ -40,7 +40,7 @@ const once = <T>(
   };
 };
 
-/** What every area is: a target a browser may call, bounded (rpc/rpc-target.ts). */
+/** What every area is: a target a browser may call, bounded (rpc/target.ts). */
 type Bounded = InstanceType<typeof CoreRpcTarget>;
 
 /**
@@ -252,7 +252,7 @@ export const sessionAreas = (
       return new AuditRpc(env, check);
     }),
     models: once(ended, async () => {
-      const { ModelsRpc } = await import("./models/models-rpc.ts");
+      const { ModelsRpc } = await import("./models/rpc.ts");
       return new ModelsRpc(env, check);
     }),
     aiProviders: once(ended, async () => {

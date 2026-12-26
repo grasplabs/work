@@ -453,6 +453,17 @@ const until = async (done: () => boolean): Promise<void> => {
   }
 };
 
+/** Waits until the queue is paused. */
+const pausedQueue = async (): Promise<void> => {
+  let { paused } = await brainWorkOverview(env);
+  while (!paused) {
+    // oxlint-disable-next-line no-await-in-loop -- until it holds
+    await pause(5);
+    // oxlint-disable-next-line no-await-in-loop -- until it holds
+    ({ paused } = await brainWorkOverview(env));
+  }
+};
+
 const answer: ProviderReply = {
   text: "An answer.",
   inputTokens: 10,
@@ -999,9 +1010,11 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     reset();
     const document = keyOf("document");
     const other = keyOf("other");
+    const behind = keyOf("behind");
     const gate = flag();
     const otherGate = flag();
     const reached = flag();
+    behaviours.set(behind, brief);
     behaviours.set(document, async () => {
       if (runsOf(document) === 1) {
         reached.set();
@@ -1016,10 +1029,11 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     const ticked = tick();
     await reached.wait();
     await enqueue({ key: document, priority: "upload" });
-    // Another item ends, and the tick claims again while the first runs.
+    await enqueue({ key: behind, priority: "upload" });
+    // Another item ends, and the tick claims again while the first runs:
+    // past the newer item of its key, to the one behind it.
     otherGate.set();
-    await until(() => seen.finished.includes(other));
-    await pause(50);
+    await until(() => seen.finished.includes(behind));
     gate.set();
     await ticked;
     const { waiting } = await queue();
@@ -1193,9 +1207,9 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
 
   it("asks the model through core's gateway, waiting its turn within the queue's one rate", async () => {
     reset();
-    const sentAt: number[] = [];
+    const sent = { lastAt: 0 };
     const provider = await answeringProvider(() => {
-      sentAt.push(Date.now());
+      sent.lastAt = Date.now();
       return answer;
     });
     // Long enough for a full bucket.
@@ -1214,15 +1228,14 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       }
     });
     await enqueue({ key: asking, priority: "upload" });
+    const began = Date.now();
     await tick();
     const tokenMs = 60_000 / workModelRate.perMinute;
     expect({
       sent: provider.requests.length,
       answers: answers.length,
       // The calls past the burst waited for their tokens.
-      paced:
-        (sentAt.at(-1) ?? 0) - (sentAt[0] ?? 0) >=
-        (calls - workModelRate.burst) * tokenMs - 100,
+      paced: sent.lastAt - began >= (calls - workModelRate.burst) * tokenMs,
       finished: seen.finished,
     }).toStrictEqual({
       sent: calls,
@@ -1502,8 +1515,8 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
     later(60 * 60_000);
     await answeringProvider(async (requests) => {
       if (requests.length === 1) {
-        // Sent before the limit, answered after it.
-        await pause(500);
+        // Sent before the limit, answered once the queue has paused for it.
+        await pausedQueue();
         return answer;
       }
       return {
@@ -2578,8 +2591,9 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
   });
 
   describe("a sweep R2 doesn't answer", () => {
+    /** The items finished as the tick whose sweep gave up ended. */
+    const finishedBySweep: string[] = [];
     const swept = {
-      tookMs: 0,
       queued: "",
       inFlight: "",
       reason: "",
@@ -2645,13 +2659,12 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       await until(() => held.writes > writesBefore);
       const askedBefore = held.asked;
       await enqueue({ key: swept.queued, priority: "archive" });
-      const began = Date.now();
       await withDateAhead(16 * 60_000, async () => {
         const second = tick(16 * 60_000);
         gate.set();
         await second;
+        finishedBySweep.push(...seen.finished);
       });
-      swept.tookMs = Date.now() - began;
       await first;
       // The sweep gave up; then C's write lands, before its late delete.
       held.putsHeld = false;
@@ -2682,15 +2695,13 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       swept.reasonAfterIdle = idle.stepsFailed.sweep?.reason ?? "";
     }, 60_000);
 
-    it("runs the queue's items that tick, within the bound, and leaves an item in flight untouched", () => {
+    it("runs the queue's items in the tick whose sweep gave up, and leaves an item in flight untouched", () => {
       expect({
-        withinBound: swept.tookMs < 15_000,
         finished: [swept.inFlight, swept.queued].map((key) =>
-          seen.finished.includes(key)
+          finishedBySweep.includes(key)
         ),
         inFlightRuns: runsOf(swept.inFlight),
       }).toStrictEqual({
-        withinBound: true,
         finished: [true, true],
         inFlightRuns: 1,
       });

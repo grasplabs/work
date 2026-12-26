@@ -57,7 +57,8 @@ import type { EventEvidence } from "./workflows/run-evidence.ts";
 //   outbox entry written in its commit's transaction with its records and
 //   receipt, or not at all (a rerun for stale reads stages its own from
 //   nothing), so a mutation refused or rolled back sends nothing, nor
-//   does an attempt that answers another attempt's commit (data-stores/host.ts).
+//   does an attempt that answers another attempt's commit
+//   (data-stores/host.ts).
 // - A sent event delivered twice, or lost: the outbox hands an entry
 //   over until it is settled, under the same ID, which names the receipt,
 //   the commit and the intent's place among its intents; that ID is the

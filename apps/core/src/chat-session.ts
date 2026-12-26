@@ -90,8 +90,8 @@ import { createProfile } from "./teammate-access.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in
-// platform/durable-objects.ts), in the EU. Its storage is the chat's transcript as
-// the model reads it, so deleting the chat deletes it whole (`erase`).
+// platform/durable-objects.ts), in the EU. Its storage is the chat's transcript
+// as the model reads it, so deleting the chat deletes it whole (`erase`).
 // Each chat its own object, as pi-durable's tables take room of their own:
 // a Workspace with hundreds of chats isn't made to load them all, and one
 // chat's turn never waits on another's. It is the chat's one host

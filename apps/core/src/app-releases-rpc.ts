@@ -6,9 +6,9 @@ import {
   listReleases,
   revokeAppRelease,
 } from "./release-controls.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 /** A signed-in person's `apps.releases` (release-controls.ts). */
 export class AppReleasesRpc extends CoreRpcTarget implements AppReleasesApi {

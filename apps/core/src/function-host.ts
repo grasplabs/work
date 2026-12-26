@@ -4110,7 +4110,8 @@ const invocationDeadline = (asked: number): number => {
  * `file.not_found` otherwise, the same however it isn't usable. Before
  * the function runs, so a handler that returns early (an attachment that
  * is there already) can't acknowledge a file its caller can't use. What
- * a commit then writes is checked again in its transaction (data-stores/file-host.ts).
+ * a commit then writes is checked again in its transaction
+ * (data-stores/file-host.ts).
  */
 const admitFiles = async (
   app: HostedApp,

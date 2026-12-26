@@ -12,8 +12,8 @@ import {
 
 import { DraftFollowers, draftToldSchema } from "../src/draft-followers.ts";
 import { draftWatch } from "../src/platform/durable-objects.ts";
-import { isolateRpcHeld } from "../src/rpc/rpc-target.ts";
 import { watchEnds } from "../src/rpc/socket-watchers.ts";
+import { isolateRpcHeld } from "../src/rpc/target.ts";
 import { followObject, reopenJitter } from "../src/rpc/upstream.ts";
 
 // A page's watch of an object, as the Worker holds it (rpc/upstream.ts), on a

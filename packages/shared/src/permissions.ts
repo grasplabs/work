@@ -265,7 +265,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",
   "BETTER_AUTH_SECRET",
-  // What the admin's calls are signed from (core's src/console-signed.ts).
+  // What the admin's calls are signed from (core's src/http/console-signed.ts).
   "ADMIN_CALL_SECRET",
   "ADMIN_CALL_SECRET_PREVIOUS",
   // The writes of each run of a connector that can write (connect's
@@ -302,7 +302,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "DRAFT_WATCHES",
   "DURABLE_OBJECT_JURISDICTION",
   "EMAIL",
-  // Our own embedding model's objects (core's src/embedder.ts).
+  // Our own embedding model's objects (core's src/models/embedder.ts).
   "EMBEDDER",
   "ENTRA_CLIENT_SECRET",
   // What keeps erased people out is keyed from (core's src/erased-people.ts).
@@ -320,7 +320,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "LIVE_READ_LIMITS",
   "LOADER",
   // Who core's mail is from, and the address it receives mail at (core's
-  // src/mail.ts).
+  // src/platform/mail.ts).
   "MAIL_FROM",
   "MAIL_INBOX",
   // The directory's Entra app (connect's providers.ts).
@@ -330,7 +330,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "MICROSOFT_DOCUMENTS_CLIENT_ID",
   "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
   // The embedding model's files, and on-prem where they come from (core's
-  // src/embedder.ts).
+  // src/models/embedder.ts).
   "MODEL_FILES",
   "MODEL_SOURCE",
   "ONBOARDING",
@@ -345,7 +345,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // enforced (core's src/code-mode.ts), and whether a client's own
   // connectors may be kept and approved (connect's src/client-connectors.ts).
   "RUNTIME_PROFILE",
-  // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
+  // The on-prem sandbox for untrusted isolates (core's
+  // src/sandbox/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",
   "SANDBOX_HOST",
   "SANDBOX_IN_PROCESS",
@@ -355,7 +356,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "SLACK_BOT_TOKEN",
   "SLACK_SIGNING_SECRET",
   // The month model spend counts in, which tests set (core's
-  // src/model-spend.ts).
+  // src/models/spend.ts).
   "SPEND_MONTH",
   // Each sync source's index (connect's src/sync-index.ts).
   "SYNC_INDEX",

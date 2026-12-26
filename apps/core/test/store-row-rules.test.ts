@@ -60,8 +60,8 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// Row rules (`defineTable(...).access`, data-stores/rules.ts): who reads and who
-// changes which rows of a table, by owner, by a person field, by a team
+// Row rules (`defineTable(...).access`, data-stores/rules.ts): who reads and
+// who changes which rows of a table, by owner, by a person field, by a team
 // field and by App role. Asked as App code asks (`ctx.db` in a real App's
 // functions), through the function host and the store, with each
 // caller's roles and teams read from core's own records as every call

@@ -3,7 +3,8 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 // A value descriptor's references to tables (`v.id`), followed through a
 // rename of those tables: what a table renamed by its stable ID does to
 // every field that refers to it, in an App's definition
-// (definition-operations.ts) and in a store's catalog (apps/core/src/data-stores/schema-changes.ts).
+// (definition-operations.ts) and in a store's catalog
+// (apps/core/src/data-stores/schema-changes.ts).
 
 /** `descriptor` with every reference to a table `names` renames following it. */
 export const referencesRenamed = (

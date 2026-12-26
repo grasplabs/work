@@ -394,7 +394,7 @@ const soulSpend = async (
  * workflows that spent most (at most `modelSpendListed`), an App's and an
  * independent one's alike, each with its name and its App's where core
  * still has them, and its runs started in the month: for admins to read
- * (models-rpc.ts). The month is a UTC month, as everywhere; only its days
+ * (rpc.ts). The month is a UTC month, as everywhere; only its days
  * are the company's, in its time zone, so an evening's spend counts on
  * the day people had it.
  */

@@ -494,7 +494,9 @@ describe("Grasp staff's views, audited", () => {
     const events = await auditedDuring(
       async () => {
         await outcome(api.onboarding.linksTaken([person]));
-        await outcome(api.onboarding.settle(person, "both"));
+        await outcome(
+          api.onboarding.correctAddress(person, "someone@acme.test")
+        );
       },
       { staffAccesses: true }
     );
@@ -504,7 +506,7 @@ describe("Grasp staff's views, audited", () => {
       surfaces: views.map(({ detail }) => detail.surface),
       named: JSON.stringify(views).includes(person),
     }).toStrictEqual({
-      surfaces: ["onboarding.linksTaken", "onboarding.settle"],
+      surfaces: ["onboarding.linksTaken", "onboarding.correctAddress"],
       named: false,
     });
   });

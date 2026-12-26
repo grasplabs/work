@@ -60,9 +60,9 @@ import {
   toPermission,
   workflowStartRequests,
 } from "./permissions.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { readAppVersion, readStored } from "./versions.ts";
 import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";

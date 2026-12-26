@@ -6,7 +6,7 @@ import { identifierMaxLength, identifierSchema } from "./ids.ts";
 
 // Reading the audit log: search, export and chain verification, for admins.
 // Only what the log holds now is searched: events past the deployment's
-// retention are archived out of it (see core's src/audit-log.ts).
+// retention are archived out of it (see core's src/audit/log.ts).
 
 /**
  * What kind of thing an event records, for filtering: a read of data, an
@@ -345,8 +345,8 @@ const typeRules: readonly {
   // a builder or admin exporting a table, and importing rows into one.
   { action: "app.data.exported", type: "read" },
   // A table its schema declares sensitive read (core's
-  // src/sensitive-reads.ts): by an App's function, once a call for each
-  // function and table, or by the data browser or an export; who read,
+  // src/data-stores/sensitive-reads.ts): by an App's function, once a call for
+  // each function and table, or by the data browser or an export; who read,
   // which table and how many of its records, never what they hold.
   { action: "app.data.read", type: "read" },
   { action: "app.data.imported", type: "action" },
@@ -550,7 +550,7 @@ const typeRules: readonly {
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
   // A store's cascade job deleting, after their commit, the records a
-  // deletion reached past one commit's bound (core's src/store-host.ts):
+  // deletion reached past one commit's bound (core's src/data-stores/host.ts):
   // started with the commit, each batch, its end, and a job set aside
   // after its batches kept failing.
   { action: "store.cascade_started", type: "action" },
@@ -694,7 +694,7 @@ export interface AuditPage {
 export const auditExportFormatSchema = z.enum(["json", "csv"]);
 export type AuditExportFormat = z.infer<typeof auditExportFormatSchema>;
 
-/** Why the chain breaks at a position: see core's src/audit-chain.ts. */
+/** Why the chain breaks at a position: see core's src/audit/chain.ts. */
 export type ChainBreak = "missing" | "unlinked" | "altered";
 
 /**
@@ -766,7 +766,7 @@ export interface AuditApi {
 
 /**
  * Days the audit log keeps an event where admins search it, before it is
- * archived (core's src/audit-log.ts), and connect the values a call changed
+ * archived (core's src/audit/log.ts), and connect the values a call changed
  * (connect's src/changes.ts).
  */
 export const auditRetentionDays = 180;
@@ -815,7 +815,7 @@ export interface AuditRetention {
  *
  * Either way each record carries `eventJson`, its event byte for byte as
  * stored and hashed, so anyone can recompute its hash (see core's
- * src/audit-chain.ts) and compare it with the live chain. An export stops
+ * src/audit/chain.ts) and compare it with the live chain. An export stops
  * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
  * with `audit.export_interrupted` if retention archives events it hasn't
  * read yet.

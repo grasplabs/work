@@ -63,7 +63,9 @@ interface __BaseEnv_Env {
    * gate was never moved; unset, a deployment starts open.
    */
   ONBOARDING_CLOSED_FROM?: unknown;
-  /** Who core's mail is from (src/platform/mail.ts): JSON, `{name, address}`. */
+  /**
+   * Who core's mail is from (src/platform/mail.ts): JSON, `{name, address}`.
+   */
   MAIL_FROM?: unknown;
   /**
    * The one address the organization receives mail at (src/platform/mail.ts,
@@ -106,23 +108,24 @@ interface __BaseEnv_Env {
   /**
    * On-prem only: the sandbox supervisor (scripts/workerd-sandbox.ts), as an
    * external service, where untrusted isolates run in workerd processes of
-   * their own with a deadline (src/sandbox/sandboxed.ts). Plain workerd enforces no
-   * CPU limit. Unbound, core loads them itself only on Cloudflare, or where
-   * `SANDBOX_IN_PROCESS` says so; anywhere else it refuses.
+   * their own with a deadline (src/sandbox/sandboxed.ts). Plain workerd
+   * enforces no CPU limit. Unbound, core loads them itself only on Cloudflare,
+   * or where `SANDBOX_IN_PROCESS` says so; anywhere else it refuses.
    */
   SANDBOX_HOST?: Fetcher;
   /**
    * On-prem only: the install's release directory's model files
    * (`blobs/models/<sha256>`), read-only, as workerd's disk service
    * (scripts/workerd-model-files.ts). The clock copies the model's files
-   * from it into `MODEL_FILES` (src/models/embedder.ts). On Cloudflare the admin's
-   * deploy copies them, and this is unbound.
+   * from it into `MODEL_FILES` (src/models/embedder.ts). On Cloudflare the
+   * admin's deploy copies them, and this is unbound.
    */
   MODEL_SOURCE?: Fetcher;
   /**
-   * Tests only: a shorter deadline for a sandboxed call (src/sandbox/sandboxed.ts),
-   * and for an extraction, a page build and a package build on the
-   * sandbox host (src/files/extract.ts, src/sandbox/platform-sandbox.ts).
+   * Tests only: a shorter deadline for a sandboxed call
+   * (src/sandbox/sandboxed.ts), and for an extraction, a page build and a
+   * package build on the sandbox host (src/files/extract.ts,
+   * src/sandbox/platform-sandbox.ts).
    */
   SANDBOX_DEADLINE_MS?: string;
   /**
@@ -138,7 +141,10 @@ interface __BaseEnv_Env {
    * who sets this doesn't serve core so (GRA-939).
    */
   SANDBOX_IN_PROCESS?: string;
-  /** `none` where Durable Objects have no jurisdiction (src/platform/durable-objects.ts). */
+  /**
+   * `none` where Durable Objects have no jurisdiction
+   * (src/platform/durable-objects.ts).
+   */
   DURABLE_OBJECT_JURISDICTION?: string;
   /**
    * Tests only: a shorter bound on one load of a workflow build, before it
@@ -219,11 +225,20 @@ interface __BaseEnv_Env {
    * `burst/perMinute` (`liveReadLimitsOf`, src/app.ts); never higher.
    */
   LIVE_READ_LIMITS?: string;
-  /** The router secret before the current one, while rotating (src/http/router-secret.ts). */
+  /**
+   * The router secret before the current one, while rotating
+   * (src/http/router-secret.ts).
+   */
   ROUTER_SECRET_PREVIOUS?: string;
-  /** What the admin's calls are signed from; unset on premises, where core refuses them (src/http/console-signed.ts). */
+  /**
+   * What the admin's calls are signed from; unset on premises, where core
+   * refuses them (src/http/console-signed.ts).
+   */
   ADMIN_CALL_SECRET?: string;
-  /** The admin's call secret before the current one, while rotating (src/http/console-signed.ts). */
+  /**
+   * The admin's call secret before the current one, while rotating
+   * (src/http/console-signed.ts).
+   */
   ADMIN_CALL_SECRET_PREVIOUS?: string;
   /** Local dev only (src/http/router-secret.ts). */
   DEV_SKIP_ROUTER_SECRET?: string;

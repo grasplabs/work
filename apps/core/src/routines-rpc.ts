@@ -9,7 +9,7 @@ import { holds } from "./db/d1.ts";
 import { workspace } from "./platform/durable-objects.ts";
 import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import type { AskedRoutine } from "./routines.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { eligible, live } from "./teammate-access.ts";
 import type { Run } from "./teammate-blueprints.ts";
 

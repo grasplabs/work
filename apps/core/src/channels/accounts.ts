@@ -32,9 +32,9 @@ import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
 import { normalizedEmail } from "../erased-people.ts";
 import { derivedHmacKey } from "../platform/derived-keys.ts";
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 
 // A person's accounts on chat platforms whose messages carry no Entra
 // object id (Slack), linked to their Grasp person,

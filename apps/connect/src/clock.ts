@@ -59,7 +59,7 @@ export class Clock extends ClockObject<Env> {
 
 /**
  * The namespace to get the clock from, in the EU unless turned off: as
- * core's (core's src/durable-objects.ts), workerd and on-prem pass
+ * core's (core's src/platform/durable-objects.ts), workerd and on-prem pass
  * `DURABLE_OBJECT_JURISDICTION=none`, never set in wrangler.jsonc.
  */
 const clockNamespace = (

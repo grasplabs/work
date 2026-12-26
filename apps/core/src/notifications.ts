@@ -46,9 +46,9 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // What core tells a person in the product: that an admin asked them one
 // of the brain's open questions (`gap_asked`, written by brain/gaps.ts in the batch that

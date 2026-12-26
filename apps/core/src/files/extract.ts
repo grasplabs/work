@@ -64,8 +64,8 @@ import type { ExtractorWorker } from "./extractor/worker.ts";
 // - A file exhausts a parser (CPU or memory), or takes it over and loops.
 //   With `SANDBOX_HOST` bound, the extraction runs on the sandbox host in
 //   a session as the platform's other code does (`runPlatformCode`,
-//   sandbox/platform-sandbox.ts), the extractor handed over a chunk at a time as
-//   the compiler is, and read the same way: the supervisor kills
+//   sandbox/platform-sandbox.ts), the extractor handed over a chunk at a time
+//   as the compiler is, and read the same way: the supervisor kills
 //   its process past `extractorCpuMs` of CPU time, its memory cap or
 //   `extractorWallMs`. Past its CPU time or memory the upload fails as
 //   `upload.too_complex`; past its wall-clock time, or with its process

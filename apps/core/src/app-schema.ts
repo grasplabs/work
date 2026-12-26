@@ -300,10 +300,10 @@ export const unfinishedPublish = async (
 /**
  * Resets App `app`'s data for `by` and applies its current version's
  * schema to the empty store, in the store's one transaction
- * (data-stores/data-stores.ts, `resetAppStore`; data-stores/host.ts, `resetData`): a schema
- * that can't be applied leaves the data as it was, so the App is never
- * left without one. The store's state is read first, then the version
- * current, and the reset goes only over that state: a publish that
+ * (data-stores/data-stores.ts, `resetAppStore`; data-stores/host.ts,
+ * `resetData`): a schema that can't be applied leaves the data as it was, so
+ * the App is never left without one. The store's state is read first, then the
+ * version current, and the reset goes only over that state: a publish that
  * applied its schema since refuses it (`migration.busy`), however long
  * the reset took. Audited there, with how many records each table held.
  */

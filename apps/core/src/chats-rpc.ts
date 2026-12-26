@@ -89,10 +89,10 @@ import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { stillOpenWhile } from "./rpc/page-callbacks.ts";
 import type { StillOpen } from "./rpc/page-callbacks.ts";
 import { PageFollows } from "./rpc/page-follows.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import type { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { refuse, rightsOf } from "./teammate-access.ts";
 import {
   createWorkflowResource,

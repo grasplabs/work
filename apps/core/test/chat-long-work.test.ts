@@ -846,8 +846,8 @@ describe("many files judged by the same questions", slow, () => {
     const tab = await openTab(chats, chatId);
     await settled(tab);
     files = await attachedBy(ann, chatId);
-    // A call's three minutes (`defaultTimeoutMs` in models/models.ts), which end
-    // when the test says so rather than by the clock.
+    // A call's three minutes (`defaultTimeoutMs` in models/models.ts), which
+    // end when the test says so rather than by the clock.
     const timesUp: (() => void)[] = [];
     const { setTimeout: later } = globalThis;
     const timers = vi

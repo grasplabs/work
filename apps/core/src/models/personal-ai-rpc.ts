@@ -22,9 +22,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { personalAiSettings } from "../db/core/schema.ts";
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { personalAiAllowed } from "./ai-model-choice.ts";
 import {
   checkAndSaveAiProviderKey,

@@ -23,9 +23,9 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
 import { models } from "../models/models.ts";
+import { platformAi } from "../models/platform-ai.ts";
 import { promptJsonOf } from "../models/prompt-text.ts";
 import { listOpportunities } from "../opportunities.ts";
-import { platformAi } from "../platform/platform-ai.ts";
 import {
   foldTeams,
   mapProblems,

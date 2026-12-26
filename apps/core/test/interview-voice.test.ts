@@ -8,8 +8,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { platformAi } from "../src/models/platform-ai.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
 import {

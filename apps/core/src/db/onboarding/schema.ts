@@ -519,36 +519,6 @@ export const moreVoices = sqliteTable("more_voices", {
 });
 
 /**
- * How the company's admin settled a piece of work told two ways that
- * nobody could explain: both ways kept, or which way holds, the way most
- * told it (`first`) or the other. Apart from the drawing, so drawing it
- * again keeps it; it goes with the piece of work.
- */
-export const settledWorks = sqliteTable("settled_works", {
-  work: text().primaryKey(),
-  holds: text({ enum: ["both", "first", "other"] }).notNull(),
-  at: text().notNull(),
-});
-
-/**
- * The pieces of work whose step told two ways the brain's intake checked
- * five or more people behind, each way (GRA-1084, drawing-support.ts),
- * and the drawing it checked: the review shows that difference only while
- * that drawing stands, and only as it was checked, the two ways with every
- * name the roster had then taken out (`way`, `other`), so a name changed
- * on the roster since never brings one back. Goes with the piece of work.
- */
-export const checkedDifferences = sqliteTable("checked_differences", {
-  work: text().primaryKey(),
-  drawnAt: text("drawn_at").notNull(),
-  /** The step as one way tells it, names taken out. */
-  way: text().notNull(),
-  /** The other way, names taken out. */
-  other: text().notNull(),
-  at: text().notNull(),
-});
-
-/**
  * The pieces of work Grasp counts as known by hand, before the rules say
  * so: when, and by which staff member. Goes with the piece of work.
  */
@@ -737,12 +707,12 @@ export const voiceConversations = sqliteTable(
 );
 
 /**
- * The voice's lines still to be taken out of the cache (models/voice/speech-cache.ts),
- * by their stored keys (`storedKeyOf`): hashes, never what was said. Each
- * goes once the cache confirms it; the alarm tries what is left again
- * until none is (GRA-329). `queued` counts each time a key is queued
- * again: a row goes only as it was read before the cache was asked, so a
- * key queued again meanwhile is asked once more (GRA-1897).
+ * The voice's lines still to be taken out of the cache
+ * (models/voice/speech-cache.ts), by their stored keys (`storedKeyOf`): hashes,
+ * never what was said. Each goes once the cache confirms it; the alarm tries
+ * what is left again until none is (GRA-329). `queued` counts each time a key
+ * is queued again: a row goes only as it was read before the cache was asked,
+ * so a key queued again meanwhile is asked once more (GRA-1897).
  */
 export const linesToForget = sqliteTable("forget_lines", {
   key: text().primaryKey(),
@@ -750,9 +720,9 @@ export const linesToForget = sqliteTable("forget_lines", {
 });
 
 /**
- * The voice cache's key (models/voice/speech-cache.ts `storedKeyOf`: a hash, never the
- * words) of every text the voice was asked to say for someone, as it was
- * asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
+ * The voice cache's key (models/voice/speech-cache.ts `storedKeyOf`: a hash,
+ * never the words) of every text the voice was asked to say for someone, as it
+ * was asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
  * interview, `admin:<user>` for an admin's onboarding). What erasing
  * anything of theirs takes out of the cache, whole: what was said, as
  * said, a sentence or a story at a time.
@@ -767,8 +737,8 @@ export const spokenKeys = sqliteTable(
 );
 
 /**
- * Mail the onboarding sends (platform/mail-outbox.ts), each once, by its key: a mail
- * queued again under a key it holds already is not sent again. A mail with
+ * Mail the onboarding sends (platform/mail-outbox.ts), each once, by its key: a
+ * mail queued again under a key it holds already is not sent again. A mail with
  * someone's link names whose (`fill`) and holds a slot for it, filled in
  * only as it is sent, so no link goes to someone no longer on the list.
  */

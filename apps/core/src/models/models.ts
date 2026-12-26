@@ -83,8 +83,6 @@ import type { AgentScope } from "../agent-scope.ts";
 import { keepAuditEvent } from "../audit/outbox.ts";
 import { allInOrder } from "../platform/in-order.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
-import { platformAi } from "../platform/platform-ai.ts";
-import { usualHostsOf } from "../platform/platform-hosts.ts";
 import {
   aiRoutesOf,
   graspAiOf,
@@ -122,6 +120,8 @@ import {
   personalRouteFor,
   readPersonalAiSettings,
 } from "./personal-ai.ts";
+import { platformAi } from "./platform-ai.ts";
+import { usualHostsOf } from "./platform-hosts.ts";
 import { usageCost } from "./prices.ts";
 import {
   withQuestionCached,
@@ -151,8 +151,8 @@ import {
   parseHearingRef,
   parseVoiceRef,
   speechCostOf,
-} from "./voice/voice-models.ts";
-import type { AgentRef, HearingRef, VoiceRef } from "./voice/voice-models.ts";
+} from "./voice/models.ts";
+import type { AgentRef, HearingRef, VoiceRef } from "./voice/models.ts";
 
 // The model gateway: every model call in a deployment goes through here,
 // and from here through a model transport (transport.ts), never
@@ -2400,7 +2400,7 @@ const platformTargetOf = (
 /**
  * The opportunity map, Grasp's own text feature of the onboarding: the
  * provider whose key it goes on, and the one model fixed for it
- * (src/platform/platform-ai.ts).
+ * (src/models/platform-ai.ts).
  */
 const mapFeature = {
   provider: platformAi.opportunityMap.provider,
@@ -2409,8 +2409,8 @@ const mapFeature = {
 
 /**
  * Where a call writing the opportunity map goes: to its one model
- * (src/platform/platform-ai.ts), on Grasp's key for its provider, and nothing else.
- * Only core's own onboarding asks, never an App or a person's chat; a
+ * (src/models/platform-ai.ts), on Grasp's key for its provider, and nothing
+ * else. Only core's own onboarding asks, never an App or a person's chat; a
  * provider Grasp has no key for leaves it refused, never served by the
  * organization's own.
  */
@@ -3549,8 +3549,8 @@ const relayOrFail = async (
 };
 
 // Speech and listening: Grasp's own voice features, which Grasp pays for
-// (src/platform/platform-ai.ts). A speech model says a line, and a
-// transcription model writes down what someone says (models/voice/voice-models.ts),
+// (src/models/platform-ai.ts). A speech model says a line, and a
+// transcription model writes down what someone says (models/voice/models.ts),
 // each fixed in code at its provider's EU host. They go through the gateway
 // like any model call, as what is said and heard is interview content:
 // the rules judge it, and once it ended, what it used is recorded at its
@@ -4005,7 +4005,7 @@ const recordSpeech = async (
 };
 
 // Listening: a transcription model writes down what someone says
-// (models/voice/voice-models.ts), live over the provider's realtime socket
+// (models/voice/models.ts), live over the provider's realtime socket
 // (models/voice/transcription.ts). The rules
 // judge it before anything is sent, and the audit log records it once it
 // ended, with the seconds heard and what they cost (usage.ts), never
@@ -4470,8 +4470,8 @@ const conversationAsked = (
  * the key. Refused, and audited, before anything is sent when the rules or
  * Grasp's keys don't let it through, as a listening is; otherwise asked
  * once, and recorded as one model call whatever came of it. The agent is
- * the caller's own, Grasp's (src/platform/platform-ai.ts), never one a page names.
- * Answers the provider's response, which the caller reads; throws when
+ * the caller's own, Grasp's (src/models/platform-ai.ts), never one a page
+ * names. Answers the provider's response, which the caller reads; throws when
  * none came.
  */
 const openConversation = async (
@@ -4904,7 +4904,7 @@ export const models = (env: Env) => ({
   ): AgentModel => loopOf(env, admitted, provenance, onWait),
   /**
    * A call writing the opportunity map (onboarding/opportunity-map.ts):
-   * to its one model (src/platform/platform-ai.ts), on Grasp's key, whatever the
+   * to its one model (src/models/platform-ai.ts), on Grasp's key, whatever the
    * organization chose; judged, metered and audited like any, and
    * recorded as Grasp's `opportunity_map` feature.
    */

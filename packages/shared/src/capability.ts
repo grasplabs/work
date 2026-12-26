@@ -688,8 +688,8 @@ const modelGrantContext = "grasp-os model grant v1\n";
 
 /**
  * The longest a model request may stream, as its grant bounds it: a
- * listening's realtime socket (core's models/models.ts, `listen`), open for up to
- * an hour, is the longest. A text call's grant ends at its own deadline,
+ * listening's realtime socket (core's models/models.ts, `listen`), open for up
+ * to an hour, is the longest. A text call's grant ends at its own deadline,
  * 15 minutes at most, well before.
  */
 export const modelGrantMaxStreamMs = 61 * 60_000;

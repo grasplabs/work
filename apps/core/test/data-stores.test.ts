@@ -58,9 +58,9 @@ const builder: Acting = {
   staff: false,
 };
 
-// Business stores through core's own way in (data-stores/data-stores.ts) and each
-// store's Durable Object (data-stores/data-store.ts): what the functions to come
-// rely on when they read and commit records. Each test makes stores of
+// Business stores through core's own way in (data-stores/data-stores.ts) and
+// each store's Durable Object (data-stores/data-store.ts): what the functions
+// to come rely on when they read and commit records. Each test makes stores of
 // its own.
 
 const ada = { userId: "ada" };

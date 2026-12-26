@@ -372,7 +372,10 @@ export interface TurnShown {
   stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
-  /** Whether what cut it off passes by itself (models/models.ts `failurePasses`). */
+  /**
+   * Whether what cut it off passes by itself (models/models.ts
+   * `failurePasses`).
+   */
   passes: boolean;
 }
 
@@ -832,8 +835,9 @@ const settledStop = (
 
 /**
  * Why a turn that ended as `end` failed, for its record: what stopped it
- * (`TurnStop`), restarts, or the gateway's code for its failure (models/models.ts
- * `modelFailureOf`). None for a turn that answered or was cancelled.
+ * (`TurnStop`), restarts, or the gateway's code for its failure
+ * (models/models.ts `modelFailureOf`). None for a turn that answered or was
+ * cancelled.
  */
 const failureCodeOf = (end: TurnEnd): string | null => {
   if (end.stopped !== undefined) {
@@ -4517,8 +4521,8 @@ export class ChatHarness {
       }
     };
     // Each request is admitted again, by the rules as they stand then
-    // (models/models.ts `relay`), and carries everything the chat has read from,
-    // as of its guard: the rules judge it by all of it.
+    // (models/models.ts `relay`), and carries everything the chat has read
+    // from, as of its guard: the rules judge it by all of it.
     const admitted = models(env).loopOf(asked, () => this.#sources, onWait);
     // The write the turn's code held, while it waits on its person.
     // A turn stopped waits on nothing: it ends, and its end declines.
@@ -5108,7 +5112,10 @@ export class ChatHarness {
     }
   }
 
-  /** Whether what cut the last turn off passes by itself (models/models.ts `failurePasses`). */
+  /**
+   * Whether what cut the last turn off passes by itself (models/models.ts
+   * `failurePasses`).
+   */
   async passes(): Promise<boolean> {
     const live = await this.#harness.snapshot(
       LiveDoc,

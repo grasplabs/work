@@ -22,9 +22,9 @@ import {
 } from "./brain/skill-selection.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
 import { personalWorkspaceId } from "./platform/personal-workspace.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   acceptProposal,
   dismissProposal,

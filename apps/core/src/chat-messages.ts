@@ -479,8 +479,8 @@ const usedNothing = ({ input, output, cacheRead, cacheWrite, cost }: Usage) =>
   input + output + cacheRead + cacheWrite === 0 && cost.total === 0;
 
 /**
- * What a reply used, as the gateway counted it (models/models.ts prices its cost
- * as the budgets are charged); none for core's own words, nor for a reply
+ * What a reply used, as the gateway counted it (models/models.ts prices its
+ * cost as the budgets are charged); none for core's own words, nor for a reply
  * that used nothing (refused or failed before the provider took it).
  */
 const usageOf = ({

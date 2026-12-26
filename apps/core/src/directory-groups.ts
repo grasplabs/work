@@ -31,9 +31,9 @@ import { everyPage } from "./directory-people.ts";
 import { unneededGroupRows } from "./directory-reader-groups.ts";
 import { connectionOf } from "./onboarding/directory.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // The directory's groups as teams' source (GRA-2056, G2; the threat model
 // is on the issue): an admin maps an Entra group to a members' team, and

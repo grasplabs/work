@@ -19,7 +19,7 @@ import {
   coreRpcAccounting,
   isolateRpcHeld,
   signedOutRpcAccounting,
-} from "../src/rpc/rpc-target.ts";
+} from "../src/rpc/target.ts";
 import { mockIdp } from "./idp.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import { clientOrigin } from "./sign-in-config.ts";

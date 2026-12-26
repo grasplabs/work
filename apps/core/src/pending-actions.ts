@@ -31,9 +31,9 @@ import {
 import { isChannelWorkspace } from "./platform/personal-workspace.ts";
 import { isPrivateRead } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 

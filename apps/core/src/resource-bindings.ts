@@ -472,7 +472,7 @@ export const requireHeldBinding = async (
  * The model approvals that serve the Apps' current versions, by App name
  * and alias (at most `bindingSpendListed`, and whether more are), each
  * with what its requests spent in `month`: for admins to read
- * (models/models-rpc.ts), who core checks. Spend is read by App and alias
+ * (models/rpc.ts), who core checks. Spend is read by App and alias
  * (`bindingKey`), never the approval's row, so approving the alias again
  * keeps it.
  */

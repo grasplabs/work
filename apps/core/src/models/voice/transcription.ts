@@ -9,8 +9,8 @@ import type {
 } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
-import { platformAi } from "../../platform/platform-ai.ts";
 import type { Listening } from "../models.ts";
+import { platformAi } from "../platform-ai.ts";
 import { Resampler } from "./resampler.ts";
 
 // Live transcription as core implements it: Grasp's own transcription

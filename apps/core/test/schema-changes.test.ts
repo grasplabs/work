@@ -22,10 +22,10 @@ import {
 import { manifestHash, newRecordId } from "./store-schemas.ts";
 
 // A version's schema applied to its App's store as it is published
-// (data-stores/host.ts, `applySchema`; data-stores/schema-changes.ts): diffed by the stable
-// IDs of the App's definition, then applied in one transaction. Each case
-// of its failure model, broken on purpose: a change that would lose data
-// or mix up records is refused and changes nothing.
+// (data-stores/host.ts, `applySchema`; data-stores/schema-changes.ts): diffed
+// by the stable IDs of the App's definition, then applied in one transaction.
+// Each case of its failure model, broken on purpose: a change that would lose
+// data or mix up records is refused and changes nothing.
 
 const notesId = "table:notes";
 const peopleId = "table:people";

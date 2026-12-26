@@ -40,9 +40,9 @@ import { onboardingStore } from "./store-stub.ts";
 // into the chat's composer (GRA-1998), written down as they say it. The page
 // streams its microphone to its own origin over a WebSocket, as `connect-src
 // 'self'` allows and nothing else; core relays it to live transcription behind
-// its interface (src/models/voice/transcription.ts), which reaches the provider fixed in
-// src/platform/platform-ai.ts, through connect with Grasp's own key. No provider token
-// or host ever reaches the browser (GRA-361, A2).
+// its interface (src/models/voice/transcription.ts), which reaches the provider
+// fixed in src/models/platform-ai.ts, through connect with Grasp's own key. No
+// provider token or host ever reaches the browser (GRA-361, A2).
 //
 // The socket's protocol, one session per socket:
 //
@@ -86,9 +86,9 @@ import { onboardingStore } from "./store-stub.ts";
 //   `transcriptionOpened`), so sockets opened side by side share one budget;
 //   the router limits sockets opened per address (`VOICE_RATE_LIMIT`). The
 //   model gateway admits each socket as it opens, for the seconds it holds,
-//   before the upstream is opened (models/models.ts, `listen`), judged by the rules
-//   as any model call; once it closed, it is charged the seconds it heard, and
-//   audited as a model call, never with anything heard.
+//   before the upstream is opened (models/models.ts, `listen`), judged by the
+//   rules as any model call; once it closed, it is charged the seconds it
+//   heard, and audited as a model call, never with anything heard.
 //
 // Every member may dictate (GRA-1998), where only admins could listen.
 // What that changes, and what holds it:

@@ -48,10 +48,10 @@ import {
 } from "./query-subscriptions.ts";
 import { isStub } from "./rpc/page-callbacks.ts";
 import type { PageCallback } from "./rpc/page-callbacks.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   confirmPageDecision,
   decidePageRun,

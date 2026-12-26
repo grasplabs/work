@@ -236,8 +236,7 @@ const share = (some: number, of: number): number => (of === 0 ? 0 : some / of);
  * place is noted or connected (one only asked for by name is not), and
  * the leads from an HR platform
  * named, as from every team taking part having one. The review by how
- * much of what needs the admin is settled and how much of the work is
- * known (`review`, 0 to 1).
+ * much of the work is known (`review`, 0 to 1).
  */
 export const knownParts = (
   view: OnboardingView,
@@ -289,7 +288,7 @@ export const gateView = async (
     await store.kickoffKnown(),
     shared.length > 0 ? 1 : 0,
     await store.choices(),
-    await store.reviewKnown()
+    await store.worksKnown()
   );
   const parts =
     flow === null

@@ -29,9 +29,9 @@ import {
 } from "./organization-logo.ts";
 import { keepsDataInEu } from "./platform/durable-objects.ts";
 import { mailInbox } from "./platform/mail.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // The organization's own settings, as the prototype's Workspace section
 // has them (`routes/settings/workspace.tsx`): its name and the time zone

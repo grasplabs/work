@@ -22,9 +22,9 @@ import type {
 
 import { allowCapture, forgetCapture } from "../capture-forgetting.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { keptOf } from "../shared-reads.ts";
 import { cursorIn, cursorOut } from "./cursors.ts";
 import {

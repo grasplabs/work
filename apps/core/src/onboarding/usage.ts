@@ -18,7 +18,7 @@ import {
   voiceConversations,
   voiceUse,
 } from "../db/onboarding/schema.ts";
-import { platformAi } from "../platform/platform-ai.ts";
+import { platformAi } from "../models/platform-ai.ts";
 
 // What an onboarding used, kept in its object's SQLite (store.ts): the AI,
 // by day, purpose and model; and the seconds of voice said and heard for

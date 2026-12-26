@@ -57,7 +57,7 @@ const maxTurnChars = answerTokens * 128;
 
 /**
  * The model Ask Grasp uses, fixed in code as Grasp's other AI features
- * are (core's src/platform-ai.ts): OpenAI's GPT-5.4, whose window takes
+ * are (core's src/models/platform-ai.ts): OpenAI's GPT-5.4, whose window takes
  * the whole document.
  */
 const askModelId = "gpt-5.4";

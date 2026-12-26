@@ -8,9 +8,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { models } from "../src/models/models.ts";
+import { platformAi } from "../src/models/platform-ai.ts";
 import { recordResponse } from "../src/models/usage.ts";
 import { platformSpeech } from "../src/models/voice/speech.ts";
-import { platformAi } from "../src/platform/platform-ai.ts";
 import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
 import {

@@ -10,7 +10,7 @@ import {
   tableIdLiteral,
 } from "./expressions.ts";
 
-// How a store's declared indexes become real SQLite indexes (store-
+// How a store's declared indexes become real SQLite indexes (
 // host.ts). Every logical table's records share `sdk_records`, so each
 // declared index is a partial index over that one table, `WHERE table_id`
 // is its logical table, on the fields' expressions (expressions.ts)

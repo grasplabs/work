@@ -46,7 +46,7 @@ const platformKeySecrets = [
   "MISTRAL_API_KEY",
   "OPENROUTER_API_KEY",
   // ElevenLabs's: the onboarding interview's voice agent and Grasp's
-  // timed speech (core's src/platform-ai.ts).
+  // timed speech (core's src/models/platform-ai.ts).
   "ELEVENLABS_API_KEY",
 ] as const;
 type PlatformKeySecret = (typeof platformKeySecrets)[number];

@@ -10,9 +10,9 @@ import { platformLimits } from "./platform-limits.ts";
 // its App's `binding.files` declaration, attaches to records by reference
 // (`{ id }`) and reads, downloads or deletes again. Core keeps them in the
 // App's store: their record in the store's database (core's
-// data-stores/file-host.ts), their bytes in the deployment's private R2, in chunks.
-// What core and the SDK in a page's frame say to each other about them is
-// here and in app-file-limits.ts: the paths of core's file channel, the
+// data-stores/file-host.ts), their bytes in the deployment's private R2, in
+// chunks. What core and the SDK in a page's frame say to each other about them
+// is here and in app-file-limits.ts: the paths of core's file channel, the
 // limits, the types a file may be and how its bytes show which.
 //
 // Bytes never travel in a JSON call: the frame sends the file it picked

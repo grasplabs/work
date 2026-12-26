@@ -6,9 +6,9 @@ import type {
 import { requireAdmin } from "@grasp-os/shared/roles";
 
 import { modelBindingSpend } from "../resource-bindings.ts";
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { modelSettings } from "./models.ts";
 import { monthSpend, spendMonth } from "./spend.ts";
 

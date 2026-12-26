@@ -824,7 +824,10 @@ const giveBackStart = (key: string): void => {
   load?.giveBack();
 };
 
-/** The purpose of the MAC a stand-in carries (platform/derived-keys.ts): its key is core's alone, never an App isolate's. */
+/**
+ * The purpose of the MAC a stand-in carries (platform/derived-keys.ts): its key
+ * is core's alone, never an App isolate's.
+ */
 const standInPurpose = "grasp-os function isolate stand-in";
 
 /** What a stand-in's MAC is over: the isolate's name and content hash, and the generation it stands in at. */
@@ -1072,9 +1075,9 @@ const inLoader = async (
 /**
  * Runs `call` in a sandbox session on-prem, whose modules go with each
  * call: its packages' files stored on the sandbox host first, only those
- * it lacks (sandbox/sandboxed.ts `storedOnHost`), and named in the call by their SHA-256.
- * What storing them threw is core's: a file gone or changed, or the
- * sandbox host refusing (`packageFilesFailure`).
+ * it lacks (sandbox/sandboxed.ts `storedOnHost`), and named in the call by
+ * their SHA-256. What storing them threw is core's: a file gone or changed, or
+ * the sandbox host refusing (`packageFilesFailure`).
  */
 const inSessionWithPackages = async (
   host: Fetcher,

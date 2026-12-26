@@ -37,7 +37,7 @@ import {
 
 // What someone says, written down as they say it, relayed through core
 // over a WebSocket on the page's own origin (src/onboarding/
-// models/voice/transcription.ts). Mistral's Voxtral realtime transcription, Grasp's own by
+// transcription.ts). Mistral's Voxtral realtime transcription, Grasp's own by
 // default (@grasp-os/shared/platform-ai), reached through connect, is the
 // outside system: a fake behind connect's fetch that answers the first
 // audio of a stretch with a delta, and each commit with a transcript

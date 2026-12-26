@@ -312,7 +312,8 @@ export const applyCommand = async (
     await applyChange(env, command, by);
   } catch (error) {
     // Let go, so the same command delivered again tries again: but not one
-    // whose change marked it applied, only its answer lost (models/grasp-ai.ts).
+    // whose change marked it applied, only its answer lost
+    // (models/grasp-ai.ts).
     await db
       .delete(adminCommands)
       .where(

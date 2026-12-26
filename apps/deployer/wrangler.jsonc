@@ -191,7 +191,7 @@
     },
     // Grasp's own AI provider keys, which pay for its platform features
     // (converting PDFs for the Brain, transcription, speech, fixed in
-    // core's src/platform-ai.ts). Every client's connect gets them as
+    // core's src/models/platform-ai.ts). Every client's connect gets them as
     // shared secrets, never its core (src/deploy/context.ts).
     // Optional: added to the stage's 1Password Environment, each is bound
     // at the next Deploy platform; until then, the features on its provider

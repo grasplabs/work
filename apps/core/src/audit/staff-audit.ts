@@ -14,9 +14,9 @@ import { auditedBatch, outboxed } from "./outbox.ts";
 //
 // One entry per view, written where every call already passes:
 // - over `/rpc`, each target's methods are wrapped when it is constructed
-//   (rpc/rpc-target.ts, `CoreRpcTarget`), which notes the call it is running
-//   (platform/call-context.ts); the session check every method asks for the person
-//   (`staffAudited`, wrapped once around the connection's check in
+//   (rpc/target.ts, `CoreRpcTarget`), which notes the call it is running
+//   (platform/call-context.ts); the session check every method asks for the
+//   person (`staffAudited`, wrapped once around the connection's check in
 //   session-rpc.ts) writes the entry when the person is staff, before the
 //   method goes on;
 // - a route that identifies the person itself writes it there
@@ -273,8 +273,8 @@ const argsHash = async (args: readonly unknown[]): Promise<string> => {
 
 /**
  * `check`, writing an entry for each view of a staff member's: what the
- * call running now is (platform/call-context.ts), once per `repeatWindowMs` for the
- * same view on this connection. A person who isn't staff writes none.
+ * call running now is (platform/call-context.ts), once per `repeatWindowMs` for
+ * the same view on this connection. A person who isn't staff writes none.
  */
 export const staffAudited = (env: Env, check: SessionCheck): SessionCheck => {
   /** When each view was last written, oldest first. */

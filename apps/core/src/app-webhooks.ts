@@ -61,9 +61,9 @@ import {
   defaultBudgetMs,
   defaultMaxAttempts,
 } from "./platform/outbox-delivery.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // A company's webhooks for an App (GRA-1208): https URLs its builders give
 // it, which Grasp POSTs the App's events to (`form_sent`, `published`,
@@ -83,16 +83,16 @@ import type { SessionCheck } from "./rpc/session-check.ts";
 // - A forged delivery: each is signed, HMAC-SHA256 of its timestamp and
 //   body (`signedTextOf`) with the webhook's secret. The secret is made
 //   from the webhook's ID and a key of core's own (`webhookSecretOf`,
-//   platform/derived-keys.ts), so it is never stored: shown once, to the builder
-//   who added the webhook, and never again. Rotating the auth secret
+//   platform/derived-keys.ts), so it is never stored: shown once, to the
+//   builder who added the webhook, and never again. Rotating the auth secret
 //   changes every webhook's secret.
 // - A delivery taken twice, or lost: its ID is its idempotency key, the
 //   same on every attempt; an event is queued once per webhook (`dedupe`:
 //   the audit event of a publish or version change, or the submission),
 //   and a drain holds a delivery under a lease while it sends it and
 //   settles it only while it still holds it. A failure is tried again,
-//   backing off as platform/outbox-delivery.ts does, until `defaultMaxAttempts`;
-//   then it is given up, audited.
+//   backing off as platform/outbox-delivery.ts does, until
+//   `defaultMaxAttempts`; then it is given up, audited.
 // - Two forms taken for one, or one told twice: a submission is all of
 //   who sent it, to which function, under which key, in which run
 //   (app-webhook-queue.ts): the run is its receipt's, the time the
@@ -103,8 +103,9 @@ import type { SessionCheck } from "./rpc/session-check.ts";
 // - A form that succeeded but is never told: an action's is kept with its
 //   receipt in one write and told from there, again on every alarm until
 //   it is (action-invocation.ts); a mutation's is an intent of its commit,
-//   in its store's outbox, handed over until it is (store-outbox-
-//   consumers.ts). Neither depends on anyone reading the answer.
+//   in its store's outbox, handed over until it is (
+//   data-stores/outbox-consumers.ts). Neither depends on anyone reading the
+//   answer.
 // - An old form reaching a new receiver: a form is told only to the
 //   webhooks there as its run started, with its values only for one
 //   approved by then; a repeat answered from its receipt finds it told,

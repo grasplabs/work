@@ -39,10 +39,10 @@ import { listAppWorkflowBindings } from "./app-workflow-bindings.ts";
 import type { Acting } from "./auth/identity.ts";
 import { EventSourcesRpc } from "./event-sources-rpc.ts";
 import { PageFollows } from "./rpc/page-follows.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import type { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { enabledTriggersOf } from "./trigger-resources.ts";
 import {
   prepareWorkflowAction,

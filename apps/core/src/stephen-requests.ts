@@ -12,9 +12,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { companyDay } from "./channels/stephen-requests.ts";
 import { stephenRequestQuestions, stephenRequests } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // Stephen's requests as owners and admins read them (GRA-1267, GRA-1275):
 // Stephen's week in Settings › Chat apps. Built from the request records

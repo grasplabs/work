@@ -69,7 +69,10 @@ const answersIn = async (conversation: string): Promise<string[]> => {
   );
 };
 
-/** A conversation's delivery mark (platform/delivery-marks.ts), as far as the tests here read it. */
+/**
+ * A conversation's delivery mark (platform/delivery-marks.ts), as far as the
+ * tests here read it.
+ */
 const markSchema = z.looseObject({ at: z.number() });
 
 /**

@@ -15,7 +15,7 @@ import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { RpcSession, WebSocketTransport } from "capnweb";
 
 import { capabilityMarker } from "../on-prem/sandbox-capability.ts";
-import { browserMessageSize } from "../rpc/rpc-target.ts";
+import { browserMessageSize } from "../rpc/target.ts";
 import { sessionMaxRuns } from "./call-limits.ts";
 import {
   sandboxCallIdHeader,
@@ -308,7 +308,7 @@ export const functionCapability = (
 
 /**
  * The longest message a session takes, either way, in UTF-16 code units: a
- * browser connection's (rpc/rpc-target.ts), which a core isolate is sized for.
+ * browser connection's (rpc/target.ts), which a core isolate is sized for.
  */
 const sessionMessageSize = browserMessageSize;
 
@@ -318,7 +318,7 @@ const sessionMessageSize = browserMessageSize;
  */
 const sessionHeldBytes = 16 * 1024 * 1024;
 
-/** What a session may spend: a browser's message size (rpc/rpc-target.ts). */
+/** What a session may spend: a browser's message size (rpc/target.ts). */
 const sessionAccounting: RpcAccountingLimits = {
   ...rpcCopyNodeBounds,
   maxMessageBytes: sessionMessageSize,
@@ -353,7 +353,7 @@ export const sessionForwarder = (
   class Forwarder extends SessionTarget {}
   for (const name of methods) {
     // Writable and configurable, as a class's own methods are: the
-    // bounded base wraps it on first construction (rpc/rpc-target.ts).
+    // bounded base wraps it on first construction (rpc/target.ts).
     Object.defineProperty(Forwarder.prototype, name, {
       writable: true,
       configurable: true,

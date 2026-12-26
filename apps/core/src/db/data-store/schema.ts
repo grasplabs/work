@@ -1,8 +1,8 @@
 /**
- * A business store's Durable Object SQLite (data-stores/data-store.ts): the host's own
- * fixed layout, the same in every store, whatever the store's schema. A
- * store's logical tables are rows of `sdk_tables`, and its records rows of
- * `sdk_records`, each record's fields one JSON document: a field or a
+ * A business store's Durable Object SQLite (data-stores/data-store.ts): the
+ * host's own fixed layout, the same in every store, whatever the store's
+ * schema. A store's logical tables are rows of `sdk_tables`, and its records
+ * rows of `sdk_records`, each record's fields one JSON document: a field or a
  * table an author declares never becomes a SQL column or table. Changing
  * this layout is a platform upgrade, migrated on the first wake-up after a
  * release.
@@ -59,8 +59,8 @@ export const store = sqliteTable(
     /**
      * Every table and field the store holds values of, by stable ID, with
      * its name and type, those the schema in force left out included
-     * (data-stores/schema-changes.ts, `Catalog`), as canonical JSON: what the next
-     * schema is diffed against.
+     * (data-stores/schema-changes.ts, `Catalog`), as canonical JSON: what the
+     * next schema is diffed against.
      */
     schemaCatalog: text("schema_catalog"),
     /**
@@ -150,8 +150,9 @@ export const records = sqliteTable(
     check("sdk_records_updated", sql`${table.updatedAt} >= ${table.createdAt}`),
     // A table's records in the default order, by creation time with the
     // record ID breaking ties, and the same per owner: what a query
-    // without an index reads through (data-stores/indexes.ts). Two fixed indexes
-    // serve every table, so a store's tables cost no partial index each.
+    // without an index reads through (data-stores/indexes.ts). Two fixed
+    // indexes serve every table, so a store's tables cost no partial index
+    // each.
     index("sdk_records_created").on(
       table.tableId,
       table.createdAt,
@@ -229,8 +230,8 @@ export const recordRefs = sqliteTable(
 );
 
 /**
- * A mutation's receipt (data-stores/data-store.ts), under the hash of its scope and
- * key: the hash of its input and the outcome, written by its commit in
+ * A mutation's receipt (data-stores/data-store.ts), under the hash of its scope
+ * and key: the hash of its input and the outcome, written by its commit in
  * the same transaction as its records; nothing is written before. Kept
  * until `retain_until`, which its commit sets, and while the workflow run
  * it names is live; then its outcome goes and it stays a tombstone
@@ -309,8 +310,8 @@ export const outbox = sqliteTable(
 );
 
 /**
- * The store's files (spec 9.6, 10.7.5; data-stores/file-host.ts): one row per upload,
- * its bytes in the deployment's private R2, in chunks under the store's
+ * The store's files (spec 9.6, 10.7.5; data-stores/file-host.ts): one row per
+ * upload, its bytes in the deployment's private R2, in chunks under the store's
  * own prefix. `uploading` until its bytes are checked (size, hash, type),
  * then `published`; `deleted` once cancelled, expired, deleted by its
  * uploader or cleaned up, its bytes removed after (`purgedAt`). A row is
@@ -447,8 +448,8 @@ export const fileWrites = sqliteTable(
 /**
  * Audit events of the store's files, written in the transaction that does
  * what they record (a publication, a deletion, a cleanup) and handed to
- * core's audit outbox after (data-stores/file-host.ts, `flushEvents`), then removed:
- * each lands once, however often the hand-over is retried.
+ * core's audit outbox after (data-stores/file-host.ts, `flushEvents`), then
+ * removed: each lands once, however often the hand-over is retried.
  */
 export const fileEvents = sqliteTable("sdk_file_events", {
   id: text().primaryKey(),
@@ -478,8 +479,8 @@ export const fileRefs = sqliteTable(
 );
 
 /**
- * A cascade past one commit's bound (data-stores/host.ts, `#planCascadeJob`): the
- * records a commit's deletions reach by `onDelete: "cascade"`, planned in
+ * A cascade past one commit's bound (data-stores/host.ts, `#planCascadeJob`):
+ * the records a commit's deletions reach by `onDelete: "cascade"`, planned in
  * that commit and deleted by the store's alarm in batches, leaves first.
  * Written in the commit that planned it, with its members; finished once
  * the last member is gone. Who deleted is the commit's principal, and the

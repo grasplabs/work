@@ -318,7 +318,10 @@ const waitMarkerOf = (
   return waitsOut ? throttledMarker(sleepMs) : undefined;
 };
 
-/** The schema of what the gateway tells of a provider's trouble (models/models.ts, `troubleError`). */
+/**
+ * The schema of what the gateway tells of a provider's trouble
+ * (models/models.ts, `troubleError`).
+ */
 const aiWaitSchema = z.object({
   provider: z.string(),
   trouble: z.enum(providerTroubles),

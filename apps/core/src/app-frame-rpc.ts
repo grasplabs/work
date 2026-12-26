@@ -35,9 +35,9 @@ import { appHost, appPreview } from "./platform/durable-objects.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
 import { connectionAuthority, serveRpc } from "./rpc.ts";
 import { isStub } from "./rpc/page-callbacks.ts";
-import { CoreRpcTarget, frameRpcAccounting } from "./rpc/rpc-target.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget, frameRpcAccounting } from "./rpc/target.ts";
 
 // A frame's own connection to its App, at the App's own address
 // (app-hosts.ts, `pageLivePath`): the socket the runtime in the frame

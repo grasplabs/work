@@ -11,7 +11,7 @@ import {
   sessionEndedCloseCode,
   sessionExpiredCloseCode,
 } from "../src/rpc.ts";
-import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc/rpc-target.ts";
+import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc/target.ts";
 import { sessionAreas, SessionRpc } from "../src/session-rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";

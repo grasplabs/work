@@ -5310,7 +5310,7 @@ export class StoreHost {
   }
 
   /**
-   * A deleted store's alarm: records the deletion in core first (store-
+   * A deleted store's alarm: records the deletion in core first (
    * deletion.ts), hands its audit events over (`FileHost.flushEvents`),
    * then purges, a page per transaction, table after table,
    * until nothing is left but the deletion mark or its time is up; the

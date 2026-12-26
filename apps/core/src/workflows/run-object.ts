@@ -266,8 +266,8 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           return null;
         }
         // Its own work reaches the object in process, never through a
-        // stub of itself (platform/durable-objects.ts `withOwnObject`): any call a
-        // run's code makes to its own object, a later one included, runs
+        // stub of itself (platform/durable-objects.ts `withOwnObject`): any
+        // call a run's code makes to its own object, a later one included, runs
         // in process rather than failing as a call to itself would.
         return await runPinned(
           withOwnObject(this.env, this.ctx, this),

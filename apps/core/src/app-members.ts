@@ -48,9 +48,9 @@ import { activeMember, guestNow, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { actingNow } from "./auth/identity.ts";
 import { apps, appMembers, teams, users } from "./db/core/schema.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   shareReaders,
   memberEntry,

@@ -1,8 +1,8 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { isolateRpcHeld } from "./rpc-target.ts";
 import { watchEnds } from "./socket-watchers.ts";
+import { isolateRpcHeld } from "./target.ts";
 
 // The Worker's side of a page's watch (socket-watchers.ts holds the
 // object's): for each thing the page follows over its connection, the

@@ -100,7 +100,8 @@
  *
  * Every answer meant for the App's code is a 200 with a well-formed body:
  * any other status (its own refusals, a proxy's 504) is the sandbox being
- * unavailable to core (apps/core/src/sandbox/sandboxed.ts), never the App's fault.
+ * unavailable to core (apps/core/src/sandbox/sandboxed.ts), never the App's
+ * fault.
  *
  * It serves core's package builder too (packages/builder, core's
  * `PACKAGE_BUILDER`), on a socket of its own in the same directory

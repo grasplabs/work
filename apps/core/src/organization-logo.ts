@@ -40,7 +40,8 @@ import {
 //   bytes alone, so there is no name or declared type to trust. SVG
 //   never. A polyglot (a PNG's header with HTML after it) is still served
 //   only as the image type core found, with `nosniff`, and opened on its
-//   own it gets a policy that runs and loads nothing (http/security-headers.ts).
+//   own it gets a policy that runs and loads nothing
+//   (http/security-headers.ts).
 // - A file large enough to hurt: refused past 512 KB before it is kept.
 //   So is an image whose header declares more than 4096 pixels a side,
 //   which every member's browser would decode on every page.

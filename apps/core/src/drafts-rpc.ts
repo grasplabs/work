@@ -38,10 +38,10 @@ import {
   subjectOf,
 } from "./publish.ts";
 import { PageFollows } from "./rpc/page-follows.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import type { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // A signed-in person's `drafts` (GRA-1665): each App's, workflow's and
 // client connector's one draft (drafts.ts), which every builder of it and

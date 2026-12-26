@@ -138,8 +138,8 @@ const noneHeld: Held = { ids: [], errors: [] };
 /**
  * The condition that names one outbox row exactly as a drain took it: its
  * ID, its text and its time. A row ID can be stored again once its row
- * left (a store's hand-over, data-stores/file-host.ts, or an event whose ID its source
- * gives it), with other bytes, while a drain that took the first one is
+ * left (a store's hand-over, data-stores/file-host.ts, or an event whose ID its
+ * source gives it), with other bytes, while a drain that took the first one is
  * still appending it: that drain settles nothing of the new row, which
  * the drain that reads it settles. Three bound values a statement.
  */
@@ -721,9 +721,9 @@ export const outboxedEventWithDetailWhere = (
 
 /**
  * `outboxedEventWhere` for an event another store kept (a Durable Object's
- * own, handed over: data-stores/file-host.ts), as its text, its row's ID and the time
- * it was kept are, never read here: core's drain reads it, and moves one
- * it can't take aside with an `audit.gap` (`drainBatch`), as any row of
+ * own, handed over: data-stores/file-host.ts), as its text, its row's ID and
+ * the time it was kept are, never read here: core's drain reads it, and moves
+ * one it can't take aside with an `audit.gap` (`drainBatch`), as any row of
  * the outbox.
  */
 export const outboxedTextWhere = (

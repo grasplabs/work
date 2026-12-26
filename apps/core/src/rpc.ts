@@ -26,18 +26,18 @@ import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { outOfSubrequests } from "./platform/subrequests.ts";
 import { recheckFrameSchema } from "./rpc/person-connections.ts";
 import {
-  coreRpcAccounting,
-  CoreRpcTarget,
-  interviewRpcAccounting,
-  isolateRpcHeld,
-  signedOutRpcAccounting,
-} from "./rpc/rpc-target.ts";
-import {
   coalesced,
   recheckedEvery,
   sessionRecheckMs,
 } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import {
+  coreRpcAccounting,
+  CoreRpcTarget,
+  interviewRpcAccounting,
+  isolateRpcHeld,
+  signedOutRpcAccounting,
+} from "./rpc/target.ts";
 import { followObject } from "./rpc/upstream.ts";
 import type { SessionRpc } from "./session-rpc.ts";
 import { staffAccessOn } from "./staff-access.ts";
@@ -410,8 +410,8 @@ export const connectionAuthority = (
     }
   });
   /**
-   * Checks the session again as a call answers (platform/call-context.ts): a call
-   * that ran past its reading's window never answers someone whose session
+   * Checks the session again as a call answers (platform/call-context.ts): a
+   * call that ran past its reading's window never answers someone whose session
    * ended meanwhile. Only its answer is withheld: what it wrote has
    * committed. A reading that can't be made then (the database away
    * a moment) closes the connection as unverified, and the answer goes
@@ -637,7 +637,7 @@ export const browserApi = async (
  * (which then checks no size of its own, only depth and digits), and ends
  * the connection once what the messages copy or hold would outgrow one
  * message's budget or the connection's (`accounting`). What a value held
- * by a target gets is bounded again where it lands (rpc/rpc-target.ts), and a
+ * by a target gets is bounded again where it lands (rpc/target.ts), and a
  * page's call to its bytes (pages-rpc.ts). Every connection of the
  * isolate together holds no more than `isolateRpcHeld`.
  */

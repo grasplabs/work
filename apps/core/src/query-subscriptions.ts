@@ -133,9 +133,9 @@ import { followObject } from "./rpc/upstream.ts";
 //   hide): a read again whose result is the one shown, by the digest of
 //   its canonical JSON, under the same roles, pushes nothing (`#publish`).
 // - A snapshot can't be kept fresh: a query is watched over a socket to
-//   its store that hibernates with it (data-stores/watches.ts), which core opens
-//   again whenever it closes (a reset, a deploy: rpc/upstream.ts), from what
-//   the query last read, so a write made meanwhile is told as it opens.
+//   its store that hibernates with it (data-stores/watches.ts), which core
+//   opens again whenever it closes (a reset, a deploy: rpc/upstream.ts), from
+//   what the query last read, so a write made meanwhile is told as it opens.
 //   When the store won't take the watch (discarded, at its bound) nothing
 //   more is pushed, and core lets go of the page's callbacks, which tells
 //   the page to follow again, from a fresh read, later.
@@ -160,13 +160,13 @@ import { followObject } from "./rpc/upstream.ts";
 //   as one, and at most `perPerson` subscriptions in all, every page
 //   counted; a person follows `perPerson` of one App's store, held by
 //   the store. So one list holds up to about `perPerson` pages, each kept
-//   near its size by splitting (data-stores/queries.ts, `readPage`). Reads a write causes are charged to the person's
-//   `liveReads` budget of the App, held by the App's host across tabs;
-//   past it a read waits and gathers every change meanwhile; each page a
-//   paginated list follows is one live query, charged as one. A connection
-//   runs `concurrentReads` reads at once, the rest queued, each gathering
-//   its query's changes while it waits. A query is never read twice at
-//   once.
+//   near its size by splitting (data-stores/queries.ts, `readPage`). Reads a
+//   write causes are charged to the person's `liveReads` budget of the App,
+//   held by the App's host across tabs; past it a read waits and gathers every
+//   change meanwhile; each page a paginated list follows is one live query,
+//   charged as one. A connection runs `concurrentReads` reads at once, the rest
+//   queued, each gathering its query's changes while it waits. A query is never
+//   read twice at once.
 // - Memory: what waits to be pushed is at most one replacement per
 //   subscription and `unsentBytes` for the whole connection; past that,
 //   results in between are dropped, and the subscription gets the latest
@@ -423,8 +423,8 @@ interface Settling {
 
 /**
  * A query's watch in its store: a socket to the store's object
- * (data-stores/watches.ts), held by `following` once open, which a socket opened
- * again opens from `readSet`, what the query last read.
+ * (data-stores/watches.ts), held by `following` once open, which a socket
+ * opened again opens from `readSet`, what the query last read.
  */
 interface StoreWatch {
   readonly storeId: StoreId;
@@ -1343,8 +1343,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     }
     // Watched from what this read saw, its result pushed while the watch
     // opens: the store compares the read's generations with its own as it
-    // takes the watch (data-stores/watches.ts), so a write that lands in between
-    // is told as it takes it, and the query read again (`#changed`).
+    // takes the watch (data-stores/watches.ts), so a write that lands in
+    // between is told as it takes it, and the query read again (`#changed`).
     const { reads } = evaluated;
     evaluation.seen = reads?.readSet;
     let watching = Promise.resolve(true);

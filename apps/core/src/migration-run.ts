@@ -73,8 +73,8 @@ import { packageFilesOf } from "./server-packages.ts";
 // - The transform carries one person's or team's data into a record
 //   others see: module state survives between the rows of one call (a
 //   fresh isolate per call ends it between calls), so a batch holds rows
-//   of one audience only (data-stores/rules.ts, `audienceKey`): one owner's on a
-//   table whose access mode or a rule reads the owner, and one value of
+//   of one audience only (data-stores/rules.ts, `audienceKey`): one owner's on
+//   a table whose access mode or a rule reads the owner, and one value of
 //   each field its row rules read. Each row carries its owner, which the
 //   host supplies and the handler never sees, and a batch that mixes
 //   audiences is refused as a caller's bug. A migration still reads and

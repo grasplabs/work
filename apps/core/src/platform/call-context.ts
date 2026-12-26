@@ -4,7 +4,7 @@ import { organizationProviderIdSchema } from "@grasp-os/shared/ai-providers";
 import type { CallHook, TargetCall } from "@grasp-os/shared/rpc-target";
 
 // Which call of a target a method runs for: noted around every call that
-// arrives over `/rpc` (rpc/rpc-target.ts, `CoreRpcTarget`), so what the method
+// arrives over `/rpc` (rpc/target.ts, `CoreRpcTarget`), so what the method
 // asks for on its way (its session check: audit/staff-audit.ts) knows the
 // surface it serves.
 //
@@ -41,7 +41,8 @@ const verified = async (
 
 // Keep credentials out of audit provenance and the repeat-view hash,
 // even on refused calls. Only the chat and call IDs, or the provider's
-// catalog ID, distinguish these views (class names kept for audit/staff-audit.ts).
+// catalog ID, distinguish these views (class names kept for
+// audit/staff-audit.ts).
 const recordedCall = (call: TargetCall): TargetCall => {
   if (call.method === "submitSecret") {
     return { ...call, args: call.args.slice(0, 2) };

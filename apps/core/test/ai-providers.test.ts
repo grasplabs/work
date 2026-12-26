@@ -8,7 +8,7 @@
  *
  * The ways it can fail come first (threat model in src/models/ai-providers.ts,
  * src/models/transport-connect.ts and connect's src/ai-provider-keys.ts and
- * src/models/transport.ts): a key that lands in core's database, its logs,
+ * src/model-transport.ts): a key that lands in core's database, its logs,
  * the audit log or an answer; a key sent to any host but its provider's,
  * or in more than one header; a custom endpoint on a private, metadata
  * or plain-HTTP address; a call with no provider connected. Then the

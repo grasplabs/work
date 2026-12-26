@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 
-import { CoreRpcTarget } from "../src/rpc/rpc-target.ts";
 import type { SessionCheck } from "../src/rpc/session-check.ts";
+import { CoreRpcTarget } from "../src/rpc/target.ts";
 import { sessionAreas, SessionRpc } from "../src/session-rpc.ts";
 
 // What a browser can call on a connection, walked by tests that hold every

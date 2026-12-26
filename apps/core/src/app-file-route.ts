@@ -79,8 +79,8 @@ import {
 // - `POST   files/<file>/delete`           deletes it
 //
 // The store's file host decides what each may do to which file
-// (data-stores/file-host.ts, with its threat model); this route decides who is asking
-// and through what. Threat model, and how each is closed:
+// (data-stores/file-host.ts, with its threat model); this route decides who is
+// asking and through what. Threat model, and how each is closed:
 //
 // - Another site or App acts in the person's name: the App's address
 //   takes only its own documents' requests (`Sec-Fetch-Site:
@@ -630,8 +630,8 @@ const receiveChunk = async (
     // removed only once the store says the chunk isn't recorded under its
     // key, and kept when it is. Should even that not be known, it stays,
     // until the store's alarm removes it unless it is recorded
-    // (`fileWrites`, data-stores/file-host.ts); the page resumes from what the store
-    // says it holds.
+    // (`fileWrites`, data-stores/file-host.ts); the page resumes from what the
+    // store says it holds.
     const recorded = await recordedKey(stub, storeId, principal, file, index);
     if (recorded === key) {
       return Response.json({ kept: true });

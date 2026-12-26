@@ -48,9 +48,9 @@ import {
   stagedPreview,
   withPackageFileRetry,
 } from "./preview-build.ts";
-import { CoreRpcTarget } from "./rpc/rpc-target.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { findVersion } from "./versions.ts";
 
 // A signed-in person's `apps.preview` (GRA-1665): each App's one preview

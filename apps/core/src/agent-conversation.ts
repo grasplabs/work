@@ -519,8 +519,8 @@ export class AgentConversation {
 
   /**
    * What the object delivers outside it, a mark a destination
-   * (platform/delivery-marks.ts): its own audit's, and its surface's (the list, a
-   * chat app's posts).
+   * (platform/delivery-marks.ts): its own audit's, and its surface's (the list,
+   * a chat app's posts).
    */
   readonly marks: DeliveryMarks;
 

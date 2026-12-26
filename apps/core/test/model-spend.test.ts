@@ -8,10 +8,10 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { modelUsage } from "../src/db/core/schema.ts";
 import { models } from "../src/models/models.ts";
 import type { ModelCall } from "../src/models/models.ts";
+import { platformAi } from "../src/models/platform-ai.ts";
 import { monthSpend } from "../src/models/spend.ts";
 import { recordResponse } from "../src/models/usage.ts";
 import { platformSpeech } from "../src/models/voice/speech.ts";
-import { platformAi } from "../src/platform/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {

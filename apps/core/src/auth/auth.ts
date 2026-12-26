@@ -1693,7 +1693,8 @@ const createAuth = (
             );
           },
           // Their teams are part of who they are: their open connections
-          // answer with the new ones from the next call (rpc/identity-changes.ts).
+          // answer with the new ones from the next call
+          // (rpc/identity-changes.ts).
           // oxlint-disable-next-line require-await
           afterAddTeamMember: async ({ teamMember }) => {
             identityChanged(env, [teamMember.userId]);

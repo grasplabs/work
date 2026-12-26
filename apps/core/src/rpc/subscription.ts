@@ -1,7 +1,7 @@
 import type { SubscriptionApi } from "@grasp-os/shared/pages";
 import { waitUntil } from "cloudflare:workers";
 
-import { CoreRpcTarget } from "./rpc-target.ts";
+import { CoreRpcTarget } from "./target.ts";
 
 /**
  * A page's hold on updates it follows: a live query's, an App version's,

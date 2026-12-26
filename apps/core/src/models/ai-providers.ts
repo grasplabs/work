@@ -56,11 +56,9 @@ import {
 } from "../audit/outbox.ts";
 import { orgSettings, providerHealth } from "../db/core/schema.ts";
 import { stillAdminSql } from "../organization-admin.ts";
-import { platformAi } from "../platform/platform-ai.ts";
-import { usualHostsOf } from "../platform/platform-hosts.ts";
-import { CoreRpcTarget } from "../rpc/rpc-target.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { wakeAiWaits } from "../workflows/ai-waits.ts";
 import type { GraspAiModel } from "./ai-model-choice.ts";
 import {
@@ -84,6 +82,8 @@ import {
 import { catalogModelsOf, parseModelRef } from "./catalog.ts";
 import { canStart, quoteModel } from "./meter.ts";
 import { models } from "./models.ts";
+import { platformAi } from "./platform-ai.ts";
+import { usualHostsOf } from "./platform-hosts.ts";
 import { nanosPerDollar } from "./prices.ts";
 import { graspAiMonth, spendMonth } from "./spend.ts";
 import { healthKeyOf, keyReplaced, providerHealthOf } from "./usage.ts";
@@ -425,7 +425,7 @@ const platformProvider = (
 });
 
 /**
- * Who handles Grasp's own AI features for this deployment (platform/platform-ai.ts),
+ * Who handles Grasp's own AI features for this deployment (platform-ai.ts),
  * on Grasp's keys whatever the organization connected: its admins can't
  * switch them off here, but they see where that data goes.
  */

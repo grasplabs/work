@@ -19,12 +19,12 @@
 // it, and the app writes it again once it knows who is signed in. It tells
 // this script with a `grasp-theme` event; another tab, through `storage`.
 //
-// It also keeps Zod jitless. The page's CSP (core's src/security-headers.ts)
-// allows no eval, and Zod probes for it with `new Function` when a schema is
-// built, which the browser reports as a violation even though Zod catches
-// the error. Zod reads this global when it loads, so set here, before any
-// module runs, it holds for every schema whichever chunk builds it, without
-// making the bundler run modules in import order.
+// It also keeps Zod jitless. The page's CSP (core's
+// src/http/security-headers.ts) allows no eval, and Zod probes for it with `new
+// Function` when a schema is built, which the browser reports as a violation
+// even though Zod catches the error. Zod reads this global when it loads, so
+// set here, before any module runs, it holds for every schema whichever chunk
+// builds it, without making the bundler run modules in import order.
 globalThis.__zod_globalConfig = { jitless: true };
 
 // Standalone interviews share the theme, but have no connection to core.

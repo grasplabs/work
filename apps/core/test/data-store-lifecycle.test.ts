@@ -28,10 +28,10 @@ import {
 } from "./store-schemas.ts";
 import { storedGrant } from "./stored-grants.ts";
 
-// An App's store's lifecycle (data-stores/data-stores.ts, data-stores/host.ts), from the
-// threat model in data-stores/data-stores.ts: who may delete a store, that a store
-// something still relies on can't be deleted, and that a deleted store
-// stays deleted. Each test makes its own people, Apps and stores.
+// An App's store's lifecycle (data-stores/data-stores.ts, data-stores/host.ts),
+// from the threat model in data-stores/data-stores.ts: who may delete a store,
+// that a store something still relies on can't be deleted, and that a deleted
+// store stays deleted. Each test makes its own people, Apps and stores.
 
 const dayMs = 24 * 60 * 60 * 1000;
 const schemaHash = await manifestHash(tablesManifest("notes"));

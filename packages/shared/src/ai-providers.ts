@@ -67,9 +67,10 @@ export const aiEndpointLabelSchema = z
 
 /**
  * Every provider: an organization's, and ElevenLabs, which only Grasp's
- * own speech feature reaches, on Grasp's key (core's src/platform-ai.ts):
- * the admin's onboarding is said with it, an interview with Mistral,
- * which holds the onboarding interview too, on Grasp's key.
+ * own speech feature reaches, on Grasp's key (core's
+ * src/models/platform-ai.ts): the admin's onboarding is said with it, an
+ * interview with Mistral, which holds the onboarding interview too, on Grasp's
+ * key.
  */
 export const aiProviderIds = [
   ...organizationProviderIds,
@@ -218,7 +219,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
       "openai-completions": "https://api.openai.com/v1",
     },
     // Its audio endpoints too, for Grasp's own speech and transcription
-    // (core's src/platform-ai.ts): models, never files or an account's.
+    // (core's src/models/platform-ai.ts): models, never files or an account's.
     paths: [
       "/v1/responses",
       "/v1/chat/completions",

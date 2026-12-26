@@ -40,7 +40,9 @@ const heldMost = 10_000;
 export class ObjectOutbox {
   readonly #ctx: DurableObjectState;
   readonly #env: Env;
-  /** Sets the object's alarm for the soonest of its duties (platform/alarms.ts). */
+  /**
+   * Sets the object's alarm for the soonest of its duties (platform/alarms.ts).
+   */
   readonly #wake: () => void;
   #retryMs = retryMs.first;
   /** When the next delivery is due; null while nothing is held. */

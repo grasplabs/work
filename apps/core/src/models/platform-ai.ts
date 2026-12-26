@@ -2,7 +2,7 @@ import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 
 // Grasp's own AI features, the ones Grasp pays for, fixed in code:
 // changing a provider, a model or a voice is a change here, released as
-// any change is. Each goes through the model gateway (models/models.ts) with
+// any change is. Each goes through the model gateway (models.ts) with
 // Grasp's own key for its provider, which connect holds, always at the
 // provider's EU data residency host (`platformRouteOf`, @grasp-os/shared/
 // ai-providers): keeping it in the EU is Grasp's to do, so no deployment
