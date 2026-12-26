@@ -25,7 +25,7 @@ export const realProviderTakes = (model: string): boolean => {
 
 /**
  * Why a run refuses `model`: one `realProviderTakes` doesn't take. Said
- * alike by a run and by the free plan before it (scripts/brain-eval-model.ts).
+ * alike by a run and by the free plan before it (scripts/evals/brain-eval-model.ts).
  */
 export const unreachableModel = (model: string): string =>
   `A run reaches Anthropic, Mistral and OpenRouter models of the gateway's catalog, not ${model}`;

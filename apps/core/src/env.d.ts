@@ -114,7 +114,7 @@ interface __BaseEnv_Env {
   /**
    * On-prem only: the install's release directory's model files
    * (`blobs/models/<sha256>`), read-only, as workerd's disk service
-   * (scripts/workerd-model-files.ts). The clock copies the model's files
+   * (scripts/workerd/workerd-model-files.ts). The clock copies the model's files
    * from it into `MODEL_FILES` (src/embedder.ts). On Cloudflare the admin's
    * deploy copies them, and this is unbound.
    */

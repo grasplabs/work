@@ -6,7 +6,7 @@ import stylex from "@stylexjs/unplugin/vite";
 import { bindings } from "cf/config";
 import { defineConfig } from "vite-plus";
 
-import { cfWorker } from "../../scripts/cf-worker.ts";
+import { cfWorker } from "../../scripts/deploy/cf-worker.ts";
 import { accessTeam } from "../deployer/test/access-config.ts";
 import { labSettings } from "./test/lab-settings.ts";
 import { adminPlugins, damskoStyles, localEnv } from "./vite.config.ts";
@@ -89,7 +89,7 @@ const deployerExports = deployer.exports as WorkerConfig["exports"];
  * beside it in the same Worker, as in the admin's tests
  * (vite.test.config.ts), reached through the admin's `DEPLOYER` binding
  * to its own `Deployer` entrypoint. A test build: its name, entry,
- * bindings and mode are none a deploy takes (scripts/cf-deploy.ts), and
+ * bindings and mode are none a deploy takes (scripts/deploy/cf-deploy.ts), and
  * it answers on no route. Its state is kept
  * where the journeys' Playwright config says (`ADMIN_E2E_STATE`), apart
  * from `vp dev`'s.

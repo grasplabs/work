@@ -1,5 +1,5 @@
 // A chat that started on an earlier day, through the product's own path for
-// what an API can't backdate, as the seed writes one (scripts/seed.ts
+// what an API can't backdate, as the seed writes one (scripts/seed/seed.ts
 // `seedChats`): the chat made by a page's start with a file attached under
 // it (`ChatStart`), which makes the chat's own object without opening its
 // pi; its transcript written into that object's file through pi's own

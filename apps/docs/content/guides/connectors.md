@@ -17,7 +17,7 @@ A connector is separate from a Grasp App.
 Prefer these options in order.
 
 1. **The vendor's MCP server.** An admin can add the server by URL in Connectors, or a built-in connector can declare it with `defineConnector`. Grasp discovers tools from the server, keeps their names and classifies them with its tool rules. See [Vendor MCP servers](#vendor-mcp-servers).
-2. **An OpenAPI-generated connector.** When the vendor publishes an OpenAPI 3.x or Swagger 2.0 spec, generate tools with `scripts/connector-openapi.ts` (or in Grasp chat from an uploaded spec for a client connector). See [Generating tools from OpenAPI](#generating-tools-from-openapi).
+2. **An OpenAPI-generated connector.** When the vendor publishes an OpenAPI 3.x or Swagger 2.0 spec, generate tools with `scripts/connectors/connector-openapi.ts` (or in Grasp chat from an uploaded spec for a client connector). See [Generating tools from OpenAPI](#generating-tools-from-openapi).
 3. **Hand-written tools** on `@grasp-os/sdk/connector`, covered across the rest of this guide.
 
 Each built-in connector lives in `packages/connectors/<id>/`. The entry point is `index.ts` for a vendor MCP server and `src/index.ts` for a connector with tools of its own, such as the Google Workspace and Microsoft 365 suites. Both OpenAPI-generated and hand-written release tools must follow [the mirror rule](#the-mirror-rule).
@@ -346,7 +346,7 @@ Connect's build enforces vendor mirroring on every release connector that declar
 - **Canonical naming from the route.** The family joins the route's literal path segments with dots (excluding `base` and version segments such as `v1`). A trailing `.json` is omitted from the name while staying in the route, so `GET /customers/{customer}.json` becomes `customers.get`. The action comes from method and return shape, where `GET` on a collection returning `page(...)` or `countedPage(...)` is `list`, `GET` on an item ending in a path parameter is `get`, `POST` on a collection is `create`, and `PATCH` or `PUT` on an item is `update` (for example `PATCH /customers/{customer}/contacts/{contact}` becomes `customers.contacts.update`).
 - **Nonstandard operations.** When method and path do not imply a standard action (such as `PUT /customers/{customer}/notes`) or cannot be named mechanically, assign the vendor's operation name through an explicit `tools` map. When vendor operation metadata (`openapi` or `operations.json`) identifies the trailing literal of a `POST` or list route as the operation name, that literal becomes the action (`POST /customers/{customer}/contacts/merge` with vendor name `contacts.merge` becomes `customers.contacts.merge`, or `customers.contacts.merge.create` without metadata).
 - **Qualified second tool on one route.** Permitted only when one route serves distinct classes or scopes (such as `files.own.list` beside `files.list`). The single qualifier sits directly before `list`, `get`, `create` or `update`, cannot be a standard action or version segment, and cannot lower the tool's ruled class (`events.draft.create` taking attendees beside `events.create` is refused). OpenAPI-backed connectors always map one tool per operation.
-- **Vendor names file.** Hand-written connectors may keep `operations.json` beside their entry, generated via `node scripts/connector-operations.ts <connector entry> [<spec URL>...]`. It must name only the routes its tools derive from.
+- **Vendor names file.** Hand-written connectors may keep `operations.json` beside their entry, generated via `node scripts/connectors/connector-operations.ts <connector entry> [<spec URL>...]`. It must name only the routes its tools derive from.
 - **Vendor vocabulary and narrowing only.** Keep the vendor's argument and field names (except lists always return `page(item)` or `countedPage(item)`). A tool may narrow an operation (fewer args, fixed parameter values, fewer output fields, pre-write reads) without renaming or reshaping fields. When `openapi` is declared, every route must exist in the spec and is checked field by field.
 - **No `DELETE` routes.** Never declare `DELETE` routes.
 
@@ -989,13 +989,13 @@ export default defineConnector({
 Before adding a vendor MCP server to a release, inspect it from the repo root. Set `MCP_CHECK_TOKEN` or `MCP_CHECK_HEADER="Name: value"` in the environment to inspect its tools and classes.
 
 ```sh
-node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
+node scripts/connectors/connector-entry-check.ts https://mcp.tracker.example/mcp
 ```
 
 To add many vendor MCP servers at once, list one per line with tab-separated columns: the server address, the name, the catalog category and, only when the brand's domain differs from the server's, that domain for the logo. The connector's `id` is its name in lowercase words joined by `-`.
 
 ```sh
-LOGO_DEV_SECRET_KEY=… node scripts/catalog-add.ts apps.tsv
+LOGO_DEV_SECRET_KEY=… node scripts/connectors/catalog-add.ts apps.tsv
 ```
 
 The command checks each server like `connector-entry-check.ts`, without a credential. It adds only servers that the check says connect in one click (`registration: "dcr"`) and are not yet in the catalog. For each one it writes the entry, the Logo.dev logo when usable, and the contract lines in `apps/connect/contracts.txt`. Logos that are too small, far from square, nearly empty, one colour, or light on a transparent ground are skipped, and the connector shows its letter mark instead. If Logo.dev does not answer for a server, that server is not added and the command exits with an error. Run it again later to add the rest. The command prints one table row per server. Outside the repo it writes the same table as Markdown, to paste into the pull request description, and an HTML page that shows each new logo on the light ground Grasp draws it on, for review. New connectors have no tagline, so Connectors describes them by their category.
@@ -1009,7 +1009,7 @@ In chat, use `connectorBuildFromSpec` with the published HTTPS URL and either th
 For a release connector, run the generator from the repo root with an OpenAPI 3.x or Swagger 2.0 spec (JSON or YAML, at most 16 MiB, valid HTTPS server).
 
 ```sh
-node scripts/connector-openapi.ts packages/connectors/acme-billing/src \
+node scripts/connectors/connector-openapi.ts packages/connectors/acme-billing/src \
   https://api.acme-billing.test/openapi.yaml --reach company
 ```
 

@@ -34,7 +34,7 @@ const layout = [
   "apps/core/src/files/extractor/text.ts",
   "apps/core/test/global-setup.ts",
   "apps/core/test/prebuilt-key.node.test.ts",
-  "scripts/build-core-test-prebuilt.ts",
+  "scripts/test-runs/build-core-test-prebuilt.ts",
 ] as const;
 
 let checkout = "";
@@ -83,7 +83,7 @@ describe("the key core's test builds are kept by", () => {
     "apps/connect/src/events.ts",
     "apps/connect/test/fixtures/sample-deals/connector.ts",
     "apps/core/src/files/extractor/text.ts",
-    "scripts/build-core-test-prebuilt.ts",
+    "scripts/test-runs/build-core-test-prebuilt.ts",
   ])("changes with %s, which a build reads", (file) => {
     const before = prebuiltKey(checkout);
     const { onDisk, committed } = keysAfterChanging(file);

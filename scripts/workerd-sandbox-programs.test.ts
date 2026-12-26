@@ -16,8 +16,11 @@ import { z } from "zod";
 import type { UsageProbe } from "./workerd-sandbox-usage.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn, serveStandInProcess } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import {
+  serveStandIn,
+  serveStandInProcess,
+} from "./workerd/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "./workerd/workerd-test-server.ts";
 
 const servedSchema = z.object({
   status: z.literal("ok"),

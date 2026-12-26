@@ -18,8 +18,8 @@ import { z } from "zod";
 import { extractorAssets } from "../apps/core/src/files/extractor/asset.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { serveStandIn } from "./workerd/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "./workerd/workerd-test-server.ts";
 
 const repo = path.join(import.meta.dirname, "..");
 const uploads = path.join(repo, "apps/core/test/fixtures/assets/uploads");

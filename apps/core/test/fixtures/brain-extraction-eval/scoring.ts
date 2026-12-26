@@ -554,7 +554,7 @@ export const extractionReport = (score: ExtractionScore): string => {
 };
 
 // What a run prints (brain-eval-extraction.test.ts), one JSON line per
-// marker, and what the command reads back (scripts/brain-eval-extraction.ts).
+// marker, and what the command reads back (scripts/evals/brain-eval-extraction.ts).
 
 export const extractionMarkers = {
   run: "BRAIN_EVAL_EXTRACTION_RUN",

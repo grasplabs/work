@@ -20,7 +20,7 @@ import {
 } from "../apps/core/src/sandbox-headers.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { cleanUp } from "./workerd/workerd-test-server.ts";
 
 /** A session asked for: how it was answered, once it is, and how its caller leaves. */
 interface Asked {

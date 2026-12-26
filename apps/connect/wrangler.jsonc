@@ -10,7 +10,7 @@
   // Cloudflare the platform's egress never routes a Worker's subrequests to
   // private, loopback or metadata addresses, whatever a name resolves to;
   // on-prem, connect's public-only workerd network does
-  // (scripts/workerd-connect-networks.ts).
+  // (scripts/workerd/workerd-connect-networks.ts).
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
   "preview_urls": false,
@@ -25,7 +25,7 @@
   },
   // Every secret connect needs: deploys fail while one is unset. Local dev
   // loads these and every other key .dev.vars sets
-  // (scripts/wrangler-local-config.ts). CAPABILITY_SIGNING_KEY is shared
+  // (scripts/dev/wrangler-local-config.ts). CAPABILITY_SIGNING_KEY is shared
   // with core, which signs a capability or grant for each tool call, model
   // call and web search. TOKEN_ENCRYPTION_KEY seals the secrets connect
   // keeps (src/vault.ts), the AI providers' keys among them, without which
@@ -53,7 +53,7 @@
   // client's own connectors be kept and approved (src/client-connectors.ts).
   // Not a var here, which local dev and tests read too: the deployer sets it
   // on every client deploy (apps/deployer/src/hosting/operation/render.ts).
-  // Plain workerd and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
+  // Plain workerd and on-prem say `workerd` (scripts/workerd/workerd-smoke-config.ts).
   "secrets": { "required": ["CAPABILITY_SIGNING_KEY", "TOKEN_ENCRYPTION_KEY"] },
   // Vars the admin set through the API survive a deploy (keep_vars).
   "keep_vars": true,

@@ -156,7 +156,7 @@ const notInStore = /not found/iu;
 /**
  * Optional secret `name`'s value, or undefined while the store has none:
  * not there at all, or empty, or left unbound because the store didn't
- * have it at deploy time (scripts/wrangler-deploy.ts). A read that failed
+ * have it at deploy time (scripts/deploy/wrangler-deploy.ts). A read that failed
  * any other way stops the caller as a missing required secret does, so a
  * store that answered badly once is never taken for one without it.
  */

@@ -6,7 +6,7 @@
 // it verifies itself against the CF_ACCESS_AUD and CF_ACCESS_ISS vars,
 // the admin's Access application's (check:wrangler-configs holds them to
 // the admin's); without them it refuses every read and act, so a deploy
-// of a stage missing either stops (scripts/cf-worker.ts). The token it
+// of a stage missing either stops (scripts/deploy/cf-worker.ts). The token it
 // reaches client accounts with lives in Secrets Store, never in the
 // database.
 {
@@ -79,7 +79,7 @@
   // src/workflow-steps.ts), so a merge no longer cuts a client's deploy
   // midway. Best effort: Cloudflare's own restarts still reset it. A
   // deployment's setting, not the Worker's, so it rides in every deploy
-  // (scripts/cf-worker.ts passes it as upload metadata); staging repeats it, as
+  // (scripts/deploy/cf-worker.ts passes it as upload metadata); staging repeats it, as
   // wrangler inherits no `durable_objects`.
   "durable_objects": {
     "bindings": [
@@ -109,7 +109,7 @@
   //     --event-type object-create --prefix releases/ --suffix /manifest.json
   //     --queue grasp-release-manifests
   // A deploy leaves the consumer out while the account has no such queue
-  // (scripts/cf-worker.ts): the cron imports alone. Listing queues and attaching a
+  // (scripts/deploy/cf-worker.ts): the cron imports alone. Listing queues and attaching a
   // consumer take only Workers Scripts Write, which the deploy has.
   "queues": {
     "consumers": [
@@ -133,7 +133,7 @@
   // The router's hostname map, which a deploy writes (src/deploy/router.ts).
   // It is made once per account, by hand, as grasp-router-hosts
   // (-staging in staging, @grasp-os/shared/names); `deploy`
-  // fills in its id (scripts/wrangler-deploy.ts), so this placeholder only
+  // fills in its id (scripts/deploy/wrangler-deploy.ts), so this placeholder only
   // reaches local runs and tests.
   "kv_namespaces": [
     { "binding": "ROUTER_HOSTS", "id": "router-hosts-namespace" },
@@ -160,8 +160,8 @@
   // only, on every hosting destination's account; the keys each client's own secrets
   // are derived from; and the secrets every client shares. Deploy platform
   // copies every one of them in from the stage's 1Password Environment
-  // (scripts/store-secrets.ts). The store id is the account's own: `deploy` fills it in
-  // (scripts/wrangler-deploy.ts), so this placeholder only reaches local
+  // (scripts/deploy/store-secrets.ts). The store id is the account's own: `deploy` fills it in
+  // (scripts/deploy/wrangler-deploy.ts), so this placeholder only reaches local
   // runs and tests.
   "secrets_store_secrets": [
     {

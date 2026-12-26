@@ -35,7 +35,7 @@ export interface Assessment {
 
 /** Written by tools, reviewed through what generates them. */
 const generated =
-  /(?:^|\/)(?:pnpm-lock\.yaml|worker-configuration\.d\.ts|routeTree\.gen\.ts|messages\.po|catalog\.d\.ts)$|\/migrations\/meta\/|^scripts\/(?:test|e2e)-durations\.json$/u;
+  /(?:^|\/)(?:pnpm-lock\.yaml|worker-configuration\.d\.ts|routeTree\.gen\.ts|messages\.po|catalog\.d\.ts)$|\/migrations\/meta\/|^scripts\/test-runs\/(?:test|e2e)-durations\.json$/u;
 
 const testFile = /\.(?:test|e2e)\.tsx?$|(?:^|\/)(?:test|e2e)\//u;
 
@@ -57,7 +57,7 @@ const securityPaths: readonly RegExp[] = [
   // platform or runs beside its token, and what holds a Worker's config
   // and connect's on-prem networks to their limits. A script named for
   // what it guards is `guardedCode`'s.
-  /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|wrangler-deploy|wrangler-config-rules\.ts$|workerd-connect-networks\.ts$|research-storage\.sh$|platform-names\.ts$|platform-artifact\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
+  /^scripts\/(?:release\/|deploy\/|workerd\/workerd-connect-networks\.ts$|jsonc\.ts$|model-files\.ts$|github-setup\.ts$)/u,
   // What each Worker binds, and at which addresses it answers.
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
   // Guards whose names don't say so: where App code and pages run and what

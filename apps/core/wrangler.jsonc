@@ -99,7 +99,7 @@
   // on every client deploy, with ADMIN_CALL_SECRET_PREVIOUS while it
   // rotates. A core on its own premises has no admin and is set none: it
   // refuses every admin call. Locally, `vp run dev` gives it from
-  // .dev.vars as a `--var` (scripts/core-dev-vars.ts).
+  // .dev.vars as a `--var` (scripts/dev/core-dev-vars.ts).
   //
   // Sign-in is deployment config, not listed here: the `SIGN_IN` var
   // (src/auth/config.ts), which the admin sets. A Grasp-hosted core signs
@@ -135,7 +135,7 @@
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
   // enforced. Not a var here, which local dev and tests read too: the admin
   // sets it on every client deploy (apps/deployer/src/deploy/core-config.ts). Plain workerd
-  // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
+  // and on-prem say `workerd` (scripts/workerd/workerd-smoke-config.ts).
   //
   // Local dev reads none of these from .dev.vars (Wrangler loads only the
   // required secrets and declared vars from it): pass them with

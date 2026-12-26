@@ -21,8 +21,8 @@ import type {
   SandboxSupervisor,
   SandboxSupervisorOptions,
 } from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { serveStandIn } from "./workerd/workerd-stand-in.ts";
+import { cleanUp } from "./workerd/workerd-test-server.ts";
 
 const servedSchema = z.object({
   status: z.literal("ok"),

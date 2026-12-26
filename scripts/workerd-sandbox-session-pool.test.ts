@@ -20,8 +20,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { serveStandIn } from "./workerd/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "./workerd/workerd-test-server.ts";
 
 describe("a session on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;

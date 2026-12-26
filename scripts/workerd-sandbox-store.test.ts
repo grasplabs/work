@@ -38,8 +38,8 @@ import { maxFileBytes, sha256Pattern, storeBytes } from "./sandbox-store.ts";
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { serveStandIn } from "./workerd/workerd-stand-in.ts";
+import { cleanUp } from "./workerd/workerd-test-server.ts";
 
 /** A package file as large as one may be, all of its bytes `mark`. */
 const fileOf = (mark: number): { sha256: string; bytes: Buffer } => {

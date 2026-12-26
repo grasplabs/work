@@ -44,8 +44,8 @@ import type {
   SandboxSupervisor,
   SandboxSupervisorOptions,
 } from "./workerd-sandbox.ts";
-import { smokeConfig } from "./workerd-smoke-config.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { smokeConfig } from "./workerd/workerd-smoke-config.ts";
+import { cleanUp, tempDir } from "./workerd/workerd-test-server.ts";
 
 const quiet: SandboxSupervisorOptions["log"] = () => {};
 

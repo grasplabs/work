@@ -2,7 +2,7 @@
 // surface `@grasp-os/sdk/connector` re-exports), the MCP server it becomes
 // in its isolate, and the manifest, contracts and sign-in records connect
 // decides by. It reaches no React, TanStack or App code
-// (scripts/check-runtime-boundary.ts).
+// (scripts/checks/check-runtime-boundary.ts).
 
 export { v } from "../common/values.ts";
 export type { Infer, InferInput } from "../common/value-types.ts";

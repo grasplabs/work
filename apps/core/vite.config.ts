@@ -182,7 +182,7 @@ export const coreProject = (
       // runtime is workerd.
       isolate: false,
       setupFiles: [
-        "../../scripts/assert-workerd.ts",
+        "../../scripts/test-runs/assert-workerd.ts",
         "./test/start-each-file.ts",
       ],
       // Logs go straight to workerd's output, not to Vitest over RPC. A log

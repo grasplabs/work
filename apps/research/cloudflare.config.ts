@@ -5,7 +5,7 @@ import { URL } from "node:url";
 
 import { defineConfig } from "cf/config";
 
-import { cfWorker } from "../../scripts/cf-worker.ts";
+import { cfWorker } from "../../scripts/deploy/cf-worker.ts";
 
 export default defineConfig((ctx) => ({
   worker: cfWorker(

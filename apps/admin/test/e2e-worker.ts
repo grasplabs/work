@@ -5,7 +5,7 @@
  * this Worker, which the admin reaches through its `DEPLOYER` binding to
  * this Worker's own `Deployer` entrypoint, as in the admin's tests
  * (test/workers.ts). Never deployed: production runs the two Workers' own
- * entries, and a deploy refuses this build (scripts/cf-deploy.ts).
+ * entries, and a deploy refuses this build (scripts/deploy/cf-deploy.ts).
  *
  * - Cloudflare's API answers from the fake the tests use
  *   (test/cloudflare-api.ts), in place of `fetch` in this isolate, where

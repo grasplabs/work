@@ -24,7 +24,11 @@ import type {
   SandboxSupervisor,
   SandboxSupervisorOptions,
 } from "./workerd-sandbox.ts";
-import { cleanUp, serveOnWorkerd, tempDir } from "./workerd-test-server.ts";
+import {
+  cleanUp,
+  serveOnWorkerd,
+  tempDir,
+} from "./workerd/workerd-test-server.ts";
 
 const repo = path.join(import.meta.dirname, "..");
 const core = path.join(repo, "apps/core");

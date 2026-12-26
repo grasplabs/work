@@ -15,8 +15,8 @@ import { z } from "zod";
 
 import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
 import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { serveStandIn } from "./workerd/workerd-stand-in.ts";
+import { cleanUp } from "./workerd/workerd-test-server.ts";
 
 /**
  * A call's wall-clock cap: its deadline unless a test gives it another, a
