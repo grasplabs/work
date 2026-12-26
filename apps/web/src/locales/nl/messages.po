@@ -3131,11 +3131,6 @@ msgstr "Over teams"
 msgid "About the research"
 msgstr "Over het onderzoek"
 
-#. Folder of the statements about tools
-#: src/brain/brain.ts
-msgid "About tools"
-msgstr "Over tools"
-
 #: src/onboarding/plan-story.tsx
 msgid "About two weeks later we wrap up, once I’ve heard from almost everyone."
 msgstr "Zo’n twee weken later ronden we af, als ik bijna iedereen heb gesproken."
@@ -4818,14 +4813,6 @@ msgstr "Weergave"
 msgid "Applicant replies"
 msgstr "Sollicitaties beantwoorden"
 
-#: src/brain/brain.ts
-msgid "Application"
-msgstr "Applicatie"
-
-#: src/brain/brain.ts
-msgid "Applications"
-msgstr "Applicaties"
-
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applicaties en systemen over teams heen"
@@ -5914,10 +5901,6 @@ msgstr "Geblokkeerd voor je bedrijf"
 #: src/brain/brain.ts
 msgid "Blocker"
 msgstr "Blokkade"
-
-#: src/brain/brain.ts
-msgid "Blockers"
-msgstr "Blokkades"
 
 #: src/apps/app-settings.tsx
 msgctxt "an app's version that new apps start from"
@@ -13561,10 +13544,6 @@ msgstr "Overdrachten"
 #: src/brain/brain.ts
 msgid "Handover"
 msgstr "Overdracht"
-
-#: src/brain/brain.ts
-msgid "Handovers"
-msgstr "Overdrachten"
 
 #: src/brain/opportunity-assessments.tsx
 msgid "Hands-on minutes people spent on this run, including corrections, review and doing the work by hand when the run fell short."
@@ -23203,10 +23182,6 @@ msgstr "Regel"
 msgid "Rule about"
 msgstr "Regel over"
 
-#: src/brain/brain.ts
-msgid "Rules"
-msgstr "Regels"
-
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Rules every chat follows — tone of voice, sign-offs, and company policies."
 msgstr "Regels die elke chat volgt — schrijfstijl, afsluitingen en bedrijfsbeleid."
@@ -24307,11 +24282,6 @@ msgstr "In gebruik gezien: nog niet waargenomen via inloggen of Pulse"
 #: src/brain/opportunities-page.tsx
 msgid "Seen, but not described: {seenOnly}."
 msgstr "Gezien, maar niet beschreven: {seenOnly}."
-
-#. Folder of the applications seen in use that no team named
-#: src/brain/brain.ts
-msgid "Seen, never mentioned"
-msgstr "Gezien, nooit genoemd"
 
 #: src/teammates/soul-apps.tsx
 msgid "Sees when you are free or busy, and never what a meeting is about."
@@ -26084,12 +26054,7 @@ msgctxt "a Brain list's column: Known or Still waiting"
 msgid "State"
 msgstr "Status"
 
-#: src/brain/brain.ts
-msgid "Statement"
-msgstr "Uitspraak"
-
 #: src/brain/brain-lists.tsx
-#: src/brain/brain.ts
 msgid "Statements"
 msgstr "Uitspraken"
 
@@ -30412,10 +30377,6 @@ msgstr "Tijd: {label}"
 msgid "Time waster"
 msgstr "Tijdvreter"
 
-#: src/brain/brain.ts
-msgid "Time wasters"
-msgstr "Tijdvreters"
-
 #: src/settings/time-zone-field.tsx
 #: src/workflows/schedule-fields.tsx
 msgid "Time zone"
@@ -31844,10 +31805,6 @@ msgstr "Live app bekijken"
 #: src/workflows/workflow-menu.tsx
 msgid "View triggers"
 msgstr "Triggers bekijken"
-
-#: src/brain/sources-page.tsx
-msgid "View versions"
-msgstr "Versies bekijken"
 
 #: ../research/client/results.tsx
 msgid "View your report"
@@ -33498,7 +33455,6 @@ msgid "Wish"
 msgstr "Wens"
 
 #: ../research/client/results.tsx
-#: src/brain/brain.ts
 msgid "Wishes"
 msgstr "Wensen"
 

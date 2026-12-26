@@ -81,13 +81,6 @@ export const styles = stylex.create({
       boxShadow: sourceCard.pocketRim,
     },
   },
-  // How it stands, in the pocket's corner over the sheet's faded foot.
-  status: {
-    position: "absolute",
-    insetBlockEnd: space[2],
-    insetInlineEnd: space[2],
-    zIndex: 3,
-  },
   // The miniature sheet: white paper with a crisp edge, standing off the
   // pocket. Its words fade out towards the pocket's foot (sheetContent); the
   // sheet itself is never masked, or its edge and shadow would fade with them.
