@@ -3,8 +3,8 @@
  * and 0101) can't be rewritten by an insert either: whatever form asks to
  * write over a key a table already holds, primary, unique or the implicit
  * rowid, the database refuses it and the row stays as it was. A new key is
- * written as before. And a migration sample's receipt is append-only:
- * neither updated nor deleted.
+ * written as before. Nor can a plain update rewrite a row, or a delete
+ * remove it.
  */
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -357,6 +357,34 @@ describe("immutable records", () => {
       });
     }
   );
+
+  it.each(tables)("$table refuses an update and a delete", async (spec) => {
+    const row = await seeded(spec);
+    const before = await rowsOf(spec.table);
+    const where = `WHERE ${spec.key.map((column) => `"${column}" = ?`).join(" AND ")}`;
+    const key = spec.key.map((column) => row[column]);
+    const set = Object.keys(spec.change).map((column) => `"${column}" = ?`);
+
+    const outcomes = {
+      update: await refusal(
+        env.DB.prepare(
+          `UPDATE ${spec.table} SET ${set.join(", ")} ${where}`
+        ).bind(...Object.values(spec.change), ...key)
+      ),
+      delete: await refusal(
+        env.DB.prepare(`DELETE FROM ${spec.table} ${where}`).bind(...key)
+      ),
+    };
+
+    // By the table's own triggers, which a migration that rebuilds the
+    // table has to make again.
+    expect({
+      refused: Object.entries(outcomes)
+        .filter(([, outcome]) => outcome.includes("SQLITE_CONSTRAINT_TRIGGER"))
+        .map(([write]) => write),
+      rows: await rowsOf(spec.table),
+    }).toStrictEqual({ refused: ["update", "delete"], rows: before });
+  });
 
   it.each(tables)("$table takes a new key", async (spec) => {
     const first = await seeded(spec);

@@ -9,10 +9,8 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  exportSettled,
-  tick,
-} from "../../../packages/brain/test/export-reads.ts";
+import { exportSettled } from "../../../packages/brain/test/export-reads.ts";
+import { tick } from "../../../packages/brain/test/quiet-host.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import {

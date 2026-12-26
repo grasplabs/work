@@ -659,12 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },

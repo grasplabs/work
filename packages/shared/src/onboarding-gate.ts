@@ -20,7 +20,7 @@ export const knownWeights = {
   leads: 10,
   /** The interviews: the leads', then everyone else's, half each. */
   conversations: 30,
-  /** What needs the admin settled, and the work drawn. */
+  /** How much of the work is known. */
   review: 10,
 } as const;
 export type KnownSource = keyof typeof knownWeights;

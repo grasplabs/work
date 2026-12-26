@@ -111,7 +111,13 @@ export const sourceVersions = sqliteTable(
       table.source,
       table.version
     ),
-    index("source_versions_reader_set_idx").on(table.readerSet),
+    // A set of readers' versions, newest last: what the list of sources
+    // walks a page of (listing.ts).
+    index("source_versions_reader_set_added_idx").on(
+      table.readerSet,
+      table.addedAt,
+      table.source
+    ),
     index("source_versions_file_idx").on(table.file),
   ]
 );
