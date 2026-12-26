@@ -28,26 +28,25 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { freePort } from "../free-port.ts";
+import { median } from "../median.ts";
 import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what core measured once its modules compiled as first
- * imported (0.23 to 0.26 on an M5 Pro, December 2026, against 1.83 when
- * workerd compiled every module it was given, and 3.33 when the main
- * module imported all of core), with wide room until CI's runners have
- * shown their own figure, which the earlier ratio put above a laptop's and
- * loading the release's 470 files on a virtual runner may skew more: to be
- * tightened then. A change that makes core start much slower still fails
- * in the merge queue (release-checks in ci.yml). The job's log prints both
- * figures every run. Change it here, saying why in the pull request.
+ * Worker's: CI's runners measure 0.70 to 0.81 (December 2026), and a
+ * tenth more is room for their spread. An M5 Pro measures 0.23 to 0.26,
+ * against 1.83 when workerd compiled every module it was given, and 3.33
+ * when the main module imported all of core. A change that makes core
+ * start much slower fails in the merge queue (release-checks in ci.yml).
+ * The job's log prints both figures every run. Change it here, saying why
+ * in the pull request.
  */
 export const startupBudget = 0.9;
 
@@ -95,18 +94,6 @@ const capnpTypes = {
   text: "text",
   data: "data",
 } as const;
-
-const freePort = async (): Promise<number> => {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  probe.close();
-  await once(probe, "close");
-  if (address === null || typeof address === "string") {
-    throw new Error("no free port for workerd");
-  }
-  return address.port;
-};
 
 const config = (
   port: number,
@@ -190,11 +177,6 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
 
 const rounded = (values: readonly number[]): string =>
   values.map((value) => Math.round(value)).join(", ");
-
-const median = (values: readonly number[]): number => {
-  const sorted = values.toSorted((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
-};
 
 const { positionals } = parseArgs({ allowPositionals: true });
 const [releaseDir] = positionals;
