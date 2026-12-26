@@ -93,7 +93,7 @@ import { LiveNumbers } from "./setup-actions.tsx";
 import { actorWords, entryWords, errorOf } from "./setup-history.ts";
 import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";
-import { formatDate } from "./words.ts";
+import { capitalized, formatDate } from "./words.ts";
 
 /** A day as the section says it: "2 Sep 2026". */
 export const dayOf = (at: Date): string =>
@@ -1159,10 +1159,6 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
   );
 };
 
-/** A Worker's name as the section says it: "Core". */
-const workerName = (worker: string): string =>
-  `${worker.slice(0, 1).toUpperCase()}${worker.slice(1)}`;
-
 /**
  * What runs in its account: each Worker as the admin made it live (a
  * table, a card a Worker on a phone), what Cloudflare says runs when staff
@@ -1214,7 +1210,7 @@ const WorkersPart = ({
               {workers.map((worker) => (
                 <TableRow key={worker.worker}>
                   <TableCell rowHeader>
-                    {workerName(worker.worker)}{" "}
+                    {capitalized(worker.worker)}{" "}
                     <span {...stylex.props(styles.quiet)}>
                       {worker.scriptName}
                     </span>
@@ -1242,7 +1238,7 @@ const WorkersPart = ({
             {workers.map((worker) => (
               <Item key={worker.worker}>
                 <ItemContent>
-                  <ItemTitle>{workerName(worker.worker)}</ItemTitle>
+                  <ItemTitle>{capitalized(worker.worker)}</ItemTitle>
                   <ItemDescription>
                     {[
                       worker.releaseId ?? "Nothing live",

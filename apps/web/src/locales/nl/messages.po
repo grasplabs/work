@@ -78,106 +78,6 @@ msgctxt "a number that changed: what it was before"
 msgid "(was {before})"
 msgstr "(was {before})"
 
-#. placeholder {0}: shown.length
-#: src/onboarding/leads-step.tsx
-msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
-msgstr "{0, plural, =0 {Niemand gevonden met die naam} one {# persoon gevonden} other {# mensen gevonden}}"
-
-#. placeholder {0}: others.length
-#: src/workflows/kind-parts.tsx
-msgid "{0, plural, one {{first} and # more} other {{first} and # more}}"
-msgstr "{0, plural, one {{first} en nog #} other {{first} en nog #}}"
-
-#. placeholder {0}: teams.length
-#: src/onboarding/plan-story.tsx
-#: src/onboarding/team-step.tsx
-msgid "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
-msgstr "{0, plural, one {{names} volgt later, op een dag die je met het team van Grasp plant.} other {{names} volgen later, op een dag die je met het team van Grasp plant.}}"
-
-#. placeholder {0}: teams.length
-#: src/onboarding/plan-story.tsx
-msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
-msgstr "{0, plural, one {{names} volgt op {on}.} other {{names} volgen op {on}.}}"
-
-#. placeholder {0}: people.length
-#: src/onboarding/leads-step.tsx
-msgid "{0, plural, one {# found} other {# found}}"
-msgstr "{0, plural, one {# gevonden} other {# gevonden}}"
-
-#. placeholder {0}: visibleNotes.length
-#: src/brain/space-page.tsx
-msgid "{0, plural, one {# page} other {# pages}}"
-msgstr "{0, plural, one {# pagina} other {# pagina’s}}"
-
-#. placeholder {0}: ready.length
-#: src/chat/soul-ready.tsx
-#: src/teammates/soul-page.tsx
-msgid "{0, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
-msgstr "{0, plural, one {# antwoord staat klaar om na te kijken} other {# antwoorden staan klaar om na te kijken}}"
-
-#. placeholder {0}: teamNotes.length
-#: src/brain/space-page.tsx
-msgid "{0, plural, one {# team} other {# teams}}"
-msgstr "{0, plural, one {# team} other {# teams}}"
-
-#. placeholder {0}: said.length
-#: src/brain/forget.tsx
-msgid "{0, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
-msgstr "{0, plural, one {# ding dat erin gezegd is gaat mee.} other {# dingen die erin gezegd zijn gaan mee.}}"
-
-#. placeholder {0}: waiting ?? 0
-#: src/workflows/waiting-access.tsx
-msgid "{0, plural, one {It still needs # approval from an admin. Admins see it on Home.} other {It still needs # approvals from an admin. Admins see them on Home.}}"
-msgstr "{0, plural, one {Er is nog # goedkeuring van een beheerder nodig. Beheerders zien die op Home.} other {Er zijn nog # goedkeuringen van een beheerder nodig. Beheerders zien ze op Home.}}"
-
-#. placeholder {0}: waiting ?? 0
-#: src/workflows/waiting-access.tsx
-msgid "{0, plural, one {It still needs # approval, which you can give.} other {It still needs # approvals, which you can give.}}"
-msgstr "{0, plural, one {Er is nog # goedkeuring nodig, die je zelf kunt geven.} other {Er zijn nog # goedkeuringen nodig, die je zelf kunt geven.}}"
-
-#. placeholder {0}: missing.length
-#: src/onboarding/leads-step.tsx
-msgid "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
-msgstr "{0, plural, one {Nog niet op de lijst} other {# adressen nog niet op de lijst}}"
-
-#. placeholder {0}: added.length
-#: src/teammates/checking.tsx
-msgid "{0, plural, one {You added a number {name} didn’t have: {numbers}} other {You added numbers {name} didn’t have: {numbers}}}"
-msgstr "{0, plural, one {Je hebt een getal toegevoegd dat {name} niet had: {numbers}} other {Je hebt getallen toegevoegd die {name} niet had: {numbers}}}"
-
-#. placeholder {0}: rounds.leadCount
-#: src/onboarding/plan-story.tsx
-msgid "{0, plural, one {your team lead} other {the # team leads}}"
-msgstr "{0, plural, one {je teamleider} other {de # teamleiders}}"
-
-#. placeholder {0}: team.name
-#. placeholder {1}: formatList(ledBy)
-#: src/onboarding/leads-step.tsx
-msgid "{0} · led by {1}"
-msgstr "{0} · onder leiding van {1}"
-
-#. placeholder {0}: suiteNames[suite]
-#: src/onboarding/company-step.tsx
-msgid "{0} didn't connect"
-msgstr "{0} is niet gekoppeld"
-
-#. placeholder {0}: suiteNames[from]
-#: src/onboarding/company-step.tsx
-msgid "{0} is connected"
-msgstr "{0} is gekoppeld"
-
-#. placeholder {0}: figure(casesRange.low)
-#. placeholder {1}: figure(casesRange.high)
-#: src/brain/opportunity-figures.tsx
-msgid "{0}–{1}, going by the quietest to the busiest person"
-msgstr "{0}–{1}, van wie het minst doet tot wie het meest doet"
-
-#. placeholder {0}: figure(casesRange.low)
-#. placeholder {1}: figure(casesRange.high)
-#: src/brain/opportunity-figures.tsx
-msgid "{0}–{1}, quiet to busy week"
-msgstr "{0}–{1}, rustige tot drukke week"
-
 #: src/settings/event-source-activity.tsx
 msgid "{accepted, plural, one {# event accepted in the last 24 hours.} other {# events accepted in the last 24 hours.}}"
 msgstr "{accepted, plural, one {# gebeurtenis aangenomen in de laatste 24 uur.} other {# gebeurtenissen aangenomen in de laatste 24 uur.}}"
@@ -308,6 +208,14 @@ msgstr "{app}, gedeeld: {whose}"
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "{app}'s tools"
 msgstr "De tools van {app}"
+
+#: src/workflows/waiting-access.tsx
+msgid "{approvals, plural, one {It still needs # approval from an admin. Admins see it on Home.} other {It still needs # approvals from an admin. Admins see them on Home.}}"
+msgstr "{approvals, plural, one {Er is nog # goedkeuring van een beheerder nodig. Beheerders zien die op Home.} other {Er zijn nog # goedkeuringen van een beheerder nodig. Beheerders zien ze op Home.}}"
+
+#: src/workflows/waiting-access.tsx
+msgid "{approvals, plural, one {It still needs # approval, which you can give.} other {It still needs # approvals, which you can give.}}"
+msgstr "{approvals, plural, one {Er is nog # goedkeuring nodig, die je zelf kunt geven.} other {Er zijn nog # goedkeuringen nodig, die je zelf kunt geven.}}"
 
 #: src/chat/chat-window.tsx
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
@@ -450,6 +358,19 @@ msgstr "{count, plural, one {‘{name}’ draait mogelijk ook zonder een ja.} ot
 msgid "{count, plural, one {“{name}” runs after both Yes and No.} other {# later steps run after both Yes and No.}}"
 msgstr "{count, plural, one {‘{name}’ draait zowel na Ja als na Nee.} other {# latere stappen draaien zowel na Ja als na Nee.}}"
 
+#: src/workflows/kind-parts.tsx
+msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
+msgstr "{count, plural, one {{first} en nog #} other {{first} en nog #}}"
+
+#: src/onboarding/plan-story.tsx
+#: src/onboarding/team-step.tsx
+msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
+msgstr "{count, plural, one {{names} volgt later, op een dag die je met het team van Grasp plant.} other {{names} volgen later, op een dag die je met het team van Grasp plant.}}"
+
+#: src/onboarding/plan-story.tsx
+msgid "{count, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
+msgstr "{count, plural, one {{names} volgt op {on}.} other {{names} volgen op {on}.}}"
+
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
 msgstr "{count, plural, one {{readers} leest wat hij teruggeeft: verwijder je hem, dan werkt die stap niet meer tot hij is aangepast.} other {{readers} lezen wat hij teruggeeft: verwijder je hem, dan werken ze niet meer tot ze zijn aangepast.}}"
@@ -529,6 +450,10 @@ msgstr "{count, plural, one {# bestand toegevoegd} other {# bestanden toegevoegd
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# file removed} other {# files removed}}"
 msgstr "{count, plural, one {# bestand verwijderd} other {# bestanden verwijderd}}"
+
+#: src/onboarding/leads-step.tsx
+msgid "{count, plural, one {# found} other {# found}}"
+msgstr "{count, plural, one {# gevonden} other {# gevonden}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# goal} other {# goals}}"
@@ -646,6 +571,11 @@ msgstr "{count, plural, one {# klaar} other {# klaar}}"
 #: src/brain/brain.ts
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 msgstr "{count, plural, one {# opmerking over tools} other {# opmerkingen over tools}}"
+
+#: src/chat/soul-ready.tsx
+#: src/teammates/soul-page.tsx
+msgid "{count, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
+msgstr "{count, plural, one {# antwoord staat klaar om na te kijken} other {# antwoorden staan klaar om na te kijken}}"
 
 #: src/connections/requested-apps.tsx
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
@@ -853,6 +783,10 @@ msgstr "{count, plural, one {# bestand schrijven} other {# bestanden schrijven}}
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {# bestand geschreven} other {# bestanden geschreven}}"
 
+#: src/teammates/checking.tsx
+msgid "{count, plural, one {You added a number {name} didn’t have: {numbers}} other {You added numbers {name} didn’t have: {numbers}}}"
+msgstr "{count, plural, one {Je hebt een getal toegevoegd dat {name} niet had: {numbers}} other {Je hebt getallen toegevoegd die {name} niet had: {numbers}}}"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "{count, plural, one {You completed a run of {workflow}, version {version}, on {ended}.} other {You completed # runs of {workflow}, version {version}. The last of these finished on {ended}.}}"
 msgstr "{count, plural, one {Je hebt op {ended} een run van {workflow}, versie {version}, afgerond.} other {Je hebt # runs van {workflow}, versie {version}, afgerond. De laatste daarvan eindigde op {ended}.}}"
@@ -1022,6 +956,10 @@ msgstr "{found} is gemeld als malware, dus Grasp heeft de pakketten die ermee zi
 #: src/home/home-item-details.ts
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, goedgekeurd voor {name}, heeft nu een bekend beveiligingsprobleem. Het blijft goedgekeurd tot je het bijwerkt of verwijdert."
+
+#: src/onboarding/leads-step.tsx
+msgid "{foundCount, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
+msgstr "{foundCount, plural, =0 {Niemand gevonden met die naam} one {# persoon gevonden} other {# mensen gevonden}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
@@ -1220,6 +1158,10 @@ msgstr "{leadCount, plural, one {{when} krijgt {who} een link voor een kort gesp
 msgid "{leadCount, plural, one {{when}, {who} goes first, with a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} go first, each with a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{leadCount, plural, one {{when} is {who} als eerste aan de beurt, met een link voor een kort gesprek met mij over hun dag, de tools die ze gebruiken en waar hun tijd heen gaat.} other {{when} zijn {who} als eerste aan de beurt, elk met een link voor een kort gesprek met mij over hun dag, de tools die ze gebruiken en waar hun tijd heen gaat.}}"
 
+#: src/onboarding/plan-story.tsx
+msgid "{leadCount, plural, one {your team lead} other {the # team leads}}"
+msgstr "{leadCount, plural, one {je teamleider} other {de # teamleiders}}"
+
 #: src/brain/interviews.tsx
 msgid "{leads, plural, one {# team lead hasn’t talked} other {# team leads haven’t talked}}"
 msgstr "{leads, plural, one {# teamleider heeft nog niet gesproken} other {# teamleiders hebben nog niet gesproken}}"
@@ -1231,6 +1173,14 @@ msgstr "{leadsTalked} van {leads}"
 #: src/brain/interviews.tsx
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Elke teamleider heeft gepraat} one {# moet nog praten} other {# moeten nog praten}}"
+
+#: src/brain/opportunity-figures.tsx
+msgid "{least}–{most}, going by the quietest to the busiest person"
+msgstr "{least}–{most}, van wie het minst doet tot wie het meest doet"
+
+#: src/brain/opportunity-figures.tsx
+msgid "{least}–{most}, quiet to busy week"
+msgstr "{least}–{most}, rustige tot drukke week"
 
 #: src/home/home-list.tsx
 msgid "{left, plural, one {# left} other {# left}}"
@@ -1336,6 +1286,10 @@ msgstr "{minutes, plural, one {# min geleden opgeslagen} other {# min geleden op
 msgid "{minutesLeft, plural, one {Your answers are saved and the clock is paused. You have # minute left, and you can pick up where you left off anytime until {closes}.} other {Your answers are saved and the clock is paused. You have # minutes left, and you can pick up where you left off anytime until {closes}.}}"
 msgstr "{minutesLeft, plural, one {Je antwoorden zijn opgeslagen en de klok staat stil. Je hebt nog # minuut, en je kunt tot {closes} altijd verdergaan waar je gebleven was.} other {Je antwoorden zijn opgeslagen en de klok staat stil. Je hebt nog # minuten, en je kunt tot {closes} altijd verdergaan waar je gebleven was.}}"
 
+#: src/onboarding/leads-step.tsx
+msgid "{missingCount, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
+msgstr "{missingCount, plural, one {Nog niet op de lijst} other {# adressen nog niet op de lijst}}"
+
 #: src/frame/ui-words.tsx
 msgid "{model} added to favourites"
 msgstr "{model} aan favorieten toegevoegd"
@@ -1398,6 +1352,10 @@ msgstr "{name} · {when}"
 msgctxt "the same pain: these teams told it too"
 msgid "{name} · also {teams}"
 msgstr "{name} · ook {teams}"
+
+#: src/onboarding/leads-step.tsx
+msgid "{name} · led by {ledBy}"
+msgstr "{name} · onder leiding van {ledBy}"
 
 #: src/brain/opportunity-figures.tsx
 msgid "{name} · Version {version} · Since {date}"
@@ -1795,6 +1753,10 @@ msgstr "{name} is uitgezet"
 msgid "{name} won’t ask this again."
 msgstr "{name} vraagt dit niet nog eens."
 
+#: src/teammates/routines.tsx
+msgid "{name} won’t do this for you any more. You can’t undo this."
+msgstr "{name} doet dit dan niet meer voor je. Je kunt dit niet ongedaan maken."
+
 #: src/teammates/draft-body.tsx
 msgid "{name} writes this as soon as that is resolved."
 msgstr "{name} schrijft dit zodra dat is opgelost."
@@ -2184,6 +2146,10 @@ msgid "{shown} entries or more"
 msgstr "{shown} regels of meer"
 
 #: src/onboarding/company-step.tsx
+msgid "{signIn} didn't connect"
+msgstr "{signIn} is niet gekoppeld"
+
+#: src/onboarding/company-step.tsx
 msgid "{signIn} is connected"
 msgstr "{signIn} is gekoppeld"
 
@@ -2248,6 +2214,10 @@ msgstr "{statements, plural, one {# uitspraak: {breakdown}} other {# uitspraken:
 msgid "{statements, plural, one {# statement} other {# statements}}"
 msgstr "{statements, plural, one {# uitspraak} other {# uitspraken}}"
 
+#: src/brain/forget.tsx
+msgid "{statements, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
+msgstr "{statements, plural, one {# ding dat erin gezegd is gaat mee.} other {# dingen die erin gezegd zijn gaan mee.}}"
+
 #: src/brain/brain.ts
 msgid "{status, select, drawn {{workflow} (drawn)} designed {{workflow} (designed)} testing {{workflow} (testing)} other {{workflow} (running)}}"
 msgstr "{status, select, drawn {{workflow} (uitgetekend)} designed {{workflow} (ontworpen)} testing {{workflow} (in test)} other {{workflow} (live)}}"
@@ -2289,10 +2259,9 @@ msgstr "{table} bevat al records. Wat moeten de records zonder {missing} krijgen
 msgid "{table} needs a change in code before this can be published."
 msgstr "{table} heeft een wijziging in code nodig voordat dit gepubliceerd kan worden."
 
-#. placeholder {0}: people.length
 #: src/onboarding/leads-step.tsx
-msgid "{taking} of {0}"
-msgstr "{taking} van {0}"
+msgid "{taking} of {count}"
+msgstr "{taking} van {count}"
 
 #: src/brain/interview-teams.tsx
 #: src/brain/interviews.tsx
@@ -2331,6 +2300,14 @@ msgstr "{team}, versie {version}; wordt buiten gebruik gesteld"
 #: src/brain/thinking/use-thinking.ts
 msgid "{team}: “{words}”"
 msgstr "{team}: ‘{words}’"
+
+#: src/brain/space-page.tsx
+msgid "{teamCount, plural, one {# team} other {# teams}}"
+msgstr "{teamCount, plural, one {# team} other {# teams}}"
+
+#: src/brain/space-page.tsx
+msgid "{teamPages, plural, one {# page} other {# pages}}"
+msgstr "{teamPages, plural, one {# pagina} other {# pagina’s}}"
 
 #: src/brain/brain-lists.tsx
 msgctxt "how many teams named a tool"
@@ -2559,6 +2536,10 @@ msgstr "{who}, {when}"
 #: src/teammates/details.tsx
 msgid "{whom} will see everything {name} was asked and wrote. {name} is paused until {whom} wakes it up, and has no backup any more."
 msgstr "{whom} ziet alles wat {name} is gevraagd en heeft geschreven. {name} staat op pauze tot {whom} het weer wakker maakt en heeft geen vervanger meer."
+
+#: src/routes/_shell.brain.$noteId.tsx
+msgid "{words} and {more} more"
+msgstr "{words} en nog {more}"
 
 #: src/frame/ui-words.tsx
 msgid "{words}?"
@@ -3126,11 +3107,6 @@ msgstr "Over teams"
 #: ../research/client/site.tsx
 msgid "About the research"
 msgstr "Over het onderzoek"
-
-#. Folder of the statements about tools
-#: src/brain/brain.ts
-msgid "About tools"
-msgstr "Over tools"
 
 #: src/onboarding/plan-story.tsx
 msgid "About two weeks later we wrap up, once I’ve heard from almost everyone."
@@ -4511,10 +4487,6 @@ msgctxt "between two rules"
 msgid "and"
 msgstr "en"
 
-#: src/routes/_shell.brain.$noteId.tsx
-msgid "and {more} more"
-msgstr "en nog {more}"
-
 #: src/apps/app-data.tsx
 msgid "And more."
 msgstr "En meer."
@@ -4818,14 +4790,6 @@ msgstr "Weergave"
 msgid "Applicant replies"
 msgstr "Sollicitaties beantwoorden"
 
-#: src/brain/brain.ts
-msgid "Application"
-msgstr "Applicatie"
-
-#: src/brain/brain.ts
-msgid "Applications"
-msgstr "Applicaties"
-
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applicaties en systemen over teams heen"
@@ -5005,6 +4969,10 @@ msgstr "Goedgekeurd: {title}"
 #: src/chat/global-chat.tsx
 msgid "Approved. Build it as planned."
 msgstr "Goedgekeurd. Bouw het zoals gepland."
+
+#: src/workflows/today-lanes.tsx
+msgid "Approved. You can undo this for {graceSeconds} seconds."
+msgstr "Goedgekeurd. Je kunt dit nog {graceSeconds} seconden ongedaan maken."
 
 #: src/brain/brain.ts
 msgid "Approver for new tools named"
@@ -5206,14 +5174,13 @@ msgctxt "ask the person who can answer"
 msgid "Ask"
 msgstr "Vragen"
 
-#. placeholder {0}: gap.owner
-#: src/chat/brain-questions.tsx
-msgid "Ask {0}"
-msgstr "Vraag het aan {0}"
-
 #: src/teammates/composer.tsx
 msgid "Ask {name} for a draft"
 msgstr "{name} om een concept vragen"
+
+#: src/chat/brain-questions.tsx
+msgid "Ask {owner}"
+msgstr "Vraag het aan {owner}"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Ask {owner} to remove Grasp at {link}."
@@ -5911,10 +5878,6 @@ msgstr "Geblokkeerd voor je bedrijf"
 msgid "Blocker"
 msgstr "Blokkade"
 
-#: src/brain/brain.ts
-msgid "Blockers"
-msgstr "Blokkades"
-
 #: src/apps/app-settings.tsx
 msgctxt "an app's version that new apps start from"
 msgid "Blueprint"
@@ -6350,6 +6313,7 @@ msgstr "Kan pas draaien als een beheerder goedkeurt wat hij gebruikt"
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/teammates/anew.tsx
+#: src/teammates/asks.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
@@ -7509,7 +7473,7 @@ msgid "Close"
 msgstr "Sluiten"
 
 #: src/workflows/today-lanes.tsx
-msgctxt "put away the card of one item"
+msgctxt "put away the card of one run"
 msgid "Close"
 msgstr "Sluiten"
 
@@ -7839,11 +7803,6 @@ msgctxt "setup"
 msgid "Connect"
 msgstr "Koppelen"
 
-#. placeholder {0}: app.name
-#: src/workflows/canvas/action-picker.tsx
-msgid "Connect {0}"
-msgstr "{0} koppelen"
-
 #: src/apps/resource-bindings.tsx
 msgid "Connect {account}"
 msgstr "{account} koppelen"
@@ -7868,6 +7827,7 @@ msgstr "Koppel eerst {missing}"
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
+#: src/workflows/canvas/action-picker.tsx
 msgid "Connect {name}"
 msgstr "{name} koppelen"
 
@@ -8211,14 +8171,13 @@ msgstr "Doorgaan"
 msgid "Continue in chat."
 msgstr "Ga verder in de chat."
 
-#. placeholder {0}: suiteNames[suite]
-#: src/onboarding/company-step.tsx
-msgid "Continue with {0}"
-msgstr "Doorgaan met {0}"
-
 #: src/frame/sign-in/sign-in.tsx
 msgid "Continue with {provider}"
 msgstr "Doorgaan met {provider}"
+
+#: src/onboarding/company-step.tsx
+msgid "Continue with {signIn}"
+msgstr "Doorgaan met {signIn}"
 
 #: src/frame/sign-in/sign-in.tsx
 msgid "Continue with Grasp staff"
@@ -9068,6 +9027,10 @@ msgstr "Het delen van een skill met het bedrijf geweigerd"
 msgid "Declined: {title}"
 msgstr "Afgewezen: {title}"
 
+#: src/workflows/today-lanes.tsx
+msgid "Declined. You can undo this for {graceSeconds} seconds."
+msgstr "Afgewezen. Je kunt dit nog {graceSeconds} seconden ongedaan maken."
+
 #: src/frame/ui-words.tsx
 msgid "Decrease"
 msgstr "Verlagen"
@@ -9155,6 +9118,7 @@ msgid "Delete {name}?"
 msgstr "{name} verwijderen?"
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/teammates/routines.tsx
 msgid "Delete {title}?"
 msgstr "{title} verwijderen?"
 
@@ -10314,7 +10278,7 @@ msgstr "bijv. herinneringen over werving"
 
 #: src/settings/erasures.tsx
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
-msgstr "Elk onderdeel wordt apart gewist. Mislukt er een, dan wordt het opnieuw geprobeerd tot het klaar is, ook nadat u dit sluit."
+msgstr "Elk onderdeel wordt apart gewist. Mislukt er een, dan wordt het opnieuw geprobeerd tot het klaar is, ook nadat je dit sluit."
 
 #: src/activity/audit-log.tsx
 msgid "Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification."
@@ -11146,10 +11110,9 @@ msgstr "Daarna krijgt de rest van het team een eigen link, zodra hun teamleider 
 msgid "Everyone found"
 msgstr "Iedereen die gevonden is"
 
-#. placeholder {0}: team.name
 #: src/onboarding/leads-step.tsx
-msgid "Everyone in {0}"
-msgstr "Iedereen in {0}"
+msgid "Everyone in {name}"
+msgstr "Iedereen in {name}"
 
 #: src/connections/connection-audience.tsx
 msgid "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
@@ -11573,10 +11536,9 @@ msgctxt "a kind of value"
 msgid "File"
 msgstr "Bestand"
 
-#. placeholder {0}: index + 1
 #: src/workflows/connected-action.tsx
-msgid "File {0}"
-msgstr "Bestand {0}"
+msgid "File {position}"
+msgstr "Bestand {position}"
 
 #: src/apps/app-data.tsx
 msgid "File {where}: {message}"
@@ -12020,19 +11982,17 @@ msgstr "Bestellingen, voorraad en afhandeling via alle kanalen volgen"
 msgid "Footnote {number}"
 msgstr "Voetnoot {number}"
 
-#. placeholder {0}: gap.owner
-#: src/chat/brain-questions.tsx
-msgid "For {0}"
-msgstr "Voor {0}"
-
-#. placeholder {0}: gap.owner
-#: src/chat/brain-questions.tsx
-msgid "For {0}, who was asked"
-msgstr "Voor {0}, die is gevraagd"
-
 #: src/teammates/overview.tsx
 msgid "For {contact}"
 msgstr "Voor {contact}"
+
+#: src/chat/brain-questions.tsx
+msgid "For {owner}"
+msgstr "Voor {owner}"
+
+#: src/chat/brain-questions.tsx
+msgid "For {owner}, who was asked"
+msgstr "Voor {owner}, die is gevraagd"
 
 #: src/interview/role.tsx
 msgid "For {who}’s last question"
@@ -12048,7 +12008,7 @@ msgstr "Voor alle antwoorden van {name}"
 
 #: src/settings/erasures.tsx
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
-msgstr "Voor een adres dat uw bedrijf aan iemand anders heeft gegeven. Wie zich ermee aanmeldt, komt dan binnen, ook {name} als uw aanmeldprovider het nog voor die persoon heeft."
+msgstr "Voor een adres dat je bedrijf aan iemand anders heeft gegeven. Wie zich ermee aanmeldt, komt dan binnen, ook {name} als je aanmeldprovider het nog voor die persoon heeft."
 
 #: src/workflows/event-field.tsx
 msgid "For another event, ask Grasp in the chat."
@@ -13552,10 +13512,6 @@ msgstr "Overdrachten"
 msgid "Handover"
 msgstr "Overdracht"
 
-#: src/brain/brain.ts
-msgid "Handovers"
-msgstr "Overdrachten"
-
 #: src/brain/opportunity-assessments.tsx
 msgid "Hands-on minutes people spent on this run, including corrections, review and doing the work by hand when the run fell short."
 msgstr "Minuten die mensen zelf aan deze uitvoering hebben besteed, inclusief correcties, controle en handwerk waar de uitvoering tekortschoot."
@@ -14919,7 +14875,7 @@ msgstr "Hij stopte vóór zijn eerste stap."
 
 #: src/apps/release-controls.tsx
 msgid "It stops running at once, calls already running included, and can never run again. It is kept, and its revocation is recorded with your reason."
-msgstr "Hij stopt meteen, ook lopende aanroepen, en kan nooit meer draaien. Hij blijft bewaard, en de intrekking wordt vastgelegd met uw reden."
+msgstr "Hij stopt meteen, ook lopende aanroepen, en kan nooit meer draaien. Hij blijft bewaard, en de intrekking wordt vastgelegd met je reden."
 
 #: src/workflows/stop-run.tsx
 msgid "It stops where it is and never goes on. What it already did stays done. This can't be undone."
@@ -14968,10 +14924,6 @@ msgstr "Hij had het te druk en vroeg om te wachten."
 #: src/teammates/going.tsx
 msgid "It wasn’t"
 msgstr "Het is niet verstuurd"
-
-#: src/workflows/today-lanes.tsx
-msgid "It went through no other workflow today."
-msgstr "Het ging vandaag door geen andere workflow."
 
 #: src/workflows/test-outcome.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
@@ -16991,8 +16943,8 @@ msgid "More Souls spent less."
 msgstr "Meer Souls gaven minder uit."
 
 #: src/inbox/conflict-detail.tsx
-msgid "More sources say something else. Memories shows them all."
-msgstr "Meer bronnen zeggen iets anders. Bij Herinneringen zie je ze allemaal."
+msgid "More sources say something else."
+msgstr "Meer bronnen zeggen iets anders."
 
 #: src/teammates/checking.tsx
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
@@ -17927,6 +17879,10 @@ msgid "No one takes part yet"
 msgstr "Nog niemand doet mee"
 
 #: src/settings/teams.tsx
+msgid "No one yet"
+msgstr "Nog niemand"
+
+#: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Nog niemand: open het om mensen toe te voegen"
 
@@ -18460,10 +18416,6 @@ msgstr "Niet beschikbaar: het kwam uit iets wat inmiddels is verwijderd, dus lat
 msgid "Not bound"
 msgstr "Niet gekoppeld"
 
-#: src/routes/_shell.settings.members.tsx
-msgid "Not changed"
-msgstr "Niet gewijzigd"
-
 #: src/apps/resource-bindings.tsx
 msgid "Not checked"
 msgstr "Niet gecontroleerd"
@@ -18964,6 +18916,10 @@ msgstr "Nog niets voorgesteld"
 #: src/brain/memories-page.tsx
 msgid "Nothing remembered yet"
 msgstr "Nog niets onthouden"
+
+#: src/settings/directory-placement.tsx
+msgid "Nothing shared with a team reaches them yet."
+msgstr "Niets wat met een team is gedeeld bereikt hen nog."
 
 #: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
@@ -19490,6 +19446,10 @@ msgstr "Alleen de bouwers van de App"
 msgid "Only the App's owner or an admin can remove this App."
 msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen."
 
+#: src/settings/teams.tsx
+msgid "Only the company's own admins can change teams."
+msgstr "Alleen de eigen beheerders van het bedrijf kunnen teams wijzigen."
+
 #: src/workflows/event-field.tsx
 #: src/workflows/kind-parts.tsx
 msgid "Only the event whose"
@@ -19733,10 +19693,6 @@ msgstr "Openen in een nieuw tabblad"
 #: src/home/home-mail-parts.tsx
 msgid "Open in Gmail"
 msgstr "Openen in Gmail"
-
-#: src/inbox/conflict-detail.tsx
-msgid "Open in Memories"
-msgstr "Openen in Herinneringen"
 
 #: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
@@ -20541,6 +20497,10 @@ msgstr "Mensen starten hem met de hand. Hij kan ook vanzelf starten."
 #: src/settings/team-members-dialog.tsx
 msgid "People to tick"
 msgstr "Mensen om aan te vinken"
+
+#: src/people/people-teams-picker.tsx
+msgid "People, first {first} of {total}"
+msgstr "Mensen, eerste {first} van {total}"
 
 #: src/workflows/publish-facts.tsx
 msgctxt "what a workflow uses"
@@ -23199,12 +23159,8 @@ msgid "Rule"
 msgstr "Regel"
 
 #: src/workflows/rule-editor.tsx
-msgid "Rule about"
-msgstr "Regel over"
-
-#: src/brain/brain.ts
-msgid "Rules"
-msgstr "Regels"
+msgid "Rule about: {about}"
+msgstr "Regel over: {about}"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Rules every chat follows — tone of voice, sign-offs, and company policies."
@@ -24307,11 +24263,6 @@ msgstr "In gebruik gezien: nog niet waargenomen via inloggen of Pulse"
 msgid "Seen, but not described: {seenOnly}."
 msgstr "Gezien, maar niet beschreven: {seenOnly}."
 
-#. Folder of the applications seen in use that no team named
-#: src/brain/brain.ts
-msgid "Seen, never mentioned"
-msgstr "Gezien, nooit genoemd"
-
 #: src/teammates/soul-apps.tsx
 msgid "Sees when you are free or busy, and never what a meeting is about."
 msgstr "Ziet wanneer je vrij of bezet bent, en nooit waar een afspraak over gaat."
@@ -24935,10 +24886,9 @@ msgstr "Weer tonen: “{title}”"
 msgid "Show all"
 msgstr "Alles tonen"
 
-#. placeholder {0}: people.length
 #: src/onboarding/leads-step.tsx
-msgid "Show all {0}"
-msgstr "Alle {0} tonen"
+msgid "Show all {count}"
+msgstr "Alle {count} tonen"
 
 #: src/chat/held-writes.tsx
 msgid "Show all {count} lines ({characters} characters)"
@@ -25845,10 +25795,9 @@ msgstr "Bronnen die je mag lezen"
 msgid "Space {position} can hold up to {teamGroupTeamsMax} teams. Move some to another space."
 msgstr "Ruimte {position} kan tot {teamGroupTeamsMax} teams bevatten. Verplaats er een paar naar een andere ruimte."
 
-#. placeholder {0}: team.name
 #: src/brain/organize-spaces-dialog.tsx
-msgid "Space for {0}"
-msgstr "Ruimte voor {0}"
+msgid "Space for {name}"
+msgstr "Ruimte voor {name}"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Space name"
@@ -26083,12 +26032,7 @@ msgctxt "a Brain list's column: Known or Still waiting"
 msgid "State"
 msgstr "Status"
 
-#: src/brain/brain.ts
-msgid "Statement"
-msgstr "Uitspraak"
-
 #: src/brain/brain-lists.tsx
-#: src/brain/brain.ts
 msgid "Statements"
 msgstr "Uitspraken"
 
@@ -27380,6 +27324,10 @@ msgstr "Het antwoord, en wie het gaf, worden definitief weggehaald. De vraag bli
 msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 msgstr "De app kan het niet meer gebruiken, en acties die erop wachten worden geannuleerd. Koppel het opnieuw om het te gebruiken."
 
+#: src/apps/data-model-changes.tsx
+msgid "The App changed in the meantime. Check again what this does."
+msgstr "De App is intussen gewijzigd. Bekijk nog eens wat deze wijziging doet."
+
 #: src/error-words.ts
 msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
 msgstr "De app is gewijzigd sinds dit plan is geschreven. Bekijk wat er is gewijzigd en keur het plan daarna opnieuw goed."
@@ -28294,7 +28242,7 @@ msgstr "De versie blijft alleen bewaard zolang de bewaarregels en haar andere be
 
 #: src/apps/release-controls.tsx
 msgid "The version is kept, however old, until an admin lifts the hold. The hold is recorded with your reason."
-msgstr "De versie blijft bewaard, hoe oud ook, tot een beheerder de bewaarplicht opheft. De bewaarplicht wordt vastgelegd met uw reden."
+msgstr "De versie blijft bewaard, hoe oud ook, tot een beheerder de bewaarplicht opheft. De bewaarplicht wordt vastgelegd met je reden."
 
 #: src/error-words.ts
 msgid "The version reviewed no longer asks for this. Reload the page."
@@ -28412,6 +28360,10 @@ msgstr "Hun opmerking"
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Hun gegevens worden nog gewist. Probeer het over een minuut opnieuw."
+
+#: src/settings/directory-placement.tsx
+msgid "Their department in the directory no longer fills this team."
+msgstr "Hun afdeling in de directory hoort niet meer bij dit team."
 
 #: src/settings/directory-placement.tsx
 msgid "Their department in the directory no longer fills this team. They stay until you move them."
@@ -28536,10 +28488,9 @@ msgstr "Hier staat geen tekst in om op te slaan."
 msgid "These are tests: nothing is sent. Open one to see its result and the steps it took."
 msgstr "Dit zijn tests: er wordt niets verstuurd. Open er een om het resultaat te zien, en de stappen die hij nam."
 
-#. placeholder {0}: formatList(wrong.slice(0, 5))
 #: src/onboarding/people-add.tsx
-msgid "These aren’t email addresses: {0}."
-msgstr "Dit zijn geen e-mailadressen: {0}."
+msgid "These aren’t email addresses: {addresses}."
+msgstr "Dit zijn geen e-mailadressen: {addresses}."
 
 #: src/error-words.ts
 msgid "These code packages are too large together."
@@ -30260,10 +30211,6 @@ msgstr "Dit is uit het Brein verwijderd, dus het kan niet opnieuw worden toegevo
 msgid "This was settled or changed elsewhere."
 msgstr "Dit is elders al beslist of gewijzigd."
 
-#: src/inbox/conflict-detail.tsx
-msgid "This was settled or changed elsewhere. Look at it again in Memories."
-msgstr "Dit is elders al beslist of gewijzigd. Bekijk het opnieuw bij Herinneringen."
-
 #: src/teammates/checking.tsx
 msgid "This wasn’t sent."
 msgstr "Dit is niet verstuurd."
@@ -30408,10 +30355,6 @@ msgstr "Tijd: {label}"
 #: src/brain/brain.ts
 msgid "Time waster"
 msgstr "Tijdvreter"
-
-#: src/brain/brain.ts
-msgid "Time wasters"
-msgstr "Tijdvreters"
 
 #: src/settings/time-zone-field.tsx
 #: src/workflows/schedule-fields.tsx
@@ -31220,6 +31163,7 @@ msgid "Undo: {about}"
 msgstr "Ongedaan maken: {about}"
 
 #: src/frame/ui-words.tsx
+#: src/workflows/today-lanes.tsx
 msgid "Undone"
 msgstr "Ongedaan gemaakt"
 
@@ -31841,10 +31785,6 @@ msgstr "Live app bekijken"
 msgid "View triggers"
 msgstr "Triggers bekijken"
 
-#: src/brain/sources-page.tsx
-msgid "View versions"
-msgstr "Versies bekijken"
-
 #: ../research/client/results.tsx
 msgid "View your report"
 msgstr "Bekijk je rapport"
@@ -31989,11 +31929,6 @@ msgctxt "status of a workflow run"
 msgid "Waiting"
 msgstr "Wacht"
 
-#. placeholder {0}: suiteNames[suite]
-#: src/onboarding/company-step.tsx
-msgid "Waiting for {0}"
-msgstr "Wachten op {0}"
-
 #: src/connections/connect-dialog.tsx
 msgid "Waiting for {app}"
 msgstr "Wachten op {app}"
@@ -32009,6 +31944,10 @@ msgstr "Wacht op {label}, dat sinds {since} de sleutel weigert. De run gaat vanz
 #: src/workflows/runs.tsx
 msgid "Waiting for {label}, which hasn't responded since {since}. The run goes on by itself once {label} responds."
 msgstr "Wacht op {label}, dat sinds {since} niet reageert. De run gaat vanzelf verder zodra {label} reageert."
+
+#: src/onboarding/company-step.tsx
+msgid "Waiting for {signIn}"
+msgstr "Wachten op {signIn}"
 
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
@@ -32476,6 +32415,10 @@ msgstr "Wat veranderde deze week het meest in onze cijfers, en waar zou dat aan 
 #: src/connections/connector-prompts.ts
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Wat is er deze week veranderd, en wat wacht op een review?"
+
+#: src/drafts/share-with-team.tsx
+msgid "What changed: {changes}."
+msgstr "Gewijzigd: {changes}."
 
 #: src/drafts/publish-popover.tsx
 msgid "What changes"
@@ -33164,11 +33107,6 @@ msgstr "Locatie"
 msgid "Where does your company’s knowledge live?"
 msgstr "Waar staat de kennis van je organisatie?"
 
-#: src/workflows/today-lanes.tsx
-msgctxt "the card that follows one item across workflows"
-msgid "Where is it"
-msgstr "Waar is het"
-
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"
 msgstr "Waar het deze maand naartoe ging"
@@ -33496,7 +33434,6 @@ msgid "Wish"
 msgstr "Wens"
 
 #: ../research/client/results.tsx
-#: src/brain/brain.ts
 msgid "Wishes"
 msgstr "Wensen"
 

@@ -15,7 +15,6 @@ import type {
 import { spanOf } from "@grasp-os/shared/interview-turn";
 import type {
   FactTag,
-  InterviewEvent,
   InterviewPhase,
   InterviewWants,
   StephenTurn,
@@ -165,15 +164,15 @@ export const withLine = (
         lines: [...progress.lines, { ...line, text: lineOf(line.text) }],
       };
 
+/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
+const repeatMin = 12;
+
 /**
  * A line heard in a live session (live.ts): the agent hears an answer in
  * stretches, and says a line of his in stretches too. A stretch after one
  * of the same speaker is the same line, its words after the others; after
  * the other's, it is a line of its own.
  */
-/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
-const repeatMin = 12;
-
 export const withSpoken = (
   progress: InterviewProgress,
   line: InterviewLine,
@@ -263,14 +262,14 @@ const withoutEmpty = (fact: InterviewFact): InterviewFact => {
 
 /**
  * What the notes brought after an answer: what he marked in what was just
- * said, what he wrote down, what he put right, and where the interview is now.
+ * said, what he wrote down, and what he put right.
  * `answered` is the line his marks go on: the last thing the person said,
  * as it stands in the conversation. In the read-back, what is new is
  * pinned to the part on screen (`pin`).
  */
 export const afterTurn = (
   progress: InterviewProgress,
-  turn: Pick<StephenTurn, "facts" | "changes" | "phase" | "wants">,
+  turn: StephenTurn,
   {
     answered,
     pin,
@@ -337,8 +336,6 @@ export const afterTurn = (
     ...progress,
     lines,
     facts: [...changed, ...added].map(withoutEmpty),
-    phase: turn.phase,
-    wants: turn.wants,
   };
 };
 
@@ -423,7 +420,9 @@ export const feedbackWords = (feedback: string): string | undefined => {
 };
 
 /** The event a conversation starts with, by where it stands: the first line, back to add something, an answer never answered, or coming back. */
-export const openingEvent = (progress: InterviewProgress): InterviewEvent => {
+export const openingEvent = (
+  progress: InterviewProgress
+): "start" | "add" | "answer" | "resume" => {
   if (progress.lines.length === 0) {
     return "start";
   }

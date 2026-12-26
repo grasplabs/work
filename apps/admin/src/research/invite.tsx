@@ -57,8 +57,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { Choice } from "../admin/choice.tsx";
 import { formatDate, formatList, plural, whole } from "../admin/words.ts";
-import { Choice } from "./choice.tsx";
 import { sendLab } from "./manage.ts";
 import { revisionLabel, textOf, variantWords } from "./words.ts";
 
