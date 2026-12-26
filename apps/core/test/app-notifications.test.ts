@@ -27,7 +27,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { appNotificationsPerHour } from "@grasp-os/shared/notifications";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -55,6 +54,7 @@ import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { grantSharedMail } from "./mail-connection.ts";
+import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
@@ -120,28 +120,6 @@ const kinds = {
   "orders.tell": "action",
   "orders.place": "mutation",
 } as const;
-
-/** A member of the organization in `role`. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A team of the organization with `members` in it. */
 const teamOf = async (members: readonly Identity[]): Promise<string> => {

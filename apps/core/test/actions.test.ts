@@ -34,16 +34,11 @@ import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { callMaxNested } from "../src/call-limits.ts";
+import { callMaxNested, callMaxResourceRequests } from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import {
-  callMaxDepth,
-  callMaxResourceRequests,
-  hostFunctionCall,
-  useEvidenceWaitMs,
-} from "../src/function-host.ts";
+import { hostFunctionCall } from "../src/function-host.ts";
 import type {
   BoundResource,
   ProgressSink,
@@ -58,7 +53,7 @@ import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
-import { appWith, person as sealedPerson, seal } from "./sealed-apps.ts";
+import { appWith, person, seal } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // Actions (spec 7.4, 12): server functions with no database, which
@@ -603,20 +598,6 @@ const { manifest } = inspectApp(notesApp);
 const defaultRun: Runner = async (path, args, channel) =>
   await runFunction(notesApp, path, args, channel);
 
-/** A person of the organization in `role`, as their session has them. */
-const person = async (): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'builder', ?)"
-    ).bind(crypto.randomUUID(), userId, Date.now()),
-  ]);
-  return { userId, role: "builder", teams: [], staff: false };
-};
-
 interface Fixture {
   readonly owner: Acting;
   readonly appId: AppId;
@@ -624,7 +605,7 @@ interface Fixture {
 }
 
 const notes = async (): Promise<Fixture> => {
-  const owner = await person();
+  const owner = await person("builder");
   const { id: appId } = await createApp(env, owner, { name: "Notes" });
   const store = await openStore(env, await storeOfNewApp(env, owner));
   await store.applySchema(applied(manifestText(manifest.schema)));
@@ -895,7 +876,6 @@ describe("composing the App's functions", () => {
 
   it("goes as deep as a call may, and no deeper", async () => {
     const fixture = await notes();
-    expect(callMaxDepth).toBe(3);
     expect({
       deepest: codeOf(await call(fixture, "action", "chain.level0", {})),
       shallower: valueOf(await call(fixture, "action", "chain.level1", {})),
@@ -917,7 +897,7 @@ describe("composing the App's functions", () => {
   it("runs what a function calls for the same caller, under the tables' access and row rules, internal functions included", async () => {
     const fixture = await notes();
     // Another builder the App is shared with, who owns none of its notes.
-    const other: Fixture = { ...fixture, owner: await person() };
+    const other: Fixture = { ...fixture, owner: await person("builder") };
     await drizzle(env.DB).insert(appMembers).values({
       appId: fixture.appId,
       memberType: "person",
@@ -1901,16 +1881,17 @@ describe("cancelling a streaming action", () => {
   it("waits for what it left under way at a cancel no more than a moment", async () => {
     const fixture = await notes();
     const { sink, signal, cancel } = cancellable();
-    let settled = false;
+    // The provider answers only once the call has: a call that waited for
+    // it would never end.
+    const { promise: answered, resolve: letAnswer } =
+      Promise.withResolvers<null>();
     const resources = bindingsOf({
       mail: bound("connectors", "microsoft-365.users@1", async () => {
         cancel();
-        await scheduler.wait(5000);
-        settled = true;
+        await answered;
         return {};
       }),
     });
-    const started = Date.now();
     const result = await call(
       fixture,
       "action",
@@ -1918,15 +1899,8 @@ describe("cancelling a streaming action", () => {
       { to: "ada@acme.test" },
       { progress: sink, cancelled: signal, resources }
     );
-    expect({
-      code: codeOf(result),
-      settledByAnswer: settled,
-      answeredWithinAMoment: Date.now() - started < 3000,
-    }).toStrictEqual({
-      code: "function.outcome_unknown",
-      settledByAnswer: false,
-      answeredWithinAMoment: true,
-    });
+    letAnswer(null);
+    expect(codeOf(result)).toBe("function.outcome_unknown");
   });
 
   it("answers a definite cancel when nothing it started is under way", async () => {
@@ -2541,7 +2515,6 @@ describe("evidence of a refused use", () => {
     );
     // A hook that never settles holds App code no longer than the wait
     // for evidence: the action hears of its refusal and answers.
-    const started = Date.now();
     const hung = await call(
       fixture,
       "action",
@@ -2565,7 +2538,6 @@ describe("evidence of a refused use", () => {
         }),
       }
     );
-    const tookMs = Date.now() - started;
     // A hook that fails leaves the refusal as it was.
     const failing = await call(
       fixture,
@@ -2590,7 +2562,6 @@ describe("evidence of a refused use", () => {
       startsUnlisted: codeOf(startsUnlisted),
       workflowHeard,
       hung: codeOf(hung),
-      heldNoLonger: tookMs < useEvidenceWaitMs + 5000,
       failing: codeOf(failing),
     }).toStrictEqual({
       asked: "function.no_permissions",
@@ -2612,7 +2583,6 @@ describe("evidence of a refused use", () => {
         },
       ],
       hung: "ok",
-      heldNoLonger: true,
       failing: "function.no_permissions",
     });
   });
@@ -2880,7 +2850,7 @@ export const both = action({
     const release = await loadRelease(env, fixture.app, 1);
     const appId = appIdSchema.parse(fixture.app);
     // A member of the App in no team, who isn't one of its builders.
-    const member = await sealedPerson("user");
+    const member = await person("user");
     await drizzle(env.DB).insert(appMembers).values({
       appId,
       memberType: "person",

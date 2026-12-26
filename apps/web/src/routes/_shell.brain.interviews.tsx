@@ -1,5 +1,5 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import {
   InterviewsFrame,
@@ -7,6 +7,7 @@ import {
 } from "../brain/interviews-loading.tsx";
 import { readInterviews } from "../brain/interviews-read.ts";
 import { InterviewsPanel } from "../brain/interviews.tsx";
+import { useReread } from "../use-reread.ts";
 
 // Brain › Interviews, for the organization's admins: where the
 // onboarding's interviews stand, team by team, and what of them needs the
@@ -14,20 +15,10 @@ import { InterviewsPanel } from "../brain/interviews.tsx";
 // an admin.
 
 const Interviews = () => {
-  const router = useRouter();
+  const reread = useReread(Route.id);
   return (
     <InterviewsFrame>
-      <InterviewsPanel
-        loaded={Route.useLoaderData()}
-        reread={async () => {
-          // This page alone, waited for: a change shows once it is read
-          // again. The Brain's own read stays as it is.
-          await router.invalidate({
-            filter: (match) => match.routeId === Route.id,
-            sync: true,
-          });
-        }}
-      />
+      <InterviewsPanel loaded={Route.useLoaderData()} reread={reread} />
     </InterviewsFrame>
   );
 };

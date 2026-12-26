@@ -161,14 +161,26 @@ export const teamsRoutes = (
       const found = onlineMeetings.get(url);
       return json({ value: found === undefined ? [] : [found] });
     }),
-    route("GET", `${meeting}/transcripts`, ({ meeting: id, request }) => {
-      if (holderOf(request) === undefined) {
-        return json(graphAccessDenied, 403);
+    route(
+      "GET",
+      `${meeting}/transcripts`,
+      ({ meeting: id, query, request }) => {
+        if (holderOf(request) === undefined) {
+          return json(graphAccessDenied, 403);
+        }
+        // A transcript a page.
+        const at = Number(query.get("skipToken") ?? 0);
+        const found = id === meetingIds.review ? reviewTranscripts : [];
+        return json({
+          value: found.slice(at, at + 1),
+          ...(at + 1 < found.length
+            ? {
+                "@odata.nextLink": `https://graph.microsoft.com/v1.0/me/onlineMeetings/${id}/transcripts?skipToken=${at + 1}`,
+              }
+            : {}),
+        });
       }
-      return json({
-        value: id === meetingIds.review ? reviewTranscripts : [],
-      });
-    }),
+    ),
     route(
       "GET",
       `${meeting}/transcripts/(?<transcript>[^/]+)/content`,

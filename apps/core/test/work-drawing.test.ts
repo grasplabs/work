@@ -5,7 +5,7 @@ import type {
   InterviewSaved,
 } from "@grasp-os/shared/interview-links";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
-import type { Roster, SettleChoice } from "@grasp-os/shared/onboarding";
+import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -787,9 +787,9 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
 /** Three people who handle tickets, as the store briefs the drawing. */
 const tellers = {
   tellers: [
-    { person: "lisa", title: "Agent", facts: [], example: "ticket-4411.pdf" },
-    { person: "tim", title: "Agent", facts: [], example: null },
-    { person: "bram", title: "Agent", facts: [], example: null },
+    { person: "lisa", facts: [], example: "ticket-4411.pdf" },
+    { person: "tim", facts: [], example: null },
+    { person: "bram", facts: [], example: null },
   ],
 };
 
@@ -839,6 +839,20 @@ describe("the work as drawn", () => {
       takes: [2.5, 4, 8],
       told: ["lisa", "tim", "bram"],
     });
+  });
+
+  it("picks its unit by the lower of two normal times, the one the Brain shows", () => {
+    const { unit } = drawnOf(
+      {
+        numbers: [
+          { person: "lisa", quiet: 1, busy: 2, minutes: [30, 60, 90] },
+          { person: "tim", quiet: 1, busy: 2, minutes: [120, 180, 240] },
+        ],
+      },
+      tellers,
+      "2026-10-22T00:00:00.000Z"
+    );
+    expect(unit).toBe("minutes");
   });
 
   it("keeps each person's own minutes of a step and share of a case, apart from any text", () => {
@@ -943,14 +957,12 @@ describe("the work as drawn", () => {
     {
       why: "",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: false,
       state: "complete",
     },
     {
       why: "place",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: false,
       state: "variants",
     },
@@ -958,29 +970,12 @@ describe("the work as drawn", () => {
     {
       why: "conflict",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: false,
       state: "blocked",
-    },
-    // Or until the admin settles it: both ways kept, or one that holds.
-    {
-      why: "conflict",
-      told: ["lisa", "tim", "bram"],
-      holds: "both",
-      counted: false,
-      state: "variants",
-    },
-    {
-      why: "conflict",
-      told: ["lisa", "tim", "bram"],
-      holds: "other",
-      counted: false,
-      state: "complete",
     },
     {
       why: "",
       told: ["lisa", "tim"],
-      holds: null,
       counted: false,
       state: "mapping",
     },
@@ -988,26 +983,23 @@ describe("the work as drawn", () => {
     {
       why: "",
       told: ["lisa", "tim"],
-      holds: null,
       counted: true,
       state: "complete",
     },
     {
       why: "conflict",
       told: ["lisa", "tim", "bram"],
-      holds: null,
       counted: true,
       state: "blocked",
     },
   ] satisfies {
     why: string;
     told: string[];
-    holds: SettleChoice | null;
     counted: boolean;
     state: string;
   }[])(
-    "is known as $state when $told.length of three told it, a step told two ways for '$why', settled as $holds, counted by hand $counted",
-    ({ why, told, holds, counted, state }) => {
+    "is known as $state when $told.length of three told it, a step told two ways for '$why', counted by hand $counted",
+    ({ why, told, counted, state }) => {
       const drawn = drawnOf(
         {
           steps: [
@@ -1037,7 +1029,6 @@ describe("the work as drawn", () => {
         told,
         doers: ["lisa", "tim", "bram"],
         lead: null,
-        holds,
         counted,
       });
       expect(known.state).toBe(state);

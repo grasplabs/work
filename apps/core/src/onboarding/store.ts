@@ -45,6 +45,14 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
 import type { ReviewTotals } from "@grasp-os/shared/interview-review";
+import {
+  admissionKey,
+  bringsBack,
+  goesOnFromKept,
+  receiptOf,
+  revisionKey,
+} from "@grasp-os/shared/interview-saves";
+import type { SavingPage } from "@grasp-os/shared/interview-saves";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
@@ -69,17 +77,14 @@ import {
 } from "@grasp-os/shared/onboarding";
 import type {
   Agreements,
-  Difference,
   InterviewKind,
   InterviewLocale,
   FailedMail,
   LinkToSend,
-  OnboardingReview,
   MailHeld,
   OnboardingView,
   Plan,
   Roster,
-  SettleChoice,
 } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
@@ -153,13 +158,11 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
 import { companyNameIn } from "../company-name.ts";
 import { organizations, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
 import type { Verification } from "../db/onboarding/schema.ts";
@@ -167,7 +170,6 @@ import {
   approvals,
   askedAbout,
   moreVoices,
-  auditOutbox,
   brainClaims,
   brainDrawings,
   brainInterviews,
@@ -202,8 +204,6 @@ import {
   teamCoLeads,
   teamCounts,
   teams,
-  checkedDifferences,
-  settledWorks,
   works,
 } from "../db/onboarding/schema.ts";
 import { CoreObject, withOwnObject } from "../durable-objects.ts";
@@ -225,6 +225,7 @@ import {
 } from "../mail-outbox.ts";
 import type { MailState } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
+import { ObjectOutbox } from "../object-outbox.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
   checkedOwnCounts,
@@ -612,24 +613,6 @@ const acted = <T>(work: LinkWork, answer: LinkAnswer<T>): LinkActed<T> => ({
 /** Each fact's revision as saved, by its id (`interviews.revisions`). */
 const revisionsSchema = z.record(z.string(), z.string());
 
-/** A fact at a revision, as approvals are looked up by. */
-const revisionKey = (fact: string, revision: string): string =>
-  `${fact}\u0000${revision}`;
-
-/** What counts of an interview, as it stands for comparing: the same facts at the same revisions. */
-const admissionKey = (keys: readonly string[]): string =>
-  keys.toSorted().join("\u0001");
-
-/**
- * The receipt of a read-back: from exactly the revisions approved, so the
- * same approval asked again, a lost answer retried, finds the same one.
- */
-const receiptOf = async (facts: readonly ApprovedFact[]): Promise<string> => {
-  const hash = await sha256Hex(
-    admissionKey(facts.map(({ id, revision }) => revisionKey(id, revision)))
-  );
-  return `rb-${hash.slice(0, 32)}`;
-};
 const answered = <T>(value: T) => ({ ok: true, value }) as const;
 
 /** A person's first name, as Stephen calls them. */
@@ -871,8 +854,6 @@ const opinionsItem = "opinions";
 const regionsItem = "regions";
 /** And how soon the alarm goes on drawing the next thing. */
 const drawNextMs = 500;
-/** And how long before it retries delivering audit events, first and at most. */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** The most words transcription is asked to listen out for. */
 export const listeningTermsMax = 30;
@@ -1489,23 +1470,6 @@ const withTakenOutErased = (
 });
 
 /**
- * Whether `progress` brings back what `held` holds erased: a line they
- * removed, or the words of a statement erased (or the statement gone).
- */
-const bringsBack = (
-  held: InterviewProgress,
-  progress: InterviewProgress
-): boolean =>
-  held.lines.some(
-    (line, at) => line.removed === true && progress.lines[at]?.removed !== true
-  ) ||
-  held.facts.some(
-    (fact) =>
-      isErased(fact) &&
-      !progress.facts.some((each) => each.id === fact.id && isErased(each))
-  );
-
-/**
  * What a save erases (GRA-1897): lines removed and statements erased
  * by the page or taken out at completion. Either takes everything the
  * voice said in the interview out of the cache (`#keepErased`).
@@ -1554,12 +1518,6 @@ const countsOf = (
   interviewer: progress.interviewer ?? null,
 });
 
-/** The page a save names: its id, and how many saves it sent with this one. */
-interface SavingPage {
-  id: string;
-  save: number;
-}
-
 /**
  * Why a flow opens the company's Grasp by itself (gate.ts `GateOpening`):
  * its admin `finished` every screen, or there is `no_onboarding` at all.
@@ -1590,33 +1548,11 @@ const opensAsSet = (
   return opensAsFinished(flow, done) ? "finished" : null;
 };
 
-/**
- * Whether a save over `version` goes on from the version `link` keeps:
- * it is that version, or an earlier save of the same page made it, which
- * this one comes after, and nothing moved it since (a delete, another
- * tab). A page's later save holds all its earlier ones did.
- */
-const goesOnFromKept = (
-  link: {
-    version: number;
-    savedByPage: string | null;
-    savedPageSave: number | null;
-    savedVersion: number | null;
-  },
-  version: number,
-  page: SavingPage | undefined
-): boolean =>
-  version === link.version ||
-  (page !== undefined &&
-    link.savedByPage === page.id &&
-    link.savedPageSave !== null &&
-    page.save > link.savedPageSave &&
-    link.savedVersion === link.version);
-
 export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
   readonly #usage = new OnboardingUsage(this.ctx.storage, this.#db);
-  #auditRetryMs = auditRetryMs.first;
+  /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
+  readonly #outbox: ObjectOutbox;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
   /** The delivery of mail running now: the next waits for it. */
@@ -1690,6 +1626,12 @@ export class Onboarding extends CoreObject {
     this.#makeDeck = hooks?.makeDeck;
     this.#settleConversation = hooks?.settleConversation;
     migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      const at = this.#outbox.nextWake();
+      if (at !== null) {
+        ctx.waitUntil(this.#alarmBy(at));
+      }
+    });
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
     // company (`ONBOARDING_START`), so that is in place before anyone
@@ -1959,7 +1901,6 @@ export class Onboarding extends CoreObject {
       }
       const before = this.#roster();
       const { removed, erased, forgetting } = this.#writeRoster(roster, {
-        late: false,
         minted,
         hashes,
       });
@@ -1985,7 +1926,7 @@ export class Onboarding extends CoreObject {
     if (said === null) {
       return await this.#saveRosterOnce(roster, by, { confirmed, minted });
     }
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     // Arranging the Brain's teams waits for the alarm (`arrangeNext`).
     await this.#armDrawing();
@@ -2091,25 +2032,20 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
-   * list keeps nothing; with `late`, as staff put the list right, a team
-   * that takes part only now, once the team is told and its moment has
-   * passed, starts now, its lead first (`#lateTeams`). The company's admin
-   * replaces the whole list, so for them no team is new that way;
-   * whoever moved, or is new, in a team with a map is asked about its work
+   * list keeps nothing, and a team taken off it loses its own moment in the
+   * plan (`#lateTeams`): a new team starts as a late one only once the list
+   * is confirmed (`#confirmed`). Whoever moved, or is new, in a team with a map is asked about its work
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
    * (`#keptOff`, GRA-2189).
    */
-
   #writeRoster(
     roster: Roster,
     {
-      late,
       minted,
       hashes,
     }: {
-      late: boolean;
       minted: ReadonlySet<string>;
       /** The keyed hash of each address on `roster`, made before the transaction (`#hashesOf`). */
       hashes: ReadonlyMap<string, string>;
@@ -2207,7 +2143,7 @@ export class Onboarding extends CoreObject {
       this.#db.delete(links).where(eq(links.person, person)).run();
       dropMailAbout(this.ctx.storage.sql, person);
     }
-    this.#lateTeams(late ? before : roster, roster, now);
+    this.#lateTeams(roster, roster, now);
     this.#askNewcomers(before, roster);
     // Someone in a team switched off no longer counts for the company's
     // opinions: nothing of theirs is kept for them, before the recount.
@@ -2473,7 +2409,7 @@ export class Onboarding extends CoreObject {
         days: plan.days,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     return this.view();
   }
@@ -2494,7 +2430,7 @@ export class Onboarding extends CoreObject {
           {}
         );
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.ctx.waitUntil(this.#armLinks());
     }
     return this.view();
@@ -2532,7 +2468,7 @@ export class Onboarding extends CoreObject {
       return true;
     });
     if (saved) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.ctx.waitUntil(this.#armLinks());
     }
     return saved;
@@ -4556,21 +4492,41 @@ export class Onboarding extends CoreObject {
    * Asks to hear more people about the piece of work the brain knows as
    * `brainWork`: whoever is asked about one of its team's work next is
    * asked about it first (`#askNewcomers`, a team's map drawn again).
-   * The piece of work's own id, or null for one the onboarding has no
-   * longer. Asking twice changes nothing.
+   * False for one the onboarding has no longer. Asking twice changes and
+   * records nothing.
    */
-  async askMoreVoices(brainWork: string): Promise<string | null> {
+  async askMoreVoices(brainWork: string, by: AuditActor): Promise<boolean> {
     const ids = await this.#brainIdsOfWorks();
     const work = [...ids].find(([, brainId]) => brainId === brainWork)?.[0];
     if (work === undefined) {
-      return null;
+      return false;
     }
-    this.#db
-      .insert(moreVoices)
-      .values({ work, at: new Date().toISOString() })
-      .onConflictDoNothing()
-      .run();
-    return work;
+    const held = this.ctx.storage.transactionSync(() => {
+      // Read again: a staff list saved since may have let it go.
+      const [row] = this.#db
+        .select({ id: works.id })
+        .from(works)
+        .where(eq(works.id, work))
+        .all();
+      if (row === undefined) {
+        return false;
+      }
+      const asked = this.#db
+        .insert(moreVoices)
+        .values({ work, at: new Date().toISOString() })
+        .onConflictDoNothing()
+        .returning()
+        .all();
+      if (asked.length > 0) {
+        this.#changed(by, "brain.work.more_voices_asked", {}, null, {
+          type: "brain",
+          id: brainWork,
+        });
+      }
+      return true;
+    });
+    this.#outbox.deliverSoon();
+    return held;
   }
 
   /**
@@ -4634,7 +4590,6 @@ export class Onboarding extends CoreObject {
         .all()
         .map((row) => [row.work, row])
     );
-    const settled = this.#settled();
     return rows.map((row) => {
       const doers = doersOf(row.doers);
       const stored = drawings.get(row.id);
@@ -4665,7 +4620,6 @@ export class Onboarding extends CoreObject {
               told,
               doers: doers.filter((id) => !away.has(id)),
               lead,
-              holds: settled.get(row.id) ?? null,
               counted: byHand.has(row.id),
             },
             rules
@@ -4676,156 +4630,18 @@ export class Onboarding extends CoreObject {
     });
   }
 
-  /** How the admin settled each piece of work told two ways, by its id. */
-  #settled(): Map<string, SettleChoice> {
-    return new Map(
-      this.#db
-        .select()
-        .from(settledWorks)
-        .all()
-        .map(({ work, holds }) => [work, holds])
-    );
-  }
-
   /**
-   * The pieces of work of the teams that take part, as drawn, with the
-   * differences nobody could explain among them: what the review, and how
-   * much of it is known, are read from.
+   * How much of the work of the teams that take part is known, 0 to 1, for
+   * what Grasp knows of the company; 0 while it has no work yet.
    */
-  async #reviewed(): Promise<{
-    differences: Difference[];
-    mapped: number;
-    works: number;
-    known: number;
-  }> {
-    // The Brain's id of each piece of work first, a hash of its own: what
-    // follows reads the store in one go, with nothing awaited between.
-    const brainIds = await this.#brainIdsOfWorks();
-    const settled = this.#settled();
-    // A difference shows only while the drawing it was checked in stands
-    // (GRA-1987): one that fell (someone it rests on moved, went or took a
-    // line back), or was never noted, shows none.
-    const standing = new Set(
-      this.#db
-        .select({ workflow: brainDrawings.workflow })
-        .from(brainDrawings)
-        .where(standingDrawing)
-        .all()
-        .map(({ workflow }) => workflow)
-    );
-    const checked = new Map(
-      this.#db
-        .select()
-        .from(checkedDifferences)
-        .all()
-        .map((row) => [row.work, row])
-    );
-    const differences: Difference[] = [];
-    let mapped = 0;
-    let all = 0;
-    let known = 0;
+  worksKnown(): number {
     const roster = this.#roster();
-    const showing = new Set(this.#teamsShowingResults(roster));
-    for (const team of roster?.teams ?? []) {
-      if (team.off) {
-        continue;
-      }
-      // A team whose results may not be shown shows no difference either:
-      // its intake checks none (`#teamIntake`), and one checked before
-      // stays out until it may again (GRA-1084, GRA-1748).
-      const heard = showing.has(team.id);
-      for (const work of this.#worksStanding(team.id, roster)) {
-        all += 1;
-        if (
-          work.known.state === "complete" ||
-          work.known.state === "variants"
-        ) {
-          known += 1;
-        }
-        const { drawn } = work;
-        if (drawn === null || drawn.steps.length === 0) {
-          continue;
-        }
-        mapped += 1;
-        const { differs } = drawn;
-        // Shown only when the brain's intake checked someone behind each
-        // way, in this drawing, with nothing but how the work runs and
-        // without a name in either (GRA-1084, GRA-1987), never who told
-        // which.
-        const check = checked.get(work.id);
-        if (
-          differs?.why === "conflict" &&
-          heard &&
-          standing.has(brainIds.get(work.id) ?? "") &&
-          check?.drawnAt === drawn.at
-        ) {
-          differences.push({
-            work: work.id,
-            name: work.local === "" ? work.name : work.local,
-            team: team.name,
-            way: check.way,
-            other: check.other,
-            holds: settled.get(work.id) ?? null,
-          });
-        }
-      }
-    }
-    return { differences, mapped, works: all, known };
-  }
-
-  /**
-   * What needs the company's admin at the end: the steps people told two
-   * ways and nobody could say why, settled or not, and how many pieces of
-   * work are mapped. Never who told which way.
-   */
-  async review(): Promise<OnboardingReview> {
-    const { differences, mapped } = await this.#reviewed();
-    return { differences, mapped };
-  }
-
-  /**
-   * How much of the review is in, 0 to 1, for what Grasp knows: half how
-   * much of what needs the admin is settled, half how much of the work is
-   * known. Nothing counts before any piece of work is drawn.
-   */
-  async reviewKnown(): Promise<number> {
-    const { differences, mapped, works: all, known } = await this.#reviewed();
-    if (mapped === 0) {
-      return 0;
-    }
-    const settled = differences.filter(({ holds }) => holds !== null).length;
-    return (
-      0.5 * (differences.length === 0 ? 1 : settled / differences.length) +
-      0.5 * (known / all)
+    const taking = roster?.teams.filter(({ off }) => !off) ?? [];
+    const all = taking.flatMap(({ id }) => this.#worksStanding(id, roster));
+    const known = all.filter(
+      ({ known: { state } }) => state === "complete" || state === "variants"
     );
-  }
-
-  /**
-   * Settles a piece of work told two ways that nobody could explain: both
-   * ways kept, or which way holds. It can be settled again another way.
-   * Null when nothing about it needs settling.
-   */
-  async settle(
-    work: string,
-    holds: SettleChoice,
-    by: AuditActor
-  ): Promise<OnboardingReview | null> {
-    const { differences } = await this.#reviewed();
-    const open = differences.some((difference) => difference.work === work);
-    if (!open) {
-      return null;
-    }
-    const at = new Date().toISOString();
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .insert(settledWorks)
-        .values({ work, holds, at })
-        .onConflictDoUpdate({ target: settledWorks.work, set: { holds, at } })
-        .run();
-      this.#changed(by, "onboarding.work.settled", { holds });
-    });
-    this.#deliverAudit();
-    return await this.review();
+    return all.length === 0 ? 0 : known.length / all.length;
   }
 
   /**
@@ -4892,7 +4708,7 @@ export class Onboarding extends CoreObject {
         rules === null ? {} : { ...rules }
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -4900,7 +4716,7 @@ export class Onboarding extends CoreObject {
    * again. False when there is no such piece of work.
    */
   countAsKnown(work: string, known: boolean, by: AuditActor): boolean {
-    return this.ctx.storage.transactionSync(() => {
+    const found = this.ctx.storage.transactionSync(() => {
       const [row] = this.#db
         .select({ id: works.id })
         .from(works)
@@ -4925,6 +4741,10 @@ export class Onboarding extends CoreObject {
       );
       return true;
     });
+    if (found) {
+      this.#outbox.deliverSoon();
+    }
+    return found;
   }
 
   /**
@@ -4982,7 +4802,7 @@ export class Onboarding extends CoreObject {
       return "drawing";
     });
     if (due === "drawing") {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#armDrawing();
     }
     return due;
@@ -5078,7 +4898,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.interview.restarted", {});
       return queued;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // The new start is made: failing it now would have the same command,
     // given again, start anew a second time and take what was said since.
     try {
@@ -5130,7 +4950,7 @@ export class Onboarding extends CoreObject {
       this.#queueFailedAgain(person, again, to, by);
       this.#changed(by, "onboarding.mail.resent", {});
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     // A send-again to a second address ended a link: owed at once.
     this.#decideInterviews();
@@ -5246,7 +5066,7 @@ export class Onboarding extends CoreObject {
       return "sent";
     });
     if (done === "sent") {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.#deliverMailSoon();
       // A mail to a second address ended a link: owed at once.
       this.#decideInterviews();
@@ -5323,7 +5143,7 @@ export class Onboarding extends CoreObject {
         count: due.length,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     // A reminder to a second address ended a link: owed at once.
     this.#decideInterviews();
@@ -5608,7 +5428,7 @@ export class Onboarding extends CoreObject {
       return count;
     });
     if (taken > 0) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return taken;
   }
@@ -5986,7 +5806,7 @@ export class Onboarding extends CoreObject {
       return { ...finishing, changed: true };
     });
     if (changed) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return { place, opens };
   }
@@ -6071,7 +5891,7 @@ export class Onboarding extends CoreObject {
       return { saved: true, opens: opensAsSet(next, this.place().done) };
     });
     if (saved) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       // A flow that has the interviews again sets the alarm for links of a
       // plan still to come: the one that ran while it had none set none.
       await this.#armLinks();
@@ -6108,7 +5928,7 @@ export class Onboarding extends CoreObject {
             }
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.stephen();
   }
 
@@ -6151,7 +5971,7 @@ export class Onboarding extends CoreObject {
         hr: choices.hr?.kind ?? "",
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.choices();
   }
 
@@ -6183,7 +6003,7 @@ export class Onboarding extends CoreObject {
         document: kept.id,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return documentOf(row);
   }
 
@@ -6266,11 +6086,6 @@ export class Onboarding extends CoreObject {
             .delete(drawnWorks)
             .where(inList(drawnWorks.work, forgotten))
             .run();
-          // And the ways of a difference checked in them: words of theirs.
-          this.#db
-            .delete(checkedDifferences)
-            .where(inList(checkedDifferences.work, forgotten))
-            .run();
           this.#db
             .delete(drawFailures)
             .where(
@@ -6295,7 +6110,7 @@ export class Onboarding extends CoreObject {
           });
         });
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#armDrawing();
       return rows.length;
     });
@@ -6539,7 +6354,7 @@ export class Onboarding extends CoreObject {
         held.teams.map((team) => (team.id === id ? { ...team, name } : team))
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -6702,7 +6517,7 @@ export class Onboarding extends CoreObject {
       this.ctx.storage.kv.delete(rosterConfirmedKey);
       this.#changed(by, "onboarding.roster.brain_erased", {});
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return true;
   }
 
@@ -6832,7 +6647,7 @@ export class Onboarding extends CoreObject {
         this.ctx.storage.kv.put(deckAsksKey, { day, count: count + 1 });
         this.#changed(by, "onboarding.opportunity_deck.asked", {});
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#alarmBy(Date.now());
     }
     return this.deckView();
@@ -6945,7 +6760,7 @@ export class Onboarding extends CoreObject {
       });
       this.#kickoffChanged();
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.kickoff();
   }
 
@@ -6982,7 +6797,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.kickoff.deleted", {});
       return queued;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // Whatever the cache doesn't take now waits for the alarm.
     await this.forgetLinesNow(forgetting);
     return true;
@@ -7021,7 +6836,7 @@ export class Onboarding extends CoreObject {
         this.#kickoffChanged();
       }
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return true;
   }
 
@@ -7173,7 +6988,7 @@ export class Onboarding extends CoreObject {
       }
       this.#changed(by, "onboarding.reminded", { count: due.length });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return due;
   }
 
@@ -7207,7 +7022,7 @@ export class Onboarding extends CoreObject {
         this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return true;
   }
@@ -7394,7 +7209,7 @@ export class Onboarding extends CoreObject {
       return await this.#eraseEntriesOnce(account, hash);
     }
     if (done.closed > 0) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#afterForget(done.forgetting);
     }
     return done.found;
@@ -7636,7 +7451,7 @@ export class Onboarding extends CoreObject {
       return released;
     });
     if (held && by !== null) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return held;
   }
@@ -7932,7 +7747,8 @@ export class Onboarding extends CoreObject {
         await this.#alarmBy(Date.now() + purgeRetryMs);
       }
       await step("audit", async () => {
-        await this.#drainAudit();
+        // Its events note nothing for the Brain: no note to try alone.
+        await this.#outbox.drain();
       });
       await step("release", async () => {
         await this.releaseDue();
@@ -8087,7 +7903,7 @@ export class Onboarding extends CoreObject {
         count: due.length,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     return due;
   }
@@ -8628,7 +8444,7 @@ export class Onboarding extends CoreObject {
       });
       return due;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     return sent;
   }
@@ -8990,7 +8806,6 @@ export class Onboarding extends CoreObject {
         .map(({ id, name }) => [id, name])
     );
     const tellers = telling.map(({ person, facts }) => {
-      const who = roster.people.find(({ id }) => id === person);
       const of = asked.get(person);
       let about;
       if (leading.includes(person)) {
@@ -9000,7 +8815,6 @@ export class Onboarding extends CoreObject {
       }
       return {
         person,
-        title: who?.title ?? "",
         facts,
         // A file's name is said in the conversation, never read back or
         // approved (GRA-329): only approved facts leave the store.
@@ -9129,10 +8943,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps a piece of work as drawn, from whose agreements, or as it was
    * when `drawn` is null; and notes as drawn whoever it was drawn for
-   * that has nothing else waiting to be drawn. A new drawing replaces the
-   * old one whole: the difference checked in the old one goes with it, so
-   * a fresh drawing never carries an old one's words (it is checked anew
-   * as it reaches the brain).
+   * that has nothing else waiting to be drawn.
    */
   #keepDrawing(due: WorkToDraw, drawn: DrawnWork | null, at: string): void {
     const exists = this.#db
@@ -9142,12 +8953,6 @@ export class Onboarding extends CoreObject {
       .all();
     if (exists.length === 0) {
       return;
-    }
-    if (drawn !== null) {
-      this.#db
-        .delete(checkedDifferences)
-        .where(eq(checkedDifferences.work, due.id))
-        .run();
     }
     const agreed = JSON.stringify(due.agreed);
     const kept = drawn === null ? null : this.#withNumbersKept(due, drawn);
@@ -9281,15 +9086,12 @@ export class Onboarding extends CoreObject {
     team: string,
     dueAt: string,
     verification: Verification | null = null
-  ): boolean {
-    return (
-      this.#db
-        .update(brainTeams)
-        .set({ dueAt: null, verification })
-        .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
-        .returning({ team: brainTeams.team })
-        .all().length > 0
-    );
+  ): void {
+    this.#db
+      .update(brainTeams)
+      .set({ dueAt: null, verification })
+      .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
+      .run();
   }
 
   /** The teams waiting to be given to the brain, the longest first, with when each may be and how often it failed. */
@@ -9445,7 +9247,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team's pieces of work, as anyone but Grasp's staff may meet them: an
-   * interview asked about one, a drawing, the review, the team's results.
+   * interview asked about one, a drawing, how much of the work is known,
+   * the team's results.
    * None while its map no longer stands on what its lead shares (GRA-1987,
    * `#mapBacked`): a map is drawn from the lead's shared lines alone, so
    * one drawn before a line it came from stopped counting as shared, or
@@ -9650,12 +9453,11 @@ export class Onboarding extends CoreObject {
         // went since counts for nothing it rests on (the recount), and
         // what was made from them may hold what is gone: the intake then
         // writes nothing it made, neither whom anything rests on nor its
-        // week, nor which claims and drawings it no longer makes, nor the
-        // differences it checked. Each claim and drawing noted before
-        // keeps the backers and the week it was noted with, together,
-        // falls only by the recount, and the team stays due for another
-        // intake. Past here, everyone it rests on holds the interview it
-        // read, in this same transaction.
+        // week, nor which claims and drawings it no longer makes. Each
+        // claim and drawing noted before keeps the backers and the week it
+        // was noted with, together, falls only by the recount, and the
+        // team stays due for another intake. Past here, everyone it rests
+        // on holds the interview it read, in this same transaction.
         // So does anyone whose facts it holds who no longer tells this
         // team's work now (`#stillTell`): moved to another team, off the
         // list, or come to lead it. A lead's role alone says who they
@@ -9709,73 +9511,6 @@ export class Onboarding extends CoreObject {
             .onConflictDoNothing()
             .run();
         }
-        // Which differences the review may show: those whose two ways
-        // someone was checked to tell, each, in the drawing as it stands.
-        for (const work of intake.works) {
-          const support = supports.get(work.id);
-          const { differs } = work.drawn;
-          const checked =
-            support !== undefined &&
-            differs !== null &&
-            (support.steps[differs.step] ?? []).length > 0 &&
-            support.other.length > 0;
-          if (checked) {
-            // As checked: each way with the roster's names taken out now,
-            // never again with whatever names it has later.
-            const shown = {
-              drawnAt: work.drawn.at,
-              way: clean(work.drawn.steps[differs.step]?.text ?? ""),
-              other: clean(differs.other),
-              at,
-            };
-            // In one statement, only while what it was checked from still
-            // stands as the intake read it: the drawing it checked, and
-            // everyone it rests on (whose interviews are as read, above)
-            // told in this team and still in it now (`#toldHere`,
-            // GRA-1984). One forgotten, redrawn or moved to another team
-            // meanwhile leaves no copy of its words.
-            const restsOn = [
-              ...new Set([
-                ...(support.steps[differs.step] ?? []),
-                ...support.other,
-              ]),
-            ];
-            const standing = and(
-              sql`EXISTS (SELECT 1 FROM ${drawnWorks}
-              WHERE ${drawnWorks.work} = ${work.id}
-                AND json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at})`,
-              ...restsOn.map(
-                (person) => sql`EXISTS (SELECT 1 FROM ${people}
-              JOIN ${interviewStates} ON ${interviewStates.person} = ${people.id}
-              WHERE ${people.id} = ${person}
-                AND ${people.team} = ${teamId}
-                AND ${interviewStates.toldIn} = ${teamId})`
-              )
-            );
-            insertWhere(
-              this.#db,
-              checkedDifferences,
-              {
-                work: work.id,
-                drawnAt: shown.drawnAt,
-                way: shown.way,
-                other: shown.other,
-                at: shown.at,
-              },
-              standing
-            )
-              .onConflictDoUpdate({
-                target: checkedDifferences.work,
-                set: shown,
-              })
-              .run();
-          } else {
-            this.#db
-              .delete(checkedDifferences)
-              .where(eq(checkedDifferences.work, work.id))
-              .run();
-          }
-        }
         // The team's claims (GRA-1741) and drawings (GRA-1748), for the new
         // Brain and the Brain page, each standing as read.
         this.#noteClaims(
@@ -9789,7 +9524,7 @@ export class Onboarding extends CoreObject {
             people: restingOn(drawing.record),
           }))
         );
-        const settled = this.#brainSettled(teamId, dueAt, verification);
+        this.#brainSettled(teamId, dueAt, verification);
         // Each drawing's own counts as checked, never as drawn: what an
         // opportunity is sized by (`ownCountsOfWorkflows`), while that
         // drawing stands.
@@ -9798,12 +9533,7 @@ export class Onboarding extends CoreObject {
           this.#db
             .update(drawnWorks)
             .set({
-              // An approval during this check made the team due again.
-              // Never restore a difference's invalidated verdict over it.
-              verification:
-                settled || work.drawn.differs === null
-                  ? update.verification
-                  : null,
+              verification: update.verification,
               counts: JSON.stringify(
                 checkedOwnCounts(work.drawn, support.numbers)
               ),
@@ -9827,7 +9557,7 @@ export class Onboarding extends CoreObject {
       })
     );
     // The claims it noted reach the hand-over with their events.
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // Someone it rests on deleted their interview while it ran, or a claim
     // or drawing it noted before isn't the team's now: whom it rested on
     // is forgotten at once.
@@ -10033,14 +9763,7 @@ export class Onboarding extends CoreObject {
       },
       "core"
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
+    this.#outbox.add(event);
   }
 
   /**
@@ -10775,7 +10498,7 @@ export class Onboarding extends CoreObject {
       });
     });
     // The opinions it noted reach the hand-over with their events.
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -11678,7 +11401,7 @@ export class Onboarding extends CoreObject {
         }
         kv.delete(key);
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
   }
 
@@ -11697,28 +11420,6 @@ export class Onboarding extends CoreObject {
         .update(brainDrawings)
         .set({ erase: true })
         .where(inList(brainDrawings.source, ofProducer("drawing")))
-        .run();
-      // The differences the admin's review shows were checked in these
-      // drawings (`#reviewed`): one that falls (someone it rests on
-      // moved, went or took back a line) takes its team's differences
-      // with it, here, before the change commits. Its team's next intake
-      // checks them again from who still counts. Every work's of that
-      // team goes, not only the fallen drawing's: on the safe side.
-      const fallenTeams = this.#db
-        .select({ team: brainDrawings.team })
-        .from(brainDrawings)
-        .where(inList(brainDrawings.source, ofProducer("drawing")))
-        .all()
-        .map(({ team }) => team);
-      const fallenWorks = this.#db
-        .select({ id: works.id })
-        .from(works)
-        .where(inList(works.team, [...new Set(fallenTeams)]))
-        .all()
-        .map(({ id }) => id);
-      this.#db
-        .delete(checkedDifferences)
-        .where(inList(checkedDifferences.work, fallenWorks))
         .run();
       this.#opinionsFell(ofProducer("opinion"));
       this.ctx.storage.kv.delete(key);
@@ -12160,28 +11861,16 @@ export class Onboarding extends CoreObject {
     return drawingOf(row?.drawn ?? null);
   }
 
-  /** Forgets the drawings of pieces of work that are gone, how they were settled and whether they were counted. */
+  /** Forgets the drawings of pieces of work that are gone, and whether they were counted. */
   #dropOrphanDrawings(): void {
     this.#db
       .delete(drawnWorks)
       .where(sql`${drawnWorks.work} not in (select ${works.id} from ${works})`)
       .run();
     this.#db
-      .delete(settledWorks)
-      .where(
-        sql`${settledWorks.work} not in (select ${works.id} from ${works})`
-      )
-      .run();
-    this.#db
       .delete(countedWorks)
       .where(
         sql`${countedWorks.work} not in (select ${works.id} from ${works})`
-      )
-      .run();
-    this.#db
-      .delete(checkedDifferences)
-      .where(
-        sql`${checkedDifferences.work} not in (select ${works.id} from ${works})`
       )
       .run();
   }
@@ -12535,11 +12224,16 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
@@ -12892,9 +12586,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * A new approval can leave the synthesized claims and their citations
-   * unchanged. Check them and both sides of any standing difference again
-   * on the next intake. Keep the review itself until that intake commits.
-   * Other drawings depend only on their own evidence.
+   * unchanged. Check them again on the next intake. The team's drawings
+   * depend only on their own evidence.
    */
   #invalidateTeamChecks(person: string): void {
     // The interview knows its original team even after a move or removal.
@@ -12906,20 +12599,6 @@ export class Onboarding extends CoreObject {
       .update(brainTeams)
       .set({ verification: null })
       .where(inArray(brainTeams.team, team))
-      .run();
-    this.#db
-      .update(drawnWorks)
-      .set({ verification: null })
-      .where(
-        inArray(
-          drawnWorks.work,
-          this.#db
-            .select({ work: checkedDifferences.work })
-            .from(checkedDifferences)
-            .innerJoin(works, eq(works.id, checkedDifferences.work))
-            .where(inArray(works.team, team))
-        )
-      )
       .run();
   }
 
@@ -13228,11 +12907,6 @@ export class Onboarding extends CoreObject {
           lost.add(team);
         }
         this.#db.delete(drawnWorks).where(eq(drawnWorks.work, row.work)).run();
-        // The ways of a difference checked in it hold their words too.
-        this.#db
-          .delete(checkedDifferences)
-          .where(eq(checkedDifferences.work, row.work))
-          .run();
         this.#db
           .delete(drawFailures)
           .where(eq(drawFailures.item, `work:${row.work}`))
@@ -13272,10 +12946,9 @@ export class Onboarding extends CoreObject {
    * model's answer from their interview, from staff too, in the
    * transaction of their withdrawal, delete or erasure, or of an approval
    * they took back (GRA-1748); a map drawn again gives it anew. The
-   * team's pieces of work stay, kept for staff and for ids the company
-   * settled or counted, but no longer stand (`#mapBacked`): nobody meets
-   * them until the map is drawn again, which keeps only what it names
-   * (GRA-1987).
+   * team's pieces of work stay, for staff and the ids Grasp counted, but
+   * no longer stand (`#mapBacked`): nobody meets them until the map is
+   * drawn again, which keeps only what it names (GRA-1987).
    */
   #forgetMapOf(person: string): void {
     const led = [...this.#ledBy(person)];
@@ -13782,13 +13455,15 @@ export class Onboarding extends CoreObject {
   /**
    * Records a change in the log and stores its audit event in the outbox:
    * call it in the change's transaction, so both are kept or neither, then
-   * `#deliverAudit`.
+   * deliver it (`ObjectOutbox.deliverSoon`). The event is on the onboarding,
+   * or on `on`.
    */
   #changed(
     by: AuditActor,
     action: string,
     detail: Record<string, AuditDetailValue>,
-    about: string | null = null
+    about: string | null = null,
+    on: { type: string; id: string } = target
   ): void {
     const at = new Date().toISOString();
     // The onboarding's own log may name whom it was about; the audit log never does.
@@ -13797,33 +13472,9 @@ export class Onboarding extends CoreObject {
       .values({ at, by: whoIs(by), what: action, about })
       .run();
     const event = createAuditEvent(
-      { actor: by, action, target, detail },
+      { actor: by, action, target: on, detail },
       "core"
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
-  }
-
-  /** Delivers the outbox's events now, in the background; the alarm retries what is left. */
-  #deliverAudit(): void {
-    this.ctx.waitUntil(this.#drainAudit());
-  }
-
-  async #drainAudit(): Promise<void> {
-    // Its events note nothing for the Brain: no note to try alone.
-    const left = await drainObjectOutbox(this.env, this.ctx.storage.sql, 0);
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    await this.#alarmBy(Date.now() + retryMs);
+    this.#outbox.add(event);
   }
 }

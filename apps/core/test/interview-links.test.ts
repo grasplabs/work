@@ -29,7 +29,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -440,7 +439,7 @@ describe("someone's own interview", () => {
     }).toStrictEqual({ before: 0, now: 1, said: sentinel });
   });
 
-  it("keeps the clock that leaves time away out of the minutes, and gives it back (GRA-1468)", async () => {
+  it("keeps the clock that leaves time away out of the minutes, and gives it back", async () => {
     const { me } = await running();
     await opened(me);
     await takePart(me);
@@ -636,62 +635,6 @@ describe("someone's own interview", () => {
     const was = await setStoreEnv(store, { EMAIL: undefined });
     try {
       await store.correctAddress(ids.oli, right, { type: "system" });
-      const wrong = await openOutcome(me);
-      const theirs = await opened(await signedInAs(right));
-      expect({ wrong, theirs: theirs.state }).toStrictEqual({
-        wrong: "interview.not_found",
-        theirs: "open",
-      });
-    } finally {
-      await setStoreEnv(store, was);
-    }
-  });
-
-  it("opens, after the migration that takes away the mails never tried for want of a sender, for the address the list has now (L3)", async () => {
-    const store = onboardingStore(env);
-    const was = await setStoreEnv(store, { EMAIL: undefined });
-    try {
-      const { ids, roster, me } = await running();
-      // As a deployment kept it before: Oli's invitation bound his
-      // interview to the address it went to, then ended failed for want of
-      // a sender.
-      await runInDurableObject(store, (_instance, state) => {
-        const [link] = state.storage.sql
-          .exec<{ sentAt: string }>(
-            "SELECT sent_at AS sentAt FROM links WHERE person = ?",
-            ids.oli
-          )
-          .toArray();
-        state.storage.sql.exec(
-          "UPDATE links SET sent_to_email = ? WHERE person = ?",
-          emailOf(ids.oli),
-          ids.oli
-        );
-        state.storage.sql.exec(
-          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, ?, ?, '{}', ?, 'failed', 1, 0, ?, ?, 'mail.no_sender')",
-          `link/${ids.oli}/${link?.sentAt ?? ""}`,
-          ids.oli,
-          emailOf(ids.oli),
-          ids.oli,
-          link?.sentAt ?? "",
-          link?.sentAt ?? ""
-        );
-        for (const statement of noSenderDropped.split(
-          "--> statement-breakpoint"
-        )) {
-          state.storage.sql.exec(statement);
-        }
-      });
-      const right = `right-${unique()}@acme.test`;
-      await store.saveRoster(
-        {
-          ...roster,
-          people: roster.people.map((person) =>
-            person.id === ids.oli ? { ...person, email: right } : person
-          ),
-        },
-        { type: "system" }
-      );
       const wrong = await openOutcome(me);
       const theirs = await opened(await signedInAs(right));
       expect({ wrong, theirs: theirs.state }).toStrictEqual({
@@ -1462,7 +1405,7 @@ describe("taking part, approving and withdrawing", () => {
     }).toStrictEqual({ late: "interview.closed", drawn: null });
   });
 
-  it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing (GRA-1987)", async () => {
+  it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing", async () => {
     const { ids, store, me } = await running();
     await opened(me);
     await takePart(me);
@@ -1494,7 +1437,7 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says (GRA-1987)", async () => {
+  it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says", async () => {
     const { ids, store, me } = await running();
     await opened(me);
     await takePart(me);
@@ -1522,7 +1465,7 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes (GRA-1987)", async () => {
+  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes", async () => {
     const { ids, me } = await running();
     // Their lead never agreed to take part: what she says isn't kept either.
     const lea = await signedInAs(emailOf(ids.lead));

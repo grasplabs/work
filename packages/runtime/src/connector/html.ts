@@ -23,7 +23,7 @@ type ParentNode = DefaultTreeAdapterTypes.ParentNode;
  * The namespace of HTML's own elements: any other element of an HTML tree
  * is a drawing's (SVG) or a formula's (MathML). Typed as an element's
  * namespace: inferred, its declaration would name parse5's `html`, which
- * the connector SDK's type chunks (the compiler's build.ts) don't carry.
+ * the connector SDK's type chunks (the compiler's build-kit-types.ts) don't carry.
  */
 export const htmlNamespace: HtmlElement["namespaceURI"] = htmlSpec.NS.HTML;
 

@@ -1614,9 +1614,7 @@ export const sdkReleaseManifests = sqliteTable(
      * its server modules and its pages alike: what it loads only while
      * every one is in force, and what keeps a replaced approval in force
      * (packages/approvals.ts). Null for a release sealed before it was
-     * recorded, which bundles none: it loads whatever is revoked, and is
-     * taken as keeping every graph of its App, so none is withdrawn under
-     * it.
+     * recorded, which bundles none.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -5405,8 +5403,8 @@ export const chatTurns = sqliteTable(
 );
 
 /**
- * How each provider's requests fared last, by whose key, noted after each
- * response in the batch that records it (src/model-usage.ts): when one
+ * How each provider's requests on the organization's own keys fared last,
+ * noted after each response in the batch that records it (src/model-usage.ts): when one
  * last worked, and when one last failed and how, never what it carried.
  * What an admin reads as a provider's status (src/ai-providers.ts).
  */
@@ -5414,7 +5412,7 @@ export const providerHealth = sqliteTable(
   "provider_health",
   {
     provider: text().notNull(),
-    /** `organization` or `platform`. */
+    /** `organization`; rows from before 2027 may say `platform`, which nothing reads. */
     credential: text().notNull(),
     lastOkAt: integer("last_ok_at"),
     lastFailedAt: integer("last_failed_at"),

@@ -27,27 +27,8 @@
  * (`holder.pending = fetch(…)`), and a class's static field.
  */
 
-interface Node {
-  type: string;
-  name?: string;
-  operator?: string;
-  async?: boolean;
-  computed?: boolean;
-  id?: Node;
-  init?: Node | null;
-  left?: Node;
-  right?: Node;
-  callee?: Node;
-  object?: Node;
-  property?: Node;
-  arguments?: Node[];
-  declarations?: Node[];
-  declaration?: Node | null;
-  typeAnnotation?: Node;
-  typeArguments?: Node | null;
-  parent?: Node;
-  [key: string]: unknown;
-}
+import { isNode } from "./ast.ts";
+import type { Node } from "./ast.ts";
 
 interface Scope {
   set: Map<string, { defs: { type: string; node: Node }[] }>;
@@ -97,11 +78,6 @@ const chained = new Set(["then", "catch", "finally"]);
 /** A collection's methods that keep what they are given. */
 const keeping = new Set(["set", "add", "push", "unshift"]);
 
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "type") === "string";
-
 /**
  * Types that say what a function takes or gives, not what a variable
  * holds: a function that returns a promise is plain code.
@@ -114,6 +90,10 @@ const functionTypes = new Set([
   "TSConstructSignatureDeclaration",
 ]);
 
+/** The name `node` has, an identifier's: empty where it has none. */
+const nameOf = (node: Node | undefined): string =>
+  typeof node?.name === "string" ? node.name : "";
+
 /** A type reference's name, its last part where qualified (`Rpc.Stub`: `Stub`). */
 const lastNameOf = (node: Node): string => {
   const named: unknown = Reflect.get(node, "typeName");
@@ -122,7 +102,7 @@ const lastNameOf = (node: Node): string => {
   }
   const last: unknown =
     named.type === "TSQualifiedName" ? Reflect.get(named, "right") : named;
-  return isNode(last) ? (last.name ?? "") : "";
+  return isNode(last) ? nameOf(last) : "";
 };
 
 /** Readonly views of collections, read as the collections they view. */
@@ -188,8 +168,7 @@ const callMakesIo = (callee: Node | undefined): boolean => {
   return (
     callee?.type === "MemberExpression" &&
     callee.computed !== true &&
-    (callee.object?.name === "Promise" ||
-      chained.has(callee.property?.name ?? ""))
+    (callee.object?.name === "Promise" || chained.has(nameOf(callee.property)))
   );
 };
 
@@ -199,7 +178,7 @@ const isIoValue = (node: Node | null | undefined): boolean => {
     return true;
   }
   if (node?.type === "NewExpression") {
-    const name = node.callee?.name ?? "";
+    const name = nameOf(node.callee);
     return ioClasses.has(name) || holdsIo(name, node.typeArguments);
   }
   return node?.type === "CallExpression" && callMakesIo(node.callee);
@@ -216,7 +195,7 @@ const isModuleVariable = (
   context: Context,
   node: Node | undefined
 ): boolean => {
-  if (node?.type !== "Identifier" || node.name === undefined) {
+  if (node?.type !== "Identifier") {
     return false;
   }
   for (
@@ -224,7 +203,7 @@ const isModuleVariable = (
     scope !== null;
     scope = scope.upper
   ) {
-    const variable = scope.set.get(node.name);
+    const variable = scope.set.get(nameOf(node));
     if (variable !== undefined) {
       return variable.defs.some(
         ({ type, node: declarator }) =>
@@ -280,7 +259,7 @@ export const noSharedIo = {
       if (
         callee?.type === "MemberExpression" &&
         callee.computed !== true &&
-        keeping.has(callee.property?.name ?? "") &&
+        keeping.has(nameOf(callee.property)) &&
         (node.arguments ?? []).some((argument) => isIoValue(argument)) &&
         isModuleVariable(context, callee.object)
       ) {
