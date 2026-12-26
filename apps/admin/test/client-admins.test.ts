@@ -542,6 +542,7 @@ describe("every client's summary", () => {
       {
         clientId: acme.clientId,
         id: crypto.randomUUID(),
+        givenAgoMs: 0,
         command: { type: "onboarding.resume", payload: {} },
       },
       { email: "ada@grasp.test" }
@@ -586,6 +587,7 @@ describe("every client's summary", () => {
       {
         clientId: acme.clientId,
         id: crypto.randomUUID(),
+        givenAgoMs: 0,
         command: { type: "onboarding.resume", payload: {} },
       },
       { email: "ada@grasp.test" }
