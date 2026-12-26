@@ -14,7 +14,11 @@ import { z } from "zod";
 
 import { appDrafted } from "./app-drafted.ts";
 import { appSteps } from "./app-publish.ts";
-import { appKind, requireContentUnrevoked, requireUnrevoked } from "./apps.ts";
+import {
+  appKind,
+  requireVersionContentUnrevoked,
+  requireReleaseInForce,
+} from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   checkConnectorDraft,
@@ -410,8 +414,8 @@ export const restoreVersion = async (
   // would refuse.
   if (subject.kind === "app") {
     const app = appIdSchema.parse(subject.id);
-    await requireUnrevoked(env, app, version);
-    await requireContentUnrevoked(env, app, version);
+    await requireReleaseInForce(env, app, version);
+    await requireVersionContentUnrevoked(env, app, version);
   }
   // Checked again last, after the version's slow read: a builder no
   // more, or a subject archived meanwhile, restores nothing.
