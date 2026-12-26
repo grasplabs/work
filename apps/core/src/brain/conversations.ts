@@ -8,7 +8,8 @@ import type { HeldRecords } from "./records.ts";
 // The conversations an admin added to the brain as records (an interview
 // or a chat, `brain.addRecords`), as a member reads them: pooled, as the
 // onboarding pools each team's interviews into one source
-// (brain/rpc.ts `teamInterviews`). An admin reads each one as added.
+// (brain/onboarding-facts.ts `teamInterviews`). An admin reads each one as
+// added.
 //
 // Threat model, for a member, and how each is closed:
 //
@@ -187,9 +188,9 @@ const poolTitle = (source: Source, teams: readonly Team[]): string => {
 /**
  * The pool of `sources`, all of one pool id, dated by the first of them.
  * A pool of a team's interviews reads as the onboarding's own
- * (brain/rpc.ts `teamInterviews`): of employees, in step 2, whoever was
- * interviewed and in which step, so it never says it holds a team's one
- * stakeholder. A pool of the board's reads as the board's: step 1, no
+ * (brain/onboarding-facts.ts `teamInterviews`): of employees, in step 2,
+ * whoever was interviewed and in which step, so it never says it holds a team's
+ * one stakeholder. A pool of the board's reads as the board's: step 1, no
  * interviewee.
  */
 const poolOf = (
@@ -302,7 +303,7 @@ const poolsOf = async (
 
 /**
  * What every member's read of `records` leaves out: the counts and
- * stakeholders as added, before they joined their teams (brain/rpc.ts
+ * stakeholders as added, before they joined their teams (brain/workspace.ts
  * `teamsOf`), which name each conversation by its id and day. Nothing
  * reads them after.
  */
@@ -452,7 +453,7 @@ export const pooledConversations = async (
  * `records` and `teams` as how sure Grasp is of a piece of work reads
  * them for a member (`brain.work`): each named conversation by its own
  * id, so five who told it count as five, with who gave it, so a role is
- * named on its team's floor (brain/rpc.ts `witnessed`), and dated by its
+ * named on its team's floor (brain/workspace.ts `witnessed`), and dated by its
  * own week's Monday, so a sentence gives the ISO week it came in
  * (work-knowledge.ts) and no day; otherwise as its pool. Never served as
  * it is: only what brain/work-rpc.ts says of it.

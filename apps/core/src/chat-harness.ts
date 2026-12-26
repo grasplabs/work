@@ -103,7 +103,7 @@ import type {
   TurnOutcome,
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
-import { readThinkingBrain } from "./brain/rpc.ts";
+import { readThinkingBrain } from "./brain/workspace.ts";
 import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,

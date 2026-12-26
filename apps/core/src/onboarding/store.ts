@@ -156,8 +156,8 @@ import { z } from "zod";
 import { drainObjectOutbox } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { companyNameIn } from "../company-name.ts";
-import { organizations, personErasures } from "../db/core/schema.ts";
+import { organizationName } from "../company-name.ts";
+import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
@@ -289,7 +289,7 @@ import type { FallingSource, SourceRemover } from "./sources-fall.ts";
 import { interviewBrief, setupView } from "./stephen-setup.ts";
 import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
-import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
+import { assignWork, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
 import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
 import type { ListeningRefusal, UsageRow } from "./usage.ts";
@@ -3635,7 +3635,7 @@ export class Onboarding extends CoreObject {
    */
   async listeningTerms(): Promise<string[]> {
     return listenFor([
-      await companyName(this.env),
+      await organizationName(this.env),
       ...this.stephen().setup.terms,
       ...this.documents().flatMap(({ reading }) => reading.tools),
     ]);
@@ -4556,21 +4556,41 @@ export class Onboarding extends CoreObject {
    * Asks to hear more people about the piece of work the brain knows as
    * `brainWork`: whoever is asked about one of its team's work next is
    * asked about it first (`#askNewcomers`, a team's map drawn again).
-   * The piece of work's own id, or null for one the onboarding has no
-   * longer. Asking twice changes nothing.
+   * False for one the onboarding has no longer. Asking twice changes and
+   * records nothing.
    */
-  async askMoreVoices(brainWork: string): Promise<string | null> {
+  async askMoreVoices(brainWork: string, by: AuditActor): Promise<boolean> {
     const ids = await this.#brainIdsOfWorks();
     const work = [...ids].find(([, brainId]) => brainId === brainWork)?.[0];
     if (work === undefined) {
-      return null;
+      return false;
     }
-    this.#db
-      .insert(moreVoices)
-      .values({ work, at: new Date().toISOString() })
-      .onConflictDoNothing()
-      .run();
-    return work;
+    const held = this.ctx.storage.transactionSync(() => {
+      // Read again: a staff list saved since may have let it go.
+      const [row] = this.#db
+        .select({ id: works.id })
+        .from(works)
+        .where(eq(works.id, work))
+        .all();
+      if (row === undefined) {
+        return false;
+      }
+      const asked = this.#db
+        .insert(moreVoices)
+        .values({ work, at: new Date().toISOString() })
+        .onConflictDoNothing()
+        .returning()
+        .all();
+      if (asked.length > 0) {
+        this.#changed(by, "brain.work.more_voices_asked", {}, null, {
+          type: "brain",
+          id: brainWork,
+        });
+      }
+      return true;
+    });
+    this.#deliverAudit();
+    return held;
   }
 
   /**
@@ -6190,18 +6210,17 @@ export class Onboarding extends CoreObject {
   /**
    * Forgets shared documents' readings for good, as removing them does
    * (documents.ts): each reading, so neither Stephen's context nor the
-   * brain's sources and tools (brain/rpc.ts) show them again; every
-   * drawing made since the first of them was shared, which may have had
-   * it for context, to be drawn again without it; and every drawing the
-   * Brain and its page were given since, each of which is given again once
-   * drawn again. Those are out of use in the Brain first (`#fallenFirst`):
-   * when that fails, nothing here has changed, and removing them again
-   * finds the readings still here. In the audit log by counts alone. Within
-   * `#withBrain`, so no intake lands between; answered 0 at once, without
-   * waiting for one, when none of `ids` is a shared document's. With
-   * `sharedBy`, only the documents that person shared: their file's
-   * upload deleted (brain/uploads.ts). Returns how many readings it
-   * forgot.
+   * brain's sources and tools (brain/onboarding-facts.ts) show them again;
+   * every drawing made since the first of them was shared, which may have had
+   * it for context, to be drawn again without it; and every drawing the Brain
+   * and its page were given since, each of which is given again once drawn
+   * again. Those are out of use in the Brain first (`#fallenFirst`): when that
+   * fails, nothing here has changed, and removing them again finds the readings
+   * still here. In the audit log by counts alone. Within `#withBrain`, so no
+   * intake lands between; answered 0 at once, without waiting for one, when
+   * none of `ids` is a shared document's. With `sharedBy`, only the documents
+   * that person shared: their file's upload deleted (brain/uploads.ts). Returns
+   * how many readings it forgot.
    */
   async forgetDocuments(
     ids: readonly string[],
@@ -8254,15 +8273,8 @@ export class Onboarding extends CoreObject {
    */
   async #mailContext(): Promise<MailContext> {
     const config = signInConfig(this.env);
-    // The deployment's one organization (organization.ts), read here
-    // without it: its module reaches sign-in, which reaches this store.
-    const [row] = await drizzleD1(this.env.DB)
-      .select({ name: organizations.name })
-      .from(organizations)
-      .limit(1);
-    const domains = config?.domains ?? [];
     return {
-      company: companyNameIn(this.env, row?.name ?? "") ?? domains[0] ?? "",
+      company: (await organizationName(this.env)) || (config?.domains[0] ?? ""),
       locale: this.stephen().setup.languages[0] ?? "en",
       replyTo: config?.admins[0],
       origin: config?.origin,
@@ -9013,7 +9025,7 @@ export class Onboarding extends CoreObject {
     // in neither.
     const shown = this.documentsBrief(team.name);
     const brief: WorkBrief = {
-      company: await companyName(this.env),
+      company: await organizationName(this.env),
       team: team.name,
       teams: roster.teams
         .filter(({ id }) => id !== team.id)
@@ -12269,7 +12281,7 @@ export class Onboarding extends CoreObject {
       return;
     }
     const began = this.#interviewsOf([input.person]);
-    const company = await companyName(this.env);
+    const company = await organizationName(this.env);
     const map = await drawTeamMap(
       this.env,
       {
@@ -13782,13 +13794,14 @@ export class Onboarding extends CoreObject {
   /**
    * Records a change in the log and stores its audit event in the outbox:
    * call it in the change's transaction, so both are kept or neither, then
-   * `#deliverAudit`.
+   * `#deliverAudit`. The event is on the onboarding, or on `on`.
    */
   #changed(
     by: AuditActor,
     action: string,
     detail: Record<string, AuditDetailValue>,
-    about: string | null = null
+    about: string | null = null,
+    on: { type: string; id: string } = target
   ): void {
     const at = new Date().toISOString();
     // The onboarding's own log may name whom it was about; the audit log never does.
@@ -13797,7 +13810,7 @@ export class Onboarding extends CoreObject {
       .values({ at, by: whoIs(by), what: action, about })
       .run();
     const event = createAuditEvent(
-      { actor: by, action, target, detail },
+      { actor: by, action, target: on, detail },
       "core"
     );
     this.#db

@@ -23,8 +23,9 @@
 // - Keeping what was erased. Nothing is kept per reader or per person:
 //   each read derives from the brain as it is, so a claim or a drawing the
 //   brain lets go of (an erasure, a purge) is gone from the tab with it.
-//   Asking for more voices keeps the piece of work alone, never who asked
-//   beyond the audit log.
+//   Asking for more voices keeps the piece of work alone: who asked is in
+//   the audit log and, by ID, in the onboarding's own log, which doesn't
+//   name the piece of work.
 // - How old it is pointing at a day. Whether what it rests on is old is
 //   decided by the newest week alone, once all of it is more than 180
 //   days ago, so it says no more than the weeks shown; a sentence whose

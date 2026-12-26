@@ -84,7 +84,7 @@ import { useCore } from "../use-core.ts";
 // prototype links out of the brain, to a workflow on its Workflows page, a
 // policy or a domain, Grasp has no such page yet: those names stay
 // plain words, and a note's domains are left out, as core gives the brain
-// none (brain/rpc.ts).
+// none (brain/workspace.ts).
 
 const styles = stylex.create({
   plain: {

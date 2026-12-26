@@ -84,9 +84,10 @@ export const staffListSource = {
 const listMax = 50;
 
 /**
- * Ids the brain gives the onboarding's sources (core's brain/rpc.ts): a
- * record can name them as its source, only once each exists (the kickoff
- * brought in, the staff list saved), and never take them as its own id.
+ * Ids the brain gives the onboarding's sources (core's
+ * brain/onboarding-facts.ts): a record can name them as its source, only once
+ * each exists (the kickoff brought in, the staff list saved), and never take
+ * them as its own id.
  */
 export const onboardingSourceIds: ReadonlySet<string> = new Set([
   "src-kickoff",
