@@ -1,8 +1,8 @@
-import { adminSnapshotSchema } from "../../../src/admin-snapshot.ts";
-import type { AdminSnapshot } from "../../../src/admin-snapshot.ts";
-import { STARTING_ORG_RULES } from "../../../src/admin/onboarding-admin.ts";
-import type { Told, WorkRecord } from "../../../src/admin/org-record.ts";
-import { defaultFlow } from "../../../src/onboarding-flow.ts";
+import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
+import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
+import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
+import type { Told, WorkRecord } from "@grasp-os/shared/admin/org-record";
+import { defaultFlow } from "@grasp-os/shared/onboarding-flow";
 
 export const client = {
   id: "bakkerij",

@@ -1,22 +1,24 @@
+import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
+import { adminOrgOf } from "@grasp-os/shared/admin/admin-snapshot-adapter";
+import { adminViewOf, NEED_ORDER } from "@grasp-os/shared/admin/admin-view";
+import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { adminSnapshotSchema } from "../../src/admin-snapshot.ts";
-import { adminOrgOf } from "../../src/admin/admin-snapshot-adapter.ts";
 import {
-  ADMIN_TOOLS,
   adminDocument,
-  callAdminTool,
   digestOf,
-  findOrganization,
-  MEASURES,
   MILESTONE,
   needText,
-} from "../../src/admin/admin-tools.ts";
-import { adminViewOf, NEED_ORDER } from "../../src/admin/admin-view.ts";
-import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
-import { SAMPLE_ASKED } from "./fixtures/admin-integrations-sample.ts";
-import { bothTalked, client, orders, snapshot } from "./fixtures/bakkerij.ts";
+} from "../src/admin/admin-document.ts";
+import {
+  ADMIN_TOOLS,
+  callAdminTool,
+  findOrganization,
+  MEASURES,
+} from "../src/admin/admin-tools.ts";
+import { SAMPLE_ASKED } from "./admin-integrations-sample.fixture.ts";
+import { bothTalked, client, orders, snapshot } from "./bakkerij.fixture.ts";
 
 const today = "2026-10-14";
 // Bakkerij in the middle of its interviews, and Molen with enough known to

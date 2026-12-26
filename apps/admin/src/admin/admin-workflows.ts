@@ -1,8 +1,12 @@
+import type { WorkflowState } from "@grasp-os/shared/admin/interviews";
+import { knownWorks } from "@grasp-os/shared/admin/onboarding-admin";
+import type {
+  OrgView,
+  WorkEvidence,
+} from "@grasp-os/shared/admin/onboarding-admin";
+import { recordOf } from "@grasp-os/shared/admin/onboarding-admin-record";
+
 import { missingOf } from "./admin-missing.ts";
-import type { WorkflowState } from "./interviews.ts";
-import { recordOf } from "./onboarding-admin-record.ts";
-import { knownWorks } from "./onboarding-admin.ts";
-import type { OrgView, WorkEvidence } from "./onboarding-admin.ts";
 
 /**
  * Every piece of work at one organization as the admin lists its workflows, ported from the

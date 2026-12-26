@@ -1,4 +1,4 @@
-import type { WorkRecord } from "./onboarding-admin-record.ts";
+import type { WorkRecord } from "@grasp-os/shared/admin/onboarding-admin-record";
 
 /**
  * What one piece of work still lacks before it is known, the way Grasp works through it: a step

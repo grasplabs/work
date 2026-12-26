@@ -1,21 +1,28 @@
-import { describe, expect, it } from "vite-plus/test";
-
-import { healthOf } from "../../src/admin/admin-health.ts";
-import { talkedByDay } from "../../src/admin/admin-interviews.ts";
-import { logItemsOf } from "../../src/admin/admin-log.ts";
-import { organizationOf } from "../../src/admin/admin-organization.ts";
-import { todosAt } from "../../src/admin/admin-todo.ts";
-import { MODEL_NAMES, PRICES, valueOf } from "../../src/admin/admin-usage.ts";
-import { adminViewOf } from "../../src/admin/admin-view.ts";
-import type { InterviewFact } from "../../src/admin/interview-turn.ts";
-import { logOf, stephenOf } from "../../src/admin/onboarding-admin-record.ts";
-import { meteredOf, orgOfSnapshot } from "../../src/admin/org-adapter.ts";
-import { NEW_CLIENT, NOTHING_SAID } from "../../src/admin/org-record.ts";
+import {
+  MODEL_NAMES,
+  PRICES,
+  valueOf,
+} from "@grasp-os/shared/admin/admin-usage";
+import { adminViewOf } from "@grasp-os/shared/admin/admin-view";
+import type { InterviewFact } from "@grasp-os/shared/admin/interview-turn";
+import {
+  logOf,
+  stephenOf,
+} from "@grasp-os/shared/admin/onboarding-admin-record";
+import { meteredOf, orgOfSnapshot } from "@grasp-os/shared/admin/org-adapter";
+import { NEW_CLIENT, NOTHING_SAID } from "@grasp-os/shared/admin/org-record";
 import type {
   DrawnWork,
   HeldInterview,
   StaffSnapshot,
-} from "../../src/admin/org-record.ts";
+} from "@grasp-os/shared/admin/org-record";
+import { describe, expect, it } from "vite-plus/test";
+
+import { healthOf } from "../src/admin/admin-health.ts";
+import { talkedByDay } from "../src/admin/admin-interviews.ts";
+import { logItemsOf } from "../src/admin/admin-log.ts";
+import { organizationOf } from "../src/admin/admin-organization.ts";
+import { todosAt } from "../src/admin/admin-todo.ts";
 
 /** A fact Stephen wrote down, taken out in the read-back when `out`. */
 const fact = (id: string, out = false): InterviewFact => ({

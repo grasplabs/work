@@ -1,25 +1,25 @@
-import { describe, expect, it } from "vite-plus/test";
-
-import { adminSnapshotSchema } from "../../src/admin-snapshot.ts";
-import { logItemsOf } from "../../src/admin/admin-log.ts";
-import { missingOf } from "../../src/admin/admin-missing.ts";
+import { adminSnapshotSchema } from "@grasp-os/shared/admin-snapshot";
 import {
   adminOrgOf,
   staffSnapshotOf,
-} from "../../src/admin/admin-snapshot-adapter.ts";
-import { needText } from "../../src/admin/admin-tools.ts";
-import { adminViewOf } from "../../src/admin/admin-view.ts";
-import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
-import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
-import { orgOfSnapshot } from "../../src/admin/org-adapter.ts";
-import { setupSteps } from "../../src/onboarding-flow.ts";
+} from "@grasp-os/shared/admin/admin-snapshot-adapter";
+import { adminViewOf } from "@grasp-os/shared/admin/admin-view";
+import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
+import { recordOf } from "@grasp-os/shared/admin/onboarding-admin-record";
+import { orgOfSnapshot } from "@grasp-os/shared/admin/org-adapter";
+import { setupSteps } from "@grasp-os/shared/onboarding-flow";
+import { describe, expect, it } from "vite-plus/test";
+
+import { needText } from "../src/admin/admin-document.ts";
+import { logItemsOf } from "../src/admin/admin-log.ts";
+import { missingOf } from "../src/admin/admin-missing.ts";
 import {
   answer,
   bothTalked,
   client,
   orders,
   snapshot,
-} from "./fixtures/bakkerij.ts";
+} from "./bakkerij.fixture.ts";
 
 const metered = { calls: 0, tokensIn: 0, kept: 0, tokensOut: 0, seconds: 0 };
 

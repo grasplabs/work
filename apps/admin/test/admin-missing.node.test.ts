@@ -1,15 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
-
-import { missingOf } from "../../src/admin/admin-missing.ts";
-import { adminOrgOf } from "../../src/admin/admin-snapshot-adapter.ts";
-import { adminViewOf } from "../../src/admin/admin-view.ts";
-import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
+import { adminOrgOf } from "@grasp-os/shared/admin/admin-snapshot-adapter";
+import { adminViewOf } from "@grasp-os/shared/admin/admin-view";
+import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
+import { recordOf } from "@grasp-os/shared/admin/onboarding-admin-record";
 import type {
   StepRecord,
   WorkRecord,
-} from "../../src/admin/onboarding-admin-record.ts";
-import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
-import { bothTalked, client, orders } from "./fixtures/bakkerij.ts";
+} from "@grasp-os/shared/admin/onboarding-admin-record";
+import { describe, expect, it } from "vite-plus/test";
+
+import { missingOf } from "../src/admin/admin-missing.ts";
+import { bothTalked, client, orders } from "./bakkerij.fixture.ts";
 
 const drawn = adminOrgOf(
   {

@@ -1,12 +1,11 @@
+import type { ListedAdmin } from "../clients/admin.ts";
 /**
  * What Ask Grasp's model reads (src/admin/ask.ts): the admin's document,
  * written in the page from the organizations it shows, as the prototype
  * writes it (`adminDocument`): the digest, then every organization in
  * numbers, never what anyone said.
  */
-import { adminDocument } from "@grasp-os/shared/admin/admin-tools";
-
-import type { ListedAdmin } from "../clients/admin.ts";
+import { adminDocument } from "./admin-document.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { organizationsOf, unansweredNote } from "./views.ts";
 

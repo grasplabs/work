@@ -1,6 +1,9 @@
-import type { AdminView } from "./admin-view.ts";
-import { listenDays } from "./onboarding-admin.ts";
-import type { Org, WorkEvidence } from "./onboarding-admin.ts";
+import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
+import type {
+  Org,
+  WorkEvidence,
+} from "@grasp-os/shared/admin/onboarding-admin";
 
 /**
  * How one organization is doing, in a few signals Grasp can act on before the company asks: its
