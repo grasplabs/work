@@ -368,6 +368,15 @@ describe("a client's settings", () => {
       channel: "beta",
     });
 
+    // How far a step was is no action, and takes no entry's place.
+    await db.insert(auditEvents).values({
+      id: crypto.randomUUID(),
+      at: new Date(),
+      actor: "system",
+      action: "provision.progress",
+      clientId,
+    });
+
     const history = await clientHistory(db, clientId);
 
     expect(history.map(({ action, detail }) => [action, detail])).toStrictEqual(

@@ -292,6 +292,35 @@ describe("an onboarding flow", () => {
     });
   });
 
+  it("where nobody is interviewed, has the onboarding behind an admin who finished every screen while the gate is closed, and behind everyone once it is open", () => {
+    const flow: OnboardingFlow = {
+      ...defaultFlow,
+      steps: defaultFlow.steps.map((step) => ({
+        ...step,
+        on: !["about", "leads", "interviews"].includes(step.id),
+      })),
+    };
+    const done = flowScreens(flow);
+    expect({
+      interviews: flowInterviews(flow),
+      halfWay: onboardingBehind({
+        flow,
+        done: done.slice(0, -1),
+        open: false,
+        admin: true,
+      }),
+      admin: onboardingBehind({ flow, done, open: false, admin: true }),
+      member: onboardingBehind({ flow, done, open: false }),
+      open: onboardingBehind({ flow, done: [], open: true }),
+    }).toStrictEqual({
+      interviews: false,
+      halfWay: false,
+      admin: true,
+      member: false,
+      open: true,
+    });
+  });
+
   it("where it opens only on Grasp's go, has the onboarding behind nobody but Grasp's staff while the gate is closed, not even an admin who finished, and everyone once it is open", () => {
     const onGo: OnboardingFlow = { ...defaultFlow, opens: "go" };
     const screens = flowScreens(onGo);

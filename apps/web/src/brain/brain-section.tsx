@@ -282,9 +282,7 @@ export const useBrainSection = (
     ({ id }) => onNote !== false && id === onNote.noteId
   )?.id;
 
-  const toolCount = brain.notes.filter(
-    (note) => note.kind === "tool" || note.kind === "app"
-  ).length;
+  const toolCount = brain.notes.filter((note) => note.kind === "tool").length;
   const sourceCount = brain.notes.filter(
     (note) => note.kind === "source"
   ).length;

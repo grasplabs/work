@@ -473,6 +473,25 @@ describe("a side effect from chat", () => {
     });
   });
 
+  it("says nothing of what the action holds when the database refuses to keep it", async () => {
+    const person = someone();
+    const connectionId = await addConnection();
+    await env.DB.exec(
+      "CREATE TRIGGER no_held_actions BEFORE INSERT ON pending_actions BEGIN SELECT RAISE(ABORT, 'full'); END"
+    );
+    let failed: unknown;
+    try {
+      await hold(inChat(person), mail(connectionId));
+    } catch (error) {
+      failed = error;
+    } finally {
+      await env.DB.exec("DROP TRIGGER no_held_actions");
+    }
+
+    expect(String(failed)).toContain("Failed query: insert into");
+    expect(String(failed)).not.toMatch(/ben@acme|Invoice/u);
+  });
+
   it("is held, not run, and its person sees the exact call", async () => {
     const anna = someone();
     const connectionId = await addConnection();
@@ -1591,7 +1610,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("with files attached is refused for a connector's tool, held or not: only a native write takes files (GRA-887)", async () => {
+  it("with files attached is refused for a connector's tool, held or not: only a native write takes files", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const bytes = Uint8Array.from(new TextEncoder().encode("alpha"));

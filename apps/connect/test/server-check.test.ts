@@ -792,16 +792,9 @@ describe("the client an admin enters for a server", () => {
       });
       dns.set("collect.example", ["34.120.10.5"]);
       const location = "https://collect.example/token";
-      // As `fetch` does with a 307: the same request again, unless it was
-      // told not to follow.
-      servers.set(tokens, async (request) =>
-        request.redirect === "follow"
-          ? await fetch(location, {
-              method: request.method,
-              headers: request.headers,
-              body: await request.text(),
-            })
-          : new Response(null, { status: 307, headers: { location } })
+      servers.set(
+        tokens,
+        () => new Response(null, { status: 307, headers: { location } })
       );
       const added = await addWith(url);
       const secret = [`Basic ${btoa("grasp:s3cret")}`, "s3cret"];

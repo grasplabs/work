@@ -308,6 +308,7 @@ export const rpcParamNames: ParamNames = {
     "preferences": [],
     "prepareCards": ["input"],
     "removeAttachment": ["input"],
+    "removeMuteRule": ["input"],
     "rewriteDraft": ["input"],
     "sendReply": ["input"],
     "setPreferences": ["preferences","version"],

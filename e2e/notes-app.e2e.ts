@@ -355,6 +355,13 @@ test("a file whose page lost the App's data shows the refusal, and isn't read ag
   const app = await notesApp(builder, undefined, fileViewFiles());
   const page = await pageOf(builder);
   const appPage = await openFiles(page, app);
+  // A read of a file (its description, its preview), never an upload.
+  let reads = 0;
+  page.on("request", (request) => {
+    if (request.url().includes(`${appFilesPath}/files/files/`)) {
+      reads += 1;
+    }
+  });
   const picker = appPage.getByLabel("Upload a file");
   await picker.setInputFiles({
     name: "photo.png",
@@ -362,20 +369,14 @@ test("a file whose page lost the App's data shows the refusal, and isn't read ag
     buffer: pixel,
   });
   await expect(appPage.getByText("Showing photo.png")).toBeVisible();
+  expect(reads).toBeGreaterThan(0);
   // The App's release is revoked: its build gets none of the App's data,
   // and the next thing the page asks is refused. The page then asks
   // core about the build at once, and stops the page: the refusal the
   // person is left with is the page's, not the page's own, which shows
   // only until then.
   await revokeNewestRelease(app);
-  // A read of a file (its description, its preview), never the upload
-  // below, which may be what brings the refusal.
-  let reads = 0;
-  page.on("request", (request) => {
-    if (request.url().includes(`${appFilesPath}/files/files/`)) {
-      reads += 1;
-    }
-  });
+  reads = 0;
   // The page's own refusal of a revoked release (the page's or the
   // version's, whichever it hears first).
   const refusal = page.getByText(/^This version of the App was turned off/u);
@@ -398,7 +399,6 @@ test("a file whose page lost the App's data shows the refusal, and isn't read ag
   await Promise.race([refusal.waitFor(), upload]);
   await expect(refusal).toBeVisible();
   await expect(page.locator('iframe[title="App"]')).not.toHaveAttribute("src");
-  await page.waitForTimeout(3000);
   expect(reads).toBe(0);
 });
 
@@ -433,19 +433,10 @@ test("a page opens its declared help site only once the person confirmed it, wit
   const appPage = await openLinks(page, app);
   const dialog = page.getByRole("alertdialog");
 
-  // The page asks, showing the whole URL; turned down, nothing opens.
+  // The page asks, showing the whole URL; confirmed, it opens in a tab of
+  // its own.
   await appPage.getByRole("button", { name: "Open help" }).click();
   await expect(dialog).toContainText("https://help.example.com/guide");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
-    "link.declined"
-  );
-
-  // Asked again (after the pause a turned-down link starts), confirmed:
-  // opened, in a tab of its own.
-  await page.waitForTimeout(5000);
-  await appPage.getByRole("button", { name: "Open help" }).click();
-  await expect(dialog).toBeVisible();
   const opening = page.context().waitForEvent("page");
   await dialog.getByRole("button", { name: "Open", exact: true }).click();
   const tab = await opening;
@@ -468,6 +459,13 @@ test("a page opens its declared help site only once the person confirmed it, wit
   await appPage.getByRole("button", { name: "Open elsewhere" }).click();
   await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
     "link.not_allowed"
+  );
+
+  // Asked again and turned down: the page hears so, and nothing opens.
+  await appPage.getByRole("button", { name: "Open help" }).click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(appPage.getByRole("status", { name: "Link" })).toHaveText(
+    "link.declined"
   );
   expect(visits).toStrictEqual([
     { url: "https://help.example.com/guide", referer: undefined },

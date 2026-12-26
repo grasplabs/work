@@ -1,23 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  answerOf,
-  asStephenSays,
-  checkedTurn,
-  leftOut,
-  turnAnswerMax,
-} from "../src/interview-turn.ts";
+import { checkedTurn } from "../src/interview-turn.ts";
 
-// Stephen's own rules, applied to what the models write (src/interview-turn.ts):
-// pure logic, so tested on its own. Ported with the rules from the
-// prototype (grasplabs/prototype, packages/grasp: src/lib/interview-turn.test.ts).
+// What Stephen may write down of what someone said (src/interview-turn.ts):
+// pure logic, so tested on its own.
 
 const answer =
   "So it lands in Zendesk, I copy the client number and check it in our sheet.";
 const context = {
   answers: [{ text: answer, typed: true }],
   known: ["f1", "f2"],
-  phase: "story" as const,
 };
 
 /** A step as the model writes one down, from `quote`. */
@@ -28,157 +20,31 @@ const stepFrom = (quote: string) => ({
   quote,
 });
 
-/** The turn alone, for the tests that are not about what was left out. */
+type Notes = Parameters<typeof checkedTurn>[0];
+
+/** `noted`, checked: the turn alone, for the tests that are not about what was left out. */
 const checked = (
-  value: unknown,
+  noted: Partial<Notes>,
   said: Parameters<typeof checkedTurn>[1] = context
-) => checkedTurn(value, said).turn;
-
-describe("what Stephen may say", () => {
-  it("keeps one question: what comes after it is not said", () => {
-    expect(
-      asStephenSays(
-        "That sounds like a lot of chasing. Who gets it next? And how long does it wait?"
-      )
-    ).toBe("That sounds like a lot of chasing. Who gets it next?");
-  });
-
-  it.each([
-    [
-      "Got it. Who uses the plan after you, and how does it reach them?",
-      "Got it. Who uses the plan after you?",
-    ],
-    [
-      "What does WBS stand for here, and what do you check in the slots?",
-      "What does WBS stand for here?",
-    ],
-    ["Wie stuurt hem dan terug, en waarom?", "Wie stuurt hem dan terug?"],
-    ["Wer schickt es zurück, und warum?", "Wer schickt es zurück?"],
-    ["Qui le renvoie, et pourquoi ?", "Qui le renvoie ?"],
-    ["¿Quién lo devuelve, y por qué?", "¿Quién lo devuelve?"],
-    [
-      "When the receipt is missing, who do you ask, and how?",
-      "When the receipt is missing, who do you ask?",
-    ],
-    ["Where do you keep it, and what's in it?", "Where do you keep it?"],
-    [
-      "After you send it on, who gets it, and how does it reach them?",
-      "After you send it on, who gets it?",
-    ],
-    [
-      "Nu je verhaal: wat deed je als eerste, en wat zag je daar?",
-      "Nu je verhaal: wat deed je als eerste?",
-    ],
-  ])(
-    "keeps the first of two questions that were joined into one sentence: %j",
-    (line, kept) => {
-      expect(asStephenSays(line)).toBe(kept);
-    }
-  );
-
-  it('leaves one question whole, also when it has "and" or a choice in it', () => {
-    expect(asStephenSays("Is that per day or per week?")).toBe(
-      "Is that per day or per week?"
-    );
-    expect(
-      asStephenSays(
-        "I wrote down 40 a week, and now you say 15. Which one is right?"
-      )
-    ).toBe("I wrote down 40 a week, and now you say 15. Which one is right?");
-    expect(
-      asStephenSays(
-        "What is the difference between how you do it and how Lisa does it?"
-      )
-    ).toBe(
-      "What is the difference between how you do it and how Lisa does it?"
-    );
-    expect(asStephenSays("Who checks the hours and the rate?")).toBe(
-      "Who checks the hours and the rate?"
-    );
-    expect(
-      asStephenSays("Wat doe je met de aanvraag, en met de offerte?")
-    ).toBe("Wat doe je met de aanvraag, en met de offerte?");
-  });
-
-  it("leaves out praise and filler, in the languages he speaks", () => {
-    expect(asStephenSays("Great answer! Who approves it?")).toBe(
-      "Who approves it?"
-    );
-    expect(asStephenSays("I completely understand. What happens then?")).toBe(
-      "What happens then?"
-    );
-    expect(asStephenSays("Goede vraag. Wie keurt het goed?")).toBe(
-      "Wie keurt het goed?"
-    );
-  });
-
-  it("leaves a line that is fine as it is", () => {
-    expect(asStephenSays("Mm-hm. Then?")).toBe("Mm-hm. Then?");
-    expect(
-      asStephenSays(
-        "Walk me through it, from the moment it came in. Every step, even the small ones. I'll just listen."
-      )
-    ).toBe(
-      "Walk me through it, from the moment it came in. Every step, even the small ones. I'll just listen."
-    );
-  });
-});
+) => checkedTurn({ facts: [], changes: [], ...noted }, said).turn;
 
 describe("a turn from the model", () => {
-  it("is taken as it is when it is whole", () => {
-    const turn = checked(
-      {
-        say: "Mm-hm. Then?",
-        tone: "softly",
-        phase: "story",
-        facts: [
-          {
-            tag: "system",
-            text: "The ticket lands in Zendesk.",
-            record: "Tickets arrive in Zendesk.",
-            quote: "it lands in Zendesk",
-          },
-        ],
-        changes: [],
-        wants: "answer",
-        more: false,
-        approved: false,
-      },
-      context
-    );
-    expect(turn.say).toBe("Mm-hm. Then?");
-    expect(turn.tone).toBe("softly");
-    expect(turn.facts).toStrictEqual([
-      {
-        tag: "system",
-        text: "The ticket lands in Zendesk.",
-        record: "Tickets arrive in Zendesk.",
-        quote: "it lands in Zendesk",
-      },
-    ]);
-  });
-
-  it("has no tone he does not have, and stays in the part it was in when none is named", () => {
-    const turn = checked(
-      {
-        say: "Go on.",
-        tone: "excited",
-        phase: "party",
-        facts: [],
-        changes: [],
-        wants: "nonsense",
-      },
-      context
-    );
-    expect(turn.tone).toBeNull();
-    expect(turn.phase).toBe("story");
-    expect(turn.wants).toBe("answer");
+  it("keeps a fact as it was noted when its words were said", () => {
+    const fact = {
+      tag: "system",
+      text: "The ticket lands in Zendesk.",
+      record: "Tickets arrive in Zendesk.",
+      quote: "it lands in Zendesk",
+    };
+    expect(checked({ facts: [fact] })).toStrictEqual({
+      facts: [fact],
+      changes: [],
+    });
   });
 
   it("writes down only what was really said: a fact whose words are not in the answer is left out", () => {
     const turn = checked(
       {
-        say: "Then?",
         facts: [
           {
             tag: "step",
@@ -193,7 +59,6 @@ describe("a turn from the model", () => {
     expect(turn.facts).toStrictEqual([]);
     const made = checked(
       {
-        say: "Okay.",
         facts: [
           {
             tag: "number",
@@ -214,7 +79,6 @@ describe("a turn from the model", () => {
   it("takes the words of a fact as said but for capitals, quote marks and spaces, and marks them only when they stand there letter for letter", () => {
     const turn = checked(
       {
-        say: "Then?",
         facts: [
           {
             tag: "system",
@@ -239,7 +103,6 @@ describe("a turn from the model", () => {
     ].map((text) => ({ text, typed: true }));
     const turn = checked(
       {
-        say: "Then?",
         facts: [
           stepFrom("I print the invoice"),
           stepFrom("it goes to the manager"),
@@ -264,7 +127,7 @@ describe("a turn from the model", () => {
     ];
     const keptOf = (quote: string, typed: boolean) =>
       checked(
-        { say: "Then?", facts: [stepFrom(quote)] },
+        { facts: [stepFrom(quote)] },
         {
           ...context,
           answers: answers.map((text) => (typed ? { text, typed } : { text })),
@@ -303,7 +166,7 @@ describe("a turn from the model", () => {
     ];
     const keptOf = (quote: string, typed: boolean) =>
       checked(
-        { say: "Then?", facts: [stepFrom(quote)] },
+        { facts: [stepFrom(quote)] },
         {
           ...context,
           answers: answers.map((text) => (typed ? { text, typed } : { text })),
@@ -367,7 +230,7 @@ describe("a turn from the model", () => {
     ],
   ])("keeps the correction in a spoken answer: %s", (text, quote) => {
     const { turn, left } = checkedTurn(
-      { say: "Then?", facts: [stepFrom(quote), stepFrom(text)] },
+      { facts: [stepFrom(quote), stepFrom(text)], changes: [] },
       { ...context, answers: [{ text }] }
     );
     expect({
@@ -379,7 +242,6 @@ describe("a turn from the model", () => {
   it("says what it leaves out, and why, one reason each", () => {
     const { turn, left } = checkedTurn(
       {
-        say: "Then?",
         facts: [
           { tag: "mood", text: "You like it.", record: "", quote: "Zendesk" },
           { tag: "step", text: " ", record: "", quote: "it lands in Zendesk" },
@@ -398,6 +260,7 @@ describe("a turn from the model", () => {
             quote: "it lands in Zendesk",
           },
         ],
+        changes: [],
       },
       context
     );
@@ -426,49 +289,9 @@ describe("a turn from the model", () => {
     ]);
   });
 
-  it("keeps the example someone shared without a word", () => {
-    const turn = checked(
-      {
-        say: "Thanks.",
-        facts: [
-          {
-            tag: "case",
-            text: "You shared the workflow file.",
-            record: "Shared a file.",
-            quote: "",
-          },
-          { tag: "step", text: "You open it.", record: "Open it.", quote: "" },
-        ],
-      },
-      { ...context, answers: [{ text: "", typed: true }] }
-    );
-    expect(turn.facts.map((each) => each.tag)).toStrictEqual(["case"]);
-  });
-
-  it("keeps the start and the end of an answer that is too long, with a mark where the middle went", () => {
-    const long = `First I open the ticket. ${"and then the same again ".repeat(190)}Correction: it is Outlook, not Gmail.`;
-    const kept = answerOf(long);
-    expect({
-      tooLong: long.length > turnAnswerMax,
-      fits: kept.length <= turnAnswerMax,
-      start: kept.startsWith("First I open the ticket."),
-      end: kept.endsWith("Correction: it is Outlook, not Gmail."),
-      marked: kept.includes(leftOut.trim()),
-      short: answerOf("  short  "),
-    }).toStrictEqual({
-      tooLong: true,
-      fits: true,
-      start: true,
-      end: true,
-      marked: true,
-      short: "short",
-    });
-  });
-
   it("changes only facts that exist, and takes one out with an empty text", () => {
     const turn = checked(
       {
-        say: "Got it.",
         changes: [
           { id: "f2", text: "", record: "" },
           { id: "f9", text: "x", record: "x" },
@@ -485,28 +308,5 @@ describe("a turn from the model", () => {
         record: "You open it in Zendesk.",
       },
     ]);
-  });
-
-  it("says nothing and writes nothing while they are mid-sentence", () => {
-    const turn = checked(
-      {
-        say: "What then?",
-        more: true,
-        facts: [{ tag: "step", text: "x", record: "x", quote: "" }],
-      },
-      context
-    );
-    expect(turn).toMatchObject({ say: "", more: true, facts: [] });
-  });
-
-  it("survives anything that is not a turn", () => {
-    expect(checked(null, context)).toMatchObject({
-      say: "",
-      facts: [],
-      changes: [],
-      wants: "answer",
-      more: false,
-      approved: false,
-    });
   });
 });

@@ -2,7 +2,7 @@ import type { PersonalConnection } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections, erasedPeople } from "../src/db/schema.ts";
 import { accessTokenFor } from "../src/tokens.ts";
@@ -23,6 +23,8 @@ import { acmeDomain, acmeTenant } from "./provider-config.ts";
 // its own account as its items' readers name it, never another's.
 
 const providers = fakeProviders();
+
+const userinfoUrl = "https://openidconnect.googleapis.com/v1/userinfo";
 
 /** Every person's own connection the Brain reads, as connect lists them. */
 const personalListed = async (): Promise<PersonalConnection[]> => {
@@ -136,6 +138,18 @@ describe("the people's own connections the Brain reads", () => {
         providers.state.grants.set(token, { ...held, emailVerified: false });
       }
     }
+    // Nor does Google's userinfo endpoint confirm his.
+    const fetched =
+      vi.mocked(globalThis.fetch).getMockImplementation() ?? globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+      new Request(input, init).url === userinfoUrl
+        ? Response.json({
+            sub: ownAccount(finn, "google").subject,
+            email: finn.email,
+            email_verified: false,
+          })
+        : await fetched(input, init)
+    );
     await Promise.all(
       [evas, finns].map(async (id) => {
         await env.DB.prepare(

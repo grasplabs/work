@@ -348,7 +348,7 @@ const deleteRelease = async (
     db.delete(sdkResourceBindings).where(
       and(
         // The release's own declared bindings: a workflow resource's
-        // (workflow-resources.ts) are never an App release's, whose
+        // (workflow-versions.ts) are never an App release's, whose
         // resource is the App.
         eq(sdkResourceBindings.resourceId, key.app),
         eq(sdkResourceBindings.resourceVersion, key.version),

@@ -122,7 +122,7 @@ export const workOf = (record: WorkRecord): Work => {
 
 /**
  * The model a call was made to, by the name its maker gives it: one the admin has no price for is
- * another. Core counts what Stephen hears live as `transcription`: his ears;
+ * another. Core counted what Stephen heard live as `transcription` before a conversation did: his ears;
  * an interview held as one live conversation with the ElevenLabs agent as `conversation`; and an
  * interview's turns by the gateway's names of their models (`mistral/mistral-medium-latest`).
  */
@@ -448,6 +448,9 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
     metered: meteredOf(snapshot.usage),
     ...(snapshot.known === undefined ? {} : { known: snapshot.known }),
     ...(snapshot.paused === undefined ? {} : { paused: snapshot.paused }),
+    ...(snapshot.failingJobs === undefined
+      ? {}
+      : { failingJobs: snapshot.failingJobs }),
   };
 
   const skipped: ("sources" | "documents")[] = [

@@ -3,8 +3,8 @@
 /**
  * A small seeded random, so the same picture draws the same way each time.
  * Ported from the prototype (grasplabs/prototype, packages/grasp:
- * lib/reveal-motion.ts); the Integrations banner lays its fibres with it, so
- * it must be this generator, not the chat sign's.
+ * lib/reveal-motion.ts): the Brain's pictures and the interview's signs are
+ * laid with it, so another generator would redraw them.
  */
 export const seeded = (seed: number): (() => number) => {
   let state = seed;

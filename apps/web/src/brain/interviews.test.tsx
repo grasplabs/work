@@ -7,6 +7,7 @@ import type {
 } from "@grasp-os/shared/onboarding-campaign";
 import { noContext } from "@grasp-os/shared/onboarding-context";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -24,6 +25,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import { formatDay } from "../format.ts";
 import { Route } from "../routes/_shell.brain.interviews.tsx";
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
 
 // Brain › Interviews, on what core answers the company's admin
@@ -166,8 +168,14 @@ interface Fake {
   links: LinkToSend[];
   /** How core answers a reminder for a team: how many it mailed, or the refusal it throws. */
   nudge: (team: string) => number;
+  /** How core answers a team's links sent now: nothing, or the refusal it throws. */
+  open?: () => void;
   /** How core answers a corrected address: nothing, or the refusal it throws. */
   correct?: () => void;
+  /** How core answers links marked as sent: nothing, or the refusal it throws. */
+  taken?: () => void;
+  /** How often the interviews were read. */
+  reads: number;
   /** Whether core can't be reached: every read fails as a dropped connection does. */
   down?: boolean;
   asked: string[];
@@ -178,9 +186,15 @@ const fakeOf = (over: Partial<Fake> = {}): Fake => ({
   view,
   links: [],
   nudge: () => 4,
+  reads: 0,
   asked: [],
   ...over,
 });
+
+/** Core's connection dropping under a change. */
+const dropped = (): never => {
+  throw droppedUnder();
+};
 
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
@@ -213,7 +227,11 @@ const opened = (
   const session = {
     onboarding: {
       view: async () => await read(() => fake.view),
-      campaign: async () => await read(() => fake.campaign),
+      campaign: async () =>
+        await read(() => {
+          fake.reads += 1;
+          return fake.campaign;
+        }),
       links: async () => await read(() => fake.links),
       nudge: async (id: string) => {
         fake.asked.push(`nudge ${id}`);
@@ -221,6 +239,7 @@ const opened = (
       },
       openTeamLinks: async (id: string) => {
         fake.asked.push(`open ${id}`);
+        fake.open?.();
         return await Promise.resolve(2);
       },
       correctAddress: async (person: string, email: string) => {
@@ -239,6 +258,7 @@ const opened = (
       },
       linksTaken: async (people: string[]) => {
         fake.asked.push(`taken ${people.join(",")}`);
+        fake.taken?.();
         fake.links = fake.links.map((each) =>
           people.includes(each.person) ? { ...each, fresh: false } : each
         );
@@ -247,9 +267,7 @@ const opened = (
     },
   };
   const core = {
-    withSession: async <T,>(
-      run: (reached: typeof session) => Promise<T>
-    ): Promise<T> => await run(session),
+    withSession: withSessionOn(session),
     // Out of reach until asked again by hand: no connection comes back.
     connected: false,
     onConnected: () => () => {
@@ -286,6 +304,7 @@ const opened = (
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
+        <Toaster />
       </I18nProvider>
     );
     loaded = router.load();
@@ -492,6 +511,7 @@ const opsRow = async (held: CampaignTeam["held"]) => {
 describe("Brain › Interviews", () => {
   afterEach(() => {
     act(() => {
+      toast.dismiss();
       root?.unmount();
     });
     root = undefined;
@@ -961,6 +981,90 @@ describe("Brain › Interviews", () => {
     }).toStrictEqual({
       before: false,
       asked: ["taken ada,fay"],
+      after: ["Cas Visser"],
+    });
+  });
+
+  it("keeps the links ticked when marking them as sent fails, with why", async () => {
+    const fake: Fake = {
+      ...byHand([
+        link("ada", "Ada Lund", { fresh: true }),
+        link("cas", "Cas Visser", { fresh: true }),
+      ]),
+      taken: () => {
+        throw onboardingErrors.create("onboarding.invalid");
+      },
+    };
+    await shown(fake);
+
+    await click(tickOf("Choose Ada Lund"));
+    await click(found("button", "Mark selected as sent"));
+
+    expect({
+      ticked: tickOf("Choose Ada Lund").getAttribute("aria-checked"),
+      again: hasButton("Mark selected as sent"),
+      why: groupText("Links").includes(
+        "That isn't something the onboarding takes."
+      ),
+      after: namesOf("Links", 1),
+    }).toStrictEqual({
+      ticked: "true",
+      again: true,
+      why: true,
+      after: ["Ada Lund", "Cas Visser"],
+    });
+  });
+
+  it("says a change may have gone through when the connection drops under it: a reminder, a team's links, a corrected address, and reads the page again", async () => {
+    const words = "It may have gone through: check before you try again.";
+    const fake = fakeOf({ nudge: dropped, open: dropped, correct: dropped });
+    await shown(fake);
+    const { reads } = fake;
+
+    await click(found('[role="checkbox"]', "Select Sales"));
+    await click(found("button", "Send reminder to 1 team"));
+    const teams = groupText("Teams");
+    const reminder =
+      teams.includes(words) && !teams.includes("Sales got no reminder");
+    await click(found("button", "Send their links now"));
+    await click(found("button", "Send links"));
+    const links = wordsOf(await untilShown('[data-slot="toast"]')).includes(
+      words
+    );
+    await chosen("Ben Bos", "Correct the address");
+    await typed('form input[type="email"]', "ben@acme.test");
+    await click(found("button", "Send again"));
+
+    expect({
+      reminder,
+      links,
+      address: wordsOf(
+        found("form", "Correct the address of Ben Bos")
+      ).includes(words),
+      again: fake.reads - reads,
+    }).toStrictEqual({ reminder: true, links: true, address: true, again: 3 });
+  });
+
+  it("marks links as sent once more when the connection drops under it, as that is safe twice", async () => {
+    let drops = 1;
+    const fake: Fake = {
+      ...byHand([
+        link("ada", "Ada Lund", { fresh: true }),
+        link("cas", "Cas Visser", { fresh: true }),
+      ]),
+      taken: () => {
+        if (drops > 0) {
+          drops -= 1;
+          dropped();
+        }
+      },
+    };
+    await shown(fake);
+
+    await chosen("Ada Lund", "Mark as sent");
+
+    expect({ asked: fake.asked, after: namesOf("Links", 1) }).toStrictEqual({
+      asked: ["taken ada", "taken ada"],
       after: ["Cas Visser"],
     });
   });

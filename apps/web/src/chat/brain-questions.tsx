@@ -84,6 +84,7 @@ const Question = ({
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState("");
   const asked = gap.askedAt !== undefined;
+  const { owner } = gap;
   const send = async (): Promise<void> => {
     if (await onAnswer(draft)) {
       setWriting(false);
@@ -97,9 +98,9 @@ const Question = ({
       </Text>
       <Text as="p" color="muted" size="xs">
         {asked ? (
-          <Trans>For {gap.owner}, who was asked</Trans>
+          <Trans>For {owner}, who was asked</Trans>
         ) : (
-          <Trans>For {gap.owner}</Trans>
+          <Trans>For {owner}</Trans>
         )}
       </Text>
       {writing ? (
@@ -160,7 +161,7 @@ const Question = ({
               size="xs"
               variant="outline"
             >
-              <Trans>Ask {gap.owner}</Trans>
+              <Trans>Ask {owner}</Trans>
             </Button>
           ) : null}
           {canAsk ? (

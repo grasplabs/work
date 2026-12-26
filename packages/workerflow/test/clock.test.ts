@@ -2,7 +2,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clockLeaseMs, clockPeriods } from "../src/clock.ts";
+import { clockLeaseMs, clockPeriods, failingTasks } from "../src/clock.ts";
 import type { ClockTaskState } from "../src/clock.ts";
 import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 
@@ -29,6 +29,7 @@ import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 //   one: a day's task made a minute's waits up to a day.
 // - A task that fails after running past its period is tried again a
 //   second later, and again, instead of after its wait.
+// - A task whose every run dies with its object never shows as failing.
 
 const minuteMs = clockPeriods.minute;
 const dayMs = clockPeriods.day;
@@ -113,6 +114,39 @@ const morning = (): number =>
 /** The next midnight UTC after `from`. */
 const midnightAfter = (from: number): number =>
   (Math.floor(from / dayMs) + 1) * dayMs;
+
+/** A task's record: its failures in a row, and when it is due. */
+const taskOf = (
+  name: string,
+  failures: number,
+  dueAt: number
+): ClockTaskState => ({
+  name,
+  dueAt,
+  failures,
+  runs: 9,
+  outcome: failures === 0 ? "ok" : "failed",
+  runningSince: null,
+});
+
+describe("the tasks that don't do their work", () => {
+  const now = Date.UTC(2026, 9, 14, 9);
+
+  it("are those that failed five times in a row, and those due longer ago than a run may take", () => {
+    expect(
+      failingTasks(
+        [
+          taskOf("works", 0, now + minuteMs),
+          taskOf("bad-minutes", 4, now + minuteMs),
+          taskOf("fails", 5, now + minuteMs),
+          taskOf("late", 0, now - clockLeaseMs),
+          taskOf("overdue", 0, now - clockLeaseMs - 1),
+        ],
+        now
+      ).map(({ name }) => name)
+    ).toStrictEqual(["fails", "overdue"]);
+  });
+});
 
 describe("a clock with daily tasks only", () => {
   afterEach(() => {
@@ -431,6 +465,30 @@ describe("a clock with daily tasks only", () => {
     gate.resolve(true);
   });
 
+  it("counts a run that never settled as failed, so a task that dies every time is seen to fail", async () => {
+    const clock = freshClock();
+    let now = morning();
+    const gate = Promise.withResolvers<boolean>();
+    at(now);
+    await clock.ensure();
+    for (let died = 0; died <= 5; died += 1) {
+      at(now);
+      dailyRuns.set("first", async () => await gate.promise);
+      // oxlint-disable-next-line no-await-in-loop -- one take-over after another
+      await alarm(clock, ["first"]);
+      now += clockLeaseMs;
+    }
+
+    const tasks: ClockTaskState[] = await clock.tasks();
+    expect(
+      failingTasks(tasks, Date.now()).map(({ name, failures }) => ({
+        name,
+        failures,
+      }))
+    ).toStrictEqual([{ name: "first", failures: 5 }]);
+    gate.resolve(true);
+  });
+
   it("records nothing of a run that settles after another took it over, and the newer run's outcome once it settles", async () => {
     const clock = freshClock();
     const now = morning();
@@ -471,7 +529,8 @@ describe("a clock with daily tasks only", () => {
       afterLate: {
         runs: 0,
         outcome: null,
-        failures: 0,
+        // The run it took over.
+        failures: 1,
         dueAt: takeover + clockLeaseMs,
         runningSince: takeover,
       },
