@@ -3,15 +3,11 @@ import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { documentOf, stepRecordAt } from "./draft-document.ts";
 import { unchosenIn, withEarlyEnds } from "./early-ends.ts";
-import {
-  documentOf,
-  insertAction,
-  loadExpressionParser,
-  stepRecordAt,
-  updateStep,
-  updateTop,
-} from "./workflow-edit.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
+import { insertAction } from "./insert-action.ts";
+import { updateStep, updateTop } from "./workflow-edit.ts";
 
 // A step that finishes the run early gives back what End does: as it is
 // added, and each time End changes, so the draft is always one core draws.

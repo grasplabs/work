@@ -6,7 +6,7 @@ import {
   newCalculation,
 } from "./calculations.ts";
 import type { Amount, Calculation, Digits, Sum } from "./calculations.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
 
 // A calculation done one amount after another: written so a run does it in
 // that very order, and read back as the same lines; what multiplies first,

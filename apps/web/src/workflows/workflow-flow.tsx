@@ -56,6 +56,7 @@ import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { branchOnAnswer, partNoReply, underYes } from "./answer-branch.ts";
 import {
   KeepUnsaved,
   RemovedText,
@@ -64,7 +65,7 @@ import {
 } from "./autosave.tsx";
 import type { HeldPlace, Keeper } from "./autosave.tsx";
 import { typedIn } from "./canvas/canvas-behaviour.ts";
-import { choiceOf, ruleKey } from "./canvas/canvas-layout.ts";
+import { choiceOf, ruleKey, END_ID, START_ID } from "./canvas/canvas-layout.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
 import { stepDeciders, stepSummaries } from "./canvas/step-summaries.ts";
@@ -75,31 +76,45 @@ import {
   isNamed,
   pathName,
   recordName,
-} from "./canvas/step-words.ts";
-import {
-  END_ID,
-  START_ID,
   stepName,
-  WorkflowCanvas,
-} from "./canvas/workflow-canvas.tsx";
-import { withEarlyEnds } from "./early-ends.ts";
-import type { CanvasAsk } from "./page-search.ts";
-import type { RunFace } from "./start-run.tsx";
+} from "./canvas/step-words.ts";
+import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
+import { addPath, deleteFirstPath, movePath } from "./choice-paths.ts";
 import {
-  EndInspector,
+  StepEditError,
+  pointerOf,
+  stepIdIn,
+  stepRecordAt,
+  documentOf,
+  stepRecordsOf,
+} from "./draft-document.ts";
+import type { InsertAt } from "./draft-document.ts";
+import { withEarlyEnds } from "./early-ends.ts";
+import { EndInspector, useEndingWords } from "./end-inspector.tsx";
+import { callableMembers, insertAction, lackFor } from "./insert-action.ts";
+import { strandedBy } from "./never-runs.ts";
+import type { CanvasAsk } from "./page-search.ts";
+import {
   PanelHead,
   PanelTitle,
-  StepFacts,
-  StepInspector,
-  TriggerInspector,
   problemsAt,
-  useEndingWords,
   useStepKind,
-} from "./step-inspector.tsx";
+} from "./panel-frame.tsx";
+import type { RunFace } from "./start-run.tsx";
+import { askSoul, withAttachedFiles } from "./step-bindings.ts";
+import type { ActionChoice } from "./step-bindings.ts";
+import { StepFacts, StepInspector } from "./step-inspector.tsx";
+import {
+  fieldReaders,
+  referencingSteps,
+  requireSameTarget,
+  workflowResult,
+} from "./step-readers.ts";
 import { useCalledFrom } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
 import { TestDraft } from "./test-draft.tsx";
 import { emailFields } from "./trigger-inputs.ts";
+import { TriggerInspector } from "./trigger-inspector.tsx";
 import { useExpressionParser } from "./use-expression-parser.ts";
 import { useWorkflowEditing } from "./use-workflow-editing.ts";
 import type {
@@ -112,40 +127,17 @@ import type {
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
 import {
-  StepEditError,
-  addPath,
   anchorOf,
-  askSoul,
-  branchOnAnswer,
-  callableMembers,
-  deleteFirstPath,
   deleteStep,
   duplicateStep,
-  fieldReaders,
   insertAtOf,
-  insertAction,
-  lackFor,
   keptInOrder,
-  movePath,
   moveStep,
-  partNoReply,
-  pointerOf,
-  referencingSteps,
-  requireSameTarget,
   sideOf,
-  stepIdIn,
   stepIdsWithin,
-  stepRecordAt,
-  strandedBy,
-  underYes,
   updateStep,
   updateTop,
-  withAttachedFiles,
-  workflowResult,
-  documentOf,
-  stepRecordsOf,
 } from "./workflow-edit.ts";
-import type { ActionChoice, InsertAt } from "./workflow-edit.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
 // zooms (canvas/workflow-canvas.tsx), from what starts it through its
@@ -175,7 +167,7 @@ const styles = stylex.create({
   // gap between them, so the two corners run round one middle.
   flow: {
     "--damsko-radius-shape": "round",
-    // A block of steps; its cards take theirs from it (workflow-canvas.tsx).
+    // A block of steps; its cards take theirs from it (canvas/canvas.styles.ts).
     "--damsko-radius-2xl": "20px",
     // A panel, a menu and a field.
     "--damsko-radius-xl": "12px",

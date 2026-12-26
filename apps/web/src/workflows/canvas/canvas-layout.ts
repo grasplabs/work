@@ -4,8 +4,9 @@ import type {
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
 
-import { firstPathOf, scopePaths, topSteps } from "../workflow-edit.ts";
-import type { InsertAt, StepListAt } from "../workflow-edit.ts";
+import { firstPathOf } from "../choice-paths.ts";
+import { scopePaths, topSteps } from "../draft-document.ts";
+import type { InsertAt, StepListAt } from "../draft-document.ts";
 import { isNamed } from "./step-words.ts";
 
 // Where everything on a workflow's canvas stands, worked out from core's
@@ -132,7 +133,7 @@ export interface PlacedStage extends Box {
 }
 
 /** A step's place: where in which list. */
-export type { InsertAt, StepListAt } from "../workflow-edit.ts";
+export type { InsertAt, StepListAt } from "../draft-document.ts";
 
 /** A step's card where it stands, its top left corner at `x`, `y`. */
 export interface PlacedCard extends Box {

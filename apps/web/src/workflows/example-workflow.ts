@@ -6,7 +6,7 @@ import {
   approvalAlias,
   approvalContract,
   modelContract,
-} from "./workflow-edit.ts";
+} from "./step-bindings.ts";
 
 // The example a builder can start a workflow from: small, and with one of
 // each thing worth knowing, an AI step, a check with two paths, a person's

@@ -7,7 +7,7 @@ import {
   isUnnamedConnector,
   parseConnectorContract,
 } from "../apps/binding-connect.ts";
-import { approvalContract, emailReplyContract } from "./workflow-edit.ts";
+import { approvalContract, emailReplyContract } from "./step-bindings.ts";
 
 // What a workflow uses that an admin approves, said by what it is for
 // rather than by the name and contract its definition gives it, which stay

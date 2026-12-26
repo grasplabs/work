@@ -1,13 +1,13 @@
 import { isRecord } from "@grasp-os/shared/json";
 
-import type { StepData } from "./step-data.ts";
-import { unfinishedIn } from "./typed-number.ts";
-import type { ExpressionNode } from "./workflow-edit.ts";
+import type { ExpressionNode } from "./expression-reads.ts";
 import {
   expressionShape,
   isExpressionNode,
   parsedExpression,
-} from "./workflow-edit.ts";
+} from "./expression-reads.ts";
+import type { StepData } from "./step-data.ts";
+import { unfinishedIn } from "./typed-number.ts";
 
 // Words with data among them, as a person types them: "Can {Customer} go
 // ahead?", each name in braces one of the step's data by the name its list

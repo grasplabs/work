@@ -4,6 +4,13 @@ import { isRecord } from "@grasp-os/shared/json";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { followingSteps } from "./after-approval.ts";
+import {
+  branchOnAnswer,
+  mayPartNoReply,
+  partNoReply,
+  underYes,
+} from "./answer-branch.ts";
 import {
   comparable,
   conditionIn,
@@ -14,23 +21,17 @@ import {
   ruleOf,
 } from "./conditions.ts";
 import type { RuleOp } from "./conditions.ts";
-import { stepDataAt } from "./step-data.ts";
-import { valueOfWords, wordsOf } from "./text-with-data.ts";
 import {
-  branchOnAnswer,
-  mayPartNoReply,
-  partNoReply,
   documentOf,
-  followingSteps,
-  insertStep,
-  loadExpressionParser,
   sourceOf as sourceText,
   StepEditError,
   stepRecordAt,
   topSteps,
-  underYes,
-  updateStep,
-} from "./workflow-edit.ts";
+} from "./draft-document.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
+import { stepDataAt } from "./step-data.ts";
+import { valueOfWords, wordsOf } from "./text-with-data.ts";
+import { insertStep, updateStep } from "./workflow-edit.ts";
 
 // What a step's controls write, and read again: every rule on every kind of
 // data, and data among words, pass core's own check of the format and read

@@ -1,6 +1,6 @@
 import { isRecord } from "@grasp-os/shared/json";
 
-import { documentOf, listPathsOf } from "./workflow-edit.ts";
+import { documentOf, listPathsOf } from "./draft-document.ts";
 
 // What a step's fields may read where it stands, for its builders' Insert
 // data: what the run started with (`args`), the settings that aren't
