@@ -6,7 +6,6 @@ import { appRequestsListed } from "@grasp-os/shared/connect";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
-import { onboardingSummaryPurpose } from "@grasp-os/shared/onboarding-summary";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { clockPeriods } from "@grasp-os/workerflow/clock";
 import type { ClockTaskState } from "@grasp-os/workerflow/clock";
@@ -50,16 +49,15 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
-import { adminCallSecret, connectDb } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 // Grasp's admin's read of a client (src/admin-snapshot.ts): only Grasp's
 // staff, through the admin, read it, and what they read has no word
 // anyone said in it. The ways it can fail, tried first:
 //
-// - Anyone but the admin reading it: unsigned, signed with a made-up
-//   signature, with the admin's key for another client or for another
-//   purpose, sent long ago, too large, malformed, or not through the
-//   router.
+// - Anyone but the admin reading it: unsigned, sent long ago, too large,
+//   malformed, or not through the router (a wrong signature:
+//   admin-signed.test.ts).
 // - Someone who holds a credential of this client but not the admin's
 //   key: a member's session, the company's admin's, a Grasp staff
 //   session, or one signed in for their interview.
@@ -197,7 +195,7 @@ const failingJobsIn = async (asked: Env) => {
 };
 
 describe("who reads the admin snapshot", () => {
-  it("refuses anyone but the console: unsigned, signed otherwise, sent long ago, too large, malformed, or no request at all", async () => {
+  it("refuses a request unsigned, sent long ago, too large, malformed, or none at all", async () => {
     await running();
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
@@ -211,16 +209,12 @@ describe("who reads the admin snapshot", () => {
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
       const [
-        otherCompanySignature,
-        onboardingSummarySignature,
         oldSignature,
         largeSignature,
         noStaffSignature,
         notEmailSignature,
         freshSignature,
       ] = await Promise.all([
-        signatureOf(fresh, "another-client-auth-secret"),
-        signatureOf(fresh, adminCallSecret(), onboardingSummaryPurpose),
         signatureOf(old),
         signatureOf(large),
         signatureOf(noStaff),
@@ -229,16 +223,6 @@ describe("who reads the admin snapshot", () => {
       ]);
       const responses = await Promise.all([
         ask(fresh),
-        ask(fresh, { signature: "0".repeat(64) }),
-        ask(fresh, { signature: "not hex" }),
-        // The admin's key for another client: another auth secret.
-        ask(fresh, {
-          signature: otherCompanySignature,
-        }),
-        // The admin's key for the onboarding summary signs nothing here.
-        ask(fresh, {
-          signature: onboardingSummarySignature,
-        }),
         ask(old, { signature: oldSignature }),
         ask(large, { signature: largeSignature }),
         ask(noStaff, { signature: noStaffSignature }),
@@ -249,7 +233,7 @@ describe("who reads the admin snapshot", () => {
       await Promise.all(responses.map(async (each) => await each.text()));
     });
     expect({ statuses, reads: snapshotReads(events) }).toStrictEqual({
-      statuses: [401, 401, 401, 401, 401, 403, 403, 403, 403, 404],
+      statuses: [401, 403, 403, 403, 403, 404],
       reads: [],
     });
   });

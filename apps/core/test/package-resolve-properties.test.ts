@@ -1652,14 +1652,19 @@ describe("property-based invariants and backtracking oracle", () => {
     const bad = results.filter((r) => r.unsound || r.violations.length > 0);
     expect({
       bad,
-      resolvedCount: results.filter((r) => r.resolved).length > 30,
-      refusedCount: results.filter((r) => !r.resolved).length > 5,
-      oracleUnsolvableSeen: results.some((r) => !r.oracleSolvable),
+      // A peer takes the copy its parent or the request has, never one of
+      // its own, so these are refused though separate copies would do.
+      refusedByPeerRule: results
+        .filter((r) => r.oracleSolvable && !r.resolved)
+        .map((r) => r.seed),
+      unsolvable: results.filter((r) => !r.oracleSolvable).map((r) => r.seed),
     }).toStrictEqual({
       bad: [],
-      resolvedCount: true,
-      refusedCount: true,
-      oracleUnsolvableSeen: true,
+      refusedByPeerRule: [
+        3015, 3019, 3026, 3029, 3032, 3052, 3061, 3067, 3075, 3078, 3083, 3090,
+        3098, 3101, 3113, 3116,
+      ],
+      unsolvable: [3023, 3063, 3084, 3112],
     });
   });
 

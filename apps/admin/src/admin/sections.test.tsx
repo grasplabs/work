@@ -46,7 +46,7 @@ const sectionAnswers: Answers = {
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
   fetchMonitoring: null,
-  fetchOrganizationTrail: [],
+  fetchOrganizationAdded: null,
   fetchBrainReport: null,
 };
 

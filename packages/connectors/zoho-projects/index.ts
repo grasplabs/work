@@ -6,7 +6,7 @@ export default defineConnector({
   // own.
   id: "zoho-projects",
   name: "Zoho Projects",
-  catalog: { category: "Projects and tasks" },
+  catalog: { category: "Projects and tasks", region: "EU" },
   domain: "zoho.com",
   mcp: { url: "https://projects.zohomcp.eu/mcp/message", registration: "dcr" },
 });

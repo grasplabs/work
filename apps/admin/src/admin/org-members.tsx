@@ -6,8 +6,7 @@
  * someone by name, email, title or role, and narrow the list to where
  * they stand.
  *
- * Core sends its members once they made their account, so nobody here
- * is still invited, and it doesn't say which of them is Grasp's own
+ * Core sends its members once they made their account, and it doesn't say which of them is Grasp's own
  * staff. Nor are the prototype's invitation, role change and taking
  * access away here: the admin can't do those in a company's Grasp.
  */
@@ -69,24 +68,8 @@ const roleWords: Record<MemberRole, string> = {
 };
 
 /** Where someone stands, in one line with its days. */
-const standsLine = (member: MemberView): string => {
-  const invited = formatDate(member.invited);
-  const joined = member.joined === undefined ? "" : formatDate(member.joined);
-  if (member.state === "removed") {
-    return "Access taken away";
-  }
-  if (member.state === "invited") {
-    return member.resent === null
-      ? `Invited on ${invited}`
-      : `Invited on ${invited}, and again on ${formatDate(member.resent)}`;
-  }
-  if (member.state === "ready") {
-    return `Ready since ${joined}`;
-  }
-  return member.seen === null
-    ? `In since ${joined}`
-    : `In since ${joined}, last in on ${formatDate(member.seen)}`;
-};
+const standsLine = (member: MemberView): string =>
+  `${member.state === "ready" ? "Ready" : "In"} since ${formatDate(member.joined)}`;
 
 /** A member by name, or by their email while they have none. */
 const nameOf = (member: MemberView): string =>
@@ -132,16 +115,9 @@ const countOf = (
 const standsWords: Record<MemberView["state"], string> = {
   active: "In Grasp",
   ready: "Ready for when Grasp opens",
-  invited: "Invited",
-  removed: "Access taken away",
 };
 
-const standsOrder: readonly MemberView["state"][] = [
-  "active",
-  "ready",
-  "invited",
-  "removed",
-];
+const standsOrder: readonly MemberView["state"][] = ["active", "ready"];
 
 type StandsFilter = MemberView["state"] | "all";
 
@@ -231,17 +207,14 @@ export const OrgMembers = () => {
   );
   const narrowed = shown.length !== members.length;
   const ready = countOf(members, "ready");
-  const removed = countOf(members, "removed");
-  const notIn = [
-    ready === 0 ? "" : `${ready} ready for when Grasp opens`,
-    removed === 0 ? "" : `${removed} with access taken away`,
-  ].filter((part) => part !== "");
   return (
     <div {...stylex.props(styles.parts)}>
       <StatGroup aria-label="Its members" columns={2}>
         <Stat label="Members" value={String(members.length)} />
         <Stat
-          change={notIn.length === 0 ? "Everyone" : notIn.join(", ")}
+          change={
+            ready === 0 ? "Everyone" : `${ready} ready for when Grasp opens`
+          }
           label="In Grasp"
           value={String(countOf(members, "active"))}
         />

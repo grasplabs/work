@@ -169,7 +169,7 @@ describe("the admin's frame", () => {
       fetchClientSummaries: [
         summaryOf(answeredAdmin({ client: acme }), [
           { kind: "lead", count: 2 },
-          { kind: "read", count: 1 },
+          { kind: "few", count: 1 },
         ]),
       ],
       fetchReleases: {
@@ -214,8 +214,8 @@ describe("the admin's frame", () => {
           "/organizations/acme/interviews",
         ],
         [
-          expect.stringContaining("Review interviews"),
-          "/organizations/acme/interviews",
+          expect.stringContaining("Few interviews"),
+          "/organizations/acme/workflows",
         ],
       ],
       snapshots: 0,
@@ -764,7 +764,7 @@ describe("Home", () => {
     const needs: AdminSummary["needs"] = [
       { kind: "go", count: 1 },
       { kind: "lead", count: 2 },
-      { kind: "read", count: 1 },
+      { kind: "few", count: 1 },
     ];
     const { container } = await openAdmin("/", {
       fetchClientGrid: [failing, birch, cobalt],
@@ -1144,7 +1144,7 @@ describe("Home's priorities and directory", () => {
         summaryWith(live, open, { activity: used({ done: 2, failed: 1 }) }),
         summaryWith(busy, open, {
           activity: used({ done: 30, failed: 0 }),
-          needs: [{ kind: "read", count: 2 }],
+          needs: [{ kind: "few", count: 2 }],
         }),
         summaryWith(talking, {
           stage: "interviews",
