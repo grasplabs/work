@@ -17,8 +17,6 @@ export default defineProject({
     react({ compiler: { panicThreshold: "all_errors" } }),
   ],
   test: {
-    // No module cache on disk: the root vite.config.ts says why.
-    fsModuleCache: false,
     name: "@grasp-os/research:client",
     include: ["client/**/*.test.tsx"],
     setupFiles: ["@grasp-os/web/test-setup"],
