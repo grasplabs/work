@@ -183,11 +183,12 @@ export const streamMaxRunning = 4;
 export const actionMaxRunning = 16;
 
 /**
- * How long a plain action's invocation may run: as long as a page's
- * direct call (core's page-calls.ts), never the 60 s a streaming
- * action, which someone follows, gets.
+ * How long a call may run that a page or a chat waits on without seeing
+ * its progress: a query, a mutation or a plain action. Never the 60 s
+ * (`platformLimits.serverInvocationWallMs`) a streaming action, which
+ * someone follows, or a workflow's step gets.
  */
-export const actionInvocationWallMs = 30_000;
+export const waitedCallWallMs = 30_000;
 
 /**
  * The most lines kept of what one call of an App's server code writes
