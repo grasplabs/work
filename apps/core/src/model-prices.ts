@@ -1,9 +1,8 @@
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai/models";
 import type { ProviderTokens } from "@grasp-os/shared/admin-command";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { z } from "zod";
-
-import { jsonOf } from "./request-body.ts";
 
 // What a model request cost, in US dollars at its provider's list prices:
 // pi's own `calculateCost` over the usage the provider reported, which

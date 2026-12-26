@@ -228,7 +228,7 @@ The sandboxed Page frame restricts browser APIs to protect users.
 
 - Native HTML form submission is disabled. Multi-step questionnaires invoke `onSubmit` with `new FormData(event.currentTarget)` without triggering browser form submission.
 - Clipboard writes (`navigator.clipboard.writeText(text)` and code block copy buttons) succeed only inside a user click handler. Clipboard reads are never permitted.
-- Client-side file downloads (such as chart image exports or CSV downloads) succeed only inside a user click handler, at most one file per click, using a `Blob` object URL on a link with a `download` attribute (`link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }))`, `link.download = "tasks.csv"`, `link.click()`). Grasp limits file size to the App file limit and sanitizes filenames by appending `.txt` to executable or browser-rendered extensions. `data:` URLs, links with a `target`, and cancelled clicks do not save files.
+- Client-side file downloads (such as chart image exports or CSV downloads) succeed only inside a user click handler, at most one file per click, using a `Blob` object URL on a link with a `download` attribute (`link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }))`, `link.download = "tasks.csv"`, `link.click()`). Grasp limits file size to the App file limit, tells the person when a file is larger, and sanitizes filenames by cutting them to 200 characters and appending `.txt` to executable or browser-rendered extensions. `data:` URLs, links with a `target`, and cancelled clicks do not save files.
 
 ### Layout and class rules
 

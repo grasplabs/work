@@ -30,6 +30,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
 import { lazy, Suspense, useId, useState } from "react";
 
+import { useOpenedAt } from "../current-page.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { UnmarkedLink } from "../frame/unmarked-link.tsx";
 import { WayOut } from "../frame/way-out.tsx";
@@ -209,25 +210,6 @@ const SpacesTreeBlock = ({
   );
 };
 
-const RESERVED_PATHS = new Set([
-  "/brain/interviews",
-  "/brain/memories",
-  "/brain/opportunities",
-  "/brain/skills",
-  "/brain/sources",
-]);
-
-const noteIdFromPath = (pathname: string): string | undefined => {
-  if (
-    !pathname.startsWith("/brain/") ||
-    pathname.startsWith("/brain/sections/") ||
-    RESERVED_PATHS.has(pathname)
-  ) {
-    return undefined;
-  }
-  return decodeURIComponent(pathname.slice("/brain/".length));
-};
-
 const buildLibraryRows = (
   pathname: string,
   sourceCount: number,
@@ -284,6 +266,7 @@ export const useBrainSection = (
   const { t } = useLingui();
   const { pathname, search } = useLocation();
   const match = useMatch({ from: "/_shell/brain", shouldThrow: false });
+  const onNote = useOpenedAt()({ to: "/brain/$noteId" });
   if (pathname !== "/brain" && !pathname.startsWith("/brain/")) {
     return undefined;
   }
@@ -294,11 +277,12 @@ export const useBrainSection = (
   }
   const { workspace, brain } = read;
   const atlas = atlasOf(workspace, brain);
-  const noteId = noteIdFromPath(pathname);
+  // The Brain's other pages fit the note's route too: only a note it has counts.
+  const noteId = brain.notes.find(
+    ({ id }) => onNote !== false && id === onNote.noteId
+  )?.id;
 
-  const toolCount = brain.notes.filter(
-    (note) => note.kind === "tool" || note.kind === "app"
-  ).length;
+  const toolCount = brain.notes.filter((note) => note.kind === "tool").length;
   const sourceCount = brain.notes.filter(
     (note) => note.kind === "source"
   ).length;

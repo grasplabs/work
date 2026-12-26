@@ -4,10 +4,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { clientDeploys, clients } from "../src/db/schema.ts";
 import { offboardPlacedClient } from "../src/hosting/offboarding.ts";
-import {
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { currentRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";

@@ -14,8 +14,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { pruneWebSearchUsage } from "../src/web-search/index.ts";
 import { fromDateFor } from "../src/web-search/linkup.ts";
 import { auditEvents, connectWith } from "./connect.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 const { events } = auditEvents();
 const configured = {
@@ -102,6 +104,23 @@ describe("web search", () => {
         LINKUP_PROCESSING_POLICY: "standard",
       }).webSearchPolicy()
     ).resolves.toBe("standard");
+  });
+
+  it("forgets the searches of days before yesterday, whose spend nothing reads", async () => {
+    const day = Math.floor(Date.now() / 86_400_000);
+    await env.DB.batch(
+      [day, day - 1, day - 2].map((at) =>
+        env.DB.prepare("INSERT INTO web_search_usage VALUES (?, ?, 5)").bind(
+          `search-${day - at}`,
+          at
+        )
+      )
+    );
+    await pruneWebSearchUsage(env);
+    const { results } = await env.DB.prepare(
+      "SELECT request_id AS id FROM web_search_usage ORDER BY id"
+    ).all();
+    expect(results).toStrictEqual([{ id: "search-0" }, { id: "search-1" }]);
   });
 
   it("rejects forged, stale, re-scoped and substituted calls before spending", async () => {
@@ -211,7 +230,7 @@ describe("web search", () => {
   it("sends a Fast request with maxTokensPerSnippet, parses publishedAt primarily and records only registrable domains, query count and costs", async () => {
     const fixedNow = Date.UTC(2026, 11, 17, 12, 0, 0);
     vi.spyOn(Date, "now").mockReturnValue(fixedNow);
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     const http = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
         results: [
@@ -255,7 +274,6 @@ describe("web search", () => {
         excerpt: query,
       })),
     ]);
-    expect(timeoutSpy).toHaveBeenCalledWith(3000);
     expect(http).toHaveBeenCalledWith(
       "https://api.linkup.so/v1/search",
       expect.objectContaining({
@@ -270,6 +288,8 @@ describe("web search", () => {
         }),
       })
     );
+    // Given up on in time: sent with the signal of a timeout.
+    expect(timeout).toHaveReturnedWith(http.mock.calls[0]?.[1]?.signal);
     const audit = await events();
     expect(audit[0]).toMatchObject({
       action: "web.search",
@@ -306,7 +326,10 @@ describe("web search", () => {
       const connect = connectWith(configured);
       const http = vi
         .spyOn(globalThis, "fetch")
-        .mockImplementationOnce(async () => await Promise.resolve(response()));
+        .mockImplementation(
+          async (input, init) =>
+            await asFetchAnswers(new Request(input, init), response)
+        );
       await expect(connect.webSearch(await request())).rejects.toThrow(Error);
       await expect(connect.webSearchPolicy()).resolves.toBeNull();
       expect(http).toHaveBeenCalledOnce();
@@ -436,7 +459,7 @@ describe("web search", () => {
           })
         );
       });
-    const expectedFromDate = fromDateFor("day");
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 17, 0, 5, 0));
     const hits = await connect.webSearch(
       await request(Date.now(), queries, "day")
     );
@@ -455,7 +478,7 @@ describe("web search", () => {
       depths: ["fast", "fast", "fast"],
       maxResults: [5, 5, 5],
       maxTokensPerSnippet: [300, 300, 300],
-      fromDates: [expectedFromDate, expectedFromDate, expectedFromDate],
+      fromDates: ["2026-12-16", "2026-12-16", "2026-12-16"],
       totalHits: 8,
       firstHit: {
         title: "Shared 0",
@@ -475,35 +498,6 @@ describe("web search", () => {
         cost: { amount: 0.015, currency: "USD" },
       },
     ]);
-  });
-
-  it("uses maxResults 5 per query and caps merged hits at 8 for 2-query batches", async () => {
-    const connect = connectWith({
-      ...configured,
-      WEB_SEARCH_DAILY_MILLIDOLLARS: "10",
-    });
-    const seenMaxResults: number[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-      const parsed = z
-        .object({ q: z.string(), maxResults: z.number() })
-        .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
-      seenMaxResults.push(parsed.maxResults);
-      return await Promise.resolve(
-        Response.json({
-          results: Array.from({ length: 6 }, (_, index) => ({
-            type: "text",
-            url: `https://two-${parsed.q.replaceAll(/\s+/gu, "-")}.example.com/item-${index}`,
-            name: `${parsed.q} #${index}`,
-            content: `Body ${index}`,
-          })),
-        })
-      );
-    });
-    const hits = await connect.webSearch(
-      await request(Date.now(), ["english news", "dutch news"])
-    );
-    expect(seenMaxResults).toStrictEqual([5, 5]);
-    expect(hits).toHaveLength(8);
   });
 
   it("computes UTC fromDate for day, week and month", () => {

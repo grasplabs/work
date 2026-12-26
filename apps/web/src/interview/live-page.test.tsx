@@ -29,7 +29,13 @@ import {
 import { z } from "zod";
 
 import { leaveInterview } from "./api.ts";
-import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import {
+  draftNow,
+  holdDraft,
+  holdInterview,
+  progressNow,
+  releaseInterview,
+} from "./kept.ts";
 import { noteFunction, notThemFunction, stopFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
@@ -319,13 +325,15 @@ const ranBefore = (): number | undefined => {
 
 /** Presses the button named `name`, and lets what it starts settle. */
 const press = async (name: string): Promise<void> => {
+  const found = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (each) =>
+      each.textContent === name || each.getAttribute("aria-label") === name
+  );
+  if (found === undefined) {
+    throw new Error(`No button "${name}"`);
+  }
   await act(async () => {
-    [...document.querySelectorAll<HTMLElement>("button")]
-      .find(
-        (each) =>
-          each.textContent === name || each.getAttribute("aria-label") === name
-      )
-      ?.click();
+    found.click();
     await vi.advanceTimersByTimeAsync(1000);
   });
 };
@@ -517,6 +525,7 @@ describe("the interview page in its live conversation", () => {
         joins: 3,
         notes: 3,
       });
+      holdDraft(["And on Fri"]);
       await calls(notThemFunction, {});
       // The page can leave before the goodbye. Both connections belong
       // to the stranger, but the earlier visit belongs to the recipient.
@@ -525,14 +534,16 @@ describe("the interview page in its live conversation", () => {
         { id: "f2", tag: "step", text: "", record: "", out: true },
         { id: "f3", tag: "step", text: "", record: "", out: true },
       ]);
-      const { lines } = progressNow();
-      expect(lines).toStrictEqual([
-        ...earlier.lines,
-        { from: "stephen", text: "", removed: true },
-        { from: "person", text: "", removed: true },
-        { from: "stephen", text: "", removed: true },
-        { from: "person", text: "", removed: true },
-      ]);
+      expect({ lines: progressNow().lines, draft: draftNow() }).toStrictEqual({
+        lines: [
+          ...earlier.lines,
+          { from: "stephen", text: "", removed: true },
+          { from: "person", text: "", removed: true },
+          { from: "stephen", text: "", removed: true },
+          { from: "person", text: "", removed: true },
+        ],
+        draft: [],
+      });
       await after(21_000);
       const kept = progressNow();
       expect(kept.confirmed).toBe(0);

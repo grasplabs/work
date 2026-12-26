@@ -2,7 +2,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
-import { resealAiProviderKeys } from "./ai-providers.ts";
+import { resealAiProviderKeys } from "./ai-provider-keys.ts";
 import { purgeExpiredChatSecrets } from "./chat-secrets.ts";
 import { resealConnectorSecrets } from "./connector-providers.ts";
 import { purgeExpiredFlows } from "./oauth.ts";
@@ -10,6 +10,7 @@ import { expireHeldActions } from "./pending.ts";
 import { pruneGivenUpRevocations } from "./revocations-by-hand.ts";
 import { resealOwedRevokes, retryRevocations } from "./revocations.ts";
 import { resealTokens } from "./tokens.ts";
+import { pruneWebSearchUsage } from "./web-search/index.ts";
 
 // The client's clock for connect (spec 43.5, @grasp-os/workerflow/clock):
 // connect's cleanup and rotation tasks, each run once a minute with its own
@@ -28,6 +29,8 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "oauth.given_up", period: "minute", run: pruneGivenUpRevocations },
   // Held writes from a chat platform whose company's day is over.
   { name: "held.ended", period: "minute", run: expireHeldActions },
+  // Web searches of past days (src/web-search/index.ts).
+  { name: "web_search.usage", period: "minute", run: pruneWebSearchUsage },
   // What a rotated key sealed, sealed again: each kind connect keeps for
   // longer than a while (src/vault.ts).
   { name: "vault.tokens", period: "minute", run: resealTokens },

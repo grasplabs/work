@@ -27,7 +27,6 @@
  */
 import {
   defaultLiveReadLimits,
-  eachLimited,
   within,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
@@ -38,6 +37,7 @@ import type {
 } from "@grasp-os/shared/deployer/rollout";
 import { MissingStoreSecretError } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -302,7 +302,7 @@ export const checkRevocation = async (
     .from(clients)
     .innerJoin(clientPlacements, eq(clientPlacements.clientId, clients.id))
     .where(eq(clients.status, "active"));
-  const live = await eachLimited(
+  const live = await mapConcurrently(
     active,
     limits.concurrency,
     async ({ id }) =>
