@@ -160,28 +160,48 @@ const answerEnumOf = (
   return nullable && kinds.size > 0 ? schema?.nullable() : schema;
 };
 
-/** A schema's own properties and those of every `allOf` member. */
-const membersOf = (node: Node, seen: Set<object>): Node[] | undefined => {
-  if (seen.has(node)) {
+/**
+ * A schema and its `allOf` members, nested ones too, each once however many
+ * members share it; undefined for a member that isn't a schema, or one
+ * that holds itself.
+ */
+const composedOf = (
+  node: Node,
+  open = new Set<object>(),
+  seen = new Set<object>()
+): Node[] | undefined => {
+  if (open.has(node)) {
     return undefined;
   }
-  seen.add(node);
-  const members = [node];
-  for (const member of list(node.allOf)) {
-    if (
-      !isRecord(member) ||
-      member.oneOf !== undefined ||
-      member.anyOf !== undefined
-    ) {
-      return undefined;
-    }
-    const nested = membersOf(member, seen);
-    if (nested === undefined) {
-      return undefined;
-    }
-    members.push(...nested);
+  if (seen.has(node)) {
+    return [];
   }
-  return members;
+  open.add(node);
+  seen.add(node);
+  const nodes = [node];
+  for (const member of list(node.allOf)) {
+    const inner = isRecord(member) ? composedOf(member, open, seen) : undefined;
+    if (inner === undefined) {
+      return undefined;
+    }
+    nodes.push(...inner);
+  }
+  open.delete(node);
+  return nodes;
+};
+
+/**
+ * The schemas an object's properties are on: its own and every `allOf`
+ * member's; undefined where a member is a choice (`oneOf`, `anyOf`).
+ */
+const membersOf = (node: Node): Node[] | undefined => {
+  const [own, ...members] = composedOf(node) ?? [];
+  return own === undefined ||
+    members.some(
+      (member) => member.oneOf !== undefined || member.anyOf !== undefined
+    )
+    ? undefined
+    : [own, ...members];
 };
 
 /**
@@ -216,10 +236,6 @@ export const schemaOf = (
 };
 
 /**
- * An object's fields, each required as the schema says, or every one
- * optional. Undefined if a request's required field can't be typed.
- */
-/**
  * A property's schema, or undefined for an argument named as an object's
  * own (`toString`): left out, it would read as the inherited one.
  */
@@ -233,12 +249,16 @@ const propertyOf = (
     ? undefined
     : schemaOf(property, reading, depth + 1);
 
+/**
+ * An object's fields, each required as the schema says, or every one
+ * optional. Undefined if a request's required field can't be typed.
+ */
 export const fieldsOf = (
   node: Node,
   reading: Reading,
   depth: number
 ): Record<string, Schema> | undefined => {
-  const members = membersOf(node, new Set());
+  const members = membersOf(node);
   if (members === undefined) {
     return undefined;
   }
@@ -288,7 +308,7 @@ const objectOf = (
   reading: Reading,
   depth: number
 ): Modifiable | undefined => {
-  const members = membersOf(node, new Set()) ?? [];
+  const members = membersOf(node) ?? [];
   if (members.some((member) => isRecord(member.properties))) {
     const fields = fieldsOf(node, reading, depth);
     return fields === undefined ? undefined : built(() => v.object(fields));
@@ -341,28 +361,6 @@ const isObjectSchema = (node: Node): boolean =>
   "properties" in node || typesOf(node).includes("object");
 
 /**
- * A schema and its `allOf` members, nested ones too, each without its
- * `allOf`; undefined for a member that isn't a schema, or one that holds
- * itself.
- */
-const allOfMembers = (node: Node, seen: Set<object>): Node[] | undefined => {
-  if (seen.has(node)) {
-    return undefined;
-  }
-  seen.add(node);
-  const { allOf: nested, ...own } = node;
-  const nodes = [own];
-  for (const member of list(nested)) {
-    const inner = isRecord(member) ? allOfMembers(member, seen) : undefined;
-    if (inner === undefined) {
-      return undefined;
-    }
-    nodes.push(...inner);
-  }
-  return nodes;
-};
-
-/**
  * `allOf`: an object of every member's properties, or, where no member is
  * an object, one schema of all their keywords (`allOf: [{ $ref: Status }]`
  * is a Status). Members that state one keyword differently ask for no
@@ -373,7 +371,7 @@ const allOf = (
   reading: Reading,
   depth: number
 ): Modifiable | undefined => {
-  const nodes = allOfMembers(node, new Set());
+  const nodes = composedOf(node)?.map(({ allOf: _nested, ...own }) => own);
   if (nodes === undefined || nodes.some(isObjectSchema)) {
     return objectOf(node, reading, depth);
   }

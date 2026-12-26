@@ -7,6 +7,7 @@ import {
   withoutFileReferences,
   isChatPictureType,
 } from "@grasp-os/shared/chat";
+import { keptUploadName } from "@grasp-os/shared/uploads";
 import {
   Attachment,
   AttachmentAction,
@@ -198,7 +199,7 @@ const SentPicture = ({
 const keyed = (files: readonly CardFile[]) => {
   const seen = new Map<string, number>();
   return files.map((file) => {
-    const same = `${file.bytes} ${file.name.trim()}`;
+    const same = `${file.bytes} ${keptUploadName(file.name)}`;
     const nth = seen.get(same) ?? 0;
     seen.set(same, nth + 1);
     return { file, key: `${nth} ${same}` };

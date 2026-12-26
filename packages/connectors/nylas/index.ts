@@ -5,6 +5,10 @@ export default defineConnector({
   // an entry holds one address.
   id: "nylas",
   name: "Nylas",
-  catalog: { category: "Email and calendar", tags: ["Email", "Calendar"] },
+  catalog: {
+    category: "Email and calendar",
+    tags: ["Email", "Calendar"],
+    region: "US",
+  },
   mcp: { url: "https://mcp.us.nylas.com/", registration: "dcr" },
 });

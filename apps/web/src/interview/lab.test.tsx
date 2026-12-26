@@ -637,7 +637,8 @@ describe("lab participation", () => {
     });
     expect(document.body.textContent).toContain("Earlier results");
     await press("I agree and want to continue");
-    expect(document.body.textContent).toContain(
+    // An alert, as it comes with its words: a polite region would not be read out.
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       "We couldn’t save your agreement"
     );
     expect(document.body.textContent).not.toContain("Forgot something? Add it");
@@ -1451,9 +1452,16 @@ describe("research that needs recording", () => {
         "Pausing keeps your transcript and any recorded audio"
       );
     });
+    // On the screen itself, so not in the header too.
+    const deletes = [...document.querySelectorAll("button")].filter((each) =>
+      [each.textContent, each.getAttribute("aria-label")].includes(
+        "Delete my interview"
+      )
+    ).length;
     await press("Privacy");
     await press("Withdraw training permission");
     expect({
+      deletes,
       recorder: document.body.textContent.includes("recorder:ready"),
       deleted: asked.some(({ method }) => method === "delete"),
       discarded: host.discardVoice.mock.calls.length,
@@ -1463,6 +1471,7 @@ describe("research that needs recording", () => {
         "Audio excluded from future training"
       ),
     }).toStrictEqual({
+      deletes: 1,
       recorder: true,
       deleted: false,
       discarded: 0,

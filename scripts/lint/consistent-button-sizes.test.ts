@@ -129,6 +129,11 @@ tester.run("grasp/consistent-button-sizes", rule, {
       fixtureFile
     ),
     ok(
+      "vertical flex column imported by the JavaScript extension of its file",
+      'import { cardStyles } from "./card-styles.js";\nconst View = () => (<div {...stylex.props(cardStyles.column)}><Button size="lg">Continue</Button><Button size="sm" variant="ghost">Back</Button></div>);',
+      fixtureFile
+    ),
+    ok(
       "borderless variant='link' button beside a boxed size='lg' button",
       'const View = () => (<div><Button size="lg">Continue</Button><Button size="sm" variant="link">Skip</Button></div>);'
     ),

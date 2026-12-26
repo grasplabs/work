@@ -51,7 +51,7 @@
  * - What an answer says. It goes to an outside model, often beside tools
  *   that can act: its text carries ids, roles and numbers, a company's
  *   names only as data in its structured content, and no person's name
- *   or research text at all (`callAdminTool`, decision D5 on GRA-656).
+ *   at all (`callAdminTool`, decision D5 on GRA-656).
  *   The apps asked for name each app by an id nobody at a company wrote
  *   (`appsAsked`); the app's name as a company asked for it is data in
  *   the structured content.

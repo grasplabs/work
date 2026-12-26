@@ -1,9 +1,10 @@
 import { canonicalText, isPlainObject } from "@grasp-os/shared/json";
 import { schemaAnswersMax } from "@grasp-os/shared/store-limits";
-import { valueDepth } from "@grasp-os/shared/value-depth";
 
 import { isOverBytes } from "../common/declaration.ts";
 import type { FrozenJson } from "../common/value-descriptor.ts";
+import { validateValue } from "../common/value-interpreter.ts";
+import { v } from "../common/values.ts";
 import type { SchemaManifest } from "./schema-manifest.ts";
 
 // An App's answers (`app({ answers })`): a value for the records that lack
@@ -23,28 +24,8 @@ export interface SchemaAnswer {
 const schemaAnswersMaxBytes = 64 * 1024;
 
 /** Whether `value` is JSON, as a record's field holds it. */
-const isJson = (value: unknown, depth = 0): value is FrozenJson => {
-  if (depth > valueDepth) {
-    return false;
-  }
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean"
-  ) {
-    return true;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-  if (Array.isArray(value)) {
-    return value.every((item: unknown) => isJson(item, depth + 1));
-  }
-  return (
-    isPlainObject(value) &&
-    Object.values(value).every((item) => isJson(item, depth + 1))
-  );
-};
+const isJson = (value: unknown): value is FrozenJson =>
+  validateValue(v.json().descriptor, value).issues === undefined;
 
 /**
  * Why `answer` isn't one `schema` takes, or the field it is for: exactly

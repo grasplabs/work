@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import {
+  errorCodeOf,
   internalErrors,
   requestIdOf,
   withReference,
@@ -584,7 +585,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "webhook.delivery_unavailable": msg`This delivery is no longer kept.`,
   "webhook.test_invalid": msg`A test event has a "type" and "data", of at most 64 KiB together.`,
   "document.old_format": msg`This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.`,
-  "document.slides": msg`Grasp can't read slides yet. Save them as a PDF and add that instead.`,
+  "document.slides": msg`Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead.`,
   "document.unsupported": msg`Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.`,
   "document.too_large": msg`This file is larger than 10 MB. Choose a smaller file.`,
   "document.empty": msg`This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.`,
@@ -647,12 +648,6 @@ const fieldOf = (error: unknown, key: string): unknown =>
     ? Reflect.get(error, key)
     : undefined;
 
-/** The code a refusal carries, if it has one. */
-export const codeOf = (error: unknown): string | undefined => {
-  const code = fieldOf(error, "code");
-  return typeof code === "string" ? code : undefined;
-};
-
 /**
  * What the page says for a refusal of code `code`, in the reader's
  * language; `fallback`, core's own message, for a code it has no words for.
@@ -693,7 +688,7 @@ export const isUnplannedText = (sentence: string): boolean =>
  * already; a longer one is read no further than that.
  */
 const serviceWordsIn = (error: unknown): string | undefined => {
-  if (codeOf(error) !== "connect.action_failed") {
+  if (errorCodeOf(error) !== "connect.action_failed") {
     return undefined;
   }
   const output = fieldOf(fieldOf(error, "details"), "output");
@@ -712,7 +707,7 @@ export const errorMessage = (
   error: unknown,
   reader: Reader = "any"
 ): string => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   if (code === "teammate.file_limit") {
     const name = fieldOf(fieldOf(error, "details"), "name");
     if (typeof name === "string") {

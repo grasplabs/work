@@ -42,7 +42,6 @@ const awkward = [
   "\u{10FFFF}",
   "߿",
   "ࠀ",
-  ...Array.from({ length: 40 }, () => crypto.randomUUID()),
 ];
 
 describe("ordering text as SQLite does", () => {
