@@ -1,11 +1,11 @@
 import {
   connectionAccessMax,
   connectionOwnersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type {
   ConnectionAccess,
   ConnectionOwner,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 
 // Whose connections are, from connect. A module of its own, importing
 // nothing of core's, so the Brain's reads can ask who may read a

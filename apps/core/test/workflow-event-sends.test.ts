@@ -43,13 +43,13 @@ import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
-import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -57,9 +57,12 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import { erasePerson } from "../src/person-erasure.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import type {
+  DrainOptions,
+  OutboxConsumer,
+} from "../src/platform/outbox-delivery.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -79,9 +82,9 @@ import { endEarlierChatGrants, standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { teamOf } from "./brain-writing-app.ts";
 import { chatIn } from "./contexts.ts";
+import { losingDb, racingDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb, racingDb } from "./racing-db.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";

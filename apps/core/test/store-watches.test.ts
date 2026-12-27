@@ -4,7 +4,7 @@ import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { storeMaxWatches } from "../src/store-watches.ts";
+import { storeMaxWatches } from "../src/data-stores/watches.ts";
 import {
   commit,
   newStore,
@@ -79,7 +79,7 @@ const manyTables = manifestText(
 );
 
 // The live queries a business store's object tells of its writes
-// (store-watches.ts), each a socket as core's Worker opens one: told of
+// (data-stores/watches.ts), each a socket as core's Worker opens one: told of
 // every write that moves a table its query read, a schema change's as much
 // as a commit's, through hibernation; and its bounds, which pages gone
 // without a word must not fill for everyone.

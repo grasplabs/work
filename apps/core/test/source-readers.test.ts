@@ -20,10 +20,10 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { readableSources, brainVersionRead } from "../src/history-access.ts";
 import worker from "../src/index.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   claimConnectedTokens,
   heldPrincipalsOf,

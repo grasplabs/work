@@ -12,7 +12,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
-import { sandbox } from "../src/sandbox.ts";
+import { sandbox } from "../src/sandbox/sandbox.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";

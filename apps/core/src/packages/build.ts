@@ -31,8 +31,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
-import type { OutboxEnv } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
+import type { OutboxEnv } from "../audit/outbox.ts";
 import {
   cacheKeyOf,
   forgetCache,
@@ -41,7 +41,7 @@ import {
 } from "../build-cache.ts";
 import type { CacheEnv } from "../build-cache.ts";
 import { packageTypes } from "../db/core/schema.ts";
-import { brokeOnTheWay, objectNamed } from "../durable-objects.ts";
+import { brokeOnTheWay, objectNamed } from "../platform/durable-objects.ts";
 import {
   approvedLock,
   auditMalware,
@@ -454,7 +454,7 @@ export const bundlePackages = async (
 
 /**
  * `bundlePackages` in App `app`'s object, wherever it is asked from: in
- * process within the object's own work (durable-objects.ts
+ * process within the object's own work (platform/durable-objects.ts
  * `objectNamed`), through its stub otherwise, so a build outlives a call
  * that ends first, and is asked once per change however many ask. An
  * object that resets or goes as it builds (`brokeOnTheWay`) is the

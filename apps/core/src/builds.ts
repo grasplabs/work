@@ -64,9 +64,15 @@ import type {
 import type { PackageTarget } from "./packages/builder.ts";
 import { packageFilesKeepMs, packageFilesPrefix } from "./packages/files.ts";
 import type { ArtifactCode, FrameCode } from "./page-frame.ts";
-import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
-import type { PlatformEnv, PlatformRunner } from "./platform-sandbox.ts";
-import { sessionHost } from "./sandboxed.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "./sandbox/platform-sandbox.ts";
+import type {
+  PlatformEnv,
+  PlatformRunner,
+} from "./sandbox/platform-sandbox.ts";
+import { sessionHost } from "./sandbox/sandboxed.ts";
 
 /**
  * The longest anything waits for one build. A warm build takes
@@ -74,7 +80,7 @@ import { sessionHost } from "./sandboxed.ts";
  * compiler, about a second. The compiler bounds a build's CPU, not how
  * long it takes, so this is what keeps a build that never answers from
  * holding a save, an open, a review or a preview. A chat's check builds
- * this way too (agent-builds.ts), in a code run that has 30 seconds and
+ * this way too (app-draft-check.ts), in a code run that has 30 seconds and
  * runs the tests after the builds, so the wait leaves it room.
  */
 const buildWaitMs = 15_000;
@@ -893,7 +899,7 @@ const cachedBuild = async <Build>(
   // The compiler parses, transforms and type-checks App source, and
   // TypeScript's checker alone can be held for good by a type built to
   // recurse, whatever the source's size: it runs only where it is bounded
-  // (platform-sandbox.ts). Where nothing bounds it, refused before the
+  // (sandbox/platform-sandbox.ts). Where nothing bounds it, refused before the
   // cache is read: a deployment where nothing compiles has nothing cached
   // to serve.
   const runner = platformRunner(env, whose);

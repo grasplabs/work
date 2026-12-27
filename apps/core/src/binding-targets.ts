@@ -6,7 +6,7 @@ import type {
   BindingTarget,
 } from "@grasp-os/shared/binding-approvals";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -14,12 +14,12 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { organizationId } from "./auth/auth.ts";
 import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { modelSettings, usableAnswerTokens } from "./models.ts";
+import { modelSettings, usableAnswerTokens } from "./models/models.ts";
 import { targetKindOf } from "./resource-adapter.ts";
 import type {
   AppTargetKind,
@@ -562,7 +562,7 @@ export const longestAsk = ({
  * serving the declared contract, or a model the deployment allows, which
  * can then give the declaration's longest request (`longestAsk`), by the
  * gateway's measure (`binding.model_too_small`): otherwise every such
- * request would be refused at run time (models.ts). What it serves now;
+ * request would be refused at run time (models/models.ts). What it serves now;
  * `unchecked` when a read's `asks` ran out first.
  */
 export const appTargetServes = async (

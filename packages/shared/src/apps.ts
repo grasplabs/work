@@ -6,7 +6,7 @@ import type { AppReview, AppPreviewApi } from "./app-review.ts";
 import type { AppWebhooksApi } from "./app-webhooks.ts";
 import { businessProcessSchema } from "./business-processes.ts";
 import type { BusinessProcess } from "./business-processes.ts";
-import type { CatalogEntryRef } from "./connect.ts";
+import type { CatalogEntryRef } from "./connector-catalog.ts";
 import type { DataModelChange, DraftDataModel } from "./data-model.ts";
 import type { DefinitionPackage } from "./definition-packages.ts";
 import type { DiagnosticCategory } from "./diagnostics.ts";

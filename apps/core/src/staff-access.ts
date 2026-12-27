@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { orgSettings } from "./db/core/schema.ts";
 
 // Whether Grasp's staff may sign in and act here: the organization's own
-// switch, as its admins set it under Settings › Workspace and
+// switch, as its admins set it under Settings › Company and
 // org-settings.ts keeps it, a row of `org_settings` under `staff_access`.
 // On until an admin turns it off, so a deployment that never set it needs
 // no row. One fact, one owner: Grasp's admin holds no copy of it, and

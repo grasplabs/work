@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import type {
-  ConnectionAudience,
-  ListedConnection,
-  SharedSyncPlaces,
-} from "@grasp-os/shared/connect";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";

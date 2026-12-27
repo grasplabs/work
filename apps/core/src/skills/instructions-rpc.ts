@@ -4,9 +4,9 @@ import type {
   InstructionsApi,
 } from "@grasp-os/shared/instruction-files";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import {
   instructionFileToEdit,
   saveInstructionFile,

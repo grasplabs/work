@@ -3,7 +3,7 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import {
   disconnectPersonalMaxOwners,
   oauthFlowLifetimeMs,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -43,19 +43,19 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
+import { banStatements } from "./auth/bans.ts";
+import { signInConfig } from "./auth/config.ts";
+import { signInCodeOf } from "./auth/guest-codes.ts";
 import {
   isRemoved,
   openInvitationAt,
   organizationId,
   removedSql,
   removedUser,
-} from "./auth/auth.ts";
-import { banStatements } from "./auth/bans.ts";
-import { signInConfig } from "./auth/config.ts";
-import { signInCodeOf } from "./auth/guest-codes.ts";
+} from "./auth/membership-sql.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import {
   channelAccounts,
   directoryPeople,
@@ -79,7 +79,6 @@ import { directoryPlacementOf } from "./directory/placement.ts";
 import { directoryKinds } from "./directory/ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
 import { guestsOf, inviteGuest } from "./guest-members.ts";
-import { identityChanged } from "./identity-changes.ts";
 import { stillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 import {
@@ -88,9 +87,10 @@ import {
   releaseAddress,
   removedPeople,
 } from "./person-erasure.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { identityChanged } from "./rpc/identity-changes.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // Offboarding (threat model ID4): an admin removes someone from the
 // organization, or ends their sessions. Sessions are rows Better Auth reads
@@ -819,7 +819,7 @@ export const retryDisconnects = async (env: Env): Promise<number> => {
 
 // Invitations: people join by signing in through the organization's IdP,
 // as users, so an invitation is an admin naming the role someone gets on
-// that first sign-in (`ensureMember`, auth.ts). Grasp sends no email.
+// that first sign-in (`ensureMember`, joining.ts). Grasp sends no email.
 // They live in Better Auth's `invitations` table, whose routes stay off
 // (routes.ts): each change here is one conditional statement, audited,
 // that also requires the admin making it still to be one. Events carry

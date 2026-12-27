@@ -1,4 +1,4 @@
-import type { ChatPlan } from "@grasp-os/shared/chat";
+import type { ChatPlan } from "@grasp-os/shared/chat-plans";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

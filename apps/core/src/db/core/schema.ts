@@ -5,7 +5,7 @@ import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { auditRejectReasons } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import type { ChatFileType } from "@grasp-os/shared/chat";
+import type { ChatFileType } from "@grasp-os/shared/chat-files";
 import { soulSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { modelRoles } from "@grasp-os/shared/deployment-config";
 import type {
@@ -915,7 +915,7 @@ export const ssoProviders = sqliteTable("sso_providers", {
 /**
  * Audit events of changes to this database that haven't reached the audit
  * log yet. Each is written in the same batch as its change, so a change is
- * never kept without its event; `src/audit-outbox.ts` appends them to the
+ * never kept without its event; `src/audit/outbox.ts` appends them to the
  * log and removes them. `event` is the event as JSON.
  */
 export const auditOutbox = sqliteTable("audit_outbox", {
@@ -929,7 +929,7 @@ export const auditOutbox = sqliteTable("audit_outbox", {
  * `refused` (not an event to the release that drained it, or over the size
  * cap) or `conflict` (the log holds its ID with other content, a bug or a
  * forgery). Kept as they were, for someone to look at; the chain records
- * each with an `audit.gap` naming its ID and reason (src/audit-outbox.ts in
+ * each with an `audit.gap` naming its ID and reason (src/audit/outbox.ts in
  * core). A store retrying its handover checks the ID and bytes here
  * so a row already set aside stays out of the outbox.
  */
@@ -943,7 +943,8 @@ export const auditOutboxRejected = sqliteTable(
     reason: text({ enum: auditRejectReasons }).notNull(),
     /**
      * When the row was stored in the outbox; for one another store handed
-     * over (an App's store's, file-host.ts), when that store kept it.
+     * over (an App's store's, data-stores/file-host.ts), when that store kept
+     * it.
      */
     createdAt: timestamp("created_at").notNull(),
     rejectedAt: timestamp("rejected_at").notNull(),
@@ -1011,7 +1012,7 @@ export const permissions = sqliteTable(
     /**
      * The teams an App's `brain` permission reaches, by ID: a JSON array
      * as text (`PermissionObject`'s `teams`), read with `storedTeamsOf`
-     * (brain-grant-teams.ts) so a malformed row breaks no one else's read;
+     * (brain/grant-teams.ts) so a malformed row breaks no one else's read;
      * null for every other permission, and for a `brain` one that reaches
      * the company alone. Set as it is asked for, never changed after.
      */
@@ -1400,7 +1401,7 @@ export const teammates = sqliteTable(
  * install, which deletes it once a release no longer ships it. Unmarking
  * deletes the row; who marked, unmarked, installed or removed which is in
  * the audit log. A teammate's owner publishes one snapshot at a time,
- * with an explicitly shared playbook, independent of the private desk.
+ * with an explicitly shared playbook, independent of the private one.
  */
 export const blueprints = sqliteTable(
   "blueprints",
@@ -1618,7 +1619,11 @@ export const sdkReleaseManifests = sqliteTable(
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
-  (table) => [primaryKey({ columns: [table.appId, table.version] })]
+  (table) => [
+    primaryKey({ columns: [table.appId, table.version] }),
+    // Whether a release names a seal (src/sealed-artifacts.ts).
+    index("sdk_release_manifests_seal").on(table.sealId),
+  ]
 );
 
 /**
@@ -1727,7 +1732,8 @@ export const sdkResourceBindings = sqliteTable(
  * schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
- * (data-stores.ts), and retention deletes a release's row here with it.
+ * (data-stores/data-stores.ts), and retention deletes a release's row here with
+ * it.
  */
 export const appReleaseStores = sqliteTable(
   "app_release_stores",
@@ -1740,7 +1746,8 @@ export const appReleaseStores = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.appId, table.version] }),
-    // The releases that rely on a store (data-stores.ts `boundSql`).
+    // The releases that rely on a store (data-stores/data-stores.ts
+    // `boundSql`).
     index("app_release_stores_store_idx").on(table.storeId),
   ]
 );
@@ -1748,8 +1755,8 @@ export const appReleaseStores = sqliteTable(
 /**
  * The one store of each App of spec 8's layout, keyed by the App: created
  * by the host when it first seals a version of the App that needs one
- * (data-stores.ts, `appStoreFor`), in the batch that lists it in the
- * inventory, and bound to every later version, so the App's data outlives
+ * (data-stores/data-stores.ts, `appStoreFor`), in the batch that lists it in
+ * the inventory, and bound to every later version, so the App's data outlives
  * its versions. A store ID enters here only as it is minted, so no store
  * ever serves a second App. Never chosen by a request.
  */
@@ -2651,8 +2658,8 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * The catalog entries an admin stopped offering (connections.ts): one row
- * each, by its source (`native` or `composio`) and its ID there. Nobody
+ * The catalog entries an admin stopped offering (offered-connections.ts): one row
+ * each, by its source and its ID there. Nobody
  * starts connecting a hidden entry or uses a connection to it, admins
  * included, until an admin offers it again, which deletes its row.
  * Everything else is offered. Connections made before are kept.
@@ -2736,79 +2743,40 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
- * A capture its person forgot (capture-forgetting.ts), by its first key
- * (`source_id`, connection-capture-key.ts `captureIdOf`,
- * `<connection>/<hash>`): the generation its item's reads are keyed under
- * now (each one up names a key never used, as every older one was
- * forgotten and erased for good), whether that generation was forgotten
- * too (`forgotten`: nothing of the item is kept until its person chooses
- * otherwise), and, for one no person forgot but a choice to keep the item
- * again retired as it found a choice core's database lost
- * (`retired_from`), the generation that choice was made from, the last its
- * person forgot: so that choice, cut off, is finished when it is made
- * again, and nothing else ever moves on from it. Whether its erasure is
- * still owed (`erasing`: from the record until both of the Brain's stores
- * returned; nothing of the key is served meanwhile, and the clock finishes
- * it), and the connection's consent revision its generation opened at
- * (`revision`, `capture_consents`, 0 until a choice to keep it again). When
+ * A capture its person forgot (capture-forgetting.ts), by its key
+ * (`source_id`, connection-capture-key.ts `captureIdOf`:
+ * `<connection>/<hash>`, or an older `<connection>/<hash>/<n>`), and
+ * whether its erasure is still owed
+ * (`erasing`: from the record until both of the Brain's stores returned;
+ * nothing of the key is served meanwhile, and the clock finishes it). When
  * the clock last tried an erasure owed (`tried_at`), so it tries the one
  * tried longest ago first. Written before the Brain erases anything, with
  * its audit event, so a forget is recorded once and a retry knows it.
  * Hashes and IDs alone, never what was read. Kept through the
- * connection's disconnect, which closes every key of the connection
- * anyway, so a retried forget still answers as the first did; gone with
- * the person's erasure, once every erasure owed is finished.
+ * connection's disconnect, so a retried forget still answers as the first
+ * did; gone with the person's erasure, once every erasure owed is finished.
  */
-export const captureGenerations = sqliteTable(
-  "capture_generations",
+export const forgottenCaptures = sqliteTable(
+  "forgotten_captures",
   {
     sourceId: text("source_id").primaryKey(),
     personId: text("person_id").notNull(),
     connectionId: text("connection_id").notNull(),
-    generation: integer().notNull(),
-    forgotten: integer({ mode: "boolean" }).notNull(),
-    retiredFrom: integer("retired_from"),
     erasing: integer({ mode: "boolean" }).notNull(),
-    revision: integer().notNull(),
     triedAt: timestamp("tried_at"),
   },
   (table) => [
-    index("capture_generations_person_idx").on(table.personId),
+    index("forgotten_captures_person_idx").on(table.personId),
     // Only the erasures owed: what a read of a person's captures withholds,
     // and what the clock finishes, never every forget there was.
-    index("capture_generations_erasing_idx")
+    index("forgotten_captures_erasing_idx")
       .on(table.personId, table.connectionId)
       .where(sql`erasing = 1`),
     // The erasures owed, in the clock's order (the one tried longest ago
     // first, then by key), so a run reads its share with no sort.
-    index("capture_generations_owed_idx")
+    index("forgotten_captures_owed_idx")
       .on(table.triedAt, table.sourceId)
       .where(sql`erasing = 1`),
-  ]
-);
-
-/**
- * Every choice on a person's own connection to keep a forgotten capture's
- * item again (capture-forgetting.ts `allowCapture`), one row per consent
- * revision of the connection, written with the choice and never changed:
- * the random token it drew (`consent`). A read is kept only if the
- * revision its call saw still holds the token it saw
- * (capture-generations.ts `captureIdAt`): so a later choice, on any item,
- * never costs a read under way of another item, while a revision a restore
- * of core's database lost, and a choice then took again, never matches.
- * IDs and tokens alone; gone with the person's erasure.
- */
-export const captureConsents = sqliteTable(
-  "capture_consents",
-  {
-    connectionId: text("connection_id").notNull(),
-    revision: integer().notNull(),
-    consent: text().notNull(),
-    personId: text("person_id").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.connectionId, table.revision] }),
-    index("capture_consents_person_idx").on(table.personId),
   ]
 );
 
@@ -2882,7 +2850,7 @@ export const brainSyncSources = sqliteTable(
 );
 
 /**
- * Each item Brain sync handed the Brain (brain-sync.ts), by connection,
+ * Each item Brain sync handed the Brain (brain/sync/), by connection,
  * sync and the provider's ID of it (unique within the connection), the
  * place whose source added it (`place`): its source's key under `sync:`
  * (`key`, its `generation` the key's middle part, one up each time the
@@ -2920,7 +2888,13 @@ export const brainSyncItems = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.itemId] }),
-    index("brain_sync_items_store_idx").on(table.connectionId, table.store),
+    // How many items of each sync are held, answered from the index alone
+    // (brain/sync/staff-view.ts `syncForStaff`).
+    index("brain_sync_items_store_idx").on(
+      table.connectionId,
+      table.feed,
+      table.store
+    ),
     index("brain_sync_items_leaving_idx").on(
       table.connectionId,
       table.feed,
@@ -2943,15 +2917,15 @@ export const brainSyncItems = sqliteTable(
  * The places of a shared connection's sync an admin last picked, or of a
  * person's own connection's sync the places its account lists (a
  * mailbox's folders, as connect's last whole listing found them), as core
- * hid what they no longer name (brain-sync.ts `hideUnpickedPlaces`): the
- * version (connect's, one up with each save or listing; one that lands
- * late, after a newer one, changes nothing) and the places, as a JSON
- * array. Whose they are (`personId`): the connection's person for a
- * listing of their own, null for an admin's picks, so neither stands in
- * for the other, and a person's go with their erasure. What starts a
- * source of a declared sync at a place: core keeps a place's row only
- * while this names it, checked in the statement that adds the row, so a
- * page read before an un-pick never makes the place readable again.
+ * hid what they no longer name (brain/sync/dropped-places.ts
+ * `hideUnpickedPlaces`): the version (connect's, one up with each save or
+ * listing; one that lands late, after a newer one, changes nothing) and the
+ * places, as a JSON array. Whose they are (`personId`): the connection's person
+ * for a listing of their own, null for an admin's picks, so neither stands in
+ * for the other, and a person's go with their erasure. What starts a source of
+ * a declared sync at a place: core keeps a place's row only while this names
+ * it, checked in the statement that adds the row, so a page read before an
+ * un-pick never makes the place readable again.
  */
 export const brainSyncPicks = sqliteTable(
   "brain_sync_picks",
@@ -2967,7 +2941,7 @@ export const brainSyncPicks = sqliteTable(
 
 /**
  * The last page core applied of each place of a declared sync
- * (brain-sync.ts `applyBrainPage`), by its place's row in
+ * (brain/sync/pages.ts `applyBrainPage`), by its place's row in
  * `brainSyncSources`, written in the batch that ends the page and gone
  * with that row: its sequence, which connect's index of the place only
  * moves on, a page of that sequence or older changing nothing; the source
@@ -2990,7 +2964,7 @@ export const brainSyncSequences = sqliteTable(
 );
 
 /**
- * The connections a disconnect closed for Brain sync (brain-sync.ts),
+ * The connections a disconnect closed for Brain sync (brain/sync/),
  * one row each, kept for good: nothing is synced or named under one again.
  * The disconnect it serves (connect's event's id), who disconnected and
  * when (`actor`, an audit actor as JSON, cleared once the erasure it owed
@@ -3007,7 +2981,7 @@ export const brainSyncDisconnects = sqliteTable(
     requestedAt: timestamp("requested_at").notNull(),
     erasing: integer({ mode: "boolean" }).notNull(),
     erased: integer().notNull(),
-    /** The run that holds the erase, until when: its token (brain-sync.ts `takeErasure`). */
+    /** The run that holds the erase, until when: its token (brain/sync/disconnects.ts `takeErasure`). */
     leaseId: text("lease_id"),
     leaseUntil: timestamp("lease_until"),
   },
@@ -3229,7 +3203,7 @@ export const stephenPlaces = sqliteTable("stephen_places", {
 
 /**
  * Apps people asked Grasp to add, as the catalog doesn't have them
- * (app-requests.ts): one row each, by its name in lower case, so the
+ * (staff/catalog-requests.ts): one row each, by its name in lower case, so the
  * same app asked for twice is one request.
  */
 export const appRequests = sqliteTable(
@@ -3364,7 +3338,7 @@ export const platformVersions = sqliteTable("platform_versions", {
 /**
  * What core tells a person in the product (src/notifications.ts): that an
  * admin asked them one of the brain's open questions (`gap_asked`,
- * src/brain-gaps.ts), that a schedule trigger of theirs stopped
+ * src/brain/gaps.ts), that a schedule trigger of theirs stopped
  * (`trigger_stopped`), that someone else made another version of a
  * workflow their triggers start live (`trigger_workflow_changed`), that
  * connect stopped hearing a source their
@@ -3466,8 +3440,8 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (decisions/waiting-rpc.ts): an
- * item of their feed, by its ID there, snoozed, dismissed or answered. Only
+ * What a person set aside of what waits on them (home/set-aside.ts): an item
+ * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it
  * is deleted. A fresh announcement of dropped events starts open.
@@ -3524,10 +3498,10 @@ export const homeBriefDue = sqliteTable(
 
 /**
  * The deployment's stores, one per App (`app_default_stores`,
- * src/data-stores.ts): an inventory, never a copy of their records. Each
- * store's records, receipts and outbox live in its own Durable Object
- * (src/data-store.ts), named by this ID, which the host mints and which no
- * App, workflow or run ID becomes. A deleted store
+ * src/data-stores/data-stores.ts): an inventory, never a copy of their records.
+ * Each store's records, receipts and outbox live in its own Durable Object
+ * (src/data-stores/data-store.ts), named by this ID, which the host mints and
+ * which no App, workflow or run ID becomes. A deleted store
  * keeps its row, with `deleted_at` set, and is never served again.
  */
 export const businessStores = sqliteTable("business_stores", {
@@ -3544,7 +3518,7 @@ export const businessStores = sqliteTable("business_stores", {
    * When a deletion of the store began, if one is in flight: set before
    * its object is closed, only while no sealed release binds the store,
    * and while set (for `storeClosingMs`) no seal binds it and no version
-   * bound to it is made current (data-stores.ts, app-releases.ts,
+   * bound to it is made current (data-stores/data-stores.ts, app-releases.ts,
    * apps.ts). Cleared, by its owner alone, if the close is refused; a
    * deletion finished sets `deletedAt`.
    */
@@ -3746,11 +3720,13 @@ export const workflowResourceVersions = sqliteTable(
       table.workflowResourceId,
       table.label
     ),
+    // Whether a version names a seal (src/sealed-artifacts.ts).
+    index("workflow_resource_versions_seal").on(table.sealId),
   ]
 );
 
 /**
- * Whom each workflow is shared with (src/workflow-resources.ts): a person
+ * Whom each workflow is shared with (src/workflow-members.ts): a person
  * (`member_type` `person`, `member_id` their user ID) or a team, in role
  * `user` or `builder`.
  * Sharing again changes the role; unsharing deletes the row; who did
@@ -5100,7 +5076,7 @@ export const brainRecords = sqliteTable(
     body: text().notNull(),
     addedAt: timestamp("added_at").notNull(),
     /**
-     * When an admin took the record out of the brain (brain-forget.ts):
+     * When an admin took the record out of the brain (brain/forget.ts):
      * its body is then a tombstone holding no words, only what a removed
      * source still shows (its kind and day). Kept, never deleted, so its
      * id stays taken and the same record sent again is left as removed.
@@ -5121,7 +5097,7 @@ export const brainRecords = sqliteTable(
 );
 
 /**
- * The company's groups of teams (brain-team-groups.ts): the brain's
+ * The company's groups of teams (brain/team-groups.ts): the brain's
  * regions. One row per group, in the company's order.
  */
 export const brainTeamGroups = sqliteTable("brain_team_groups", {
@@ -5137,7 +5113,7 @@ export const brainTeamGroups = sqliteTable("brain_team_groups", {
 
 /**
  * Each time an admin saved the groups of teams, or Grasp arranged them
- * (brain-team-groups.ts): the groups whole, as they were before and after,
+ * (brain/team-groups.ts): the groups whole, as they were before and after,
  * so an earlier set can be put back. Never changed or deleted; the audit
  * event of the change names its id, and who made it.
  */
@@ -5151,7 +5127,7 @@ export const brainTeamGroupSaves = sqliteTable("brain_team_group_saves", {
 });
 
 /**
- * What became of the brain's gaps (brain-gaps.ts): one row once a
+ * What became of the brain's gaps (brain/gaps.ts): one row once a
  * gap was asked about, answered or closed, never cleared: answered or
  * closed once, `asked_at` the newest ask while it was open.
  * A gap with no row is open and nobody was asked.
@@ -5310,7 +5286,7 @@ export const modelUsage = sqliteTable(
     /**
      * What the call was for, as its `model.call` audit event says
      * (`brain.recall_analysis`, say): the Brain's spend by purpose is read
-     * from it (model-spend.ts `brainSpendByPurpose`). Nullable only as the
+     * from it (models/spend.ts `brainSpendByPurpose`). Nullable only as the
      * column was added: every row the gateway writes names it.
      */
     purpose: text(),
@@ -5437,9 +5413,10 @@ export const chatTurns = sqliteTable(
 
 /**
  * How each provider's requests on the organization's own keys fared last,
- * noted after each response in the batch that records it (src/model-usage.ts): when one
- * last worked, and when one last failed and how, never what it carried.
- * What an admin reads as a provider's status (src/ai-providers.ts).
+ * noted after each response in the batch that records it (src/models/usage.ts):
+ * when one last worked, and when one last failed and how, never what it
+ * carried. What an admin reads as a provider's status
+ * (src/models/ai-providers.ts).
  */
 export const providerHealth = sqliteTable(
   "provider_health",
@@ -5466,7 +5443,7 @@ export const providerHealth = sqliteTable(
 );
 
 /**
- * Files people uploaded straight into the Brain (brain-uploads.ts), each
+ * Files people uploaded straight into the Brain (brain/uploads.ts), each
  * a source `upload:<id>` there: who uploaded it and who may read it,
  * fixed for its life, and, for one shared with a team or everyone, the
  * name of the file its current version came from, for an admin's listing
@@ -5498,7 +5475,7 @@ export const brainUploads = sqliteTable(
     /**
      * When its uploader removed it, a shared one (only they remove):
      * out of use in the Brain for good, its history kept, until an admin
-     * erases it (brain-uploads.ts). Null while it is in use. Written first,
+     * erases it (brain/uploads.ts). Null while it is in use. Written first,
      * before the Brain is asked, with `removalOwed`.
      */
     removedAt: timestamp("removed_at"),
@@ -5517,13 +5494,13 @@ export const brainUploads = sqliteTable(
       sql`${table.readers} <> 'team' OR ${table.teamId} IS NOT NULL`
     ),
     // The removals still owed, oldest first, for the clock to complete
-    // (brain-uploads.ts `completeOwedRemovals`): never the whole table. Its
+    // (brain/uploads.ts `completeOwedRemovals`): never the whole table. Its
     // condition a literal, as the query writes it, so SQLite uses it.
     index("brain_uploads_removal_owed_idx")
       .on(table.removedAt)
       .where(sql.raw("removal_owed = 1")),
     // The uploads shared with a team or everyone, newest first, for an
-    // admin's list (brain-uploads.ts `sharedUploadsFor`): a page reads its
+    // admin's list (brain/uploads.ts `sharedUploadsFor`): a page reads its
     // own rows, never everyone's own uploads. Its condition a literal, as
     // the query writes it.
     index("brain_uploads_shared_idx")
@@ -5533,20 +5510,23 @@ export const brainUploads = sqliteTable(
 );
 
 /**
- * What core has still to hand over to the new Brain (src/brain-hand-overs.ts):
- * a source by its producer's kind and that producer's id for it, noted from
- * the audit event of the change that touched it, until its hand-over ended:
- * the row goes in the same batch as the one event that says how
- * (src/brain-sources.ts). Never content: what is handed over is read from
- * core's records when the Brain's queue runs the hand-over. `noting` is the
- * ID of the event that noted it, so the relay marks, and a hand-over ends,
- * only the noting it took; a source noted anew by another event is handed
- * over again.
+ * What core has still to hand over to the new Brain
+ * (src/brain/handover-notes.ts): a source by its producer's kind and that
+ * producer's id for it, noted from the audit event of the change that touched
+ * it, until its hand-over ended: the row goes in the same batch as the one
+ * event that says how (src/brain/source-producers.ts). Never content: what is
+ * handed over is read from core's records when the Brain's queue runs the
+ * hand-over. `noting` is the ID of the event that noted it, so the relay marks,
+ * and a hand-over ends, only the noting it took; a source noted anew by another
+ * event is handed over again.
  */
 export const brainHandOvers = sqliteTable(
   "brain_hand_overs",
   {
-    /** A kind brain-hand-overs.ts registers; the relay drops one it doesn't. */
+    /**
+     * A kind brain/source-producers.ts registers; the relay drops one it
+     * doesn't.
+     */
     producer: text().notNull(),
     sourceId: text("source_id").notNull(),
     noting: text().notNull(),
@@ -5568,12 +5548,13 @@ export const brainHandOvers = sqliteTable(
 );
 
 /**
- * Whose run results the new Brain holds, by workflow (src/brain-run-sources.ts):
- * one row per person and workflow a run of theirs was handed over for, in
- * their own store (not one an App started). When they lose the workflow's
- * role, the clock marks the row revoked and owed, then the Brain takes those
- * runs' sources out of use a page at a time (history kept), then the
- * removal is no longer owed and its one event is stored. A work record for the clock alone: no read of the Brain reads it.
+ * Whose run results the new Brain holds, by workflow
+ * (src/brain/run-sources.ts): one row per person and workflow a run of theirs
+ * was handed over for, in their own store (not one an App started). When they
+ * lose the workflow's role, the clock marks the row revoked and owed, then the
+ * Brain takes those runs' sources out of use a page at a time (history kept),
+ * then the removal is no longer owed and its one event is stored. A work record
+ * for the clock alone: no read of the Brain reads it.
  */
 export const brainRunSources = sqliteTable(
   "brain_run_sources",
@@ -5622,7 +5603,7 @@ export const brainRunSources = sqliteTable(
 
 /**
  * How each person's own store of the new Brain is doing, as its own alarm
- * last found it (src/brain-own-stores.ts): one row per store, written by
+ * last found it (src/brain/stores.ts): one row per store, written by
  * the store about itself when its tick ends, and removed once the person's
  * erasure has erased the store. Numbers and flags only, keyed by the
  * SHA-256 of the person's id, never the id: staff read only their sums
@@ -5678,10 +5659,11 @@ export const personalAccounts = sqliteTable(
 );
 
 /**
- * A member's Personal AI toggle and default model (personal-ai.ts,
- * personal-ai-rpc.ts). Connect owns their keys; core owns whether Personal AI
- * is active for their private web chats and which of their connected models
- * is their default. Erased with their identity (person-erasure.ts).
+ * A member's Personal AI toggle and default model (models/personal-ai.ts,
+ * models/personal-ai-rpc.ts). Connect owns their keys; core owns whether
+ * Personal AI is active for their private web chats and which of their
+ * connected models is their default. Erased with their identity
+ * (person-erasure.ts).
  */
 export const personalAiSettings = sqliteTable("personal_ai_settings", {
   userId: text("user_id")

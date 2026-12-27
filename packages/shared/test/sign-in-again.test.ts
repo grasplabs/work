@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { canSignInAgain } from "../src/connect.ts";
-import type { ListedConnection } from "../src/connect.ts";
+import { canSignInAgain } from "../src/connections.ts";
+import type { ListedConnection } from "../src/connections.ts";
 
 // Who may sign in again to a connection whose access ran out: core lists
 // it as waiting on them (decisions/waiting-rpc.ts) and the web offers the

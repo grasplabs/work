@@ -1,4 +1,4 @@
-import { companyToolClasses } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 

@@ -1,23 +1,22 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
-  ChatFile,
   ChatMessage,
   ChatMode,
-  ChatPictureType,
-  ChatPlan,
-  ChatPlanApproval,
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
-  ChatToolEvent,
   ChatUpdate,
   ChatWaiting,
   ChatWaitingKind,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { SealedChatSecret } from "@grasp-os/shared/connect";
+import { isChatPictureType } from "@grasp-os/shared/chat-files";
+import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
+import type { ChatPlan, ChatPlanApproval } from "@grasp-os/shared/chat-plans";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
+import type { SealedChatSecret } from "@grasp-os/shared/connections";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -36,7 +35,6 @@ import type { AgentScope } from "./agent-scope.ts";
 import { changedSince } from "./agent-targets.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { editableApp } from "./apps.ts";
-import { doublingMs } from "./backoff.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { MadePart } from "./chat-binding.ts";
 import { chatRequests, goOnOnceDecided } from "./chat-connections.ts";
@@ -75,23 +73,24 @@ import { memberTakingTurn, proposedTitle, stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { memberOf } from "./connections.ts";
-import { ConversationObject } from "./conversation-object.ts";
-import { callObject, workspace } from "./durable-objects.ts";
+import { memberOf } from "./connection-person.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
 import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
-import { whyFailed } from "./model-failures.ts";
-import type { AdmittedSession } from "./models.ts";
+import { whyFailed } from "./models/failures.ts";
+import type { AdmittedSession } from "./models/models.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
-import { personOfWorkspace } from "./personal-workspace.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+import { doublingMs } from "./platform/backoff.ts";
+import { ConversationObject } from "./platform/conversation-object.ts";
+import { callObject, workspace } from "./platform/durable-objects.ts";
+import { personOfWorkspace } from "./platform/personal-workspace.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 import { createProfile } from "./teammates/access.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in
-// durable-objects.ts), in the EU. Its storage is the chat's transcript as
-// the model reads it, so deleting the chat deletes it whole (`erase`).
+// platform/durable-objects.ts), in the EU. Its storage is the chat's transcript
+// as the model reads it, so deleting the chat deletes it whole (`erase`).
 // Each chat its own object, as pi-durable's tables take room of their own:
 // a Workspace with hundreds of chats isn't made to load them all, and one
 // chat's turn never waits on another's. It is the chat's one host
@@ -223,7 +222,7 @@ const followRetryMostMs = 5000;
 
 /**
  * Most of a follow's first frame the calls of the chat's code take, in
- * characters of JSON (each a few hundred: no content, chat.ts
+ * characters of JSON (each a few hundred: no content, chat-tools.ts
  * `ChatToolEvent`): the newest kept, as they go with the steps a page
  * shows first. Past it, a step of the chat's earliest shows no calls.
  */

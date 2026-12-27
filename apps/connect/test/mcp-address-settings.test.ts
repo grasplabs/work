@@ -4,9 +4,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { connectWithKey, startConnection } from "../src/credentials/oauth.ts";
 import { connections } from "../src/db/schema.ts";
-import { connectorAction } from "../src/mcp-connectors.ts";
-import { connectWithKey, startConnection } from "../src/oauth.ts";
+import { connectorAction } from "../src/mcp/mcp-connectors.ts";
 import {
   agentFor,
   auditEvents,

@@ -7,12 +7,16 @@ import {
   aiRoutesOf,
   readAiSettings,
   smallModelOf,
-} from "../ai-model-choice.ts";
-import { workspace } from "../durable-objects.ts";
-import { parseModelRef } from "../model-catalog.ts";
-import type { ModelAnswer } from "../models.ts";
-import { models, SmallModelChangedError, structuredSystem } from "../models.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+} from "../models/ai-model-choice.ts";
+import { parseModelRef } from "../models/catalog.ts";
+import type { ModelAnswer } from "../models/models.ts";
+import {
+  models,
+  SmallModelChangedError,
+  structuredSystem,
+} from "../models/models.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { HomePrompt } from "./skills.ts";
 
 // Every model call a person's Home makes (the triage of brief.ts, the

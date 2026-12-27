@@ -15,7 +15,7 @@ import { z } from "zod";
 import { membersAmong } from "../auth/identity.ts";
 import { organizationId } from "../auth/membership-sql.ts";
 import { retiredTeamIds, teams } from "../db/core/schema.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
+import { derivedHmacKey } from "../platform/derived-keys.ts";
 import { sharedPersonErasureSchema } from "./erasure.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { teamsOfAtLeast } from "./share-audiences.ts";

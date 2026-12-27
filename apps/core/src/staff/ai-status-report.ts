@@ -14,14 +14,14 @@ import type {
 import { platformAiFeatures } from "@grasp-os/shared/platform-ai";
 import { z } from "zod";
 
-import { readAiSettings } from "../ai-model-choice.ts";
-import { graspChatsBlocked } from "../ai-providers.ts";
-import { adminAsked } from "../console-signed.ts";
-import { parseModelRef } from "../model-catalog.ts";
-import { graspAiMonth, platformSpend } from "../model-spend.ts";
-import type { PlatformSpendByPeriod } from "../model-spend.ts";
-import { healthKeyOf, providerHealthOf } from "../model-usage.ts";
-import type { ProviderHealth } from "../model-usage.ts";
+import { adminAsked } from "../http/console-signed.ts";
+import { readAiSettings } from "../models/ai-model-choice.ts";
+import { graspChatsBlocked } from "../models/ai-providers.ts";
+import { parseModelRef } from "../models/catalog.ts";
+import { graspAiMonth, platformSpend } from "../models/spend.ts";
+import type { PlatformSpendByPeriod } from "../models/spend.ts";
+import { healthKeyOf, providerHealthOf } from "../models/usage.ts";
+import type { ProviderHealth } from "../models/usage.ts";
 
 // The organization's AI, for the admin alone: which providers it
 // connected, its default model's first, and how each one's calls last
@@ -30,7 +30,7 @@ import type { ProviderHealth } from "../model-usage.ts";
 // month and last (`platformSpend`, from the recorded usage). Staff read it as one line
 // on the organization's Setup and as its spend on its AI use; it changes
 // nothing. Signed with a key derived for this purpose only
-// (console-signed.ts); nothing an App, a
+// (http/console-signed.ts); nothing an App, a
 // page or a run reaches serves it. Provider ids, models, times and
 // amounts only: never a key, its mask or an endpoint's address, which only
 // connect and the organization's admins see, and nothing of what a call

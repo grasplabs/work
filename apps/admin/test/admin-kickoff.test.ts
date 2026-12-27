@@ -8,11 +8,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { kickoffFn } from "../src/clients/kickoff-functions.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 // The kickoff brought in from an organization's Steps (GRA-1099,
@@ -31,20 +30,6 @@ mockAccess();
 
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
-
-/** An active client running a new release, as a deploy made it live. */
-const liveClient = async () => {
-  const release = await placedRelease("feat(core): kickoff");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `Noordkade ${clientId}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name,
-    signIn: null,
-  });
-  core.admin = emptyAdminSnapshot("Noordkade");
-  return { clientId, core };
-};
 
 const transcript = "Anna (COO): Wij zijn een hypotheekadviseur in Utrecht.";
 
@@ -101,8 +86,8 @@ describe("the kickoff from an organization's Steps", () => {
   });
 
   it("goes to no core for a caller Access doesn't vouch for, a file too large, or an organization not deployed", async () => {
-    const { clientId, core } = await liveClient();
-    const offboarded = await liveClient();
+    const { clientId, core } = await liveClient(cloudflare);
+    const offboarded = await liveClient(cloudflare);
     await db
       .update(clients)
       .set({ status: "offboarded" })
@@ -143,8 +128,8 @@ describe("the kickoff from an organization's Steps", () => {
   });
 
   it("goes to the organization asked for alone, signed with its own key, naming the staff member, and says what it brought", async () => {
-    const asked = await liveClient();
-    const other = await liveClient();
+    const asked = await liveClient(cloudflare);
+    const other = await liveClient(cloudflare);
     asked.core.kickoff = brought;
 
     const answer = await bringIn(asked.clientId, fileOf(transcript));
@@ -169,7 +154,7 @@ describe("the kickoff from an organization's Steps", () => {
   });
 
   it("says when the company keeps Grasp's staff out", async () => {
-    const { clientId, core } = await liveClient();
+    const { clientId, core } = await liveClient(cloudflare);
     core.kickoff = "shut_out";
     const [read, answered] = await Promise.all([
       callServerFn(

@@ -465,8 +465,8 @@ export const OutcomeChanges = ({
         <div {...stylex.props(styles.body)}>
           <Text size="sm" color="muted">
             <Trans>
-              Only your organization’s admins see and change these assessments;
-              Grasp staff don’t. Minutes are what admins report, not what Grasp
+              Only your company’s admins see and change these assessments; Grasp
+              staff don’t. Minutes are what admins report, not what Grasp
               measures. Only runs with both minutes count toward time saved or
               lost.
             </Trans>

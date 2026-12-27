@@ -3,7 +3,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signedInSession } from "./auth/identity.ts";
 import type { SignedInSession } from "./auth/identity.ts";
-import type { SessionCheck } from "./session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 
 // What a guest's session reaches (GRA-2235), named here and nowhere else.
 // A guest (roles.ts `guestRole`) is someone outside the company, shared

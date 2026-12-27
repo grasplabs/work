@@ -11,7 +11,7 @@ import {
   dayStart,
   workingDayAfter,
 } from "../company-day.ts";
-import { inTurns } from "../in-turns.ts";
+import { inTurns } from "../platform/in-turns.ts";
 import { homeThreadPrefix } from "./brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./brief-cache.ts";
 import type {

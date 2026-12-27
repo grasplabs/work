@@ -28,8 +28,8 @@ import {
   readsOfTeamSource,
   unreadable,
 } from "./brain-leaks-harness.ts";
-import { recallFixture } from "./brain-surfaces.ts";
-import type { Probe, Probing } from "./brain-surfaces.ts";
+import type { Probe, Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";

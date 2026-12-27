@@ -29,7 +29,7 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import {
   embeddedThrough,
@@ -77,8 +77,9 @@ import {
 import type { OutWorld } from "./brain-out-reads.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import type { StoreCopy } from "./brain-store-copy.ts";
-import { recallFixture, textOf } from "./brain-surfaces.ts";
-import type { Probing } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { brainWorkForgotten } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
@@ -500,7 +501,7 @@ describe(
                   "instructions instructionFilesFor",
                   "store readCurrent",
                   "store currentVersionRefs",
-                  "store recall",
+                  "store find",
                 ].includes(name)
               ),
             }

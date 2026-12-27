@@ -4,8 +4,6 @@ import {
 } from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
-import { readOnlyRevision } from "@grasp-os/shared/chat";
-import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -17,10 +15,11 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { GraspLock, PackageImports } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
+import { readOnlyRevision } from "@grasp-os/shared/previews";
+import type { PreviewProblem } from "@grasp-os/shared/previews";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
 import { z } from "zod";
 
-import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateFrame, GateRun } from "./app-gate.ts";
@@ -36,8 +35,9 @@ import {
   emptyThrowawayStore,
   keepThrowawayStore,
   throwawayStore,
-} from "./data-stores.ts";
-import type { OpenStore } from "./data-stores.ts";
+} from "./data-stores/data-stores.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import type { SchemaIds } from "./data-stores/schema-changes.ts";
 import { DraftFollowers } from "./draft-followers.ts";
 import type { PreviewTold } from "./draft-followers.ts";
 import { draftBuildRun, releaseOfRun, testSchemaOf } from "./draft-runs.ts";
@@ -57,11 +57,6 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import {
-  CoreObject,
-  inJurisdiction,
-  withOwnObject,
-} from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
 import { latestApproval } from "./packages/approvals.ts";
@@ -86,15 +81,20 @@ import {
   packageAssetNames,
 } from "./page-frame.ts";
 import type { GoneFile } from "./page-frame.ts";
-import type { AppAnswer } from "./plain-data.ts";
+import { wakeFor } from "./platform/alarms.ts";
+import {
+  CoreObject,
+  inJurisdiction,
+  withOwnObject,
+} from "./platform/durable-objects.ts";
+import type { AppAnswer } from "./platform/plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
-import type { SchemaIds } from "./schema-changes.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
 // object per App, shared by everyone who builds it. The draft runs on the
@@ -350,8 +350,9 @@ interface WrittenStages {
 export class AppPreview extends CoreObject {
   /**
    * The env of the object's own work: in it, this object is reached in
-   * process, never through a stub (durable-objects.ts `withOwnObject`),
-   * as its builds reach it for the App's packages (`packageModules`).
+   * process, never through a stub (platform/durable-objects.ts
+   * `withOwnObject`), as its builds reach it for the App's packages
+   * (`packageModules`).
    */
   readonly #env = withOwnObject(this.env, this.ctx, this);
   /**
@@ -648,7 +649,7 @@ export class AppPreview extends CoreObject {
    * unless their deletes failed lately (`deleteRetryMs`): an alarm of the
    * audit's tries them no sooner; and hands what the draft audited to the
    * log, while any is left. Each sets the alarm again for what it has
-   * left (`#deleteDue`, object-outbox.ts `drain`).
+   * left (`#deleteDue`, audit/object-outbox.ts `drain`).
    */
   override async alarm(): Promise<void> {
     if (Date.now() >= this.#deleteRetryAt) {
@@ -2311,7 +2312,7 @@ export class AppPreview extends CoreObject {
   /**
    * What the preview of the draft at `revision` ran into, and what its
    * server code logged, for the agent's checks of the draft
-   * (agent-builds.ts): while someone has it open, waiting up to `waitMs`
+   * (app-draft-check.ts): while someone has it open, waiting up to `waitMs`
    * for it to report on that revision at all, as a check may come right
    * after the write. `seen` is false when it didn't: nobody has it open
    * (answered at once), or its pages neither called the server nor

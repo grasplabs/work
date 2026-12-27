@@ -5,7 +5,6 @@ import {
   bothEnds,
   brainQuestionMaxLength,
 } from "@grasp-os/shared/brain-sources";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes, utf8Bytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
@@ -32,6 +31,7 @@ import type {
   Setup,
   Slot,
 } from "@grasp-os/shared/teammates";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 
@@ -48,7 +48,7 @@ import {
 import type { Check, Evidence, Pin } from "../home/company-evidence.ts";
 import { namesAppointment } from "../home/mail-facts.ts";
 import { ownWordsOf } from "../home/mail-text.ts";
-import { allInOrder } from "../in-order.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import { lookupGone, mayAllRead, refuse } from "./access.ts";
 import {
   addedIn,
@@ -1079,7 +1079,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
   const sources = sourcesOf(from);
   const effective = await effectiveWork(env, work, previous, found);
   const input = draftInput(effective, sources, zone, availability, offered);
-  const { models } = await import("../models.ts");
+  const { models } = await import("../models/models.ts");
   const supplied = givenIn(effective, evidence, found, input.context);
   const request = {
     system: systemFor(setup),

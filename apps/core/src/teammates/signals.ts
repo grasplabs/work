@@ -2,13 +2,13 @@ import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { teammateObject } from "../durable-objects.ts";
+import { teammateObject } from "../platform/durable-objects.ts";
 import { erasing } from "./access.ts";
 
 // How the company's teammates fare, for Grasp's admin to show on the
 // client's Setup (its src/clients/soul-signals.ts) through the admin
-// snapshot (staff/snapshot.ts). Each teammate counts its own desk as it is
-// asked and nothing is kept, so what is erased counts no more. Only the
+// snapshot (staff/snapshot.ts). Each teammate counts its own drafts
+// when asked and nothing is kept, so what is erased counts no more. Only the
 // sums leave here: never which teammate, whose, or what a draft was about.
 
 const dayMs = 86_400_000;
@@ -36,7 +36,7 @@ export const soulSignalsOf = async (
   if (worked.some((teammate) => teammate.erasing === 1)) {
     return null;
   }
-  const desks = await Promise.all(
+  const fares = await Promise.all(
     worked.map(
       async ({ id }) => await teammateObject(env, id).fares(days, longer)
     )
@@ -50,7 +50,7 @@ export const soulSignalsOf = async (
     waiting: 0,
     unwritten: 0,
   };
-  for (const { lately, all, open } of desks) {
+  for (const { lately, all, open } of fares) {
     for (const what of [
       "asWritten",
       "changed",

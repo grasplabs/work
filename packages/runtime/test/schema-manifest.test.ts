@@ -1,8 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { describe, expect, test } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import {
   manifestMaxBytes,
   manifestText,
@@ -15,8 +13,10 @@ import type {
   SchemaManifest,
   TableAccess,
 } from "../src/app/host.ts";
-import type { SchemaDefinition } from "../src/app/schema-types.ts";
-import { rows } from "../src/app/table-access.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
+import type { SchemaDefinition } from "../src/app/schema/schema-types.ts";
+import { rows } from "../src/app/schema/table-access.ts";
 import { schemaLimits } from "../src/common/schema-limits.ts";
 import type { AnySchema } from "../src/common/value-schema.ts";
 import type { StringSchema, ValueShape } from "../src/common/value-types.ts";

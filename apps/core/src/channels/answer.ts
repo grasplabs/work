@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -11,14 +11,14 @@ import { z } from "zod";
 import { channelThreadOf } from "../channel-threads.ts";
 import { keepAudience } from "../chat-audiences.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
-import { channelConversation } from "../durable-objects.ts";
+import { channelConversation } from "../platform/durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
 import {
   offerConnectOwn,
   ownMicrosoftNeed,
   takeKeptAsk,
 } from "./connect-own.ts";
-import type { ChannelMessage } from "./door.ts";
+import type { ChannelMessage } from "./door-steps.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { channelPoster, postLine } from "./poster.ts";
 import type { Conversation } from "./poster.ts";
@@ -96,7 +96,7 @@ const modelLines: Partial<Readonly<Record<ModelErrorCode, RefusedLine>>> = {
 
 /**
  * The line for a turn that failed with the gateway's code `failure`
- * (models.ts `modelFailureOf`), other than that something went wrong.
+ * (models/models.ts `modelFailureOf`), other than that something went wrong.
  */
 export const lineForFailure = (
   failure: ModelErrorCode

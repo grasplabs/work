@@ -21,7 +21,7 @@
  *
  * A run that stopped half-way leaves what it made half-done for good (an
  * upload without its next version, a skill never shared). For the whole
- * demo again, start over (scripts/seed.ts says how). An upload or a skill
+ * demo again, start over (scripts/seed/seed.ts says how). An upload or a skill
  * deleted in the demo stays deleted: its ID or name is closed for good,
  * which the seed says in one line.
  */

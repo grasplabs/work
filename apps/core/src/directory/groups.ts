@@ -19,7 +19,7 @@ import {
   auditedBatch,
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { organizationId } from "../auth/membership-sql.ts";
 import {
   directoryGroupTeams,
@@ -29,9 +29,9 @@ import {
 import { insertWhere } from "../db/insert-where.ts";
 import { connectionOf } from "../onboarding/directory.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { everyPage } from "./people.ts";
 import { unneededGroupRows } from "./reader-groups.ts";
 

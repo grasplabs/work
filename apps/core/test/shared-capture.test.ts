@@ -6,19 +6,18 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { readSourceVersionAs, recallAs } from "../src/brain/index.ts";
-import { noChoice } from "../src/capture-generations.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { sharedReadHashOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { completeOwedErasures, keptOf } from "../src/shared-reads.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
-import { afterFirstRead } from "./d1-after-first-read.ts";
+import { afterFirstRead } from "./d1-faults.ts";
 import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
@@ -179,7 +178,6 @@ const capturedWith = async (
         provenance: [marker],
         keep: true,
       },
-      seen: noChoice,
       readAt,
     }
   );
@@ -302,7 +300,6 @@ describe("what agents read through a shared connection", setUpTime, () => {
       { userId: "sales@acme.test", id: message },
       {
         result: { output, provenance: [message], keep: true },
-        seen: noChoice,
         readAt: new Date(),
       }
     );

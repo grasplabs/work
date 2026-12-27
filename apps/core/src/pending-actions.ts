@@ -1,14 +1,14 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatPlatform } from "@grasp-os/shared/chat";
+import type { ChatPlatform } from "@grasp-os/shared/chat-platforms";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectResult,
-  PendingAction,
-  PendingActionsApi,
-} from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
+import type {
+  PendingAction,
+  PendingActionsApi,
+} from "@grasp-os/shared/held-actions";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -20,20 +20,20 @@ import { z } from "zod";
 
 import { declineInConnect } from "./agent-connections.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import {
   callObject,
   channelConversation,
   conversation,
   workspace,
-} from "./durable-objects.ts";
-import { isChannelWorkspace } from "./personal-workspace.ts";
+} from "./platform/durable-objects.ts";
+import { isChannelWorkspace } from "./platform/personal-workspace.ts";
 import { isPrivateRead } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 

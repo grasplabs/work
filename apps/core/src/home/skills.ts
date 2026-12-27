@@ -4,7 +4,7 @@ import type { HomeFollowUpAction } from "@grasp-os/shared/home-skills";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 
 import type { HomeSkillCard } from "../brain/skill-selection.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { knowledgeRules } from "../teammates/knowledge-rules.ts";
 
 // Home's skills, hub and spokes: `home-triage` turns what changed in a

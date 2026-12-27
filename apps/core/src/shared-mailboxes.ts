@@ -1,20 +1,18 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  connectionErrors,
   sharedMailboxesMax,
   sharedMailboxSchema,
-  toolClassAudienceSchema,
-} from "@grasp-os/shared/connect";
-import type {
-  SharedMailboxSetting,
-  ToolClassAudience,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import type { SharedMailboxSetting } from "@grasp-os/shared/connection-audience";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { toolClassAudienceSchema } from "@grasp-os/shared/tool-classes";
+import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 import { and, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { teamsOf } from "./auth/identity.ts";
 import { sharedMailboxPointers, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -33,12 +31,12 @@ import {
 // there for the person it acts for, whatever classes are on. Core signs
 // the mailboxes pointed at the person into each capability of the chat's
 // agent, and connect refuses its mail calls on any other mailbox but the
-// connection's own (connect's mailboxes.ts), where the call's mailbox is
+// connection's own (connect's calls/mailboxes.ts), where the call's mailbox is
 // known. A company connection's own mailbox needs no pointer: it is open
 // to whoever the connection is (connection-audiences.ts, GRA-2405).
 // Microsoft 365 is asked for shared mailboxes' rights only while one is
-// pointed at (connect's provider-rights.ts). The ways it can fail, which
-// the tests start from: a shared mailbox read without a pointer, or by
+// pointed at (connect's credentials/provider-rights.ts). The ways it can fail,
+// which the tests start from: a shared mailbox read without a pointer, or by
 // someone it doesn't name; a pointer changed by someone other than the
 // company's admins or without a trace; an address in another case counting
 // as another mailbox.

@@ -1,4 +1,4 @@
-import type { RevocationToDo } from "@grasp-os/shared/connect";
+import type { RevocationToDo } from "@grasp-os/shared/connections";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
@@ -24,8 +24,8 @@ import { SectionCard } from "./section-card.tsx";
 // Access at an app Grasp couldn't remove itself (GRA-1197): when a
 // connection was disconnected, or asked to connect again, connect revokes
 // its grant at the provider, trying again until the provider takes it
-// (connect's src/revocations.ts). One still refused after about a day, or
-// given up, is shown here to the company's admins, with what to do:
+// (connect's src/credentials/revocations.ts). One still refused after about a
+// day, or given up, is shown here to the company's admins, with what to do:
 // remove Grasp's access at the app by hand.
 // A personal connection is named by its owner, never its account.
 

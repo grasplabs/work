@@ -16,14 +16,14 @@ import {
   webQueryMaxLength,
   webUrlMaxLength,
 } from "@grasp-os/shared/capability";
-import {
-  webSourceExcerptMaxLength,
-  webSourceSchema,
-} from "@grasp-os/shared/chat";
-import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { goalOf } from "@grasp-os/shared/routines";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
+import {
+  webSourceExcerptMaxLength,
+  webSourceSchema,
+} from "@grasp-os/shared/web-sources";
+import type { WebSource } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
 import {
@@ -45,7 +45,7 @@ import {
   untrustedBrainTextForWeb,
   webRead,
 } from "./history-access.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import {
   batchQueryGuard,
   connectedLabelsOf,

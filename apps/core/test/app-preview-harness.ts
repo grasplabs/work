@@ -1,9 +1,9 @@
 import { definitionText } from "@grasp-os/runtime/definition";
-import { shownAt } from "@grasp-os/shared/chat";
-import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { shownAt } from "@grasp-os/shared/previews";
+import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/previews";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";

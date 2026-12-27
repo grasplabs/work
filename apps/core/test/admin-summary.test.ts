@@ -18,8 +18,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { auditLog } from "../src/audit-log.ts";
-import { outboxedEvent } from "../src/audit-outbox.ts";
+import { auditLog } from "../src/audit/log.ts";
+import { outboxedEvent } from "../src/audit/outbox.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";

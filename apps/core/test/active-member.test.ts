@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { openTo } from "../src/app-settings.ts";
-import { activeMember, organizationId } from "../src/auth/auth.ts";
+import { activeMember, organizationId } from "../src/auth/membership-sql.ts";
 import {
   appMembers,
   apps,
@@ -15,7 +15,7 @@ import {
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// The membership conditions every role check builds on (auth.ts
+// The membership conditions every role check builds on (membership-sql.ts
 // `activeMember`, app-settings.ts `openTo`), given a column of the very
 // table they read: a query on `members` asking which of its own rows are
 // active admins, or one on `apps`, `app_members` or `team_members` asking

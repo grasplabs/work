@@ -1,19 +1,19 @@
 import type { SkillLookup } from "@grasp-os/brain/skill-needs";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { skillErrors } from "@grasp-os/shared/skills";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { z } from "zod";
 
 import { memberOf } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import { normalizedEmail } from "../erased-people.ts";
-import { allInOrder } from "../in-order.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { startWorkflow } from "../workflow-starts.ts";
 import { onlyLooksUp } from "../workflow-versions.ts";

@@ -1,4 +1,4 @@
-import type { OwnEventType } from "@grasp-os/shared/connect";
+import type { OwnEventType } from "@grasp-os/shared/connector-events";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";

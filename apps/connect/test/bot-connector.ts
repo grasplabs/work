@@ -1,6 +1,6 @@
 /**
  * Microsoft's side of a client's Teams bot, as connect reaches it for
- * core's chat adapters (src/channels.ts): Entra's token endpoint in the
+ * core's chat adapters (src/network/channels.ts): Entra's token endpoint in the
  * client's tenant, which issues the bot's token for its secret, and the
  * Bot Connector on its `serviceUrl` host, which takes activities only
  * with a token Entra issued. Any other host takes whatever it is sent, as

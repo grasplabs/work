@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { catalogSourceSchema } from "./connect.ts";
+import { catalogSourceSchema } from "./connector-catalog.ts";
 import { catalogKeySchema } from "./workflow-resources.ts";
 
 // The actions a workflow's builder picks from, in the canvas and the chat

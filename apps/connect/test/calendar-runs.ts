@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { expect } from "vite-plus/test";
 
-import { accessTokenFor } from "../src/tokens.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { trackRunners } from "./connect.ts";
 import type { SentRequest } from "./internet.ts";
 

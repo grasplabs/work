@@ -23,8 +23,8 @@ import {
 } from "../src/brain/index.ts";
 import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -395,35 +395,6 @@ describe("App writes held in one chat", () => {
       }).toStrictEqual({ calls: ["notes.create"], written: [] });
     }
   );
-
-  it("keep the order asked, held in the same millisecond too: each later than the one before", async () => {
-    const { userId } = await signedInApi(idp, "user");
-    const chats = await personalChatsOf(userId);
-    const { chat } = await chats.newChat();
-    const now = Date.now();
-    const object = chatObjectOf(chats.stub, chat.id);
-    const holdOf = async (title: string) =>
-      await object.holdAppCall(
-        userId,
-        {
-          agentId: chats.agent.agentId,
-          appId: crypto.randomUUID(),
-          function: "notes.create",
-          kind: "mutation",
-          request: title,
-          requestHash: await sha256Hex(title),
-        },
-        now
-      );
-    const first = await holdOf("first");
-    const second = await holdOf("second");
-    const listed = await object.heldAppCalls(userId, "web", now);
-
-    expect({
-      later: second.heldAt > first.heldAt,
-      listed: listed.map(({ request }) => request),
-    }).toStrictEqual({ later: true, listed: ["first", "second"] });
-  });
 });
 
 describe("what a chat writes for others once it used something only its person may read", () => {

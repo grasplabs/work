@@ -17,7 +17,7 @@ import {
   runBoundedSpokeReads,
 } from "../src/home/skills.ts";
 import type { HomeSkill } from "../src/home/skills.ts";
-import { promptJsonOf } from "../src/prompt-text.ts";
+import { promptJsonOf } from "../src/models/prompt-text.ts";
 import { knowledgeRules } from "../src/teammates/knowledge-rules.ts";
 
 // Home's skills from their threat model: material in a prompt closes its

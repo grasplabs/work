@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { routeFor } from "../src/egress.ts";
+import { routeFor } from "../src/network/egress.ts";
 
 // Which declared route a request of a content or details read goes by
-// (egress.ts `routeFor`): the read action's routes and the sync's own,
+// (network/egress.ts `routeFor`): the read action's routes and the sync's own,
 // `{item}` bound to the items read, beside the read's own routes, bound
 // jointly. The ways it can fail first: a route that names no `{item}`
 // refused because no row names an item, a route that names one let

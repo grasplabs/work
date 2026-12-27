@@ -42,7 +42,7 @@ import {
   toVersion,
   versionTree,
 } from "./apps.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -60,9 +60,9 @@ import {
   toPermission,
   workflowStartRequests,
 } from "./permissions.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { readAppVersion, readStored } from "./versions.ts";
 import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
@@ -191,8 +191,9 @@ interface ShippedWorkflow {
 /**
  * Deletes the workflows made for a copy that was refused, before or at
  * its batch, which nothing binds and nothing may start: best-effort, as
- * the creator may delete one left behind themselves. Each still counts toward their quota,
- * as any deleted workflow does.
+ * its creator, or an admin where they no longer build it, may delete one
+ * left behind. Each still counts toward their quota, as any deleted
+ * workflow does.
  */
 const discardShipped = async (
   env: Env,
@@ -253,7 +254,7 @@ const createShippedWorkflows = async (
   }
   const created: ShippedWorkflow[] = [];
   // Every workflow made so far, published or not: deleted if a later one
-  // fails, so a refused copy leaves none behind.
+  // fails (`discardShipped`).
   const made: { workflowId: string }[] = [];
   try {
     for (const { alias, binding, name, definition } of named) {

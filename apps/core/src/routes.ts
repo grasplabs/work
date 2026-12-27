@@ -15,11 +15,8 @@ import {
   brainReportPath,
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
-import { webIconPath } from "@grasp-os/shared/chat";
-import {
-  connectionCallbackPath,
-  connectorClientMetadataPath,
-} from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectorClientMetadataPath } from "@grasp-os/shared/connectors";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";
@@ -33,10 +30,11 @@ import {
 } from "@grasp-os/shared/provision-probe";
 import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
 import { appHostResponse } from "./app-hosts.ts";
 import { appPictureResponse } from "./app-pictures.ts";
-import { auditExportResponse } from "./audit-rpc.ts";
+import { auditExportResponse } from "./audit/rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
 import {
@@ -49,16 +47,16 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
+import { catalogLogoResponse, isCatalogLogoPath } from "./catalog-logos.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
-  catalogLogoResponse,
   clientMetadataResponse,
   handleConnectionCallback,
-  isCatalogLogoPath,
-} from "./connections.ts";
-import { errorReportResponse } from "./error-reports.ts";
-import { errorResponse } from "./errors.ts";
-import { frontendResponse } from "./frontend.ts";
+} from "./connection-callback.ts";
+import { errorReportResponse } from "./http/error-reports.ts";
+import { errorResponse } from "./http/errors.ts";
+import { frontendResponse } from "./http/frontend.ts";
+import { webIconResponse } from "./http/web-icons.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
@@ -75,7 +73,6 @@ import { adminDeckResponse } from "./staff/deck.ts";
 import { adminKickoffResponse } from "./staff/kickoff.ts";
 import { adminSnapshotResponse } from "./staff/snapshot.ts";
 import { adminSummaryResponse } from "./staff/summary.ts";
-import { webIconResponse } from "./web-icons.ts";
 import {
   runFileResponse,
   runFileRouteOf,

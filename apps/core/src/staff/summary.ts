@@ -20,15 +20,15 @@ import { adminViewOf } from "@grasp-os/shared/admin/admin-view";
 import { and, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditLog } from "../audit-log.ts";
-import { organizationId } from "../auth/auth.ts";
-import { adminAsked } from "../console-signed.ts";
+import { auditLog } from "../audit/log.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import {
   agents,
   apps,
   workflowResourceLifecycles,
   workflowResources,
 } from "../db/core/schema.ts";
+import { adminAsked } from "../http/console-signed.ts";
 import { summaryOf } from "../onboarding/summary.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { activityOf } from "../workflows/activity.ts";
@@ -45,8 +45,8 @@ import { snapshotOf } from "./snapshot.ts";
 //   someone with an interview link, the admin's key for another client or
 //   another purpose. It isn't behind `/rpc` or any session: only a request
 //   signed with the key derived for this purpose alone from this client's
-//   admin call secret reads it (console-signed.ts), fresh, small and well formed,
-//   after the router-secret check every path passes.
+//   admin call secret reads it (http/console-signed.ts), fresh, small and well
+//   formed, after the router-secret check every path passes.
 // - A person, or anything anyone wrote, reaching the admin: the answer is
 //   counts and dates only, and only what the schema names leaves core.
 //   The needs are worked out from the admin snapshot with the admin's own

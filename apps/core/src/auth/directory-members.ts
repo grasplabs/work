@@ -6,14 +6,14 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch } from "../audit-outbox.ts";
+import { auditedBatch } from "../audit/outbox.ts";
 import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
 import { accountNaming, entra, entraPersonOf } from "../directory/ties.ts";
 import { entraSubject, isErasedSubject } from "../erased-people.ts";
-import { mayAct, organizationId } from "./auth.ts";
 import { directoryProviderId, signInConfig } from "./config.ts";
+import { mayAct, organizationId } from "./membership-sql.ts";
 
 // Members made from the organization's directory (GRA-748), so Stephen
 // knows the client's people before anyone signs in (D7). The ways it can
@@ -26,8 +26,8 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 //   ever matched by email: the member's address is a placeholder no mail
 //   reaches and no sign-in matches, until their own sign-in brings theirs.
 // - A guest, a disabled account, or someone the directory no longer holds:
-//   connect answers nobody for them (connect's directory.ts), and a member
-//   made from the directory is checked against it again before they are
+//   connect answers nobody for them (connect's directory/directory.ts), and a
+//   member made from the directory is checked against it again before they are
 //   answered (channels/door.ts).
 // - Someone an admin removed comes back from the directory: a removal is
 //   a ban, kept after the membership goes; it keeps their accounts, so no
@@ -41,7 +41,7 @@ import { directoryProviderId, signInConfig } from "./config.ts";
 //   (`accounts_provider_account_idx`), so two first messages make one
 //   member. Their first Microsoft sign-in, whose verified ID token names
 //   the same object id, is folded into that member (`adoptDirectoryMember`
-//   in auth.ts) rather than making a second.
+//   in joining.ts) rather than making a second.
 // - An admin made from the directory: members made here are users, never
 //   admins, and take up no invitation (invitations are by email) until
 //   their first sign-in brings their address.

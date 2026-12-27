@@ -32,7 +32,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import {
   opportunityDismissals as dismissals,
   opportunityProposals as proposals,

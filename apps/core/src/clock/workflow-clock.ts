@@ -1,7 +1,7 @@
 import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockRegistration, ClockTask } from "@grasp-os/workerflow/clock";
 
-import { inJurisdiction, objectEnv } from "../durable-objects.ts";
+import { inJurisdiction, objectEnv } from "../platform/durable-objects.ts";
 import { pumpConnectorEvents } from "../workflows/connector-events.ts";
 import {
   repairResourceStarts,

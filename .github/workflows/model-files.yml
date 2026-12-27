@@ -64,8 +64,8 @@ jobs:
       # module.
       - run: |
           set -euo pipefail
-          echo "R2_BUCKET=$(node scripts/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
-          echo "R2_ENDPOINT=$(node scripts/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
+          echo "R2_BUCKET=$(node scripts/deploy/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
+          echo "R2_ENDPOINT=$(node scripts/deploy/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
       - uses: ./.github/actions/load-1password
         with:
           environment: staging

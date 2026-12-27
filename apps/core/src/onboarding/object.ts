@@ -1,8 +1,8 @@
 import { log } from "@grasp-os/shared/log";
 
 import { eraseSource, removeSharedSources } from "../brain/index.ts";
-import { brainTeams } from "../brain/rpc.ts";
 import { arrangeTeams } from "../brain/team-groups.ts";
+import { brainTeams } from "../brain/workspace.ts";
 import {
   eraseOpportunitiesOn,
   proposerOf,

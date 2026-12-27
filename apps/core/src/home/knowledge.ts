@@ -2,10 +2,10 @@ import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 
-import { teammateObject, workspace } from "../durable-objects.ts";
 import { emailHashOf } from "../erased-people.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
-import { live, mayAllRead } from "../teammates/access.ts";
+import { teammateObject, workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
+import { requireTeammate, mayAllRead } from "../teammates/access.ts";
 import type { HomeCard, KeptPrepared, Looked, Noted } from "./brief-cache.ts";
 import { stateOf, verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
 import type { Check, Pin } from "./company-evidence.ts";
@@ -42,7 +42,9 @@ const isStillTold = async (
   };
   try {
     const { teammateId } = actor;
-    await live(env, personId, { teammateId }, "owner", false, { parties });
+    await requireTeammate(env, personId, { teammateId }, "owner", "any", {
+      parties,
+    });
     return true;
   } catch (error) {
     if (teammateErrors.codeOf(error) === undefined) {

@@ -13,8 +13,8 @@ import type { AgentApi } from "./agent-scope.ts";
 import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
-import { chatSession } from "./durable-objects.ts";
-import { isChannelWorkspace } from "./personal-workspace.ts";
+import { chatSession } from "./platform/durable-objects.ts";
+import { isChannelWorkspace } from "./platform/personal-workspace.ts";
 
 // The agent's capabilities, grouped by API (agent-capabilities.ts). Each
 // call runs for one code run or tool call of one chat, in that chat's own

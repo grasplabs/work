@@ -17,9 +17,9 @@ import {
 import { pendingBindings, pendingBindingsOf } from "./binding-requests.ts";
 import { workflowAsks } from "./decisions/asks.ts";
 import { reviewAppBindings } from "./resource-bindings.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 /**
  * A signed-in person's `bindingApprovals`, for Apps and workflows alike.

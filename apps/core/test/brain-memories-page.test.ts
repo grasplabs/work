@@ -25,7 +25,7 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import { correctFor } from "../src/brain/memory-actions.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
@@ -48,7 +48,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // contested fact shows its sides to someone who can read them, who can
 // confirm one; marking a memory wrong saves their own word, theirs alone,
 // confirmed, and audited. The permission harness
-// (brain-surfaces.ts) probes every method with markers.
+// (brain-surfaces/) probes every method with markers.
 
 const idp = mockIdp();
 

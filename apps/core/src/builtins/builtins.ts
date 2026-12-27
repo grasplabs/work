@@ -10,7 +10,7 @@ import {
   unshippedBuiltins,
 } from "../app-blueprints.ts";
 import { installShippedSkills } from "../brain/skill-selection.ts";
-import { CoreObject } from "../durable-objects.ts";
+import { CoreObject } from "../platform/durable-objects.ts";
 import { ensureReleaseContract } from "../workflow-catalog.ts";
 import { fingerprintOf, thisRelease } from "./start.ts";
 import type { ReleaseFingerprint } from "./start.ts";

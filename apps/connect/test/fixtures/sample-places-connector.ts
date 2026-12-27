@@ -435,7 +435,7 @@ export default defineConnector({
       handler: nothing,
     }),
     // A read that takes a place, of no places declared: no place is the
-    // Brain's to read it at, so it reads nowhere (brain-places.ts).
+    // Brain's to read it at, so it reads nowhere (sync/brain-places.ts).
     "brain-boards": sync({
       description: "The items of a board, as the Brain's",
       action: "boards.items.list",

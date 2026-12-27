@@ -37,7 +37,7 @@ export const orgSections = [
   "workflows",
   "setup",
   "monitoring",
-  "integrations",
+  "connectors",
   "usage",
   "value",
   "brain",
@@ -56,7 +56,7 @@ export const sectionGroups = [
   {
     id: "platform",
     label: "Platform",
-    sections: ["setup", "monitoring", "integrations", "usage", "value"],
+    sections: ["setup", "monitoring", "connectors", "usage", "value"],
   },
   { id: "records", label: "Records", sections: ["brain", "log"] },
 ] as const satisfies readonly {
@@ -77,7 +77,7 @@ export const sectionTo = {
   workflows: "/organizations/$clientId/workflows",
   setup: "/organizations/$clientId/setup",
   monitoring: "/organizations/$clientId/monitoring",
-  integrations: "/organizations/$clientId/connectors",
+  connectors: "/organizations/$clientId/connectors",
   usage: "/organizations/$clientId/ai-use",
   value: "/organizations/$clientId/hours",
   brain: "/organizations/$clientId/brain",
@@ -123,7 +123,7 @@ export const sectionWords: Record<
       "Track requests, errors, response times, storage and Cloudflare costs.",
     icon: ChartLineIcon,
   },
-  integrations: {
+  connectors: {
     title: "Connectors",
     about: "Review connected apps, account owners and permissions.",
     icon: CableIcon,
@@ -252,7 +252,7 @@ export const originsOf = (
     ],
     setup: [{ source: "admin", read: true }],
     monitoring: [{ source: "cloudflare", read: true }],
-    integrations: [
+    connectors: [
       {
         source: "core",
         what: "Connected apps and missing workflow connectors",

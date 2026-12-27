@@ -4,8 +4,8 @@ import {
   addWorkingDays,
   daysBetween,
 } from "@grasp-os/shared/admin/org-record";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import type { Note } from "@grasp-os/shared/teammates";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 
 import { destination } from "../home/mail-facts.ts";
 

@@ -17,8 +17,8 @@ import type {
   EntryRecord,
   Storage,
 } from "@earendil-works/pi-durable";
-import { shownMentionSchema } from "@grasp-os/shared/chat";
-import type { ShownMention } from "@grasp-os/shared/chat";
+import { shownMentionSchema } from "@grasp-os/shared/chat-mentions";
+import type { ShownMention } from "@grasp-os/shared/chat-mentions";
 import { z } from "zod";
 
 import { noticeKind, questionText, runTextOf } from "./chat-agent.ts";
@@ -28,7 +28,7 @@ import type { ShownBuilt } from "./chat-messages.ts";
 import { toldReactionsSchema } from "./chat-reactions.ts";
 import type { ToldReactions } from "./chat-reactions.ts";
 import type { ShownMessage } from "./chat-transcript.ts";
-import { noUsage } from "./models.ts";
+import { noUsage } from "./models/models.ts";
 import { turnRecallTool } from "./turn-recall.ts";
 
 // What a chat shows of its pi's log (chat-harness.ts runs the turns that

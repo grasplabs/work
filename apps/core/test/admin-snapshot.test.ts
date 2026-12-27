@@ -2,7 +2,7 @@ import {
   adminSnapshotPath,
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
-import { appRequestsListed } from "@grasp-os/shared/connect";
+import { appRequestsListed } from "@grasp-os/shared/connections";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";

@@ -33,8 +33,8 @@ import { z } from "zod";
 
 import bundled from "#connectors";
 
+import { sessionCredential } from "../src/credentials/session-login.ts";
 import { connectionTokens } from "../src/db/schema.ts";
-import { sessionCredential } from "../src/session-login.ts";
 import { agentFor, callAs, someone, classesNow } from "./connect.ts";
 import { smokeConnection } from "./smoke.ts";
 

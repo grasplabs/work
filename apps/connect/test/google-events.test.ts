@@ -1,4 +1,4 @@
-import type { EventListener } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import {
@@ -11,14 +11,14 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { SourceError, requestBudget } from "../src/event-kinds.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
+import { SourceError, requestBudget } from "../src/events/event-kinds.ts";
+import { outboxMax } from "../src/events/event-outbox.ts";
 import {
-  failedLimit,
-  outboxMax,
   pollIntervalMs,
   requestsPerSync,
-} from "../src/events.ts";
-import { accessTokenFor } from "../src/tokens.ts";
+} from "../src/events/event-polling.ts";
+import { failedLimit } from "../src/events/event-sources.ts";
 import {
   auditEvents,
   classesNow,

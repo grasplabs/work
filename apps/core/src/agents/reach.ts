@@ -1,5 +1,5 @@
 import type { AgentAudience } from "@grasp-os/shared/agents";
-import type { ToolClassAudience } from "@grasp-os/shared/connect";
+import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 
 import { audienceOf, off } from "../tool-classes.ts";
 

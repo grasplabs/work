@@ -25,9 +25,9 @@ import {
 import { appCodeAndTestFiles } from "./builds.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
-import { appPreview } from "./durable-objects.ts";
 import { appPackageModules } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
+import { appPreview } from "./platform/durable-objects.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
 import { packageFilesReader } from "./server-packages.ts";
 import type { PackageReader } from "./server-packages.ts";

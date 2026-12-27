@@ -7,11 +7,11 @@ import type {
   ChatQueued,
   ChatReading,
   ChatStop,
-  ChatToolEvent,
   ChatWaits,
   ChatWork,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { ModelWait } from "@grasp-os/shared/models";
 
 // What a follower of a chat is sent, by the chat's own object

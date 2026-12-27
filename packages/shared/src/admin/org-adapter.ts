@@ -200,17 +200,6 @@ const clientStepOf = (snapshot: StaffSnapshot): ClientStep => {
   return leadsNamed || snapshot.client.reached >= 7 ? "leads" : "directory";
 };
 
-/**
- * Every fact written down in an interview, and how many of those
- * the person took out again. Where only the numbers came, they stand for the facts: their words
- * stay where they were said.
- */
-const factsOf = (interview: HeldInterview): { facts: number; out: number } =>
-  interview.counted ?? {
-    facts: interview.progress.facts.length,
-    out: interview.progress.facts.filter((fact) => fact.out === true).length,
-  };
-
 /** When an interview started, as a client's core says: none it doesn't say. */
 const heldBy = (interview: HeldInterview): { startedAt?: string } =>
   interview.progress.startedAt === null
@@ -390,7 +379,7 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
         typed: interview.progress.mode === "type",
         telling,
         filled: telling ? filledBy(telling) : [],
-        ...factsOf(interview),
+        ...interview.counted,
         followUps: work
           ? (snapshot.works.find((each) => each.id === work.id)?.drawn?.open
               .length ?? 0)

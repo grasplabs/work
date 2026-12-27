@@ -1,8 +1,6 @@
-import type {
-  ConnectionAudience,
-  ListedConnection,
-  SharedSyncPlaces,
-} from "@grasp-os/shared/connect";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -44,7 +42,7 @@ import { useChange } from "./use-change.ts";
 // (GRA-2207). So a save that picks a place asks the admin to tick, for
 // the audience held now, that they know it; another audience asks again.
 // Core and connect decide who may pick and check every pick, the tick
-// too (sync-picks.ts, connect's sync.ts); the card only asks. It promises
+// too (sync-picks.ts, connect's sync/sync.ts); the card only asks. It promises
 // nothing about when a copy is made or taken away.
 //
 // A save changes only what the admin ticked or unticked: it starts from

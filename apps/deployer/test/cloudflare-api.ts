@@ -401,7 +401,7 @@ const noOnboarding: OnboardingSummary = {
 
 /**
  * What the admin's signed `request` asks, or how core refuses it (core's
- * src/console-signed.ts `adminAsked`): 401 for one signed otherwise than
+ * src/http/console-signed.ts `adminAsked`): 401 for one signed otherwise than
  * with the key the live version's admin call secret gives for `purpose`,
  * 403 for one that doesn't parse.
  */
@@ -1538,7 +1538,7 @@ export const fakeCloudflareApi = (token: string) => {
   /**
    * The dispatch namespace `name` in account `accountId`, as a Worker
    * binding reaches it: only that account's namespace, as a real
-   * DISPATCHER binds one namespace in its own account. Each script's live
+   * CLIENT_DISPATCHER binds one namespace in its own account. Each script's live
    * version answers as its client's core (`workerAnswer`); a
    * script it doesn't have, or one only another account holds, throws, as
    * Workers for Platforms does.

@@ -24,11 +24,11 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
 import { dayInWords } from "../src/company-day.ts";
-import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import { busySpans } from "../src/home/calls.ts";
 import { readCompanyEvidence } from "../src/home/company-evidence.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { availableTimes } from "../src/teammates/calendar.ts";
 import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { draftsShown, waitingDrafts } from "../src/teammates/lists.ts";
@@ -45,6 +45,7 @@ import {
 import { namespaceFailing } from "./brain-erasures-failing.ts";
 import { newSource, sharedStore } from "./brain-leaks-harness.ts";
 import { countingQueries } from "./counting-queries.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { ownGmail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -55,7 +56,6 @@ import {
   fakeProviderFor,
 } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,

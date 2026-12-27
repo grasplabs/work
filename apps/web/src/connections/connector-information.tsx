@@ -1,5 +1,5 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import {
   BrainIcon,
   Icon,

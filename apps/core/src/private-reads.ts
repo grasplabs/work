@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // A chat that gave its model or code something restricted is marked
 // for good (GRA-1843), so the person reviews what will be sent to others
@@ -78,10 +78,10 @@ import { conversation } from "./durable-objects.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, held-starts.ts). Its reads aren't, marked or not:
+//   (connect's calls/call.ts, held-starts.ts). Its reads aren't, marked or not:
 //   one goes only to the connection's vendor, who already sees what it
 //   answers, unless its input names a web address the person didn't
-//   type, which is held in every chat (connect's call.ts `visitsOf`).
+//   type, which is held in every chat (connect's calls/call.ts `visitsOf`).
 // - A query of an App (`tools.appsCall`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a thrown error that quotes
 //   it, as a page reports it: app-error-log.ts), which its builders and

@@ -1,4 +1,4 @@
-import type { ModelAnswer } from "../models.ts";
+import type { ModelAnswer } from "../models/models.ts";
 import type { Took } from "./usage.ts";
 
 /**

@@ -22,10 +22,10 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
-import { models } from "../models.ts";
+import { models } from "../models/models.ts";
+import { platformAi } from "../models/platform-ai.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { listOpportunities } from "../opportunities/opportunities.ts";
-import { platformAi } from "../platform-ai.ts";
-import { promptJsonOf } from "../prompt-text.ts";
 import {
   foldTeams,
   mapProblems,

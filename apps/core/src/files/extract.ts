@@ -3,8 +3,6 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
-import { transcriptSchema } from "@grasp-os/shared/transcripts";
-import type { TranscriptInput } from "@grasp-os/shared/transcripts";
 import {
   uploadErrors,
   uploadMaxBytes,
@@ -14,25 +12,27 @@ import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { tracing } from "cloudflare:workers";
 import { z } from "zod";
 
-import { LoadSlots } from "../load-slots.ts";
-import type { Slot } from "../load-slots.ts";
+import { LoadSlots } from "../platform/load-slots.ts";
+import type { Slot } from "../platform/load-slots.ts";
 import {
   boundedInCore,
   PlatformBoundError,
   platformWallMs,
   runPlatformCode,
   warmThenFresh,
-} from "../platform-sandbox.ts";
+} from "../sandbox/platform-sandbox.ts";
+import { sessionHost } from "../sandbox/sandboxed.ts";
 import {
   functionCapability,
   inOrderReader,
   noPlaceOf,
-} from "../sandbox-session.ts";
-import { sessionHost } from "../sandboxed.ts";
+} from "../sandbox/session.ts";
 import { extractedPart, extractorAssets } from "./extractor/asset.ts";
 import type { ExtractorKind } from "./extractor/asset.ts";
 import { markdownMaxBytes, strictUtf8 } from "./extractor/plain-text.ts";
 import type { ExtractorWorker } from "./extractor/worker.ts";
+import { transcriptSchema } from "./transcript.ts";
+import type { TranscriptInput } from "./transcript.ts";
 
 // Extracting an uploaded file's text as Markdown. Every upload core reads
 // now (into the Brain, a chat's files, the onboarding's documents) goes
@@ -64,8 +64,8 @@ import type { ExtractorWorker } from "./extractor/worker.ts";
 // - A file exhausts a parser (CPU or memory), or takes it over and loops.
 //   With `SANDBOX_HOST` bound, the extraction runs on the sandbox host in
 //   a session as the platform's other code does (`runPlatformCode`,
-//   platform-sandbox.ts), the extractor handed over a chunk at a time as
-//   the compiler is, and read the same way: the supervisor kills
+//   sandbox/platform-sandbox.ts), the extractor handed over a chunk at a time
+//   as the compiler is, and read the same way: the supervisor kills
 //   its process past `extractorCpuMs` of CPU time, its memory cap or
 //   `extractorWallMs`. Past its CPU time or memory the upload fails as
 //   `upload.too_complex`; past its wall-clock time, or with its process

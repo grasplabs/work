@@ -20,19 +20,19 @@ import {
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { adminAsked } from "../console-signed.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { adminCommands } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
+import { adminAsked } from "../http/console-signed.ts";
+import { errorResponse } from "../http/errors.ts";
 import {
   releaseGraspAiHold,
   setAiAccess,
   setGraspAiLimit,
   setGraspAiModel,
   settleGraspAiHold,
-} from "../grasp-ai.ts";
+} from "../models/grasp-ai.ts";
 import { eraseOwedOfPersonQuietly } from "../onboarding/brain-bridge.ts";
 import { closeGate, openGate, setGateThreshold } from "../onboarding/gate.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
@@ -40,13 +40,13 @@ import { staffAccessOn } from "../staff-access.ts";
 
 // Commands from Grasp's admin (`@grasp-os/shared/admin-command`, which
 // lists what can go wrong): every change staff make to this company's
-// onboarding, and to its Grasp's AI (grasp-ai.ts), applied here and
+// onboarding, and to its Grasp's AI (models/grasp-ai.ts), applied here and
 // nowhere else, each as the staff member the
 // admin names. Every command is in the audit log as given before it
 // applies (`admin.command`), and every change it makes in its own entry.
 //
 // - Only the admin's envelope, signed for this purpose with this
-//   company's key, reaches a command (console-signed.ts); anything else
+//   company's key, reaches a command (http/console-signed.ts); anything else
 //   is 401 or 403, and nothing applies.
 // - Grasp's staff steer only while the company lets them in
 //   (staff-access.ts), as for the kickoff (kickoff.ts).
@@ -312,7 +312,8 @@ export const applyCommand = async (
     await applyChange(env, command, by);
   } catch (error) {
     // Let go, so the same command delivered again tries again: but not one
-    // whose change marked it applied, only its answer lost (grasp-ai.ts).
+    // whose change marked it applied, only its answer lost
+    // (models/grasp-ai.ts).
     await db
       .delete(adminCommands)
       .where(

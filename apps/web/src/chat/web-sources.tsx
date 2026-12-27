@@ -1,4 +1,4 @@
-import { webIconUrl } from "@grasp-os/shared/chat";
+import { webIconUrl } from "@grasp-os/shared/web-sources";
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
@@ -51,7 +51,7 @@ import type { Citation, WebPage } from "./web-citations.ts";
 // page it links to, with a card of what that page says, and all the pages
 // its searches found behind one quiet button at its foot. Their addresses
 // came from a successful search of this answer (web-citations.ts), so they
-// open directly. A site's icon comes through Grasp (core's web-icons.ts),
+// open directly. A site's icon comes through Grasp (core's http/web-icons.ts),
 // never straight from the site or from an icon service: whoever
 // serves the icon sees that Grasp asked, not who reads.
 

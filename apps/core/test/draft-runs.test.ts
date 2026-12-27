@@ -10,9 +10,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildCachePrefix } from "../src/build-cache.ts";
-import { keepThrowawayStore } from "../src/data-stores.ts";
+import { keepThrowawayStore } from "../src/data-stores/data-stores.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";

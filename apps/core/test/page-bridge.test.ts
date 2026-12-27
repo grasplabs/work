@@ -19,7 +19,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { versionPages } from "../src/builds.ts";
-import { appHost } from "../src/durable-objects.ts";
 import {
   deleteExpired,
   frameKey,
@@ -27,6 +26,7 @@ import {
   sweepPageFrames,
 } from "../src/page-frame.ts";
 import { PagesRpc } from "../src/pages-rpc.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {

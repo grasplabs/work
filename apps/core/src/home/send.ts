@@ -15,10 +15,10 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { daysAround } from "../company-day.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { HomeCard, KeptPrepared } from "./brief-cache.ts";
-import { daysAround } from "./brief.ts";
 import {
   homeCall,
   homeReachOf,

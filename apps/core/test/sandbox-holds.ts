@@ -108,8 +108,8 @@ const compilesStopped = (worker: WorkerStub): WorkerStub =>
 /**
  * Runs `test` with every compile of an App's pages stopped at the
  * compiler's CPU time, in the warm isolate and the fresh one it is tried
- * in again (platform-sandbox.ts), as a cold build of a large App after a
- * release can be: in every isolate of the test's runtime, the preview
+ * in again (sandbox/platform-sandbox.ts), as a cold build of a large App after
+ * a release can be: in every isolate of the test's runtime, the preview
  * object's included. Put back however it ends.
  */
 export const withPageCompilesStopped = async <T>(

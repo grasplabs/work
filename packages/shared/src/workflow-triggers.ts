@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ConnectionEvent } from "./connect.ts";
+import type { ConnectionEvent } from "./connector-events.ts";
 import {
   connectionIdSchema,
   identifierSchema,

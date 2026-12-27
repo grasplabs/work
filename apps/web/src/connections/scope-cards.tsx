@@ -1,4 +1,4 @@
-import type { ConnectionScope } from "@grasp-os/shared/connect";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";

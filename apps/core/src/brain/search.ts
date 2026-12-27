@@ -22,15 +22,15 @@ import {
   requireOpenRun,
 } from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
-import { workspace } from "../durable-objects.ts";
 import {
   brainReadsAreCompanyWide,
   brainVersionRead,
   encodeBrainPin,
 } from "../history-access.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { markPrivateRead } from "../private-reads.ts";
 import { soulsOf } from "../teammates/access.ts";
 import {

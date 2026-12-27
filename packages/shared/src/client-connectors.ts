@@ -2,18 +2,22 @@ import { z } from "zod";
 
 import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
-import { askLine } from "./chat.ts";
-import type { clientConnectorIdSchema } from "./connect.ts";
-import { specSchemeSchema, specUrlSchema, toolReachSchema } from "./connect.ts";
+import {
+  specSchemeSchema,
+  specUrlSchema,
+  toolReachSchema,
+} from "./connector-specs.ts";
+import type { clientConnectorIdSchema } from "./connectors.ts";
 import type { DraftProblem } from "./drafts.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { askLine } from "./visible-text.ts";
 
 // A client's own connector, built in Grasp by its builders and their
 // agents for a system no catalogue connector covers: seen by that client
 // alone. Its source is a draft in its own object, as an App's and a
 // workflow's are (core's client-connectors.ts), written as files.
 
-/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connect). */
+/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connectors). */
 export type ClientConnectorId = z.infer<typeof clientConnectorIdSchema>;
 
 /** The most characters of a client connector's title. */
@@ -35,7 +39,7 @@ export const clientConnectorTitleSchema = z
  * runs to a megabyte or more (a 1.06 MB one, with the connector's source
  * beside it, fits). Bounded by what one read of the whole draft carries:
  * `drafts.files` answers it in one message to the browser, of at most
- * 14 MiB in UTF-16 code units (core's rpc-target.ts), and JSON escapes a
+ * 14 MiB in UTF-16 code units (core's rpc/target.ts), and JSON escapes a
  * character to at most 6 of them, so a draft at this limit always fits
  * (measured in core's connector-drafts.test.ts). And by the draft's
  * store, which keeps a content of at most 7 MB of UTF-8 (core's

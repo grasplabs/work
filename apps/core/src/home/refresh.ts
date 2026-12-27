@@ -5,8 +5,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { erasureBegan } from "../auth/membership-sql.ts";
 import { holds } from "../db/d1.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { makeHomeBrief, pruneBriefStates } from "./brief.ts";
 import { homeConnectionsOf } from "./choices.ts";
 import type { HomeChoices } from "./choices.ts";

@@ -2,7 +2,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { clockStarter as starter } from "@grasp-os/workerflow/clock";
 import type { ClockReport } from "@grasp-os/workerflow/clock";
 
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import type { Clock } from "./clock.ts";
 
 // Keep the stub separate from clock.ts so the first request in an

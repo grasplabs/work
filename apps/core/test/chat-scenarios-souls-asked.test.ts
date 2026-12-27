@@ -8,7 +8,7 @@ import { z } from "zod";
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { askedLeadText } from "../src/agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { conversation, workspace } from "../src/durable-objects.ts";
+import { conversation, workspace } from "../src/platform/durable-objects.ts";
 import { Workspace } from "../src/workspace.ts";
 import {
   codeStep,

@@ -8,8 +8,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
 import { ownSyncedReaderAs } from "../brain/index.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { HomeCard } from "./brief-cache.ts";
 import { messageAsWeighed } from "./brief.ts";
 import { homeConnectionsOf } from "./choices.ts";

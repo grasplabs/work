@@ -7,8 +7,8 @@ import { ChatSearchIndex } from "../src/chat-search-index.ts";
 import { migrateOnWake } from "../src/db/migrate.ts";
 import type { Migrations } from "../src/db/migrate.ts";
 import migrations from "../src/db/workspace/migrations/migrations.js";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { chatIn } from "./contexts.ts";
 
 /** A new person's own workspace, as `stub`, its chats to be theirs. */
@@ -203,20 +203,21 @@ describe("Workspace schema", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("keeps working when the code is rolled back after an additive migration", async () => {
+  it("leaves a schema newer than its own as it is", async () => {
     const { stub, person } = newWorkspace();
     await chatIn(stub, "Before the release", person);
     await migrateTo(stub, nextRelease(), { fromScratch: false });
 
-    // Waking up again on this release's code leaves the newer schema alone.
-    await chatIn(stub, "After the rollback", person);
+    // Waking up on this release's code neither undoes nor refuses the newer
+    // schema.
+    await chatIn(stub, "After the wake", person);
     await runInDurableObject(stub, (_instance, state) => {
       const rows = state.storage.sql
         .exec("SELECT title, pinned FROM chats ORDER BY rowid")
         .toArray();
       expect(rows).toStrictEqual([
         { title: "Before the release", pinned: 0 },
-        { title: "After the rollback", pinned: 0 },
+        { title: "After the wake", pinned: 0 },
       ]);
     });
   });

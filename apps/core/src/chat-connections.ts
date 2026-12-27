@@ -1,11 +1,9 @@
 import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatConnectionRequest } from "@grasp-os/shared/chat";
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectionSummary,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
+import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -37,20 +35,19 @@ import {
   auditedBatch,
   keepAuditEvent,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
+} from "./audit/outbox.ts";
 import { memberOf } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
-import {
-  offeredAmong,
-  offeredConnections,
-  personOf,
-  requireOfferedConnection,
-} from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { callObject, chatSession, workspace } from "./durable-objects.ts";
+import {
+  offeredAmong,
+  offeredConnections,
+  requireOfferedConnection,
+} from "./offered-connections.ts";
 import {
   changeEntry,
   findRow,
@@ -60,6 +57,11 @@ import {
   tellChat,
   toPermission,
 } from "./permissions.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "./platform/durable-objects.ts";
 
 // Connections a chat's agent asks for, each granted in that chat alone.
 // The agent asks (`tools.requestConnection`); the chat's person grants or

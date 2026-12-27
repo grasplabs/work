@@ -1,13 +1,13 @@
-import { chatFilesPrefix, chatPictureTypes } from "@grasp-os/shared/chat";
+import { chatFilesPrefix, chatPictureTypes } from "@grasp-os/shared/chat-files";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 
+import { routeMember } from "./audit/staff-audit.ts";
 import { identify } from "./auth/identity.ts";
 import { streamChatFile } from "./chat-file-store.ts";
-import { chatSession } from "./durable-objects.ts";
-import { errorResponse } from "./errors.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
-import { routeMember } from "./staff-audit.ts";
+import { errorResponse } from "./http/errors.ts";
+import { chatSession } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 // A picture attached to a chat's question (chat-files.ts), for the page to
 // show it again after a reload (`chatFilePath`).
@@ -22,7 +22,7 @@ import { routeMember } from "./staff-audit.ts";
 //   staff member's asking is in the audit log (`routeMember`).
 // - A browser running it: it is served only as the picture type core told
 //   by its header when it was attached, never SVG, with `nosniff` and a
-//   policy that runs and loads nothing (security-headers.ts).
+//   policy that runs and loads nothing (http/security-headers.ts).
 // - It outliving the chat or the person: it is read from the chat as it is
 //   now, and the browser keeps no copy.
 
@@ -95,7 +95,7 @@ export const chatFileResponse = async (
     return notFound();
   }
   // `nosniff` and a policy that runs nothing come with every answer on
-  // this path (security-headers.ts). Streamed from the bucket, never
+  // this path (http/security-headers.ts). Streamed from the bucket, never
   // loaded whole.
   return new Response(picture.body, {
     headers: {

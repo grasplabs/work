@@ -6,7 +6,7 @@ import { identifierMaxLength, identifierSchema } from "./ids.ts";
 
 // Reading the audit log: search, export and chain verification, for admins.
 // Only what the log holds now is searched: events past the deployment's
-// retention are archived out of it (see core's src/audit-log.ts).
+// retention are archived out of it (see core's src/audit/log.ts).
 
 /**
  * What kind of thing an event records, for filtering: a read of data, an
@@ -192,7 +192,7 @@ const typeRules: readonly {
   { action: "brain.shared_reads", type: "action" },
   // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
-  // disconnected (core's brain/sync.ts, GRA-1758): the connection, its
+  // disconnected (core's brain/sync/, GRA-1758): the connection, its
   // sync and counts, never an item.
   { action: "brain.sync", type: "action" },
   // An App, a workflow's run or a chat's code recalling from the Brain
@@ -229,7 +229,7 @@ const typeRules: readonly {
   { action: "brain.team_groups", type: "config" },
   { action: "brain.work.more_voices_asked", type: "action" },
   // A Grasp staff member reaching a namespace, method or route of the
-  // client's deployment (core's staff-audit.ts): what they looked at or
+  // client's deployment (core's audit/staff-audit.ts): what they looked at or
   // did there, by its surface and identifiers, never its content.
   { action: "staff.accessed", type: "read" },
   // A Grasp staff member asking whether a source or a person was erased
@@ -269,7 +269,7 @@ const typeRules: readonly {
   // staff/snapshot.ts, staff/kickoff.ts, staff/deck.ts).
   { action: "admin.command", type: "action" },
   // Grasp's staff setting, from Grasp's admin, the model Grasp's AI runs
-  // on for the client and its monthly limit (core's grasp-ai.ts): from
+  // on for the client and its monthly limit (core's models/grasp-ai.ts): from
   // what, to what.
   { action: "grasp_ai", type: "config" },
   { action: "admin.snapshot.read", type: "read" },
@@ -345,23 +345,23 @@ const typeRules: readonly {
   // a builder or admin exporting a table, and importing rows into one.
   { action: "app.data.exported", type: "read" },
   // A table its schema declares sensitive read (core's
-  // src/sensitive-reads.ts): by an App's function, once a call for each
-  // function and table, or by the data browser or an export; who read,
+  // src/data-stores/sensitive-reads.ts): by an App's function, once a call for
+  // each function and table, or by the data browser or an export; who read,
   // which table and how many of its records, never what they hold.
   { action: "app.data.read", type: "read" },
   { action: "app.data.imported", type: "action" },
   // A defaulted field, or one the App answered for, filled in on the records
-  // that lacked it as a version was published (core's store-host.ts): one
+  // that lacked it as a version was published (core's data-stores/host.ts): one
   // entry a field, saying how many records took its value.
   { action: "app.data.filled", type: "action" },
   // What else a version's schema did to an App's records as it was
-  // published (core's store-host.ts): a table or field renamed, left out
+  // published (core's data-stores/host.ts): a table or field renamed, left out
   // and kept with its values, or rewritten by the version's migration
   // (with how many records). Names and counts only.
   { action: "app.data.renamed", type: "action" },
   { action: "app.data.kept", type: "action" },
   { action: "app.data.migrated", type: "action" },
-  // An App's data reset (core's store-host.ts): by an admin of the
+  // An App's data reset (core's data-stores/host.ts): by an admin of the
   // organization, or by a builder for data stored before stable IDs. Every
   // record gone, its current version applied to the empty store; one entry
   // more a table, with how many records it held.
@@ -373,7 +373,7 @@ const typeRules: readonly {
   // published again.
   { action: "app.version.unfinished", type: "action" },
   // The schema an App's first publish applied to its store, cleared as
-  // core couldn't make that version current (core's store-host.ts): the
+  // core couldn't make that version current (core's data-stores/host.ts): the
   // store, empty, as before the publish; how many tables went.
   { action: "app.schema.cleared", type: "action" },
   { action: "app.webhook.approved", type: "decision" },
@@ -433,7 +433,8 @@ const typeRules: readonly {
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
-  // key (core's ai-providers.ts, connect's ai-provider-keys.ts).
+  // key (core's models/ai-providers.ts, connect's
+  // credentials/ai-provider-keys.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
@@ -550,7 +551,7 @@ const typeRules: readonly {
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
   // A store's cascade job deleting, after their commit, the records a
-  // deletion reached past one commit's bound (core's src/store-host.ts):
+  // deletion reached past one commit's bound (core's src/data-stores/host.ts):
   // started with the commit, each batch, its end, and a job set aside
   // after its batches kept failing.
   { action: "store.cascade_started", type: "action" },
@@ -558,13 +559,13 @@ const typeRules: readonly {
   { action: "store.cascade_finished", type: "action" },
   { action: "store.cascade_failed", type: "action" },
   // A data store made or deleted by a builder, or its deletion refused
-  // (core's data-stores.ts, store-deletion.ts).
+  // (core's data-stores/data-stores.ts, data-stores/deletion.ts).
   { action: "store.created", type: "config" },
   { action: "store.deleted", type: "config" },
   { action: "store.delete_refused", type: "config" },
   // An App's file downloaded or previewed from its page, handed to a run,
   // published or deleted (core's app-file-route.ts, app-start-files.ts,
-  // file-host.ts).
+  // data-stores/file-host.ts).
   { action: "file.downloaded", type: "read" },
   { action: "file.previewed", type: "read" },
   { action: "file", type: "action" },
@@ -694,7 +695,7 @@ export interface AuditPage {
 export const auditExportFormatSchema = z.enum(["json", "csv"]);
 export type AuditExportFormat = z.infer<typeof auditExportFormatSchema>;
 
-/** Why the chain breaks at a position: see core's src/audit-chain.ts. */
+/** Why the chain breaks at a position: see core's src/audit/chain.ts. */
 export type ChainBreak = "missing" | "unlinked" | "altered";
 
 /**
@@ -766,8 +767,8 @@ export interface AuditApi {
 
 /**
  * Days the audit log keeps an event where admins search it, before it is
- * archived (core's src/audit-log.ts), and connect the values a call changed
- * (connect's src/changes.ts).
+ * archived (core's src/audit/log.ts), and connect the values a call changed
+ * (connect's src/calls/recorded-changes.ts).
  */
 export const auditRetentionDays = 180;
 
@@ -815,7 +816,7 @@ export interface AuditRetention {
  *
  * Either way each record carries `eventJson`, its event byte for byte as
  * stored and hashed, so anyone can recompute its hash (see core's
- * src/audit-chain.ts) and compare it with the live chain. An export stops
+ * src/audit/chain.ts) and compare it with the live chain. An export stops
  * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
  * with `audit.export_interrupted` if retention archives events it hasn't
  * read yet.

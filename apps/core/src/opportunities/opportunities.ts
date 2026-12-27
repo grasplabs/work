@@ -2,7 +2,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { brainErrors } from "@grasp-os/shared/brain";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { opportunityForms } from "@grasp-os/shared/opportunities";
 import type {
@@ -22,11 +22,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { listApps } from "../apps.ts";
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { nameableRole } from "../auth/identity.ts";
 import { observedRoutinesOf } from "../brain/index.ts";
 import type { SeenInTeam } from "../brain/index.ts";
-import { personOf } from "../connections.ts";
+import { personOf } from "../connection-person.ts";
 import {
   apps,
   members,
@@ -37,7 +37,8 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { models } from "../models.ts";
+import { models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import type { OwnCount } from "../onboarding/brain-intake.ts";
 import type { Proposer } from "../onboarding/proposals.ts";
 import { drawingText } from "../onboarding/routine.ts";
@@ -45,7 +46,6 @@ import { onboardingStore } from "../onboarding/store-stub.ts";
 import type { StandingDrawing } from "../onboarding/store.ts";
 import { companyAdmin } from "../organization-admin.ts";
 import { teamsWithMembers } from "../organization-teams.ts";
-import { promptJsonOf } from "../prompt-text.ts";
 import { withClassesOff } from "../tool-classes.ts";
 import { workflowFeedback } from "./feedback.ts";
 
@@ -333,7 +333,7 @@ const heldOf = (
 };
 
 /**
- * Asks the careful model what `drawing` could become, through the gateway,
+ * Asks the model what `drawing` could become, through the gateway,
  * as core's own work for no one in particular, with the company's Apps
  * (every App kept, as every admin sees them): the answer held (`heldOf`).
  * Throws when no model answered, or it gave no form from the list: the

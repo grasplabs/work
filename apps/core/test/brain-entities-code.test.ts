@@ -34,7 +34,7 @@ import {
   reviewDecision,
   waitingDecisions,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { workflowFiles } from "../src/workflow-own.ts";

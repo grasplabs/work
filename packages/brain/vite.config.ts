@@ -11,7 +11,10 @@ export default defineProject({
   test: {
     // No module cache on disk: the root vite.config.ts says why.
     fsModuleCache: false,
-    setupFiles: ["../../scripts/assert-workerd.ts", "./test/warm-store.ts"],
+    setupFiles: [
+      "../../scripts/test-runs/assert-workerd.ts",
+      "./test/warm-store.ts",
+    ],
     // One after another, as listed: the runtime's check reports before
     // warm-store.ts fails on its `cloudflare:` import.
     sequence: { setupFiles: "list" },

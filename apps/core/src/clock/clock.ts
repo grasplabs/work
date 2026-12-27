@@ -19,7 +19,7 @@ import { sweepForgottenBrainStatements } from "../brain/forget.ts";
 import { expireEvents, workBrain } from "../brain/index.ts";
 import { removeLostRunSources } from "../brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "../brain/source-producers.ts";
-import { runSync } from "../brain/sync.ts";
+import { runSync } from "../brain/sync/index.ts";
 import { completeOwedRemovals } from "../brain/uploads.ts";
 import { sweepBuilds } from "../builds.ts";
 import { recordPlatformUpdateOnce } from "../builtins/platform-updates.ts";
@@ -33,16 +33,17 @@ import { readDirectories } from "../directory/people.ts";
 import { readReaderGroups } from "../directory/reader-groups.ts";
 import { pausedUserIds } from "../directory/suspensions.ts";
 import { eraseOwedDrafts } from "../draft-erasures.ts";
-import { objectEnv } from "../durable-objects.ts";
-import { warmQuestionEmbedder } from "../embedder.ts";
 import { sweepHeldStartInputs } from "../held-starts.ts";
 import { drainDueHomeBriefs } from "../home/auto-refresh.ts";
 import { retryDisconnects } from "../members.ts";
-import { sweepModelUsage } from "../model-usage.ts";
+import { warmQuestionEmbedder } from "../models/embedder.ts";
+import { sweepModelUsage } from "../models/usage.ts";
+import { sweepSpokenLines } from "../models/voice/speech-cache.ts";
 import { settleOnboardingBrain } from "../onboarding/brain-bridge.ts";
 import { rescanPackages } from "../packages/rescan.ts";
 import { sweepPageFrames } from "../page-frame.ts";
 import { retryErasures } from "../person-erasure.ts";
+import { objectEnv } from "../platform/durable-objects.ts";
 import { sweepReleases } from "../release-retention.ts";
 import { completeOwedErasures } from "../shared-reads.ts";
 import { reconcileSkills } from "../skills/shares.ts";
@@ -50,7 +51,6 @@ import {
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
 } from "../source-readers.ts";
-import { sweepSpokenLines } from "../speech-cache.ts";
 import { sweepCandidateRuns } from "../workflows/candidate-runs.ts";
 import { sweepConnectorTriggerHolds } from "../workflows/connector-triggers.ts";
 import { sweepEventWaits } from "../workflows/event-waits.ts";
@@ -153,7 +153,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     period: "minute",
     run: eachOwed(completeOwedForgets),
   },
-  // Brain sync (src/brain/sync.ts, GRA-1758): what disconnects owe the
+  // Brain sync (src/brain/sync/, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
   // made into Brain sources, out of a stated share of the run's calls.
   {
@@ -200,7 +200,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
-  // in (connect's src/reader-groups.ts, source-readers.ts).
+  // in (connect's src/sync/reader-groups.ts, source-readers.ts).
   {
     name: "brain.reader_groups",
     period: "minute",
@@ -310,7 +310,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   cleanup("pages.builds", sweepBuilds),
   cleanup("speech.spoken_lines", sweepSpokenLines),
   cleanup("apps.releases", sweepReleases),
-  // Model usage past its retention (src/model-usage.ts).
+  // Model usage past its retention (src/models/usage.ts).
   cleanup("models.usage", sweepModelUsage),
   cleanup("apps.test_fixtures", sweepTestFixtures),
 ];

@@ -6,7 +6,7 @@ import type { CatalogContractDefinition } from "@grasp-os/shared/workflow-resour
 import blueprintsDigest from "#blueprints-digest";
 
 import coreMigrations from "../db/core/migrations/meta/_journal.json" with { type: "json" };
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import type { Builtins } from "./builtins.ts";
 import { releaseContracts } from "./release-contracts.ts";
 import { shippedSkills } from "./shipped-skills.ts";

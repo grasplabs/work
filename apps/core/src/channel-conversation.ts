@@ -1,8 +1,8 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import type { ChatChannel } from "@grasp-os/shared/chat";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
@@ -14,7 +14,6 @@ import type {
   Said,
   TurnOver,
 } from "./agent-conversation.ts";
-import { doublingMs } from "./backoff.ts";
 import { turnNotedEvent } from "./brain/origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
 import {
@@ -35,10 +34,11 @@ import { channelLocaleOf, channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
-import { ConversationObject } from "./conversation-object.ts";
-import { modelFailureOf } from "./models.ts";
+import { modelFailureOf } from "./models/models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
-import { personOfChannel } from "./personal-workspace.ts";
+import { doublingMs } from "./platform/backoff.ts";
+import { ConversationObject } from "./platform/conversation-object.ts";
+import { personOfChannel } from "./platform/personal-workspace.ts";
 import { requireActs } from "./stephen-reach.ts";
 import { retireUnseen } from "./unseen-memories.ts";
 
@@ -62,7 +62,7 @@ import { retireUnseen } from "./unseen-memories.ts";
 //   again, a rare card twice rather than one lost.
 // - `heldShown`: the held writes already on a card of the turn, by their
 //   IDs, and the turn.
-// - its delivery mark (delivery-marks.ts, `postsDestination`): that
+// - its delivery mark (platform/delivery-marks.ts, `postsDestination`): that
 //   delivery is due, and since when posts fail: one alarm at it. A post
 //   refused for a while makes it the time to try again, and nothing is
 //   posted before then; else delivery goes at once, and the alarm, a

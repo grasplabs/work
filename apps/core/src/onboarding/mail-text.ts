@@ -3,7 +3,7 @@ import type {
   InterviewLocale as Locale,
 } from "@grasp-os/shared/onboarding";
 
-import type { QueuedMail } from "../mail-outbox.ts";
+import type { QueuedMail } from "../platform/mail-outbox.ts";
 import { mailHtml } from "./mail-html.ts";
 import type { MailLayout } from "./mail-html.ts";
 

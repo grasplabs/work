@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { defaultModelOf, modelSettings, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
@@ -75,7 +75,7 @@ const promptOf = (brief: ReferralBrief): string =>
 /**
  * Which work someone does instead of the one they were asked about, and
  * whom they named for that one, through the model gateway as the drawing
- * is: the careful model, by the system. Only ids from the brief.
+ * is: the model, by the system. Only ids from the brief.
  */
 export const referralOf = async (
   env: Env,

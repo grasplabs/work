@@ -1,7 +1,7 @@
 import { entryLoads } from "@grasp-os/shared/packages";
 import { describe, expect, test } from "vite-plus/test";
 
-import { packageImportsOf } from "../src/app/package-imports.ts";
+import { packageImportsOf } from "../src/app/host/package-imports.ts";
 
 // What an App's code takes of its approved packages, read from its syntax
 // alone before they are built: a parser's reading, so unit tests. That

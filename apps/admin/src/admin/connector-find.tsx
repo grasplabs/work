@@ -1,7 +1,7 @@
 /**
  * Finding in a long list of apps, for an organization's Connectors
  * (src/admin/connectors.tsx) and the apps every company asked for
- * (src/admin/integrations.tsx): a search that matches what a row says, any
+ * (src/admin/apps-asked.tsx): a search that matches what a row says, any
  * other choices the page narrows by beside it, and how many rows show, said
  * to a screen reader as it changes. A short list needs none: each page
  * shows it only from `findFrom` rows.

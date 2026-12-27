@@ -1,6 +1,6 @@
 /**
  * An object's own work reaches the object in process, never through a
- * stub of it (durable-objects.ts `objectEnv`, `withOwnObject`). A call
+ * stub of it (platform/durable-objects.ts `objectEnv`, `withOwnObject`). A call
  * into an object from inside itself is a request of its own into the
  * object, and workerd crashes the whole process when it resets an object
  * while such a call is open and a newer request into it is too
@@ -15,12 +15,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { clock } from "../src/clock/start.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   appHost,
   inJurisdiction,
   withOwnObject,
-} from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
+} from "../src/platform/durable-objects.ts";
 import { objectIn } from "./loaded-object.ts";
 
 /** The words an object's env refuses a stub of the object itself with. */

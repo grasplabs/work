@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { installShippedSkills } from "../src/brain/skill-selection.ts";
 import { shippedSkills } from "../src/builtins/shipped-skills.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   chatObjectOf,

@@ -1,14 +1,12 @@
 import { personalBrainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
 import {
   connectionAccessMax,
   connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type {
-  ConnectionAudience,
-  ConnectionOwner,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -21,8 +19,8 @@ import {
   readableWorkflows,
   runsWithReadableSources,
 } from "../src/app-provenance.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -50,8 +48,8 @@ import {
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
@@ -63,7 +61,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { sourcesAs } from "./brain-surfaces.ts";
+import { sourcesAs } from "./brain-surfaces/sources.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";

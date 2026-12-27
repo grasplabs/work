@@ -34,7 +34,7 @@ import { typedKeysOf } from "./chat-addresses.ts";
 import { routineKeyPrefix } from "./chat-entries.ts";
 import { routines } from "./db/workspace/schema.ts";
 import type { RoutineClaim } from "./db/workspace/schema.ts";
-import { live, refuse } from "./teammates/access.ts";
+import { requireTeammate, refuse } from "./teammates/access.ts";
 import type { Workspace } from "./workspace.ts";
 
 // A person's routines: a question of theirs, asked of one of their Souls
@@ -78,7 +78,7 @@ import type { Workspace } from "./workspace.ts";
 //   (`AgentScope.unattended`), at most four times, 1, 3, 7 and 15 minutes
 //   after it stopped, each by rights read anew, and never once its person
 //   did something there, archived it or switched the routine off, nor for
-//   what asking again won't change (models.ts `failurePasses`).
+//   what asking again won't change (models/models.ts `failurePasses`).
 // - It asks for someone who left, or a Soul that is gone or paused. Both
 //   are read before each try, and the chat reads them again.
 // - Costs run away. It names days and one time, so by itself it asks at most
@@ -558,12 +558,12 @@ export class Routines {
     if (role === undefined || role === "staff") {
       throw permissionErrors.create("permission.person_inactive");
     }
-    await live(
+    await requireTeammate(
       this.#env,
       person,
       { teammateId: this.teammateOf(id) },
       "public",
-      true
+      "working"
     );
     const now = this.#get(id);
     return now?.claim?.chatId !== chatId || this.#own.person() === undefined

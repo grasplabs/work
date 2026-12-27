@@ -16,7 +16,7 @@ export const pageOpenPath = "/_grasp/open";
 
 /**
  * The sandbox an App's page runs in, as its frame (the frontend's
- * page-frame.tsx) and its document's policy (core's security-headers.ts)
+ * page-frame.tsx) and its document's policy (core's http/security-headers.ts)
  * both give it: scripts, its own origin (the App's address, apart from
  * Grasp's and every other App's), forms (their `submit` events; the
  * document's policy sends none), and `alert`, `confirm`, `prompt` and

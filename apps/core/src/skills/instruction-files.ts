@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { agentInstructionFile, changeableAgent } from "../agents/agents.ts";
 import { editableApp } from "../apps.ts";
-import { keepEvent, uuidFromHash } from "../audit-outbox.ts";
+import { keepEvent, uuidFromHash } from "../audit/outbox.ts";
 import { memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
 import {

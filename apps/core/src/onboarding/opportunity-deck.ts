@@ -16,11 +16,11 @@ import type { OpportunityMap } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { organizationName } from "../brain/rpc.ts";
-import { models } from "../models.ts";
+import { organizationName } from "../company-name.ts";
+import { models } from "../models/models.ts";
+import { platformAi } from "../models/platform-ai.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { listOpportunities } from "../opportunities/opportunities.ts";
-import { platformAi } from "../platform-ai.ts";
-import { promptJsonOf } from "../prompt-text.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { privateProblems } from "./opportunity-map-checks.ts";
 import type { MapInput, PlacedText } from "./opportunity-map-checks.ts";

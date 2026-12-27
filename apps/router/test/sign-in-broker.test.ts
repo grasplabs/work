@@ -35,7 +35,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { rotate } from "../../../scripts/relay-signing-key-lib.ts";
+import { rotate } from "../../../scripts/deploy/relay-signing-key-lib.ts";
 import { createIdp } from "../../core/test/fake-idp.ts";
 import type { Claims } from "../../core/test/fake-idp.ts";
 import worker from "../src/index.ts";

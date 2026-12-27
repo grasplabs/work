@@ -12,7 +12,7 @@ import {
 } from "../src/db/core/schema.ts";
 import { latestProvider } from "./model-provider.ts";
 
-// What the gateway recorded after each response (src/model-usage.ts), read
+// What the gateway recorded after each response (src/models/usage.ts), read
 // from core's D1 as the spend overview reads it. The gateway records in
 // the background, after the answer: a test that reads what a call it just
 // made recorded waits for it (`recordedUsage`, `answersRecorded`).

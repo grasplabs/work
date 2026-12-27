@@ -18,14 +18,14 @@ import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
 import { failingTasks } from "@grasp-os/workerflow/clock";
 import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { stephenSignalsOf } from "../channels/signals.ts";
 import { clock } from "../clock/start.ts";
-import { adminAsked } from "../console-signed.ts";
-import { graspAiForAdmin } from "../grasp-ai.ts";
+import { adminAsked } from "../http/console-signed.ts";
 import { membersOf } from "../members.ts";
+import { graspAiForAdmin } from "../models/grasp-ai.ts";
 import { gateView } from "../onboarding/gate.ts";
 import { closesOn, talkingMs } from "../onboarding/rules.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
@@ -42,7 +42,7 @@ import { adminIntegrationsOf } from "./integrations.ts";
 // - Anyone but Grasp's staff reading it: a member, an admin of the
 //   company, someone with an interview link, or anyone else. It isn't
 //   behind `/rpc` or any session: only the admin's signed request reads
-//   it (console-signed.ts), with a key derived for this purpose alone from
+//   it (http/console-signed.ts), with a key derived for this purpose alone from
 //   this client's admin call secret, so a session cookie or a link opens
 //   nothing, and the admin's key for another client signs nothing here.
 // - A read the company can't see: every read is in its audit log, by the
@@ -62,7 +62,7 @@ import { adminIntegrationsOf } from "./integrations.ts";
 //   comes from connect without tokens or server URLs
 //   (integrations.ts), but for the address and name of each server
 //   an admin chose to suggest to Grasp's catalog, exactly as they were
-//   shown it (connect's connector-suggestions.ts), and of personal
+//   shown it (connect's connectors/connector-suggestions.ts), and of personal
 //   connections and chats' requests only counts by app. How Stephen
 //   fared in the chat apps is counts too (channels/signals.ts): never who
 //   wrote or what. So is how its Souls fare (teammates/signals.ts), all of

@@ -11,7 +11,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 
 import { teamLeftRevocations } from "../access-revocations.ts";
 import type { KeptRevocation } from "../access-revocations.ts";
-import { auditedBatch } from "../audit-outbox.ts";
+import { auditedBatch } from "../audit/outbox.ts";
 import type { Made } from "../auth/directory-members.ts";
 import { activeMember, organizationId } from "../auth/membership-sql.ts";
 import {
@@ -490,7 +490,7 @@ export const placementStatements = (
     sql`EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${leavable})`
   );
   // Who leaves a team: their open connections answer with their teams now
-  // (identity-changes.ts, told by the caller once the batch committed).
+  // (rpc/identity-changes.ts, told by the caller once the batch committed).
   const leaving = db
     .delete(teamMembers)
     .where(leavable)

@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { connectionErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
   hrCredentialsSchema,
   hrErrors,
@@ -12,7 +12,7 @@ import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { connectOnboardingWithKey, workingFirst } from "./connections.ts";
 
 // Who leads which team, from the company's HR platform (GRA-371): the

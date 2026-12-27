@@ -34,7 +34,6 @@ import type { InstructionFile, SourceRef } from "../src/brain/index.ts";
 import { recordSource } from "../src/brain/origins.ts";
 import { selectSkillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
@@ -42,7 +41,7 @@ import {
   sharedReadHashOf,
 } from "../src/connection-capture-key.ts";
 import { captureRead, captureRunRead } from "../src/connection-capture.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { instructionFilesFor } from "../src/skills/instruction-files.ts";
 import { askIn, says } from "./agent-chat.ts";
 import { published } from "./apps.ts";
@@ -58,8 +57,8 @@ import {
   textsFor,
 } from "./brain-leaks-harness.ts";
 import type { Finding } from "./brain-leaks-harness.ts";
-import { textOf } from "./brain-surfaces.ts";
-import type { Probing } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Probing } from "./brain-surfaces/probe.ts";
 import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";
@@ -596,7 +595,6 @@ const plantWorld = async () => {
         provenance: [capturedItem],
         keep: true,
       },
-      seen: noChoice,
       readAt: new Date(readAtNow),
     }
   );
@@ -653,7 +651,6 @@ const plantWorld = async () => {
           provenance: [`orders-${marker}`],
           keep: true,
         },
-        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -711,7 +708,6 @@ const plantWorld = async () => {
           provenance: [message],
           keep: true,
         },
-        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -903,7 +899,7 @@ const plantWorld = async () => {
   });
   // A file native sync copied from the holder's own drive (GRA-1758),
   // only theirs to read at the source: in their own store, in their
-  // connection's group (brain/sync.ts). Its twin: copied while the
+  // connection's group (brain/sync/). Its twin: copied while the
   // source shared it with the outsider too, then erased when it went
   // away there, as the sync takes out everything that did.
   const syncConnection = `connection-${syncMarker}`;

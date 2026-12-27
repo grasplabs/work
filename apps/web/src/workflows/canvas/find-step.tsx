@@ -21,7 +21,7 @@ import { useState } from "react";
 // workflow reads, searched by its name, where it stands and what it says.
 // Picking one opens it as pressing its card does, wherever that is.
 
-/** The canvas's foot (workflow-canvas.tsx) with room for the button's words beside its zoom and Run, whatever the language. */
+/** The canvas's foot (canvas-tools.tsx) with room for the button's words beside its zoom and Run, whatever the language. */
 const ROOMY_FOOT = "@container canvas-foot (width >= 36rem)";
 
 const styles = stylex.create({

@@ -1,4 +1,4 @@
-import type { SpecList } from "@grasp-os/shared/connect";
+import type { SpecList } from "@grasp-os/shared/connector-specs";
 
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 

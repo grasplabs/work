@@ -14,8 +14,8 @@ import { proposeNoteName } from "./agent-messages.ts";
 import { isTheirWords } from "./agent-remember.ts";
 import type { Said } from "./agent-remember.ts";
 import { resultLimits } from "./code-mode.ts";
-import { teammateObject } from "./durable-objects.ts";
-import { live } from "./teammates/access.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
+import { requireTeammate } from "./teammates/access.ts";
 import { unfoundedIn } from "./teammates/draft-facts.ts";
 import { toldTo } from "./teammates/lessons.ts";
 
@@ -110,7 +110,7 @@ export const proposeNoteTool = (
       const key = { teammateId };
       // A rule is its owner's to give. What is about one person is told, and
       // forgotten, by whoever checks the replies to them.
-      const { name } = await live(
+      const { name } = await requireTeammate(
         env,
         userId,
         key,

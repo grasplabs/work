@@ -1,5 +1,5 @@
 import { aiKeyErrors, aiProviderErrors } from "@grasp-os/shared/ai-providers";
-import { auditErrors as auditOutboxErrors } from "@grasp-os/shared/audit";
+import { auditOutboxErrors } from "@grasp-os/shared/audit";
 import { auditErrors } from "@grasp-os/shared/audit-log";
 import { brainErrors } from "@grasp-os/shared/brain";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
@@ -9,7 +9,8 @@ import {
   brainSourceErrors,
   brainUploadErrors,
 } from "@grasp-os/shared/brain-sources";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { directoryErrors } from "@grasp-os/shared/directory";
 import { placeErrors } from "@grasp-os/shared/document-places";
 import {

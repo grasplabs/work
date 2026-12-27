@@ -14,7 +14,10 @@ import {
 } from "../src/channels/cards.tsx";
 import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
-import { channelConversation, inJurisdiction } from "../src/durable-objects.ts";
+import {
+  channelConversation,
+  inJurisdiction,
+} from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   conversationIn,

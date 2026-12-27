@@ -11,7 +11,7 @@
  * has the steps of its install connecting instead, which arrive with
  * GRA-1291: until then they wait, and say so.
  */
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type {
   Jurisdiction,
   LineState,
@@ -432,7 +432,7 @@ export const provisioningProgress = async (
     return null;
   }
   const { hosting, jurisdiction } = await clientHostingOf(db, clientId);
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   const hostname = domain === null ? null : `${clientId}.${domain}`;
   const admins = adminsOf(client.signIn);
   const operation = await provisionOf(db, clientId);

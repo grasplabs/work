@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appendAuditEvent } from "../src/audit-outbox.ts";
+import { appendAuditEvent } from "../src/audit/outbox.ts";
 import { approvalContract } from "../src/builtins/release-contracts.ts";
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins/start.ts";
 import { grantPermission, listPermissions } from "../src/permissions.ts";

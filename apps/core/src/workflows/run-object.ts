@@ -8,8 +8,8 @@ import { WorkflowRun } from "@grasp-os/workerflow/run";
 import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { objectEnv, withOwnObject } from "../durable-objects.ts";
-import { watcherHandlers } from "../socket-watchers.ts";
+import { objectEnv, withOwnObject } from "../platform/durable-objects.ts";
+import { watcherHandlers } from "../rpc/socket-watchers.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
@@ -266,8 +266,8 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           return null;
         }
         // Its own work reaches the object in process, never through a
-        // stub of itself (durable-objects.ts `withOwnObject`): any call a
-        // run's code makes to its own object, a later one included, runs
+        // stub of itself (platform/durable-objects.ts `withOwnObject`): any
+        // call a run's code makes to its own object, a later one included, runs
         // in process rather than failing as a call to itself would.
         return await runPinned(
           withOwnObject(this.env, this.ctx, this),
@@ -412,7 +412,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
 
   /**
    * Notes, durably, whether a draft's test run now waits for something it
-   * simulates (host.ts, `HostHooks.simulatedWait`). The wait may suspend
+   * simulates (run-kind.ts, `HostHooks.simulatedWait`). The wait may suspend
    * the run, and its clock moves only then, never under an activation,
    * whose lease the run's time measures: so the object's next alarm, which
    * comes at once (`extraAlarm`), passes it, whatever died in between.

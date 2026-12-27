@@ -54,7 +54,7 @@ const styles = stylex.create({
 /** Why an email started nothing, as core recorded it. */
 const refusalWords: Readonly<Record<ArrivalRefusal, MessageDescriptor>> = {
   automatic: msg`Didn't start a run: it was an automatic message.`,
-  own_inbox: msg`Didn't start a run: it came from your organization's own Grasp inbox.`,
+  own_inbox: msg`Didn't start a run: it came from your company's own Grasp inbox.`,
   loop: msg`Didn't start a run: a workflow sent it, and this could go on without end.`,
   paused: msg`Didn't start a run: the workflow was paused.`,
   input: msg`Didn't start a run: it didn't give what the workflow needs.`,

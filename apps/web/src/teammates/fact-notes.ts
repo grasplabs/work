@@ -1,5 +1,5 @@
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import type { Card } from "@grasp-os/shared/teammates";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { useLingui } from "@lingui/react/macro";
 
 import { firstFew } from "../home/home-mail-words.ts";

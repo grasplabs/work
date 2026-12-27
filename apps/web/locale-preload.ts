@@ -19,7 +19,8 @@ import { localeCookie, pickLocale } from "./src/locale-choice.ts";
 // stylesheet, which the app links and waits for itself (src/page-parts.ts).
 //
 // A file under `/assets/`, not inline: the CSP allows no inline script
-// (core's src/security-headers.ts). `async`, so it never holds up the page.
+// (core's src/http/security-headers.ts). `async`, so it never holds up the
+// page.
 
 const catalogPath =
   /^(?:\0lean-catalog:(?<page>\w+):)?.*\/locales\/(?<locale>[^/]+)\/messages\.po(?:\.lean)?$/u;

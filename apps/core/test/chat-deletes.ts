@@ -1,6 +1,6 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 
-import type { workspace } from "../src/durable-objects.ts";
+import type { workspace } from "../src/platform/durable-objects.ts";
 
 /**
  * Makes every deletion `stub` has under way due now and runs its alarm,

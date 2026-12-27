@@ -1,9 +1,9 @@
 import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
-import { connectionErrors } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -42,9 +42,9 @@ import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { InfoTip } from "../frame/info-tip.tsx";
+import { RowAlert } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
-import { RowAlert } from "./app/rows.tsx";
 import { SyncPlaces } from "./sync-places.tsx";
 import { useReadsAllowed } from "./tool-choice-reads.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";

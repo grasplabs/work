@@ -1,7 +1,7 @@
 import { startSpecReader } from "@grasp-os/compiler";
 import { specPart } from "@grasp-os/compiler/connector-check";
 import { toolContractOf } from "@grasp-os/runtime/connector";
-import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 import { isRecord } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -12,8 +12,8 @@ import {
   checkConnectorMirror,
   generateConnectorTools,
 } from "../src/connector-check.ts";
-import { PlatformBoundError } from "../src/platform-sandbox.ts";
-import { inOrderReader } from "../src/sandbox-session.ts";
+import { PlatformBoundError } from "../src/sandbox/platform-sandbox.ts";
+import { inOrderReader } from "../src/sandbox/session.ts";
 import { recordedControlUrl } from "./connect-providers.ts";
 import { explodingTypes } from "./on-prem/builds-harness.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";

@@ -10,7 +10,7 @@ import { compilations } from "./regexp-compilations.ts";
 // What the team already told about a piece of work
 // (src/onboarding/told-work.ts): pure logic, so tested on its own. What an
 // interview still misses is tested with the check-in that tells it
-// (@grasp-os/shared's test/interview-check-in.test.ts). The ways they can
+// (apps/web/src/interview/check-in.node.test.ts). The ways they can
 // fail, tried here:
 //
 // - A colleague's name reaching someone else's interviewer: in a line a

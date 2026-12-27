@@ -66,7 +66,7 @@ import {
   rescanPackages,
 } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import {

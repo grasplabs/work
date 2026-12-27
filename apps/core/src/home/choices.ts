@@ -1,4 +1,4 @@
-import type { ConnectionSummary } from "@grasp-os/shared/connect";
+import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
@@ -12,9 +12,10 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { offeredConnections, personOf } from "../connections.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { personOf } from "../connection-person.ts";
+import { offeredConnections } from "../offered-connections.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { ownedBy } from "../ungranted-reads.ts";
 import type { KeptPrepared } from "./brief-cache.ts";
 

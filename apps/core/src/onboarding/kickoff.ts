@@ -31,9 +31,9 @@ import { z } from "zod";
 
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import type { LocalExtractorEnv } from "../files/extract.ts";
-import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { nativeTenants } from "../native-tool-classes.gen.ts";
-import { promptJsonOf } from "../prompt-text.ts";
 import { tidy } from "./tidy.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
@@ -522,7 +522,7 @@ export const transcriptOf = async (
   return { text: trimmed, fileName };
 };
 
-/** The model the kickoff is read with: the deployment's careful one. */
+/** The model the kickoff is read with: the deployment's default. */
 const readingModel = async (env: Env): Promise<string> =>
   defaultModelOf(await modelSettings(env));
 

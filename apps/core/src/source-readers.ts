@@ -1,4 +1,4 @@
-import type { PersonalAccount } from "@grasp-os/shared/connect";
+import type { PersonalAccount } from "@grasp-os/shared/connections";
 import { toHex } from "@grasp-os/shared/encoding";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
@@ -20,8 +20,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
 import { entra } from "./directory/ties.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model and
 // the decisions are on the issue). A sync hands core each item's readers as
@@ -66,8 +66,8 @@ import { entra } from "./directory/ties.ts";
 // A group reader is held by a person through the suite account they
 // connected as their own: connect reads, with that account's own token,
 // the groups it is in, nested ones included, each time its access token is
-// minted (connect's reader-groups.ts), and the groups count while that read
-// is recent (`readerProofMaxAgeMs`, as every proof here). So a person who
+// minted (connect's sync/reader-groups.ts), and the groups count while that
+// read is recent (`readerProofMaxAgeMs`, as every proof here). So a person who
 // leaves a group stops reading by it at their connection's next token
 // renewal, and a day after its last read whatever happens; nobody holds a
 // group by a read that failed, and nothing of anyone else's groups is
@@ -89,7 +89,7 @@ import { entra } from "./directory/ties.ts";
 
 /**
  * How many requests one run of the clock lets connect send reading
- * people's groups (connect's reader-groups.ts), counted all told: the
+ * people's groups (connect's sync/reader-groups.ts), counted all told: the
  * providers' pages, each connection's token and each write. The platform's
  * limit is Workers' subrequests per invocation (D1 queries count too;
  * on-prem workerd has none), which the admin sets to 1,000,000 on every
@@ -106,14 +106,15 @@ export const readerGroupRequestsPerTick = 1000;
  * How many D1 queries one run of connect's reads of people's groups may
  * make before it starts no other turn, counted all told (the due list,
  * each connection's token, each write). The platform's limit is D1's
- * queries per Worker invocation: 1,000 on Workers Paid, a batch counting
- * as one, as Cloudflare's D1 limits page states it (checked 18 November
- * 2026; past it a query fails). The run is connect's own invocation:
- * Cloudflare's service bindings page counts each call to a service binding
- * as a Worker invocation. Half of it: the other half is room for the one
- * turn under way when the share is reached, whose worst case is a token
- * renewal waiting out another's lease (connect's tokens.ts `refreshed`:
- * three queries every 100 ms for 15 s, about 460 with the turn's own).
+ * queries per Worker invocation: 10,000 by default on Workers Paid, a batch
+ * counting as one, as Cloudflare's D1 limits page states it (checked 25
+ * December 2026; past it a query fails). The run is connect's own
+ * invocation: Cloudflare's service bindings page counts each call to a
+ * service binding as a Worker invocation. Far below it, with room for the
+ * one turn under way when the share is reached, whose worst case is a token
+ * renewal waiting out another's lease (connect's credentials/tokens.ts
+ * `refreshed`: three queries every 100 ms for 15 s, about 460 with the turn's
+ * own).
  */
 export const readerGroupQueriesPerTick = 500;
 
@@ -493,7 +494,7 @@ export type DirectoryGroupProof = Awaited<
  *
  * - `connected`: the suite accounts they connected as their own: of each
  *   connection still connected, the groups its last whole read with
- *   their own token found (connect's reader-groups.ts), in its own tenant.
+ *   their own token found (connect's sync/reader-groups.ts), in its own tenant.
  * - `directory`: the Entra groups the company's directory read lists them
  *   in (`directoryGroupsRead`), in the tenant it read, each from the read
  *   that listed them.
@@ -604,7 +605,7 @@ export const heldPrincipalsOf = async (
  * (`forgetTokens`), whether or not they ever read by it. A stale proof, an
  * idle connection's address that may be someone else's by now, claims
  * nothing, and takes no one's token. Called when a connection is made or
- * made again (connections.ts).
+ * made again (connection-callback.ts).
  */
 export const claimConnectedTokens = async (
   env: Pick<Env, "DB" | "SIGN_IN" | "BETTER_AUTH_SECRET">,

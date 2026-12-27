@@ -313,7 +313,7 @@ export const storeSecretName = (name: string, stage: Stage): string =>
 
 /**
  * The Workers for Platforms dispatch namespace of `stage`'s clients: the
- * one its router and deployer bind (`DISPATCHER`), the deployer placing
+ * one its router and deployer bind (`CLIENT_DISPATCHER`), the deployer placing
  * clients in it.
  */
 export const clientsNamespace = (stage: Stage): string =>

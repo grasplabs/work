@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
 import { revokeRelease } from "../src/release-retention.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";

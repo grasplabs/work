@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { toolClassTeamsMax } from "./connect.ts";
-import type { ToolClassAudience } from "./connect.ts";
 import { identifierSchema } from "./ids.ts";
+import { toolClassTeamsMax } from "./tool-classes.ts";
+import type { ToolClassAudience } from "./tool-classes.ts";
 
 // Settings › Chat apps: who can reach the company's assistant in its chat
 // apps (Teams first), and what each place lets him do. Not the

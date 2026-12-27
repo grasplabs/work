@@ -10,8 +10,9 @@
  * An empty Worker's time, workerd's own launch, is taken off. Core's
  * modules compile as they are first imported (`new_module_registry`,
  * apps/core/wrangler.jsonc), in workerd as on Cloudflare, so the chunks
- * core imports only when a request needs them (apps/core/bundle.ts) are
- * not in it: startup-size.ts holds what core imports as it starts.
+ * core imports only when a request needs them
+ * (apps/core/build-steps/bundle.ts) are not in it: startup-size.ts holds what
+ * core imports as it starts.
  *
  * CI's runners aren't all one machine: one release's startup took 527 ms
  * on one and 733 ms on another (November 2026). So the budget is a
@@ -33,9 +34,9 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { nativeWorkerd } from "../../packages/sandbox/src/host-files.ts";
 import { freePort } from "../free-port.ts";
 import { median } from "../median.ts";
-import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**

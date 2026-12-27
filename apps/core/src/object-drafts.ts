@@ -21,7 +21,7 @@ import type {
   Who,
   Writer,
 } from "./draft-store.ts";
-import { callObject } from "./durable-objects.ts";
+import { callObject } from "./platform/durable-objects.ts";
 
 // Core's side of a draft kept in its subject's own object (draft-store.ts;
 // a workflow's: draft-watch.ts): each call made once its caller's kind

@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import type {
   ChatHeldAnswer,
   ChatHeldDecided,
   ChatHeldDecision,
   ChatHeldStep,
-  ChatWaits,
   HeldAppCall,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-held";
 import type {
   ActionDescription,
   PendingAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/held-actions";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
 import {
   agentIdSchema,

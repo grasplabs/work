@@ -1,4 +1,4 @@
-import type { AppRequest } from "@grasp-os/shared/connect";
+import type { AppRequest } from "@grasp-os/shared/connections";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";

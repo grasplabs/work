@@ -16,7 +16,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { tellKept } from "../access-revocations.ts";
-import { auditedBatch, outboxedEventWithDetailWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedEventWithDetailWhere } from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import {
   madeMemberStatements,
@@ -31,8 +31,8 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { subjectHashOf, subjectKeyVersion } from "../erased-people.ts";
-import { identityChanged } from "../identity-changes.ts";
 import { connectionOf } from "../onboarding/directory.ts";
+import { identityChanged } from "../rpc/identity-changes.ts";
 import { groupStatements, mappedGroupsRead } from "./group-reads.ts";
 import type { GroupRead } from "./group-reads.ts";
 import { suspendedAt, suspensionStatements } from "./suspensions.ts";
@@ -119,7 +119,7 @@ import type { DirectoryKind } from "./ties.ts";
 // - Their first sign-in landing on someone else: they hold an account of
 //   the directory's own, by the provider's ID and the tenant read; their
 //   sign-in takes the member over by the object ID its verified token
-//   names (auth.ts `adoptDirectoryMember`), never by an address: theirs is
+//   names (joining.ts `adoptDirectoryMember`), never by an address: theirs is
 //   a placeholder no mail reaches and no sign-in or invitation matches.
 // - Thousands at once: they go as JSON values within D1's 2 MB a value
 //   (`jsonValuesOf`), one bound value a statement, in the one batch.
@@ -538,7 +538,7 @@ const apply = async (
   ]);
   await tellKept(env, keptIn(results[1 + own.length + placing.revocation]));
   // Whom the read suspended now: signed out in its batch, their open
-  // connections close (identity-changes.ts). The read landed whatever
+  // connections close (rpc/identity-changes.ts). The read landed whatever
   // comes of this; a connection reads its session within seconds anyway.
   identityChanged(env, leftIn(results[1 + own.length + placing.leaves]));
   try {

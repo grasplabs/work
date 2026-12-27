@@ -35,7 +35,7 @@ import {
   auditedBatch,
   outboxedIfChanged,
   outboxedWhere,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   appTargetServes,

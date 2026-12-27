@@ -20,10 +20,10 @@ import {
 } from "vite-plus/test";
 
 import { ChatsRpc, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { model, pausedReply, says, steeredObjects } from "./agent-chat.ts";
 import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
@@ -182,7 +182,7 @@ const until = async (check: () => void | Promise<void>) => {
 };
 
 describe("a person's list of chats", () => {
-  // Every pause before the list's socket opens again (upstream.ts), its
+  // Every pause before the list's socket opens again (rpc/upstream.ts), its
   // jitter's draw fixed at none: no test waits on a draw, nor on how long
   // a pause runs.
   const { draw } = reopenJitter;

@@ -11,7 +11,7 @@ import type {
 } from "@grasp-os/brain/skill-needs";
 import { bestSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
-import { skillProviderSchema } from "@grasp-os/shared/connect";
+import { skillProviderSchema } from "@grasp-os/shared/connectors";
 import type { HomeSoul } from "@grasp-os/shared/home-preferences";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -25,7 +25,7 @@ import type { ChatSkill, ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { keepAuditEvent } from "../audit-outbox.ts";
+import { keepAuditEvent } from "../audit/outbox.ts";
 import type { Member } from "../auth/identity.ts";
 import { shippedNames, shippedSkills } from "../builtins/shipped-skills.ts";
 import type { ShippedSkill } from "../builtins/shipped-skills.ts";

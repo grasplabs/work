@@ -1,7 +1,7 @@
 // The classes core's test Worker runs in place of core's own
 // (core-worker.ts). BrainStore is the one class not behind core's lazy
-// shell (src/lazy-object.ts) in tests (`brainStoreShell`, exposing `object`
-// for `loaded-object.ts`).
+// shell (src/platform/lazy-object.ts) in tests (`brainStoreShell`, exposing
+// `object` for `loaded-object.ts`).
 // oxlint-disable max-classes-per-file -- Clock, BrainStore and BrainStore's teardown shell
 import { DurableObject } from "cloudflare:workers";
 

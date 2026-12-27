@@ -12,7 +12,7 @@ import {
   erasePerson,
 } from "../src/brain/index.ts";
 import { keepOwnStoreHealth } from "../src/brain/stores.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -88,8 +88,9 @@ const enqueueOwn = async (person: string, key: string): Promise<void> => {
       priority: "recent",
     });
   });
-  // Any call that can change the store sets its alarm from what it has to do.
-  await ownStore(person).repackVectors();
+  // Any call that can change the store sets its alarm from what it has to
+  // do; this one finds nothing to change.
+  await ownStore(person).requeueWork(1_000_000);
 };
 
 /** When `person`'s own store's alarm is set for, if it is. */

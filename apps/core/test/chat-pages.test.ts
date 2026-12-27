@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { model, says, storedInChat } from "./agent-chat.ts";
 import type { StoredMessage } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";

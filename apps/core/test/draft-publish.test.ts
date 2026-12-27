@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
 import { readAppVersion } from "../src/versions.ts";
 import { setObjectEnv } from "./agent-chat.ts";

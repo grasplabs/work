@@ -1,6 +1,6 @@
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { Version } from "@grasp-os/shared/drafts";
+import type { SubjectVersion } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nextReleaseId, releaseMonthPrefix } from "@grasp-os/shared/release-id";
@@ -13,7 +13,7 @@ import type { StageFields } from "./build-stages.ts";
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
 import { applyChanges, targetTypes } from "./draft-store.ts";
 import type { ChatWriter, DraftState } from "./draft-store.ts";
-import { appPreview } from "./durable-objects.ts";
+import { appPreview } from "./platform/durable-objects.ts";
 
 // The drafts of Apps and workflows, as their kinds see them (GRA-1665).
 // Each draft is kept in its subject's own object (draft-store.ts; an
@@ -69,13 +69,13 @@ export interface DraftKind {
       by: Acting,
       input: unknown,
       before?: unknown
-    ) => Promise<Version[]>;
+    ) => Promise<SubjectVersion[]>;
     get: (
       env: Env,
       by: Acting,
       input: unknown,
       version: unknown
-    ) => Promise<Version>;
+    ) => Promise<SubjectVersion>;
   };
 }
 

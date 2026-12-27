@@ -7,7 +7,8 @@ import type { QuietableCode, QuietableStub } from "../src/quiet-loader.ts";
 // runtime's own error, untouched. Only what the isolate's code threw
 // crosses rebuilt and bounded; a Worker stopped for its CPU time or memory
 // rejects the call from outside the isolate, and core's platform sandbox
-// tells the two limits apart by exactly that message (platform-sandbox.ts).
+// tells the two limits apart by exactly that message
+// (sandbox/platform-sandbox.ts).
 
 const code: QuietableCode = {
   mainModule: "main.js",

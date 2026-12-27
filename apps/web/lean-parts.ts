@@ -1,16 +1,12 @@
 import path from "node:path";
 
-import {
-  createCompiledCatalog,
-  getCatalogForFile,
-  getCatalogs,
-} from "@lingui/cli/api";
 import type { LinguiConfigNormalized } from "@lingui/conf";
 import { Features, transform } from "lightningcss";
 import type { Rule, StyleSheet } from "lightningcss";
-import { normalizePath } from "vite-plus";
 import type { Plugin } from "vite-plus";
 
+import { catalogParts, isCatalog, withoutQuery } from "./catalog-parts.ts";
+import type { Graph } from "./catalog-parts.ts";
 import { isLeanPage, leanPages, stylesMeta } from "./src/lean-pages.ts";
 import type { LeanPage } from "./src/lean-pages.ts";
 
@@ -27,9 +23,7 @@ import type { LeanPage } from "./src/lean-pages.ts";
 // short.
 //
 // - A catalog imported as `messages.po?lean=<page>` keeps only the
-//   messages whose ids those modules hold. It is filled in as its chunk is
-//   written, before the chunk's name is hashed, so the name changes with
-//   what it holds.
+//   messages whose ids those modules hold (catalog-parts.ts).
 // - The stylesheet comes in two parts. What every page paints first: the
 //   rules written by hand (Damsko's base, tokens, themes and fonts, the
 //   app's own: src/styles.css), which index.html links, so
@@ -44,20 +38,8 @@ import type { LeanPage } from "./src/lean-pages.ts";
 //   (src/page-parts.ts) and the preload script to fetch it early
 //   (locale-preload.ts).
 //
-// Out of a build (the dev server, tests) a lean catalog is the whole
-// catalog and the stylesheet stays whole: everything is there to look up.
-
-const leanQuery = /\.po\?lean=(?<page>\w+)$/u;
-// Not ending in `.po`, which the Lingui plugin would compile whole.
-const leanCatalogId = "\0lean-catalog:";
-const leanCatalogEnd = ".lean";
-
-/**
- * What a module's code may name a class or a message by: its runs between
- * quotes and blanks. Splitting a Tailwind class such as `w-[calc(100%-1px)]`
- * apart would lose it, so brackets stay in.
- */
-const tokenBreak = /[\s"'`]+/u;
+// Out of a build (the dev server, tests) the stylesheet stays whole, as
+// the catalogs do.
 
 /**
  * StyleX's class names: its atomic ones, `x` and a hash, as `x1rhsv17`,
@@ -251,23 +233,7 @@ export const stylesheetPart = (
   }).code.toString();
 };
 
-/** The build's module graph, as far as a page's modules need. */
-interface Graph {
-  ids: () => Iterable<string>;
-  info: (id: string) =>
-    | {
-        isEntry: boolean;
-        importedIds: readonly string[];
-        dynamicallyImportedIds: readonly string[];
-      }
-    | null
-    | undefined;
-}
-
-const withoutQuery = (id: string): string => id.split("?")[0] ?? id;
 const isRouteSplit = (id: string): boolean => id.includes("?tsr-split");
-const isCatalog = (id: string): boolean =>
-  id.startsWith(leanCatalogId) || withoutQuery(id).endsWith(".po");
 
 /** The modules the lean `page` can run (above), from the build's graph. */
 export const leanModules = (
@@ -289,16 +255,16 @@ export const leanModules = (
       path.posix.join(srcDir, each.routes)
     ),
   ]);
-  const roots = [...graph.ids()].filter(
+  const roots = [...graph.getModuleIds()].filter(
     (id) =>
-      (graph.info(id)?.isEntry === true && !routeTrees.has(id)) ||
+      (graph.getModuleInfo(id)?.isEntry === true && !routeTrees.has(id)) ||
       id === ownRoutes ||
       (isRouteSplit(id) && withoutQuery(id) === ownRoute)
   );
   const seen = new Set<string>();
   const next = [...roots];
   for (let id = next.pop(); id !== undefined; id = next.pop()) {
-    const info = seen.has(id) ? undefined : graph.info(id);
+    const info = seen.has(id) ? undefined : graph.getModuleInfo(id);
     seen.add(id);
     if (info) {
       next.push(
@@ -317,53 +283,6 @@ export const leanModules = (
   return seen;
 };
 
-/** The raw messages of the catalog file `file`, in its language. */
-const translations = async (
-  config: LinguiConfigNormalized,
-  file: string
-): Promise<{ locale: string; messages: Record<string, string> }> => {
-  const found = getCatalogForFile(
-    path.relative(config.rootDir, file),
-    await getCatalogs(config)
-  );
-  if (!found) {
-    throw new Error(`lean-parts: ${file} is no catalog of lingui.config.ts`);
-  }
-  const { locale, catalog } = found;
-  const { messages } = await catalog.getTranslations(locale, {
-    fallbackLocales: config.fallbackLocales,
-    sourceLocale: config.sourceLocale,
-  });
-  return { locale, messages };
-};
-
-/** Every token the modules the lean `page` can run hold. */
-const usedTokens = (
-  context: {
-    getModuleIds: () => IterableIterator<string>;
-    getModuleInfo: Graph["info"];
-  },
-  tokens: ReadonlyMap<string, ReadonlySet<string>>,
-  srcDir: string,
-  page: LeanPage
-): Set<string> => {
-  const used = new Set<string>();
-  const modules = leanModules(
-    {
-      ids: () => context.getModuleIds(),
-      info: (id) => context.getModuleInfo(id),
-    },
-    srcDir,
-    page
-  );
-  for (const id of modules) {
-    for (const token of tokens.get(id) ?? []) {
-      used.add(token);
-    }
-  }
-  return used;
-};
-
 export const leanParts = ({
   linguiConfig,
   firstPaintClasses,
@@ -376,26 +295,19 @@ export const leanParts = ({
    */
   firstPaintClasses: () => ReadonlySet<string>;
 }): Plugin[] => {
-  let building = false;
   let base = "/";
   let srcDir = "";
-  /** Each module's tokens: what its code may name a class or message by. */
-  const tokens = new Map<string, Set<string>>();
-  /** Each lean catalog's placeholder, and the catalog it stands for. */
-  const catalogs = new Map<
-    string,
-    { page: LeanPage; locale: string; messages: Record<string, string> }
-  >();
-  /** Each lean page's tokens, once worked out. */
-  const used = new Map<LeanPage, Set<string>>();
-  const usedBy = (
-    context: Parameters<typeof usedTokens>[0],
-    page: LeanPage
-  ): Set<string> => {
-    const found = used.get(page) ?? usedTokens(context, tokens, srcDir, page);
-    used.set(page, found);
-    return found;
-  };
+  const pages = Object.keys(leanPages).filter(isLeanPage);
+  const catalogs = catalogParts({
+    linguiConfig,
+    partOf: (asked) => {
+      if (asked !== undefined && !isLeanPage(asked)) {
+        throw new Error(`lean-parts: ${asked} is no lean page`);
+      }
+      return asked;
+    },
+    modules: (graph, page) => leanModules(graph, srcDir, page),
+  });
 
   /**
    * Before Vite writes, into index.html and each chunk's preload list, the
@@ -419,104 +331,15 @@ export const leanParts = ({
 
   const parts: Plugin = {
     name: "grasp:lean-parts",
+    apply: "build",
     configResolved: (config) => {
-      building = config.command === "build";
       ({ base } = config);
       srcDir = path.posix.join(config.root, "src");
-    },
-    buildStart: () => {
-      tokens.clear();
-      catalogs.clear();
-      used.clear();
-    },
-    resolveId: {
-      order: "pre",
-      handler(source, importer) {
-        const page = leanQuery.exec(source)?.groups?.page;
-        if (page === undefined || importer === undefined) {
-          return null;
-        }
-        if (!isLeanPage(page)) {
-          throw new Error(`lean-parts: ${page} is no lean page`);
-        }
-        // In the form of every other module id (above), which the
-        // catalog's id carries to locale-preload.ts.
-        const file = normalizePath(
-          path.resolve(path.dirname(importer), withoutQuery(source))
-        );
-        return building
-          ? `${leanCatalogId}${page}:${file}${leanCatalogEnd}`
-          : file;
-      },
-    },
-    async load(id) {
-      if (!id.startsWith(leanCatalogId)) {
-        return null;
-      }
-      const [page = "", file = ""] = id
-        .slice(leanCatalogId.length, -leanCatalogEnd.length)
-        .split(/:(?<file>.*)/u);
-      if (!isLeanPage(page)) {
-        throw new Error(`lean-parts: ${page} is no lean page`);
-      }
-      this.addWatchFile(file);
-      const { locale, messages } = await translations(linguiConfig, file);
-      // A name the chunk keeps as it is, for the lean messages to replace.
-      const placeholder = `__grasp_lean_catalog_${page}_${locale.replaceAll(/\W/gu, "_")}__`;
-      catalogs.set(placeholder, { page, locale, messages });
-      return {
-        code: `export const messages = JSON.parse(${placeholder});`,
-        moduleType: "js",
-      };
-    },
-    transform(code, id) {
-      if (building && !id.startsWith(leanCatalogId)) {
-        tokens.set(id, new Set(code.split(tokenBreak)));
-      }
-      return null;
-    },
-    renderChunk(code) {
-      let filled = code;
-      for (const [placeholder, { page, locale, messages }] of catalogs) {
-        if (filled.includes(placeholder)) {
-          const pageUses = usedBy(this, page);
-          const lean = Object.fromEntries(
-            Object.entries(messages).filter(([id]) => pageUses.has(id))
-          );
-          // As JSON: `{"messages": {…}}`.
-          const { source, errors } = createCompiledCatalog(locale, lean, {
-            namespace: "json",
-          });
-          const parsed: unknown = JSON.parse(source);
-          if (
-            typeof parsed !== "object" ||
-            parsed === null ||
-            !("messages" in parsed)
-          ) {
-            throw new Error(
-              `lean-parts: Lingui compiled ${locale} as no catalog`
-            );
-          }
-          if (errors.length > 0) {
-            this.warn(
-              `lean-parts: ${errors.length} messages of ${locale} don't compile`
-            );
-          }
-          filled = filled.replace(
-            placeholder,
-            JSON.stringify(JSON.stringify(parsed.messages))
-          );
-        }
-      }
-      return filled === code ? null : { code: filled, map: null };
     },
     generateBundle: {
       // After StyleX added its rules to the stylesheet.
       order: "post",
       handler(_options, bundle) {
-        if (!building) {
-          return;
-        }
         const html = bundle["index.html"];
         if (
           html?.type !== "asset" ||
@@ -556,8 +379,8 @@ export const leanParts = ({
         const metas = [
           `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,
         ];
-        for (const page of Object.keys(leanPages).filter(isLeanPage)) {
-          const pageUses = usedBy(this, page);
+        for (const page of pages) {
+          const pageUses = catalogs.usedBy(this, page);
           metas.push(
             `<meta name="${stylesMeta(page)}" content="${emit(`${page}.css`, stylesheetPart(whole.source, { used: pageUses }))}">`
           );
@@ -575,5 +398,5 @@ export const leanParts = ({
     },
   };
 
-  return [unlinkStyles, parts];
+  return [catalogs.plugin, unlinkStyles, parts];
 };

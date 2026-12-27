@@ -1,11 +1,11 @@
 import type { McpManifest } from "@grasp-os/runtime/connector";
-import { catalogLogoUrl } from "@grasp-os/shared/connect";
-import type { Catalog } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connector-catalog";
+import type { Catalog } from "@grasp-os/shared/connector-catalog";
 import { exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { logoDomainOf } from "../src/logo-domain.ts";
-import { forgetCatalogLogos } from "../src/logos.ts";
+import { logoDomainOf } from "../src/logos/logo-domain.ts";
+import { forgetCatalogLogos } from "../src/logos/logos.ts";
 import { connectWith, outcome } from "./connect.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import {

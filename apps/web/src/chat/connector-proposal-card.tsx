@@ -1,4 +1,4 @@
-import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Sheet,

@@ -4,12 +4,14 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { memberOf } from "../connections.ts";
+import { standing } from "../auth/membership-sql.ts";
+import { daysAround } from "../company-day.ts";
+import { memberOf } from "../connection-person.ts";
 import { accounts, homeBriefDue } from "../db/core/schema.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { homeBriefAutoMinIntervalMs, homeCardRetryMs } from "./brief-cache.ts";
-import { daysAround, expired, standing } from "./brief.ts";
+import { expired } from "./brief.ts";
 import { prepareCards } from "./drafts.ts";
 import { withDueFollowUps } from "./follow-ups.ts";
 import { withStandingDrafts } from "./knowledge.ts";
@@ -138,7 +140,7 @@ export const autoRefreshHomeBrief = async (
       return { status: "failed" };
     }
     // Someone erased meanwhile keeps none of it: their object then holds
-    // no card for it to be kept on (workspace.ts `keepHomeCards`).
+    // no card for it to be kept on (store.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
     return { status: "refreshed" };
   } catch (error) {
@@ -260,8 +262,8 @@ export const drainDueHomeBriefs = async (
   }: (typeof due)[number]): Promise<void> => {
     const outcome = await outcomeOf(userId);
     // The mark this run read alone: sync moves `marked_at` on with every
-    // mark (brain/sync.ts `marksHomeDue`), so a row marked since stays due
-    // as it was.
+    // mark (brain/sync/applying.ts `marksHomeDue`), so a row marked since stays
+    // due as it was.
     const observed = and(
       eq(homeBriefDue.userId, userId),
       eq(homeBriefDue.markedAt, markedAt)

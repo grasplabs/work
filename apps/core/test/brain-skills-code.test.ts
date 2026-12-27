@@ -24,8 +24,8 @@ import {
   decisionFor,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   approveShare,
   saveOwnSkill,

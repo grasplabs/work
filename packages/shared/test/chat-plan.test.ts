@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatPlanSchema } from "../src/chat.ts";
+import { chatPlanSchema } from "../src/chat-plans.ts";
 
 const app = { kind: "app", name: "Desk", does: "Lists open questions." };
 const workflow = {

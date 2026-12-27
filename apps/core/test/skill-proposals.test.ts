@@ -24,7 +24,7 @@ import { skillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { skillDeletions } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   acceptProposal,
   dismissProposal,

@@ -22,7 +22,7 @@ import {
   truncate,
 } from "@grasp-os/runtime/connector/names";
 import type { HttpMethod, Segment } from "@grasp-os/runtime/connector/names";
-import type { SpecList, ToolReach } from "@grasp-os/shared/connect";
+import type { SpecList, ToolReach } from "@grasp-os/shared/connector-specs";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isRecord } from "@grasp-os/shared/json";
 

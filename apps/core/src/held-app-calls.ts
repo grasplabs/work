@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
+import type { HeldAppCall } from "@grasp-os/shared/chat-held";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
@@ -22,12 +23,12 @@ import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
-import { conversation } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions.ts";
+import { conversation } from "./platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "./personal-workspace.ts";
+} from "./platform/personal-workspace.ts";
 import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
