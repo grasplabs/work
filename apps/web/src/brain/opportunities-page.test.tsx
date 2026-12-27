@@ -1015,7 +1015,7 @@ describe("Opportunities", () => {
       improved: figuresOf("Assessments after improving"),
       improvedRuns: figuresOf("Runs after improving").slice(0, 1),
       audience: text.includes(
-        "Only your organization’s admins see and change these assessments"
+        "Only your company’s admins see and change these assessments"
       ),
       estimated: /hours? saved/iu.test(text),
     }).toStrictEqual({

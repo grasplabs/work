@@ -5465,7 +5465,7 @@ describe(AppWorkspace, () => {
     expect({
       unread: access.split("Its code can't be read").length - 1,
       people: access.includes(
-        "It may read the name, email and teams of everyone in the organization."
+        "It may read the name, email and teams of everyone in the company."
       ),
       files: access.includes(
         "Its pages and server code may hand files people can read to the workflows it binds."

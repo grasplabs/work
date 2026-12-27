@@ -83,7 +83,7 @@ const kindDescriptions: Record<FieldKind, MessageDescriptor> = {
   date: msg`A day and time`,
   choice: msg`One of a list of options`,
   link: msg`A record of another table`,
-  person: msg`Someone in your organization`,
+  person: msg`Someone in your company`,
   file: msg`A document or an image`,
   money: msg`An amount in a currency`,
   other: msg`A type the App's code declares`,

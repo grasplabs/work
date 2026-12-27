@@ -480,7 +480,7 @@ const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
     ),
     limit: text.includes("Today’s email limit is reached."),
     perDay: text.includes(
-      "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
+      "Grasp sends up to 1,000 emails a day for your company. The rest go out over the coming days."
     ),
   };
 };

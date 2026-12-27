@@ -2138,20 +2138,20 @@ msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector shown} other {# connectors shown}}"
 
 #: src/chat/model-picker.tsx
-msgid "{shown} · My AI"
-msgstr "{shown} · My AI"
+msgid "{shown} · Company"
+msgstr "{shown} · Company"
 
 #: src/chat/model-picker.tsx
-msgid "{shown} · Workspace"
-msgstr "{shown} · Workspace"
+msgid "{shown} · My AI"
+msgstr "{shown} · My AI"
 
 #: src/chat/model-picker.tsx
 msgid "{shown} (My AI)"
 msgstr "{shown} (My AI)"
 
 #: src/chat/model-picker.tsx
-msgid "{shown} (Workspace AI)"
-msgstr "{shown} (Workspace AI)"
+msgid "{shown} (your company’s AI)"
+msgstr "{shown} (your company’s AI)"
 
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
@@ -2482,8 +2482,8 @@ msgid "{waiting, plural, one {# person is new on your list. Their link goes out 
 msgstr "{waiting, plural, one {# person is new on your list. Their link goes out once you’ve chosen who takes part.} other {# people are new on your list. Their links go out once you’ve chosen who takes part.}}"
 
 #: src/brain/interviews.tsx
-msgid "{waiting, plural, one {# person waits for you to confirm the organization before their link can go out.} other {# people wait for you to confirm the organization before their links can go out.}}"
-msgstr "{waiting, plural, one {# person waits for you to confirm the organization before their link can go out.} other {# people wait for you to confirm the organization before their links can go out.}}"
+msgid "{waiting, plural, one {# person waits for you to confirm the company before their link can go out.} other {# people wait for you to confirm the company before their links can go out.}}"
+msgstr "{waiting, plural, one {# person waits for you to confirm the company before their link can go out.} other {# people wait for you to confirm the company before their links can go out.}}"
 
 #: src/home/home-mail-words.ts
 msgid "{waiting, plural, one {# remaining} other {# remaining}}"
@@ -4362,8 +4362,8 @@ msgid "An app is no longer yours. Turn it off and save."
 msgstr "An app is no longer yours. Turn it off and save."
 
 #: src/activity/audit-words.ts
-msgid "An App read the organization's people"
-msgstr "An App read the organization's people"
+msgid "An App read the company's people"
+msgstr "An App read the company's people"
 
 #: src/chat/approval-calls.ts
 msgid "an app that was removed"
@@ -5171,8 +5171,8 @@ msgid "As the other system names it. What it sends along becomes the run's start
 msgstr "As the other system names it. What it sends along becomes the run's starting information."
 
 #: src/onboarding/team-step.tsx
-msgid "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
-msgstr "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
+msgid "As you may have heard, we’re working with Grasp to map out where we as a company can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
+msgstr "As you may have heard, we’re working with Grasp to map out where we as a company can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
 
 #: src/settings/ai-provider-list.tsx
 msgid "As your endpoint names it, such as llama-3.3-70b"
@@ -6565,6 +6565,10 @@ msgid "Changed a chat"
 msgstr "Changed a chat"
 
 #: src/activity/audit-words.ts
+msgid "Changed a company setting"
+msgstr "Changed a company setting"
+
+#: src/activity/audit-words.ts
 msgid "Changed a connection"
 msgstr "Changed a connection"
 
@@ -6656,10 +6660,6 @@ msgstr "Changed an App an agent may use"
 msgid "Changed an App's settings"
 msgstr "Changed an App's settings"
 
-#: src/activity/audit-words.ts
-msgid "Changed an organization setting"
-msgstr "Changed an organization setting"
-
 #: src/apps/draft-changes.tsx
 msgid "Changed by <0/>"
 msgstr "Changed by <0/>"
@@ -6713,8 +6713,24 @@ msgid "Changed the Brain's records"
 msgstr "Changed the Brain's records"
 
 #: src/activity/audit-words.ts
+msgid "Changed the company"
+msgstr "Changed the company"
+
+#: src/activity/audit-words.ts
+msgid "Changed the company's billing settings"
+msgstr "Changed the company's billing settings"
+
+#: src/activity/audit-words.ts
+msgid "Changed the company's logo"
+msgstr "Changed the company's logo"
+
+#: src/activity/audit-words.ts
 msgid "Changed the company's own connector"
 msgstr "Changed the company's own connector"
+
+#: src/activity/audit-words.ts
+msgid "Changed the company's time zone"
+msgstr "Changed the company's time zone"
 
 #: src/activity/audit-words.ts
 msgid "Changed the main and fallback models"
@@ -6731,22 +6747,6 @@ msgstr "Changed the monthly limit of Grasp AI"
 #: src/activity/audit-words.ts
 msgid "Changed the onboarding"
 msgstr "Changed the onboarding"
-
-#: src/activity/audit-words.ts
-msgid "Changed the organization"
-msgstr "Changed the organization"
-
-#: src/activity/audit-words.ts
-msgid "Changed the organization's billing settings"
-msgstr "Changed the organization's billing settings"
-
-#: src/activity/audit-words.ts
-msgid "Changed the organization's logo"
-msgstr "Changed the organization's logo"
-
-#: src/activity/audit-words.ts
-msgid "Changed the organization's time zone"
-msgstr "Changed the organization's time zone"
 
 #: src/activity/audit-words.ts
 msgid "Changed the small-task model"
@@ -7157,8 +7157,8 @@ msgid "Choose a date"
 msgstr "Choose a date"
 
 #: src/settings/personal-ai.tsx
-msgid "Choose a default model to continue using My AI, or switch back to Workspace AI."
-msgstr "Choose a default model to continue using My AI, or switch back to Workspace AI."
+msgid "Choose a default model to continue using My AI, or switch back to your company’s AI."
+msgstr "Choose a default model to continue using My AI, or switch back to your company’s AI."
 
 #: src/workflows/connected-action.tsx
 msgid "Choose a file"
@@ -7354,8 +7354,8 @@ msgid "Choose who decides"
 msgstr "Choose who decides"
 
 #: src/onboarding/setup-steps.tsx
-msgid "Choose who provides AI for your organization."
-msgstr "Choose who provides AI for your organization."
+msgid "Choose who provides AI for your company."
+msgstr "Choose who provides AI for your company."
 
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
@@ -7369,8 +7369,8 @@ msgid "Choose…"
 msgstr "Choose…"
 
 #: src/activity/audit-words.ts
-msgid "Chose between Grasp AI and Organization AI"
-msgstr "Chose between Grasp AI and Organization AI"
+msgid "Chose between Grasp AI and Company AI"
+msgstr "Chose between Grasp AI and Company AI"
 
 #: src/activity/audit-words.ts
 msgid "Chose what a connection's tool may do in chats"
@@ -7618,8 +7618,11 @@ msgstr "Commerce"
 #: src/brain/brain-atlas.ts
 #: src/brain/brain.ts
 #: src/interview/role.tsx
+#: src/routes/_shell.settings.workspace.tsx
 #: src/routes/_shell.teammates.tsx
 #: src/settings/billing-card.tsx
+#: src/settings/org-card.tsx
+#: src/settings/sections.ts
 #: src/teammates/share.tsx
 msgid "Company"
 msgstr "Company"
@@ -7635,6 +7638,11 @@ msgctxt "connectors the company connects"
 msgid "Company"
 msgstr "Company"
 
+#: src/settings/sections.ts
+msgctxt "settings group"
+msgid "Company"
+msgstr "Company"
+
 #: src/brain/skills-page.tsx
 msgctxt "skills"
 msgid "Company"
@@ -7643,6 +7651,19 @@ msgstr "Company"
 #: ../research/client/enroll.tsx
 msgid "Company (optional)"
 msgstr "Company (optional)"
+
+#: src/onboarding/ai-choice.tsx
+#: src/settings/ai-providers.tsx
+msgid "Company AI"
+msgstr "Company AI"
+
+#: src/settings/ai-provider-fields.tsx
+msgid "Company AI is disabled. Contact Grasp support to restore it."
+msgstr "Company AI is disabled. Contact Grasp support to restore it."
+
+#: src/settings/ai-provider-fields.tsx
+msgid "Company AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
+msgstr "Company AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
 
 #: src/apps/apps-overview.tsx
 msgid "Company apps"
@@ -7667,6 +7688,15 @@ msgstr "Company facts"
 #: src/brain/brain-overview.tsx
 msgid "Company Knowledge"
 msgstr "Company Knowledge"
+
+#: src/settings/org-card.tsx
+msgid "Company name"
+msgstr "Company name"
+
+#: src/brain/producer-label.ts
+msgctxt "a source of the Brain"
+msgid "Company record"
+msgstr "Company record"
 
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
@@ -7914,8 +7944,8 @@ msgid "Connect it with a key from {app}. Grasp keeps the access in your deployme
 msgstr "Connect it with a key from {app}. Grasp keeps the access in your deployment and uses it only for what you allow."
 
 #: src/connections/connect-dialog.tsx
-msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
-msgstr "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgid "Connect it with a key from {app}. It is connected once, for everyone: your company uses it through the permissions you grant."
+msgstr "Connect it with a key from {app}. It is connected once, for everyone: your company uses it through the permissions you grant."
 
 #: src/apps/resource-bindings.tsx
 #: src/apps/unbound-resources-banner.tsx
@@ -9565,8 +9595,8 @@ msgid "Didn't start a run: access or approval was missing."
 msgstr "Didn't start a run: access or approval was missing."
 
 #: src/workflows/trigger-arrivals.tsx
-msgid "Didn't start a run: it came from your organization's own Grasp inbox."
-msgstr "Didn't start a run: it came from your organization's own Grasp inbox."
+msgid "Didn't start a run: it came from your company's own Grasp inbox."
+msgstr "Didn't start a run: it came from your company's own Grasp inbox."
 
 #: src/workflows/trigger-arrivals.tsx
 msgid "Didn't start a run: it didn't give what the workflow needs."
@@ -10633,8 +10663,8 @@ msgid "Enter a company name of up to 80 characters, on one line."
 msgstr "Enter a company name of up to 80 characters, on one line."
 
 #: src/settings/org-card.tsx
-msgid "Enter a name for the organization."
-msgstr "Enter a name for the organization."
+msgid "Enter a name for the company."
+msgstr "Enter a name for the company."
 
 #: src/settings/event-sources.tsx
 msgid "Enter a name for the sender."
@@ -12180,6 +12210,10 @@ msgstr "From a chat app, version {version}"
 msgid "From a chat, version {version}"
 msgstr "From a chat, version {version}"
 
+#: src/brain/memory-words.tsx
+msgid "From a company record, version {version}"
+msgstr "From a company record, version {version}"
+
 #: src/workflows/canvas/edge-cards.tsx
 #: src/workflows/trigger-add.tsx
 msgid "From a connected app"
@@ -12213,10 +12247,6 @@ msgstr "From an email"
 msgctxt "what started a run"
 msgid "From an event"
 msgstr "From an event"
-
-#: src/brain/memory-words.tsx
-msgid "From an organization record, version {version}"
-msgstr "From an organization record, version {version}"
 
 #: src/brain/memory-words.tsx
 msgid "From an upload, version {version}"
@@ -12697,8 +12727,8 @@ msgid "Grasp AI becomes the default for chats, apps, and workflows, using {model
 msgstr "Grasp AI becomes the default for chats, apps, and workflows, using {model}, up to {limit} a month."
 
 #: src/onboarding/setup-steps.tsx
-msgid "Grasp AI is ready right away. For Organization AI, enter your company’s provider key."
-msgstr "Grasp AI is ready right away. For Organization AI, enter your company’s provider key."
+msgid "Grasp AI is ready right away. For Company AI, enter your company’s provider key."
+msgstr "Grasp AI is ready right away. For Company AI, enter your company’s provider key."
 
 #: src/onboarding/setup-steps.tsx
 #: src/settings/ai-providers.tsx
@@ -13254,8 +13284,8 @@ msgstr "Grasp puts it on the staff list. Grasp sends no email here, so their lin
 
 #. {address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.
 #: src/connections/connect-dialog.tsx
-msgid "Grasp reaches it through your company network at {address}. It is connected once, for everyone: your organization uses it through the permissions you grant."
-msgstr "Grasp reaches it through your company network at {address}. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgid "Grasp reaches it through your company network at {address}. It is connected once, for everyone: your company uses it through the permissions you grant."
+msgstr "Grasp reaches it through your company network at {address}. It is connected once, for everyone: your company uses it through the permissions you grant."
 
 #: src/connections/app/words.ts
 msgid "Grasp reads on its own and asks in chat before sending or editing."
@@ -14318,8 +14348,8 @@ msgstr "In your apps"
 
 #: src/workflows/trigger-add.tsx
 #: src/workflows/trigger-readiness.ts
-msgid "Incoming email isn't set up for this organization yet, so no email reaches it."
-msgstr "Incoming email isn't set up for this organization yet, so no email reaches it."
+msgid "Incoming email isn't set up for this company yet, so no email reaches it."
+msgstr "Incoming email isn't set up for this company yet, so no email reaches it."
 
 #: src/workflows/trigger-block.ts
 msgid "Incoming email isn’t set up, so no email reaches it"
@@ -14760,8 +14790,8 @@ msgid "It may have been renamed or removed."
 msgstr "It may have been renamed or removed."
 
 #: src/apps/draft-changes.tsx
-msgid "It may read the name, email and teams of everyone in the organization."
-msgstr "It may read the name, email and teams of everyone in the organization."
+msgid "It may read the name, email and teams of everyone in the company."
+msgstr "It may read the name, email and teams of everyone in the company."
 
 #: src/workflows/connected-action.tsx
 msgid "It needs nothing filled in."
@@ -14960,8 +14990,8 @@ msgid "Its access ran out. An admin must offer this connector again before it ca
 msgstr "Its access ran out. An admin must offer this connector again before it can be reconnected."
 
 #: src/connections/connection-list.tsx
-msgid "Its access ran out. An admin of your organization can reconnect it."
-msgstr "Its access ran out. An admin of your organization can reconnect it."
+msgid "Its access ran out. An admin of your company can reconnect it."
+msgstr "Its access ran out. An admin of your company can reconnect it."
 
 #: src/connections/connection-list.tsx
 msgid "Its access ran out. Disconnect it, then connect the app again."
@@ -16256,8 +16286,8 @@ msgid "Low"
 msgstr "Low"
 
 #: src/apps/app-own-link.tsx
-msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
-msgstr "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
+msgid "Lower-case letters and digits, with single dashes between them; not the name of one of Grasp's own pages."
+msgstr "Lower-case letters and digits, with single dashes between them; not the name of one of Grasp's own pages."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Lowercase letters, digits and hyphens."
@@ -16507,8 +16537,8 @@ msgid "Manage videos and playlists and analyze their performance"
 msgstr "Manage videos and playlists and analyze their performance"
 
 #: src/settings/ai-providers.tsx
-msgid "Managed by Grasp. Usage counts toward your organization’s monthly limit."
-msgstr "Managed by Grasp. Usage counts toward your organization’s monthly limit."
+msgid "Managed by Grasp. Usage counts toward your company’s monthly limit."
+msgstr "Managed by Grasp. Usage counts toward your company’s monthly limit."
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -17087,12 +17117,12 @@ msgid "My AI"
 msgstr "My AI"
 
 #: src/settings/personal-ai.tsx
-msgid "My AI is disabled for your organization, so your chats are paused. To continue, select “Use Workspace AI” or delete your keys."
-msgstr "My AI is disabled for your organization, so your chats are paused. To continue, select “Use Workspace AI” or delete your keys."
+msgid "My AI is disabled for your company, so your chats are paused. To continue, select “Use your company’s AI” or delete your keys."
+msgstr "My AI is disabled for your company, so your chats are paused. To continue, select “Use your company’s AI” or delete your keys."
 
 #: src/settings/personal-ai.tsx
-msgid "My AI is disabled for your organization. Contact Grasp support to enable it."
-msgstr "My AI is disabled for your organization. Contact Grasp support to enable it."
+msgid "My AI is disabled for your company. Contact Grasp support to enable it."
+msgstr "My AI is disabled for your company. Contact Grasp support to enable it."
 
 #: src/chat/global-chat.tsx
 #: src/chat/no-provider-box.tsx
@@ -17100,8 +17130,8 @@ msgid "My AI is unavailable. Check Settings › My AI."
 msgstr "My AI is unavailable. Check Settings › My AI."
 
 #: src/error-words.ts
-msgid "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI."
-msgstr "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI."
+msgid "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use your company’s AI."
+msgstr "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use your company’s AI."
 
 #: src/settings/personal-ai.tsx
 msgid "My AI status"
@@ -17112,8 +17142,8 @@ msgid "My AI this month"
 msgstr "My AI this month"
 
 #: src/settings/ai-spend.tsx
-msgid "My AI: {personalTotal}. Workspace AI: {workspaceTotal} so far this month."
-msgstr "My AI: {personalTotal}. Workspace AI: {workspaceTotal} so far this month."
+msgid "My AI: {personalTotal}. Your company’s AI: {workspaceTotal} so far this month."
+msgstr "My AI: {personalTotal}. Your company’s AI: {workspaceTotal} so far this month."
 
 #: src/apps/apps-overview.tsx
 msgid "My apps"
@@ -18522,12 +18552,12 @@ msgid "Not mine"
 msgstr "Not mine"
 
 #: src/connections/integration-facts.ts
-msgid "Not offered in your organization yet. Open to enable it."
-msgstr "Not offered in your organization yet. Open to enable it."
+msgid "Not offered in your company yet. Open to enable it."
+msgstr "Not offered in your company yet. Open to enable it."
 
 #: src/connections/integration-facts.ts
-msgid "Not offered in your organization. Ask an admin to enable it."
-msgstr "Not offered in your organization. Ask an admin to enable it."
+msgid "Not offered in your company. Ask an admin to enable it."
+msgstr "Not offered in your company. Ask an admin to enable it."
 
 #: src/brain/interview-links.tsx
 msgid "Not out yet"
@@ -19445,8 +19475,8 @@ msgid "Only the event whose"
 msgstr "Only the event whose"
 
 #: src/workflows/run-detail.tsx
-msgid "Only the person it ran for and the organization's admins see what it returned or why it failed."
-msgstr "Only the person it ran for and the organization's admins see what it returned or why it failed."
+msgid "Only the person it ran for and the company's admins see what it returned or why it failed."
+msgstr "Only the person it ran for and the company's admins see what it returned or why it failed."
 
 #: src/apps/app-data-model.tsx
 msgid "Only the person who added each record"
@@ -19517,16 +19547,16 @@ msgid "Only you can use it."
 msgstr "Only you can use it."
 
 #: src/brain/opportunity-assessments.tsx
-msgid "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
-msgstr "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
+msgid "Only your company’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
+msgstr "Only your company’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
 
 #: src/settings/sign-in-settings.tsx
-msgid "Only your organization’s work accounts"
-msgstr "Only your organization’s work accounts"
+msgid "Only your company’s work accounts"
+msgstr "Only your company’s work accounts"
 
 #: src/settings/sign-in-settings.tsx
-msgid "Only your organization’s work accounts and work accounts at {domain}"
-msgstr "Only your organization’s work accounts and work accounts at {domain}"
+msgid "Only your company’s work accounts and work accounts at {domain}"
+msgstr "Only your company’s work accounts and work accounts at {domain}"
 
 #: src/connections/scope-cards.tsx
 msgid "Only your own chats can use it. Your data stays private to you."
@@ -19869,8 +19899,8 @@ msgid "opens in a new tab"
 msgstr "opens in a new tab"
 
 #: src/apps/app-own-link.tsx
-msgid "Opens the App for the workspace's members who may use it, while it is published."
-msgstr "Opens the App for the workspace's members who may use it, while it is published."
+msgid "Opens the App for everyone in the company who may use it, while it is published."
+msgstr "Opens the App for everyone in the company who may use it, while it is published."
 
 #: src/apps/resource-bindings.tsx
 msgid "Operations"
@@ -19935,33 +19965,6 @@ msgstr "Or use a staff list."
 #: src/interview/closed.tsx
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Or withdraw: nothing you said is used from now on, and you can still read it here."
-
-#: src/routes/_shell.settings.workspace.tsx
-#: src/settings/org-card.tsx
-msgid "Organization"
-msgstr "Organization"
-
-#: src/onboarding/ai-choice.tsx
-#: src/settings/ai-providers.tsx
-msgid "Organization AI"
-msgstr "Organization AI"
-
-#: src/settings/ai-provider-fields.tsx
-msgid "Organization AI is disabled. Contact Grasp support to restore it."
-msgstr "Organization AI is disabled. Contact Grasp support to restore it."
-
-#: src/settings/ai-provider-fields.tsx
-msgid "Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
-msgstr "Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
-
-#: src/settings/org-card.tsx
-msgid "Organization name"
-msgstr "Organization name"
-
-#: src/brain/producer-label.ts
-msgctxt "a source of the Brain"
-msgid "Organization record"
-msgstr "Organization record"
 
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx
@@ -20467,8 +20470,8 @@ msgid "People in one team"
 msgstr "People in one team"
 
 #: src/routes/_shell.settings.members.tsx
-msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
-msgstr "People outside your organization, invited to what is shared with them. They reach nothing else."
+msgid "People outside your company, invited to what is shared with them. They reach nothing else."
+msgstr "People outside your company, invited to what is shared with them. They reach nothing else."
 
 #: src/connections/connector-form.tsx
 #: src/connections/find-server.tsx
@@ -21426,8 +21429,8 @@ msgid "Read a skill"
 msgstr "Read a skill"
 
 #: src/activity/audit-words.ts
-msgid "Read a snapshot of the workspace"
-msgstr "Read a snapshot of the workspace"
+msgid "Read a snapshot of the company"
+msgstr "Read a snapshot of the company"
 
 #: src/chat/tool-lines.ts
 msgid "Read a web page"
@@ -21574,6 +21577,10 @@ msgstr "Read the Brain"
 msgid "Read the Brain's report"
 msgstr "Read the Brain's report"
 
+#: src/activity/audit-words.ts
+msgid "Read the company's people for a workflow's start form"
+msgstr "Read the company's people for a workflow's start form"
+
 #: src/workflows/example-workflow.ts
 msgid "Read the customer's message. Draft a short reply and flag urgent requests."
 msgstr "Read the customer's message. Draft a short reply and flag urgent requests."
@@ -21605,10 +21612,6 @@ msgstr "Read the onboarding kickoff"
 #: src/activity/audit-words.ts
 msgid "Read the opportunity map"
 msgstr "Read the opportunity map"
-
-#: src/activity/audit-words.ts
-msgid "Read the organization's people for a workflow's start form"
-msgstr "Read the organization's people for a workflow's start form"
 
 #: src/activity/audit-words.ts
 msgid "Read the payload of a webhook event"
@@ -21750,8 +21753,8 @@ msgid "Reads what came in and answers in the fields you name."
 msgstr "Reads what came in and answers in the fields you name."
 
 #: src/apps/draft-changes.tsx
-msgid "Reads your organization's people: names, emails and teams."
-msgstr "Reads your organization's people: names, emails and teams."
+msgid "Reads your company's people: names, emails and teams."
+msgstr "Reads your company's people: names, emails and teams."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Reads, writes or decides for you."
@@ -21975,8 +21978,8 @@ msgid "Refused a run's call its review doesn't show"
 msgstr "Refused a run's call its review doesn't show"
 
 #: src/activity/audit-words.ts
-msgid "Refused an App reading the organization's people"
-msgstr "Refused an App reading the organization's people"
+msgid "Refused an App reading the company's people"
+msgstr "Refused an App reading the company's people"
 
 #: src/activity/audit-words.ts
 msgid "Refused an App's code something its manifest doesn't allow"
@@ -22343,12 +22346,12 @@ msgid "Removed people can't be invited again. If they were erased and their addr
 msgstr "Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles."
 
 #: src/activity/audit-words.ts
-msgid "Removed the HTTP connections, which Grasp no longer has, with a release"
-msgstr "Removed the HTTP connections, which Grasp no longer has, with a release"
+msgid "Removed the company's logo"
+msgstr "Removed the company's logo"
 
 #: src/activity/audit-words.ts
-msgid "Removed the organization's logo"
-msgstr "Removed the organization's logo"
+msgid "Removed the HTTP connections, which Grasp no longer has, with a release"
+msgstr "Removed the HTTP connections, which Grasp no longer has, with a release"
 
 #: src/activity/audit-words.ts
 msgid "Removed the text of a Soul’s draft"
@@ -22389,8 +22392,8 @@ msgid "Rename chat"
 msgstr "Rename chat"
 
 #: src/brain/organize-spaces-dialog.tsx
-msgid "Rename spaces, change their order, or move teams into the space that fits how your organization works."
-msgstr "Rename spaces, change their order, or move teams into the space that fits how your organization works."
+msgid "Rename spaces, change their order, or move teams into the space that fits how your company works."
+msgstr "Rename spaces, change their order, or move teams into the space that fits how your company works."
 
 #: src/activity/audit-words.ts
 msgid "Renamed a chat"
@@ -22405,8 +22408,8 @@ msgid "Renamed a workflow"
 msgstr "Renamed a workflow"
 
 #: src/activity/audit-words.ts
-msgid "Renamed the organization"
-msgstr "Renamed the organization"
+msgid "Renamed the company"
+msgstr "Renamed the company"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Renamed to {name}"
@@ -25119,8 +25122,8 @@ msgid "Sign in with {label}"
 msgstr "Sign in with {label}"
 
 #: src/connections/connect-dialog.tsx
-msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
-msgstr "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your company uses it through the permissions you grant."
+msgstr "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your company uses it through the permissions you grant."
 
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."
@@ -25164,8 +25167,8 @@ msgid "Sign-in"
 msgstr "Sign-in"
 
 #: src/settings/sign-in-settings.tsx
-msgid "Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up."
-msgstr "Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up."
+msgid "Sign-in isn’t set up for this company yet, so nobody can sign in. Grasp sets it up."
+msgstr "Sign-in isn’t set up for this company yet, so nobody can sign in. Grasp sets it up."
 
 #: src/sign-in-errors.ts
 msgid "Sign-in took too long or was started in another browser. Sign in again."
@@ -25494,16 +25497,16 @@ msgid "Someone here is no longer in this team. Reload the page."
 msgstr "Someone here is no longer in this team. Reload the page."
 
 #: src/apps/app-data.tsx
-msgid "someone in the organization"
-msgstr "someone in the organization"
+msgid "someone in the company"
+msgstr "someone in the company"
 
 #: src/apps/app-data.tsx
-msgid "Someone in the organization"
-msgstr "Someone in the organization"
+msgid "Someone in the company"
+msgstr "Someone in the company"
 
 #: src/apps/field-kinds.tsx
-msgid "Someone in your organization"
-msgstr "Someone in your organization"
+msgid "Someone in your company"
+msgstr "Someone in your company"
 
 #: src/apps/app-settings.tsx
 msgid "Someone it is no longer shared with"
@@ -26449,6 +26452,10 @@ msgstr "Suspended"
 msgid "Switch back to voice"
 msgstr "Switch back to voice"
 
+#: src/frame/person-menu.tsx
+msgid "Switch company"
+msgstr "Switch company"
+
 #: src/interview/guide.tsx
 msgid "Switch languages anytime."
 msgstr "Switch languages anytime."
@@ -26477,9 +26484,13 @@ msgstr "Switch on"
 msgid "Switch on “{name}”"
 msgstr "Switch on “{name}”"
 
-#: src/frame/person-menu.tsx
-msgid "Switch organization"
-msgstr "Switch organization"
+#: src/settings/ai-providers.tsx
+msgid "Switch to Company AI"
+msgstr "Switch to Company AI"
+
+#: src/settings/ai-providers.tsx
+msgid "Switch to Company AI?"
+msgstr "Switch to Company AI?"
 
 #: src/frame/light-dark-button.tsx
 msgid "Switch to dark"
@@ -26497,14 +26508,6 @@ msgstr "Switch to Grasp AI?"
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Switch to light"
-
-#: src/settings/ai-providers.tsx
-msgid "Switch to Organization AI"
-msgstr "Switch to Organization AI"
-
-#: src/settings/ai-providers.tsx
-msgid "Switch to Organization AI?"
-msgstr "Switch to Organization AI?"
 
 #: src/settings/ai-providers.tsx
 msgid "Switched"
@@ -27326,8 +27329,8 @@ msgid "The App's actions reach a model, a connector or the Brain only through a 
 msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
-msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your company approves."
+msgstr "The App's actions reach a model, a connector or the Brain only through a binding an admin of your company approves."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
@@ -27557,6 +27560,10 @@ msgstr "The company has no skills of its own yet."
 #: src/apps/brain-grant-name.ts
 msgid "The company's Brain"
 msgstr "The company's Brain"
+
+#: src/settings/ai-providers.tsx
+msgid "The company's own admins connect its AI provider here."
+msgstr "The company's own admins connect its AI provider here."
 
 #: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
@@ -27921,10 +27928,6 @@ msgstr "The new secret"
 #: src/error-words.ts
 msgid "The opportunity or workflow changed. Reload the page and try again."
 msgstr "The opportunity or workflow changed. Reload the page and try again."
-
-#: src/settings/ai-providers.tsx
-msgid "The organization's own admins connect its AI provider here."
-msgstr "The organization's own admins connect its AI provider here."
 
 #: src/chat/chat-body.tsx
 msgid "The packages are approved. Carry on."
@@ -29015,6 +29018,10 @@ msgstr "This code package doesn't exist. Ask Grasp in the chat to use another."
 msgid "This code package is too large for Grasp."
 msgstr "This code package is too large for Grasp."
 
+#: src/sign-in-errors.ts
+msgid "This company doesn't let Grasp staff sign in right now."
+msgstr "This company doesn't let Grasp staff sign in right now."
+
 #: src/error-words.ts
 msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "This connection attempt can't be finished. Try connecting again."
@@ -29563,10 +29570,6 @@ msgstr "This only needs a connection."
 msgid "This opens your mail app."
 msgstr "This opens your mail app."
 
-#: src/sign-in-errors.ts
-msgid "This organization doesn't let Grasp staff sign in right now."
-msgstr "This organization doesn't let Grasp staff sign in right now."
-
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't be checked"
 msgstr "This page couldn't be checked"
@@ -29708,12 +29711,12 @@ msgid "This request changed since you opened it. Reload the page, then decide."
 msgstr "This request changed since you opened it. Reload the page, then decide."
 
 #: src/error-words.ts
-msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend."
-msgstr "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend."
+msgid "This request could exceed your company’s monthly Grasp AI limit. Try again later or check Settings › AI & spend."
+msgstr "This request could exceed your company’s monthly Grasp AI limit. Try again later or check Settings › AI & spend."
 
 #: src/error-words.ts
-msgid "This request could exceed your organization’s monthly Grasp AI limit. Try again later."
-msgstr "This request could exceed your organization’s monthly Grasp AI limit. Try again later."
+msgid "This request could exceed your company’s monthly Grasp AI limit. Try again later."
+msgstr "This request could exceed your company’s monthly Grasp AI limit. Try again later."
 
 #: src/error-words.ts
 msgid "This request has expired or was already answered."
@@ -30458,8 +30461,8 @@ msgid "Today, {clockSpan}"
 msgstr "Today, {clockSpan}"
 
 #: src/brain/interviews.tsx
-msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
-msgstr "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
+msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your company. The rest go out over the coming days."
+msgstr "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your company. The rest go out over the coming days."
 
 #: src/brain/interviews.tsx
 msgid "Today’s email limit is reached. The rest go out over the coming days."
@@ -31457,8 +31460,8 @@ msgid "Use what I typed"
 msgstr "Use what I typed"
 
 #: src/settings/personal-ai.tsx
-msgid "Use Workspace AI"
-msgstr "Use Workspace AI"
+msgid "Use your company’s AI"
+msgstr "Use your company’s AI"
 
 #: ../research/client/screens.tsx
 msgid "Use your private link anytime to delete your interview. We keep no statistics if you do. Read our <0>privacy page</0>."
@@ -31515,8 +31518,8 @@ msgid "Used in this order when the main model's provider is down"
 msgstr "Used in this order when the main model's provider is down"
 
 #: src/settings/ai-providers.tsx
-msgid "Used once you switch to Organization AI."
-msgstr "Used once you switch to Organization AI."
+msgid "Used once you switch to Company AI."
+msgstr "Used once you switch to Company AI."
 
 #: src/activity/audit-words.ts
 msgid "Used something only its person can read, so what it writes for others waits for them"
@@ -32470,8 +32473,8 @@ msgid "What is right"
 msgstr "What is right"
 
 #: src/settings/teams.tsx
-msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
-msgstr "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
+msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the company."
+msgstr "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the company."
 
 #: src/home/home-card-tools.tsx
 msgid "What is this about, and what should I do next?"
@@ -33104,8 +33107,8 @@ msgid "Where your My AI spend went this month"
 msgstr "Where your My AI spend went this month"
 
 #: src/settings/ai-spend.tsx
-msgid "Where your Workspace AI spend went this month"
-msgstr "Where your Workspace AI spend went this month"
+msgid "Where your spend on your company’s AI went this month"
+msgstr "Where your spend on your company’s AI went this month"
 
 #: src/settings/ai-provider-list.tsx
 msgid "Wherever your endpoint runs"
@@ -33739,23 +33742,8 @@ msgid "Works in"
 msgstr "Works in"
 
 #: src/frame/app-sidebar.tsx
-#: src/settings/sections.ts
 msgid "Workspace"
 msgstr "Workspace"
-
-#: src/settings/sections.ts
-msgctxt "settings group"
-msgid "Workspace"
-msgstr "Workspace"
-
-#: src/chat/model-picker.tsx
-#: src/settings/ai-spend.tsx
-msgid "Workspace AI"
-msgstr "Workspace AI"
-
-#: src/settings/ai-spend.tsx
-msgid "Workspace AI this month"
-msgstr "Workspace AI this month"
 
 #: src/workflows/test-answers.tsx
 msgid "Would run live. Not called in this test."
@@ -34269,8 +34257,8 @@ msgid "You have no connected account that can start a workflow yet. Connect one 
 msgstr "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 
 #: src/settings/ai-providers.tsx
-msgid "You have no provider connected, so AI stops for requests using Organization AI until you add one."
-msgstr "You have no provider connected, so AI stops for requests using Organization AI until you add one."
+msgid "You have no provider connected, so AI stops for requests using Company AI until you add one."
+msgstr "You have no provider connected, so AI stops for requests using Company AI until you add one."
 
 #: src/brain/skills-page.tsx
 msgid "You have no skills of your own yet."
@@ -34297,8 +34285,8 @@ msgid "You haven’t changed anything yet."
 msgstr "You haven’t changed anything yet."
 
 #: src/settings/ai-providers.tsx
-msgid "You haven’t chosen a main model, so AI stops for requests using Organization AI until you choose one."
-msgstr "You haven’t chosen a main model, so AI stops for requests using Organization AI until you choose one."
+msgid "You haven’t chosen a main model, so AI stops for requests using Company AI until you choose one."
+msgstr "You haven’t chosen a main model, so AI stops for requests using Company AI until you choose one."
 
 #: src/workflows/resource-runs.tsx
 msgid "You haven't run it yet"
@@ -34567,8 +34555,8 @@ msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Your changes were only partly published. Publish again to finish."
 
 #: src/settings/personal-ai.tsx
-msgid "Your chats use Workspace AI. The Brain, apps, workflows, and background tasks always use Workspace AI."
-msgstr "Your chats use Workspace AI. The Brain, apps, workflows, and background tasks always use Workspace AI."
+msgid "Your chats use your company’s AI. The Brain, apps, workflows, and background tasks always use it."
+msgstr "Your chats use your company’s AI. The Brain, apps, workflows, and background tasks always use it."
 
 #: src/teammates/overview.tsx
 msgid "Your Chief of Staff"
@@ -34658,10 +34646,32 @@ msgstr "Your company hasn't turned on the permission this tool needs, so it can'
 msgid "Your company needs at least one admin. Make someone else an admin first."
 msgstr "Your company needs at least one admin. Make someone else an admin first."
 
+#: src/settings/ai-providers.tsx
+msgid "Your company pays its provider directly for requests using {model}."
+msgstr "Your company pays its provider directly for requests using {model}."
+
+#: src/onboarding/ai-choice.tsx
+#: src/settings/ai-providers.tsx
+msgid "Your company pays its provider directly."
+msgstr "Your company pays its provider directly."
+
+#: src/settings/ai-providers.tsx
+msgid "Your company uses Grasp AI"
+msgstr "Your company uses Grasp AI"
+
+#: src/onboarding/setup-steps.tsx
+msgid "Your company uses Grasp AI."
+msgstr "Your company uses Grasp AI."
+
 #. {under} is the app's own domain the company's address is under, e.g. example.com.
 #: src/connections/connect-dialog.tsx
 msgid "Your company's address at {under}."
 msgstr "Your company's address at {under}."
+
+#: src/chat/model-picker.tsx
+#: src/settings/ai-spend.tsx
+msgid "Your company’s AI"
+msgstr "Your company’s AI"
 
 #: src/error-words.ts
 msgid "Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider."
@@ -34678,6 +34688,10 @@ msgstr "Your company's AI key was refused."
 #: src/error-words.ts
 msgid "Your company's AI key was refused. Ask your IT team to replace it in Settings."
 msgstr "Your company's AI key was refused. Ask your IT team to replace it in Settings."
+
+#: src/settings/ai-spend.tsx
+msgid "Your company’s AI this month"
+msgstr "Your company’s AI this month"
 
 #: src/onboarding/company-step.tsx
 msgid "Your company’s name"
@@ -34717,8 +34731,8 @@ msgid "Your conversations in chat apps"
 msgstr "Your conversations in chat apps"
 
 #: src/settings/personal-ai.tsx
-msgid "Your default model when My AI is active. You can switch between My AI and Workspace AI in chat."
-msgstr "Your default model when My AI is active. You can switch between My AI and Workspace AI in chat."
+msgid "Your default model when My AI is active. You can switch between My AI and your company’s AI in chat."
+msgstr "Your default model when My AI is active. You can switch between My AI and your company’s AI in chat."
 
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
@@ -34829,29 +34843,12 @@ msgid "Your microphone works."
 msgstr "Your microphone works."
 
 #: src/error-words.ts
-msgid "Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used."
-msgstr "Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used."
+msgid "Your My AI account is out of credit. Add credit with your provider. Your company’s key was not used."
+msgstr "Your My AI account is out of credit. Add credit with your provider. Your company’s key was not used."
 
 #: ../research/client/enroll.tsx
 msgid "Your name"
 msgstr "Your name"
-
-#: src/settings/ai-providers.tsx
-msgid "Your organization pays its provider directly for requests using {model}."
-msgstr "Your organization pays its provider directly for requests using {model}."
-
-#: src/onboarding/ai-choice.tsx
-#: src/settings/ai-providers.tsx
-msgid "Your organization pays its provider directly."
-msgstr "Your organization pays its provider directly."
-
-#: src/settings/ai-providers.tsx
-msgid "Your organization uses Grasp AI"
-msgstr "Your organization uses Grasp AI"
-
-#: src/onboarding/setup-steps.tsx
-msgid "Your organization uses Grasp AI."
-msgstr "Your organization uses Grasp AI."
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Your own App"
@@ -34895,16 +34892,16 @@ msgid "Your provider charges your own account for your chats. If My AI fails, yo
 msgstr "Your provider charges your own account for your chats. If My AI fails, your chats stop — Grasp won’t switch providers automatically."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use Workspace AI."
-msgstr "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use Workspace AI."
+msgid "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your company’s AI."
+msgstr "Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your company’s AI."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."
 msgstr "Your provider keys stay saved, so you can switch back at any time."
 
 #: src/error-words.ts
-msgid "Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used."
-msgstr "Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used."
+msgid "Your provider refused your My AI key. Replace it in Settings › My AI. Your company’s key was not used."
+msgstr "Your provider refused your My AI key. Replace it in Settings › My AI. Your company’s key was not used."
 
 #: src/chat/composer.tsx
 msgid "Your question"

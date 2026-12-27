@@ -569,7 +569,7 @@ const AddressNotes = ({ inbox }: { inbox: string | null }) => {
   return (
     <Text color="muted" size="sm">
       {inbox === null
-        ? t`Incoming email isn't set up for this organization yet, so no email reaches it.`
+        ? t`Incoming email isn't set up for this company yet, so no email reaches it.`
         : t`Anyone who has the address can send to it. Automatic messages, such as out-of-office replies, start nothing.`}
     </Text>
   );

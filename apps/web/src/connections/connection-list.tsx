@@ -202,7 +202,7 @@ const ranOutText = (
     );
   }
   return i18n._(
-    msg`Its access ran out. An admin of your organization can reconnect it.`
+    msg`Its access ran out. An admin of your company can reconnect it.`
   );
 };
 
