@@ -2126,7 +2126,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
           await apps.archive(app);
           // Answers while the build is held: past a while, the rest is the
           // clock's.
-          await apps.remove(app);
+          await apps.delete(app);
           sandbox.release();
           await writing;
         });

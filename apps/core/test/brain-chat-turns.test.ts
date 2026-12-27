@@ -655,7 +655,7 @@ describe("a person's chat turn", () => {
       },
     });
     const after = await told();
-    await teammates.erase({
+    await teammates.delete({
       teammateId: walker.teammateId,
       generation: renamed.generation,
     });
@@ -987,7 +987,7 @@ describe("repeated private requests", () => {
     });
 
     const held = await holdBrainErase(stub);
-    const deleting = person.api.chats.remove(third.id);
+    const deleting = person.api.chats.delete(third.id);
     await held.reached();
     try {
       expect({
@@ -1102,7 +1102,7 @@ describe("a deleted chat", () => {
     const [event] = await notedEvents(person.userId, chatId);
     const turn = chatTurnOf(event?.target?.id ?? "");
 
-    await person.api.chats.remove(chatId);
+    await person.api.chats.delete(chatId);
     // The turn noted again, as a drain cut short notes it.
     const held = await handOverNotes(env, loneNotesPerDrain).required(
       event === undefined ? [] : [event]
@@ -1148,7 +1148,7 @@ describe("a deleted chat", () => {
       attempt: async (sources) => {
         const page = await core.attempt(sources);
         if (sources.some(({ producer }) => producer === "chat")) {
-          await person.api.chats.remove(chatId);
+          await person.api.chats.delete(chatId);
         }
         return page;
       },
@@ -1171,7 +1171,7 @@ describe("a deleted chat", () => {
     await handedTo(person.userId, marker);
     const putBack = await brainOutOfReach(stub);
 
-    const deleted = await outcome(person.api.chats.remove(chatId));
+    const deleted = await outcome(person.api.chats.delete(chatId));
     const listed = await person.api.chats.list();
     const again = await outcome(ask(`Again ${marker}?`));
     const failing = await deletesOf(stub);
@@ -1231,7 +1231,7 @@ describe("a deleted chat", () => {
         { timeout: 15_000, interval: 200 }
       );
       const held = await holdBrainErase(stub);
-      const deleting = outcome(person.api.chats.remove(chatId));
+      const deleting = outcome(person.api.chats.delete(chatId));
       await held.reached();
 
       await handOverNow();
@@ -1262,7 +1262,7 @@ describe("a deleted chat", () => {
     await handedTo(person.userId, marker);
     const putBack = await connectOutOfReach(stub);
 
-    const deleted = await outcome(person.api.chats.remove(chatId));
+    const deleted = await outcome(person.api.chats.delete(chatId));
     const again = await outcome(ask(`Again ${marker}?`));
     const failing = await deletesOf(stub);
     await putBack();

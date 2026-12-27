@@ -1050,7 +1050,7 @@ export interface ChatsApi {
    * Deletes the chat and its messages, rejecting every write its agent
    * holds; refused while its agent works.
    */
-  remove: (chatId: string) => Promise<void>;
+  delete: (chatId: string) => Promise<void>;
   /**
    * Attaches a file to the chat, for its next question to carry: a file
    * of one of `chatFileTypes` of at most `chatFileMaxBytes`,
@@ -1242,10 +1242,10 @@ export interface ChatsApi {
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**
-   * Denies (or, for a shared connection, withdraws) the chat's request
+   * Declines (or, for a shared connection, withdraws) the chat's request
    * `id`. Audited; the agent is told.
    */
-  denyConnection: (chatId: string, id: string) => Promise<void>;
+  declineConnection: (chatId: string, id: string) => Promise<void>;
   /**
    * Confirms the chat's held App call `id` for exactly the request whose
    * SHA-256 is `requestHash`, and runs it once, as the agent acting for

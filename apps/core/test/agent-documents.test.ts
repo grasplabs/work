@@ -68,18 +68,18 @@ describe("previous agent documents", () => {
       list: await outcome(mine.agents()),
       record: await outcome(admin.agent(personal)),
       listByAdmin: await outcome(admin.agentDocuments(personal)),
-      deleteByAdmin: await outcome(admin.removeAgentDocument(personal, own.id)),
+      deleteByAdmin: await outcome(admin.deleteAgentDocument(personal, own.id)),
       listByOther: await outcome(other.agentDocuments(personal)),
-      deleteByOther: await outcome(other.removeAgentDocument(personal, own.id)),
+      deleteByOther: await outcome(other.deleteAgentDocument(personal, own.id)),
       listByMember: await outcome(mine.agentDocuments(company)),
       deleteByMember: await outcome(
-        mine.removeAgentDocument(company, shared.id)
+        mine.deleteAgentDocument(company, shared.id)
       ),
       guessedPersonal: await outcome(
-        admin.removeAgentDocument(company, own.id)
+        admin.deleteAgentDocument(company, own.id)
       ),
       guessedCompany: await outcome(
-        mine.removeAgentDocument(personal, shared.id)
+        mine.deleteAgentDocument(personal, shared.id)
       ),
     }).toStrictEqual({
       list: "role.forbidden",
@@ -98,11 +98,11 @@ describe("previous agent documents", () => {
       company: await admin.agentDocuments(company),
       first: await admin.agentDocuments(firstAgentId),
     }).toStrictEqual({ own: [own], company: [shared], first: [first] });
-    await mine.removeAgentDocument(personal, own.id);
-    await admin.removeAgentDocument(company, shared.id);
+    await mine.deleteAgentDocument(personal, own.id);
+    await admin.deleteAgentDocument(company, shared.id);
     const removals = await Promise.all([
-      outcome(admin.removeAgentDocument(firstAgentId, first.id)),
-      outcome(admin.removeAgentDocument(firstAgentId, first.id)),
+      outcome(admin.deleteAgentDocument(firstAgentId, first.id)),
+      outcome(admin.deleteAgentDocument(firstAgentId, first.id)),
     ]);
     expect(removals.toSorted()).toStrictEqual(["agent.document_unknown", "ok"]);
     await expect(

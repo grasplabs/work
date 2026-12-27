@@ -273,7 +273,7 @@ const forgotten = async (
   session: Session
 ): Promise<number | "answering" | "under_way"> => {
   try {
-    return await session.channelAccounts.forgetConversations();
+    return await session.channelAccounts.deleteConversations();
   } catch (error) {
     const code = agentErrors.codeOf(error);
     if (code === "agent.conversation_answering") {
@@ -288,7 +288,7 @@ const forgotten = async (
 
 /**
  * Deleting what Grasp keeps of every conversation the person had with
- * Stephen in a chat app (`channelAccounts.forgetConversations`), and how
+ * Stephen in a chat app (`channelAccounts.deleteConversations`), and how
  * many it deleted, said under the row once it went.
  */
 const ForgetConversations = () => {

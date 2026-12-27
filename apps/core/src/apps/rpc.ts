@@ -217,7 +217,7 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
     );
   }
 
-  async remove(app: string): Promise<void> {
+  async delete(app: string): Promise<void> {
     await withPerson(this.#check, async (by) => {
       await removeApp(this.#env, by, app);
     });

@@ -26,7 +26,7 @@ export const Deletion = ({ teammate }: { teammate: Profile }) => {
           about={t`All the work ${name} did goes with it. You can’t undo this.`}
           ask={<Trans>Delete {name}</Trans>}
           onYes={async (session) => {
-            await session.teammates.erase(keyOf(teammate));
+            await session.teammates.delete(keyOf(teammate));
             // Nothing written for it can go anywhere now: leaving loses nothing.
             letGoOf(core, teammateId);
             forget(core, teammateId);

@@ -958,7 +958,7 @@ export const SkillsPage = ({
     onRemove: (name) => {
       act(
         async (skills) => {
-          await skills.remove(name);
+          await skills.delete(name);
         },
         () => {
           deleting.current = true;

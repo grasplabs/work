@@ -72,7 +72,7 @@ describe("deleting a chat", () => {
     const core = {
       withSession: async (action: (session: unknown) => Promise<unknown>) =>
         await action({
-          chats: { remove: async () => await removing.promise },
+          chats: { delete: async () => await removing.promise },
         }),
     };
     const router = createRouter({

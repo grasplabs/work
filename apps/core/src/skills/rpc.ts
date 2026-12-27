@@ -121,7 +121,7 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
     );
   }
 
-  async remove(name: string): Promise<void> {
+  async delete(name: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await removeOwnSkill(this.#env, person, name);
     });

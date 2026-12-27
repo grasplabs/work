@@ -252,8 +252,8 @@ export interface SkillsApi {
    * of the name its frontmatter gives; the one before stays as history.
    */
   save: (text: string) => Promise<ListedSkill>;
-  /** Erases their own skill `name` for good, with every version, and their waiting share of it. */
-  remove: (name: string) => Promise<void>;
+  /** Deletes their own skill `name` for good, with every version, and their waiting share of it. */
+  delete: (name: string) => Promise<void>;
   /**
    * Asks to share their own skill `name`, exactly as it is at `version`,
    * with the company or one of their teams: it waits for an admin,

@@ -384,7 +384,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("calendar", "calendarOptions");
   }
   if (owner || row.admin) {
-    rights.push("update", "erase", "unmarkBlueprint");
+    rights.push("update", "delete", "unmarkBlueprint");
   }
   if (readsPlaybook(row, user)) {
     rights.push("playbook");

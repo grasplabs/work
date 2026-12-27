@@ -20,7 +20,7 @@ import { useState } from "react";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
-// Deleting an archived App (`apps.remove`): for its owner or an admin of
+// Deleting an archived App (`apps.delete`): for its owner or an admin of
 // the organization, and only once it is archived, as core checks. Its
 // stores and their records stay, and so do the workflows it doesn't own;
 // its grants, members and bindings end, and it is gone from then on, so it
@@ -54,7 +54,7 @@ export const RemoveAppDialog = ({
     setFailure(undefined);
     try {
       await core.withSession(async (session) => {
-        await session.apps.remove(app.id);
+        await session.apps.delete(app.id);
       });
     } catch (error) {
       setFailure(changeFailureText(error));

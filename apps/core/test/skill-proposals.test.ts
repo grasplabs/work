@@ -443,7 +443,7 @@ describe("skill proposals", setUpTime, () => {
     await add(first.id, 3);
     await handedOver(userId);
     expect(drafted()).toHaveLength(1);
-    await api.chats.remove(second.id);
+    await api.chats.delete(second.id);
     expect({
       here: await api.skills.suggestedSkill(first.id),
       library: await api.skills.suggestedSkill(),
@@ -521,7 +521,7 @@ describe("skill proposals", setUpTime, () => {
     await save("Check it again twice.");
     await handedOver(userId);
     const twoEdits = await api.skills.proposals();
-    await api.skills.remove(name);
+    await api.skills.delete(name);
     expect({
       oneEdit,
       twoEdits: twoEdits.length,
@@ -567,7 +567,7 @@ describe("skill proposals", setUpTime, () => {
         retried: "skills.not_found",
         version: event === "manual edit" ? 4 : 3,
       });
-      await api.skills.remove(name);
+      await api.skills.delete(name);
     }
   );
 

@@ -423,7 +423,7 @@ const RoutineView = ({
           ask={<Trans>Delete</Trans>}
           disabled={action.busy}
           onYes={async (session) => {
-            await session.teammates.routines.remove({ id });
+            await session.teammates.routines.delete({ id });
             await tellDesks();
             onDone();
           }}

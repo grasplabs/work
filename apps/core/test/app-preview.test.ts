@@ -1977,7 +1977,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const removedOne = await keptOf(app);
     await inOldFormat();
     await apps.archive(app);
-    await apps.remove(app);
+    await apps.delete(app);
     await eraseOwedDrafts(env);
 
     expect({

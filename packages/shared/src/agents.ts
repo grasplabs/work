@@ -145,5 +145,5 @@ export interface AgentsApi {
   agent: (agentId: string) => Promise<AgentDetails>;
   ownAgents: () => Promise<Agent[]>;
   agentDocuments: (agentId: string) => Promise<AgentDocument[]>;
-  removeAgentDocument: (agentId: string, documentId: string) => Promise<void>;
+  deleteAgentDocument: (agentId: string, documentId: string) => Promise<void>;
 }

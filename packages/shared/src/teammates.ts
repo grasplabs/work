@@ -305,7 +305,7 @@ export const teammateInputs = {
     key.extend({ ownerId: person }),
     key.extend({ state: z.enum(["active", "paused"]) }),
   ]),
-  erase: key,
+  delete: key,
   calendarOptions: key.extend(page.shape),
   calendar: z.union([
     key.extend({ share: connectionIdSchema }),
@@ -695,7 +695,7 @@ export interface TeammatesApi {
    */
   trial: (input: Input<"trial">) => Promise<TrialMail[]>;
   update: (input: Input<"update">) => Promise<Profile>;
-  erase: (input: Key) => Promise<Receipt>;
+  delete: (input: Key) => Promise<Receipt>;
   eraseContact: (input: Input<"eraseContact">) => Promise<Receipt>;
   playbook: (
     input: Input<"playbook">

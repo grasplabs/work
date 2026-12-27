@@ -264,7 +264,7 @@ export class ChannelAccountsRpc
     });
   }
 
-  async forgetConversations(): Promise<number> {
+  async deleteConversations(): Promise<number> {
     return await withPerson(
       this.#check,
       async (person) =>

@@ -79,7 +79,7 @@ export const DetailParts = ({ teammate, you, admin, open }: Behind) => {
         <Owner people={people} teammate={teammate} />
       ) : null}
       {owns ? <Customers teammate={teammate} /> : null}
-      {rights.includes("erase") ? <Deletion teammate={teammate} /> : null}
+      {rights.includes("delete") ? <Deletion teammate={teammate} /> : null}
     </>
   );
 };

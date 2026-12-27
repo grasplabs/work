@@ -54,7 +54,7 @@ describe("previous agent documents", () => {
               removed.length === 0 ? [{ id: "file", name: "notes.md" }] : []
             );
           },
-          removeAgentDocument: async (id: string, file: string) => {
+          deleteAgentDocument: async (id: string, file: string) => {
             removed.push([id, file]);
             await Promise.resolve();
           },
