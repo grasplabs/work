@@ -19,7 +19,7 @@ import {
 } from "vite-plus/test";
 
 import { declaredSyncTypes } from "../src/declared-events.ts";
-import { pollIntervalMs } from "../src/events.ts";
+import { pollIntervalMs } from "../src/event-polling.ts";
 import { auditEvents, classesNow, someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
@@ -236,7 +236,7 @@ const delivered = async () => {
   });
 };
 
-/** Long enough for any source to be due again (events.ts's longest quiet wait). */
+/** Long enough for any source to be due again (event-polling.ts's longest quiet wait). */
 const later = (): void => {
   vi.setSystemTime(Date.now() + 15 * 60_000);
 };

@@ -13,13 +13,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { checkedDraft, planBasisOf } from "./agent-builds.ts";
-import type { DraftCheck } from "./agent-builds.ts";
 import {
   definitionPlan,
   functionIdsOf,
   refusalMessage,
 } from "./app-definition.ts";
+import { planBasisOf } from "./app-draft-changes.ts";
+import { checkedDraft } from "./app-draft-check.ts";
+import type { DraftCheck } from "./app-draft-check.ts";
 import { requireBoundFunctionsServed } from "./app-function-bindings.ts";
 import { sealedEvidence, sealedPages, sealRelease } from "./app-releases.ts";
 import { requireAppTestsPass } from "./app-tests.ts";

@@ -242,7 +242,7 @@ export const chatSearchRows = sqliteTable(
  * What the person whose workspace this is chose for their Home
  * (@grasp-os/shared/home-preferences): one row, or none before their
  * first save. Only a personal workspace keeps one (`homePreferences` in
- * workspace.ts). `version` counts the saves: each names the one it
+ * home-store.ts). `version` counts the saves: each names the one it
  * replaces, compared in the write itself, so a stale window never
  * overwrites a newer choice. The connections are read again against what
  * the person can use whenever the row is read.

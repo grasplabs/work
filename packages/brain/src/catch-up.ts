@@ -67,9 +67,9 @@ export interface CatchUpLimits {
  * its invocation's subrequests:
  * - a source with nothing on an earlier version is marked judged without
  *   a read, at about a row read a source, so 10,000 take a few ms;
- * - a file read is a subrequest, of the 1,000 an invocation may make (on
- *   Workers' paid plan) that the tick's other steps share: the catch-up
- *   takes a tenth;
+ * - a file read is a subrequest, of those an invocation may make (10,000
+ *   by default on Workers' paid plan) that the tick's other steps share:
+ *   the catch-up takes a hundredth;
  * - judging an ordinary memory takes about 20 µs (part 1's full passes),
  *   so 10,000 take about 0.2 s; a step of the matcher about 10 ns, so 30
  *   million take about 0.3 s, which bounds a tick of long quotes of

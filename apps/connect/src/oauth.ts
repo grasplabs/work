@@ -95,7 +95,7 @@ import {
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
-import { signedInSources } from "./events.ts";
+import { signedInSources } from "./event-polling.ts";
 import { installAddress, isInstalled } from "./installations.ts";
 import {
   exchangeCode,
