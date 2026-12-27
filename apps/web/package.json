@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
+    "./catalog-parts": "./catalog-parts.ts",
     "./connections/brand-logos": "./src/connections/brand-logos.ts",
     "./error-text": "./src/error-text.tsx",
     "./error-words": "./src/error-words.ts",
