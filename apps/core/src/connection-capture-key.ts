@@ -51,37 +51,25 @@ export const captureIdOf = async (
 ): Promise<string> =>
   `${captureGroupOf(connectionId).id}/${await sha256Hex(JSON.stringify([personId, action, itemId]))}`;
 
-/** A capture key's connection, its first key, and its generation. */
-export interface CaptureKeyParts {
-  connectionId: string;
-  first: string;
-  generation: number;
-}
-
-/** Exactly `captureKeyOf`'s (capture-generations.ts) shape: a connection, a SHA-256, a generation past 0. */
+/**
+ * A capture's key: `captureIdOf`'s, a connection and a SHA-256, or one kept
+ * while a forgotten item could be allowed again, which ends in `/<n>`, how
+ * many times it was. None of those is made now; those kept are listed and
+ * forgotten as any other.
+ */
 const captureKeyShape =
-  /^(?<connectionId>[^/]+)\/(?<hash>[0-9a-f]{64})(?:\/(?<generation>[1-9][0-9]{0,8}))?$/u;
+  /^(?<connectionId>[^/]+)\/[0-9a-f]{64}(?:\/[1-9][0-9]{0,8})?$/u;
 
 /**
- * The parts of `id`, a capture's key as `captureKeyOf` makes it, or
+ * The connection of `id`, a capture's key (`captureKeyShape`), or
  * undefined for anything else: what a person names is read by this shape
  * alone, so no other key, and no key of another kind, passes as one.
  */
-export const captureKeyParts = (id: string): CaptureKeyParts | undefined => {
-  const { connectionId, hash, generation } =
-    captureKeyShape.exec(id)?.groups ?? {};
-  if (
-    connectionId === undefined ||
-    hash === undefined ||
-    !isKeyPart(connectionId)
-  ) {
-    return undefined;
-  }
-  return {
-    connectionId,
-    first: `${connectionId}/${hash}`,
-    generation: generation === undefined ? 0 : Number(generation),
-  };
+export const connectionOfCapture = (id: string): string | undefined => {
+  const connectionId = captureKeyShape.exec(id)?.groups?.connectionId;
+  return connectionId !== undefined && isKeyPart(connectionId)
+    ? connectionId
+    : undefined;
 };
 
 /**

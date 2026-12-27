@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, recallAs } from "../src/brain/index.ts";
-import { noChoice } from "../src/capture-generations.ts";
 import { sharedReadHashOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -179,7 +178,6 @@ const capturedWith = async (
         provenance: [marker],
         keep: true,
       },
-      seen: noChoice,
       readAt,
     }
   );
@@ -302,7 +300,6 @@ describe("what agents read through a shared connection", setUpTime, () => {
       { userId: "sales@acme.test", id: message },
       {
         result: { output, provenance: [message], keep: true },
-        seen: noChoice,
         readAt: new Date(),
       }
     );

@@ -283,8 +283,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // places a person's own account lists (a mailbox's folders), kept as
   // theirs (`person_id`) and deleted by it, with their sources.
   "core.brain_sync_picks": { erased: "connect" },
-  "core.capture_generations": { erased: "connect" },
-  "core.capture_consents": { erased: "connect" },
+  "core.forgotten_captures": { erased: "connect" },
   "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
@@ -618,7 +617,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.opinion_candidates": { erased: "interview" },
   "onboarding.opinion_backers": { erased: "interview" },
   // A hash over people's lines and ids, no person named: dropped whenever
-  // what it was taken over loses one (the store's `#forgetOpinionsOf`).
+  // what it was taken over loses one (`OnboardingOpinions.forget`).
   "onboarding.opinion_inputs": { erased: "interview" },
   "onboarding.opinion_people": { erased: "interview" },
   // An interview's (`link:<person>`) go with it; an admin's
@@ -1018,8 +1017,7 @@ export const reviewedPersonColumns: Readonly<
   "core.connection_brain_audiences": ["changed_by"],
   "core.connection_brain_erasures": ["actor"],
   "core.brain_sync_picks": ["person_id"],
-  "core.capture_generations": ["person_id"],
-  "core.capture_consents": ["person_id"],
+  "core.forgotten_captures": ["person_id"],
   "core.brain_sync_sources": ["person_id"],
   "core.brain_sync_disconnects": ["actor"],
   "core.dependency_requests": [

@@ -24,13 +24,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { intakeIds, ownId } from "../onboarding/brain-intake.ts";
 import type { CompanyTeam } from "../onboarding/company-teams.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
+import type { StandingOpinion } from "../onboarding/opinions.ts";
 import { mondayOf } from "../onboarding/rules.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import type {
-  StandingClaim,
-  StandingDrawing,
-  StandingOpinion,
-} from "../onboarding/store.ts";
+import type { StandingClaim, StandingDrawing } from "../onboarding/store.ts";
 import { stepsOf } from "./records.ts";
 import type { OnboardingHeld } from "./records.ts";
 

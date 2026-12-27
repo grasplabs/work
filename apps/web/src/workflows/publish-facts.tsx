@@ -34,6 +34,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
+import { followingSteps } from "./after-approval.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
 import {
@@ -42,22 +43,17 @@ import {
   humanized,
   stepName,
 } from "./canvas/step-words.ts";
+import { documentOf, stepWithId } from "./draft-document.ts";
 import { rowTriggersOf, workflowBlock } from "./overview.ts";
 import type { StartsWith } from "./overview.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
+import { approvalContract } from "./step-bindings.ts";
+import { fieldReaders, referencingSteps } from "./step-readers.ts";
 import { triggerBlockText } from "./trigger-block.ts";
 import { kindLabels, triggerLabel } from "./trigger-description.ts";
 import { isUnmet, unmetBy } from "./trigger-inputs.ts";
 import { unmetText } from "./trigger-readiness.ts";
 import { useExpressionParser } from "./use-expression-parser.ts";
-import {
-  approvalContract,
-  documentOf,
-  fieldReaders,
-  followingSteps,
-  referencingSteps,
-  stepWithId,
-} from "./workflow-edit.ts";
 import { startsWords } from "./workflow-rows.tsx";
 
 // What a workflow's Publish says of it before it goes live, besides who can

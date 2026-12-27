@@ -14,8 +14,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { useAskInChat } from "../../chat/global-chat.tsx";
-import { firstPathOf, scopePaths, topSteps } from "../workflow-edit.ts";
-import type { StepListAt } from "../workflow-edit.ts";
+import { firstPathOf } from "../choice-paths.ts";
+import { scopePaths, topSteps } from "../draft-document.ts";
+import type { StepListAt } from "../draft-document.ts";
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import { Lines, Loops, Stages, Ways } from "./canvas-drawing.tsx";
 import { ROOM, useFramedLayout } from "./canvas-framing.ts";
