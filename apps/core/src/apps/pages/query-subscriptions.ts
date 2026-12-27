@@ -58,10 +58,10 @@ import type { FrameBuild, FrameRun } from "./delivery.ts";
 // Who a connection reads for, and how, is its `LiveReads`: a page's are
 // the person behind its session, the App's current release and its
 // business store (`pageReads`); an App test principal's are the
-// fixture's, on the test's own store (apps/versions/tests.ts). Everything else
-// here (ordering, gathering, watching, the gate before each push, the
-// bounds and releasing) is the same for both: a test follows a query
-// through exactly what a page follows it through.
+// fixture's, on the test's own store (apps/versions/test-host.ts). Everything
+// else here (ordering, gathering, watching, the gate before each push, the
+// bounds and releasing) is the same for both: a test follows a query through
+// exactly what a page follows it through.
 //
 // Delivery (spec 11.3): a query is read, then watched with the generation
 // of each table it read, compared on the spot with the store's own, so a
@@ -295,8 +295,8 @@ const rolesOf = async (
 
 /**
  * Where a subscription's pushes go: a page's callback, or an App test's
- * (apps/versions/tests.ts). Each `dup` is a hold of its own; disposing the last
- * tells the subscriber core let go of it, so it follows again.
+ * (apps/versions/test-host.ts). Each `dup` is a hold of its own; disposing
+ * the last tells the subscriber core let go of it, so it follows again.
  */
 export interface SnapshotCallback {
   (push: QuerySnapshotPush): unknown;

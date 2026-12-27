@@ -640,8 +640,8 @@ let runModulesDigest: string | undefined;
  * What an App's server code runs for, which its isolate is named by, so
  * no two share module state or globals: the live release, a draft's
  * preview (the agent's own calls of it too), or one run of a suite of the
- * App's tests, by its random ID (apps/versions/tests.ts), so no run depends on
- * what an earlier one left.
+ * App's tests, by its random ID (apps/versions/test-host.ts), so no run
+ * depends on what an earlier one left.
  */
 export type IsolateKind = "live" | "preview" | `tests:${string}`;
 

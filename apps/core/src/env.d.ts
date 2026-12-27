@@ -207,8 +207,8 @@ interface __BaseEnv_Env {
   APP_CALL_TIMEOUT_MS?: string;
   /**
    * Tests only: shorter limits on an App's tests, in milliseconds,
-   * `test/suite/run/cleanup/cpu` (src/apps/versions/tests.ts): never longer
-   * than the defaults; a part left empty keeps its default.
+   * `test/suite/run/cleanup/cpu` (src/apps/versions/test-limits.ts): never
+   * longer than the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
   /**

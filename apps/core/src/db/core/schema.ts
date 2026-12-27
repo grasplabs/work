@@ -1780,10 +1780,10 @@ export const appDefaultStores = sqliteTable("app_default_stores", {
 });
 
 /**
- * The fixture stores an App's tests run on (apps/versions/tests.ts), each
- * recorded before its object is first touched and deleted once the object is
- * discarded: a row left behind is a test run that died between the two,
- * whose store the sweep discards. A fixture store is never in the store
+ * The fixture stores an App's tests run on (apps/versions/test-fixtures.ts),
+ * each recorded before its object is first touched and deleted once the
+ * object is discarded: a row left behind is a test run that died between the
+ * two, whose store the sweep discards. A fixture store is never in the store
  * inventory (`business_stores`), so nothing opens or binds it as a store.
  */
 export const appTestFixtures = sqliteTable(

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { releaseIdsOf } from "../src/apps/apps.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { fixtureHostFor } from "../src/apps/versions/tests.ts";
+import { fixtureHostFor } from "../src/apps/versions/test-host.ts";
 import {
   candidateActivation,
   candidateRunFor,

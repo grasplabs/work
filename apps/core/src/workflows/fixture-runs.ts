@@ -36,7 +36,7 @@ import { acceptedInput, liveVersionOf } from "./starts.ts";
 //
 // - Test code starts a run of the organization's: a test's start is only
 //   ever this module's, asked by the test's session in core
-//   (apps/versions/tests.ts), never by anything the test's isolate holds; it
+//   (apps/versions/test-host.ts), never by anything the test's isolate holds; it
 //   writes no receipt and no run row (`workflow_start_receipts`,
 //   `workflow_resource_runs`, which the database keeps for good), only its own
 //   record (`app_test_runs`), and the engine runs it under a pin of its own
@@ -68,7 +68,7 @@ import { acceptedInput, liveVersionOf } from "./starts.ts";
 //   An activation finds its record first, so a run whose test has ended
 //   runs nothing more.
 // - A test asks about a run it didn't start: the session keeps its runs by
-//   number, and answers only those (apps/versions/tests.ts).
+//   number, and answers only those (apps/versions/test-host.ts).
 // - It runs with, or tells the test, what the organization set: its
 //   parameters are its fixture's, or each one's declared default, never the
 //   values the organization saved (`fixtureParams`); a failure reaches the
