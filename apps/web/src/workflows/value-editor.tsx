@@ -29,6 +29,7 @@ import {
   newCalculation,
 } from "./calculations.ts";
 import { humanized } from "./canvas/step-words.ts";
+import { expressionOf } from "./draft-document.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
 import { DataPicker, InsertData } from "./insert-data.tsx";
 import type { Literal, ShownData } from "./insert-data.tsx";
@@ -40,7 +41,6 @@ import type { Caret } from "./readable-data.ts";
 import { dataOf } from "./step-data.ts";
 import { namedApart, valueOfWords, wordsOf } from "./text-with-data.ts";
 import { unfinishedIn, unfinishedNumber } from "./typed-number.ts";
-import { expressionOf } from "./workflow-edit.ts";
 
 // What a step passes on, as fields to fill in: each by its name, holding
 // text (with data among its words), a number, yes or no, a list, details of
