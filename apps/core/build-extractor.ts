@@ -1,6 +1,5 @@
 /** Build one self-contained module per sandbox, outside core's own bundle. */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { builtinModules } from "node:module";
 import path from "node:path";
 
 import { build } from "vite-plus";
@@ -9,12 +8,6 @@ import type { Rolldown } from "vite-plus";
 import { extractorAssets } from "./src/files/extractor/asset.ts";
 
 const root = import.meta.dirname;
-
-/** Node's built-ins, which the isolate has through `nodejs_compat`. */
-const nodeBuiltins = [
-  /^node:/u,
-  ...builtinModules.filter((name) => !name.startsWith("_")),
-];
 
 const bundleExtractor = async (kind: string): Promise<string> => {
   const result = await build({
@@ -30,7 +23,7 @@ const bundleExtractor = async (kind: string): Promise<string> => {
       minify: true,
       target: "es2022",
       rolldownOptions: {
-        external: ["cloudflare:workers", ...nodeBuiltins],
+        external: ["cloudflare:workers"],
         output: { format: "es", codeSplitting: false },
       },
     },

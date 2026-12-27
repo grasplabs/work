@@ -1974,6 +1974,7 @@ describe("the Brain's sources", () => {
     const shared = await connected("shared", owner, "shared-key");
     await pickSites(shared, ["s1"]);
 
+    await clearOfRelists(personal);
     // Drain initial listing for owner's personal connection so it enters quiet backoff.
     await runs(personal, 4);
     await syncBrain([personal, otherPersonal, shared]);

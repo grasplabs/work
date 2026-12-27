@@ -1,6 +1,6 @@
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { attachField, attendField, poseField, releaseField } from "./engine.ts";
@@ -8,10 +8,9 @@ import type { Pose } from "./engine.ts";
 
 // Stephen in the setup: never a figure, always the light behind the page.
 // One canvas the size of the window under the page, drawn by one shader
-// (shader.ts, engine.ts). Any part of a screen reaches him through
-// `useField`: `attend` an element and he gathers round it, `release` it
-// and his light fades there; anything that can be pressed, chosen or typed
-// in reaches him by itself, on every screen. Each screen gives him a `pose`, so he rests in
+// (shader.ts, engine.ts). Anything that can be pressed, chosen or typed
+// in reaches him by itself, on every screen: he gathers round it, and his
+// light fades there once it is left. Each screen gives him a `pose`, so he rests in
 // another place and moves at another pace on every one. He is one for the
 // whole app (the engine keeps him), so a screen drawn anew, as when the
 // language changes, finds him as he was. Decoration: hidden from assistive
@@ -57,20 +56,6 @@ const aliveAt = (target: EventTarget | null): Element | null => {
   return press.closest("[data-slot=item]") ?? press;
 };
 
-export interface Field {
-  /** He gathers round an element; `null` lets go of all. */
-  attend: (element: Element | null) => void;
-  /** He lets go of this element, if he is still on it. */
-  release: (element: Element) => void;
-}
-
-/** Stephen himself: one for the whole app, whatever screen draws him. */
-const field: Field = { attend: attendField, release: releaseField };
-
-const FieldContext = createContext<Field>(field);
-
-export const useField = (): Field => use(FieldContext);
-
 export const StephenField = ({
   pose,
   children,
@@ -96,7 +81,7 @@ export const StephenField = ({
     poseField(pose);
   }, [pose]);
   return (
-    <FieldContext value={field}>
+    <>
       <canvas aria-hidden="true" ref={canvas} {...stylex.props(styles.layer)} />
       {/* He comes to whatever is pressed, chosen or typed in, on every screen, and lets go once it is left. */}
       <div
@@ -130,6 +115,6 @@ export const StephenField = ({
         ref={marks}
         {...stylex.props(styles.layer, styles.marks)}
       />
-    </FieldContext>
+    </>
   );
 };

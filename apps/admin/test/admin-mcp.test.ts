@@ -1,5 +1,3 @@
-import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
-import { ADMIN_TOOLS } from "@grasp-os/shared/admin/admin-tools";
 import { env, exports } from "cloudflare:workers";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -10,7 +8,7 @@ import { clients } from "../../deployer/src/db/schema.ts";
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
+import { readySnapshot, toldSnapshot } from "../../deployer/test/snapshots.ts";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
 import { adminMcp } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
@@ -23,9 +21,10 @@ import { longStream } from "./streamed-body.ts";
 
 // The admin's MCP (GRA-656), from its threat model: only a staff member
 // Access vouches for reaches it, and only from an MCP client, never a page
-// elsewhere riding their cookie; listing reads nothing; a call reads every
-// client once, is audited before it reads, and is limited per person; a
-// tool only reads, and its numbers are the pages'.
+// elsewhere riding their cookie; listing reads nothing; a call reads the
+// one client it names, or else every client once, is audited before it
+// reads, and is limited per person; a tool only reads, and its numbers are
+// the pages'.
 
 const token = "test-deployer-token-admin-mcp-4e19a7";
 const cloudflare = mockCloudflare(token);
@@ -57,20 +56,6 @@ const liveClient = async () => {
     signIn: null,
   });
   return { clientId, name: `Acme ${clientId}`, core };
-};
-
-/**
- * A company of which 85% is known, past the 80% it opens at, with
- * nothing signed yet: three things need Grasp (the go and both
- * agreements), as the overview page shows it.
- */
-const readySnapshot = (name: string): AdminSnapshot => {
-  const empty = emptyAdminSnapshot(name);
-  return {
-    ...empty,
-    kickoff: { at: empty.now, known: 0.5 },
-    gate: { ...empty.gate, known: 85, ready: true },
-  };
 };
 
 /** A JSON-RPC request of the MCP, as a client sends it. */
@@ -191,6 +176,17 @@ const dailyDigestCall = () =>
     ),
   });
 
+/** What `brief` answers a staff member of the organization named `organization`. */
+const briefOn = async (organization: string) => {
+  const { answer } = await asStaff(
+    rpc("tools/call", { name: "brief", arguments: { organization } })
+  );
+  return {
+    text: answer.result?.content?.[0]?.text ?? "",
+    failed: answer.result?.isError ?? false,
+  };
+};
+
 describe("the admin's MCP", () => {
   useStoreSecrets({ deployer: token });
   // Only each test's own clients are read, and only its own calls audited.
@@ -300,7 +296,15 @@ describe("the admin's MCP", () => {
         instructions: "string",
       },
       status: 200,
-      tools: ADMIN_TOOLS.map(({ name }) => name),
+      tools: [
+        "list_organizations",
+        "get_organization",
+        "brief",
+        "what_needs_grasp",
+        "compare_organizations",
+        "daily_digest",
+        "apps_asked",
+      ],
       readOnly: true,
       readers: [],
       audited: [],
@@ -363,6 +367,103 @@ describe("the admin's MCP", () => {
           detail: { organization: acme.clientId },
         },
       ],
+    });
+  });
+
+  it("reads one organization's core alone when the call names it, and every one only to find a name the admin doesn't know", async () => {
+    const acme = await liveClient();
+    acme.core.admin = readySnapshot("Acme");
+    const other = await liveClient();
+    other.core.admin = readySnapshot("Bakkerij Oost");
+    const ask = async (name: string, organization: string) => {
+      const { answer } = await asStaff(
+        rpc("tools/call", { name, arguments: { organization } })
+      );
+      const said = {
+        text: answer.result?.content?.[0]?.text ?? "",
+        failed: answer.result?.isError ?? false,
+        read: [acme, other].map(({ core }) => core.adminReaders.length),
+      };
+      acme.core.adminReaders.length = 0;
+      other.core.adminReaders.length = 0;
+      return said;
+    };
+
+    const byId = await ask("get_organization", acme.clientId);
+    const byName = await ask("brief", acme.name);
+    // What the company calls itself, which only its own core says.
+    const byOwnName = await ask("brief", "Bakkerij Oost");
+    const nobody = await ask("brief", "nobody");
+    // A part of a name may be the whole of another's own: both are read.
+    const byPart = await ask("brief", acme.name.slice(0, -1));
+    acme.core.unhealthy = 1000;
+    const down = await ask("get_organization", acme.clientId);
+    // Only one part fits now, but the one down could be the one meant.
+    const unsure = await ask("brief", "bakkerij");
+
+    expect({
+      byId: [byId.text.includes(acme.clientId), byId.failed, byId.read],
+      byName: [byName.text.includes(acme.clientId), byName.failed, byName.read],
+      byOwnName: [
+        byOwnName.text.includes(other.clientId),
+        byOwnName.failed,
+        byOwnName.read,
+      ],
+      nobody: [nobody.text.includes("No organization fits"), nobody.failed],
+      byPart: byPart.read,
+      down,
+      unsure: unsure.text.includes(
+        "1 organization did not answer and may be the one meant"
+      ),
+    }).toStrictEqual({
+      byId: [true, false, [1, 0]],
+      byName: [true, false, [1, 0]],
+      byOwnName: [true, false, [1, 1]],
+      nobody: [true, true],
+      byPart: [1, 1],
+      down: {
+        text: `Organization ${acme.clientId} did not answer.`,
+        failed: true,
+        read: [0, 0],
+      },
+      unsure: true,
+    });
+  });
+
+  it("never answers as another organization for a name two share, or one that has left", async () => {
+    const acme = await liveClient();
+    acme.core.admin = readySnapshot("Acme");
+    const twin = await liveClient();
+    twin.core.unhealthy = 1000;
+
+    await db
+      .update(clients)
+      .set({ name: acme.name })
+      .where(eq(clients.id, twin.clientId));
+    const shared = await briefOn(acme.name);
+    // Its whole name is a part of the live one's.
+    await db
+      .update(clients)
+      .set({ name: acme.name.slice(0, -1), status: "offboarded" })
+      .where(eq(clients.id, twin.clientId));
+    const left = await briefOn(acme.name.slice(0, -1));
+
+    expect({
+      shared: {
+        failed: shared.failed,
+        both: [acme, twin].every(({ clientId }) =>
+          shared.text.includes(clientId)
+        ),
+      },
+      left,
+      read: acme.core.adminReaders,
+    }).toStrictEqual({
+      shared: { failed: true, both: true },
+      left: {
+        text: `Organization ${twin.clientId} is offboarded.`,
+        failed: true,
+      },
+      read: [],
     });
   });
 
@@ -496,7 +597,11 @@ describe("the admin's MCP", () => {
 
   it("names no person and gives a company's names only as data", async () => {
     const acme = await liveClient();
-    acme.core.admin = readySnapshot("Acme");
+    acme.core.admin = toldSnapshot("Acme", {
+      days: 14,
+      daysIn: 3,
+      leadTalked: true,
+    });
     const { answer } = await asStaff(
       rpc("tools/call", {
         name: "get_organization",
@@ -511,10 +616,15 @@ describe("the admin's MCP", () => {
       .parse(answer.result?.structuredContent?.names);
     expect({
       nameInText: text.includes("Acme"),
+      // Its team's lead and a member, whom its core names.
+      people: ["Lisa", "Tom"].filter((person) =>
+        JSON.stringify(answer.result).includes(person)
+      ),
       idInText: text.includes(acme.clientId),
       names: names.organizations,
     }).toStrictEqual({
       nameInText: false,
+      people: [],
       idInText: true,
       names: [{ id: acme.clientId, name: "Acme" }],
     });

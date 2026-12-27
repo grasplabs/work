@@ -7,7 +7,6 @@ import type {
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
@@ -21,7 +20,6 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import type { PinnedMemory } from "../src/brain/index.ts";
-import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   brainReadsAreCompanyWide,
@@ -46,6 +44,7 @@ import { mockIdp } from "./idp.ts";
 import { embedStatements } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { signedInApi, uniqueWord } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 
 // A link the Brain withdraws once the evidence it rested on is erased
 // (brain identity.ts), as core's surfaces show it: one document wrongly
@@ -72,28 +71,6 @@ const idp = mockIdp();
 const shared = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
 
 type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
-
-/** A new team with `members`; its id. */
-const teamOf = async (...members: string[]): Promise<string> => {
-  const teamId = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db.insert(teams).values({
-    id: teamId,
-    name: `Team ${teamId}`,
-    organizationId,
-    createdAt: new Date(),
-  });
-  for (const userId of members) {
-    // oxlint-disable-next-line no-await-in-loop -- one member at a time
-    await db.insert(teamMembers).values({
-      id: crypto.randomUUID(),
-      teamId,
-      userId,
-      createdAt: new Date(),
-    });
-  }
-  return teamId;
-};
 
 /** A new upload team `teamId` may read, holding `text`: its id and version as the store cites it. */
 const sourceOf = async (teamId: string, text: string) => {
@@ -176,8 +153,8 @@ const joinedByMistake = async (
 ) => {
   const member = await signedInApi(idp, "user");
   const outsider = await signedInApi(idp, "user");
-  const sales = await teamOf(member.userId);
-  const others = await teamOf(outsider.userId);
+  const sales = await newTeam(member.userId);
+  const others = await newTeam(outsider.userId);
   // A numeric suffix would require the rewrite to repeat it, ruling out
   // a follow-up that finds the correction without naming Jan.
   const tag = uniqueWord();
@@ -916,7 +893,7 @@ describe("a correction of the memory that made Anna's card", () => {
     "is never named or recalled as Jan's once that memory, which gave her Jan's address, is retired: %s",
     async (mode) => {
       const member = await signedInApi(idp, "user");
-      const sales = await teamOf(member.userId);
+      const sales = await newTeam(member.userId);
       const tag = crypto.randomUUID().slice(0, 8);
       const anna = `Anna Bos ${tag}`;
       const jan = `Jan Smit ${tag}`;
@@ -1006,7 +983,7 @@ describe("a name its writer took back", () => {
     "joins Anna and Beth only while it stands, once what joined both to Jan is erased: %s, %s",
     async (mode, order) => {
       const member = await signedInApi(idp, "user");
-      const sales = await teamOf(member.userId);
+      const sales = await newTeam(member.userId);
       const tag = crypto.randomUUID().slice(0, 8);
       const anna = `Anna Bos ${tag}`;
       const beth = `Beth Vos ${tag}`;
@@ -1283,7 +1260,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
     "rechecks the team placement behind a %s when recall hands over the company placement",
     async (mode, name) => {
       const member = await signedInApi(idp, "user");
-      const sales = await teamOf(member.userId);
+      const sales = await newTeam(member.userId);
       const identifiers = [
         { type: "email" as const, value: `contact-${mode}@example.test` },
       ];
@@ -1477,7 +1454,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
     "rechecks the placement of a disputed report beyond the name witness (%s)",
     async (mode) => {
       const member = await signedInApi(idp, "user");
-      const sales = await teamOf(member.userId);
+      const sales = await newTeam(member.userId);
       const tag = mode.replaceAll(" ", "");
       const name = `Blair Nissen ${tag}`;
       const email = {
@@ -1770,7 +1747,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
     async (parted) => {
       const note = "Prefers afternoon calls";
       const member = await signedInApi(idp, "user");
-      const sales = await teamOf(member.userId);
+      const sales = await newTeam(member.userId);
       const tag = crypto.randomUUID().slice(0, 8);
       const [jan, anna] = [`Jan de Vries ${tag}`, `Anna Smit ${tag}`];
       const email = [{ type: "email" as const, value: `jan-${tag}@x.test` }];
@@ -1886,8 +1863,8 @@ describe("a chat's recall that linked a private note to a shared card", () => {
     async (how) => {
       const note = "Prefers afternoon calls";
       const member = await signedInApi(idp, "user");
-      const sales = await teamOf(member.userId);
-      const elsewhere = await teamOf(member.userId);
+      const sales = await newTeam(member.userId);
+      const elsewhere = await newTeam(member.userId);
       const tag = crypto.randomUUID().slice(0, 8);
       const jan = `Jan de Vries ${tag}`;
       const writer = { kind: "writer" as const, writer: "app:crm" };

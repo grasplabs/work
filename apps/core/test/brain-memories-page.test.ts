@@ -15,10 +15,8 @@ import type {
 } from "@grasp-os/shared/brain-memories";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
   correctAs,
@@ -27,7 +25,6 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import { correctFor } from "../src/brain/memory-actions.ts";
-import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -39,6 +36,7 @@ import {
   signedInApi,
   staffPerson,
 } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 
 type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 
@@ -109,28 +107,6 @@ const withFailingOnce = (failed: "confirmMemory" | "retireMemory"): Env => {
     DURABLE_OBJECT_JURISDICTION: "none",
     BRAIN_STORE: namespace,
   };
-};
-
-/** A new team with `members`; its id. */
-const teamOf = async (...members: string[]): Promise<string> => {
-  const teamId = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db.insert(teams).values({
-    id: teamId,
-    name: `Team ${teamId}`,
-    organizationId,
-    createdAt: new Date(),
-  });
-  for (const userId of members) {
-    // oxlint-disable-next-line no-await-in-loop -- one member at a time
-    await db.insert(teamMembers).values({
-      id: crypto.randomUUID(),
-      teamId,
-      userId,
-      createdAt: new Date(),
-    });
-  }
-  return teamId;
 };
 
 /** A new upload readable by team `teamId`; its key and version as the store cites them. */
@@ -336,7 +312,7 @@ describe("the Brain's memories, as a person reads them", () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
     ]);
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { id, cited } = await sourceOf(sales, "Acme is renewing");
     const added = await remember(sales, { kind: "customer", names: ["Acme"] }, [
       statusFrom(cited, "Renewing"),
@@ -415,8 +391,8 @@ describe("the Brain's memories, as a person reads them", () => {
       signedInApi(idp, "user"),
     ]);
     const [sales, finance] = await Promise.all([
-      teamOf(anna.userId, ben.userId),
-      teamOf(),
+      newTeam(anna.userId, ben.userId),
+      newTeam(),
     ]);
     // A page of the store's and one more, hidden ones between them.
     const memoriesOf = (count: number): NewMemory[] =>
@@ -494,8 +470,8 @@ describe("the Brain's memories, as a person reads them", () => {
       signedInApi(idp, "user"),
     ]);
     const [sales, finance] = await Promise.all([
-      teamOf(anna.userId, ben.userId),
-      teamOf(anna.userId),
+      newTeam(anna.userId, ben.userId),
+      newTeam(anna.userId),
     ]);
     const one = await sourceOf(sales, "Globex is active");
     const other = await sourceOf(finance, "Globex is paused");
@@ -596,7 +572,7 @@ describe("the Brain's memories, as a person reads them", () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const sales = await teamOf(anna.userId, ben.userId);
+    const sales = await newTeam(anna.userId, ben.userId);
     const { cited } = await sourceOf(sales, "Initech is active");
     const added = await remember(
       sales,
@@ -783,7 +759,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("saves a forgotten memory again once for the same Undo, also once the first revived its entity, and about the shared entity one of theirs stands for", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     // One of hers, its only memory forgotten: hidden from every read.
     const paying = await rememberAs(env, anna.userId, {
       change: crypto.randomUUID(),
@@ -885,7 +861,7 @@ describe("the Brain's memories, as a person reads them", () => {
     });
     const visible = { store: "own" as const, id: hooli.entity };
     // A shared entity she may not read.
-    const other = await teamOf();
+    const other = await newTeam();
     const { cited } = await sourceOf(other, "Soylent Corp is active");
     const hidden = await remember(
       other,
@@ -981,7 +957,7 @@ describe("the Brain's memories, as a person reads them", () => {
       ).run();
     });
     await admin.api.orgSettings.updateStaffAccess({ on: true });
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const name = `Wayne ${crypto.randomUUID()}`;
     const { cited } = await sourceOf(sales, `${name} is active`);
     const added = await remember(sales, { kind: "customer", names: [name] }, [
@@ -1023,7 +999,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("pages through an entity's memories, history included", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const many = Array.from(
       { length: memoriesPerAddMax },
       (_, index): NewMemory => ({
@@ -1069,8 +1045,8 @@ describe("the Brain's memories, as a person reads them", () => {
       signedInApi(idp, "user"),
     ]);
     const [sales, finance] = await Promise.all([
-      teamOf(anna.userId, ben.userId),
-      teamOf(anna.userId),
+      newTeam(anna.userId, ben.userId),
+      newTeam(anna.userId),
     ]);
     const one = await sourceOf(sales, "Acme renews");
     const other = await sourceOf(finance, "Acme churned");
@@ -1169,7 +1145,7 @@ describe("the Brain's memories, as a person reads them", () => {
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { cited } = await sourceOf(sales, "Acme renews");
     const added = await remember(
       sales,
@@ -1280,7 +1256,7 @@ describe("the Brain's memories, as a person reads them", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      const sales = await teamOf(anna.userId, ben.userId);
+      const sales = await newTeam(anna.userId, ben.userId);
       const { cited } = await sourceOf(sales, "Renewing");
       const added = await remember(
         sales,
@@ -1380,7 +1356,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("keeps a company passage without giving a private correction the space of its missing team rival", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { cited } = await sourceOf(sales, "Renewing");
     const added = await remember(sales, { kind: "customer", names: ["Acme"] }, [
       statusFrom(cited, "Renewing"),
@@ -1433,7 +1409,7 @@ describe("the Brain's memories, as a person reads them", () => {
     "keeps both sides of a corrected status behind newer relations and facts in %s",
     async (mode) => {
       const anna = await signedInApi(idp, "user");
-      const sales = await teamOf(anna.userId);
+      const sales = await newTeam(anna.userId);
       const { cited } = await sourceOf(sales, "Renewing");
       const added = await remember(
         sales,
@@ -1511,7 +1487,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("links corrections for names shared by more customers than fit in the entity ranking", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const namesakes = customers(recallLimit + 1, "Acme").map(
       ({ key, kind }) => ({ key, kind, names: ["Acme"] })
     );
@@ -1620,7 +1596,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("keeps matching values and independent requirements out of disputes", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { cited } = await sourceOf(sales, "Renewing. Needs ISO.");
     const added = await remember(
       sales,
@@ -1659,7 +1635,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("keeps every correction of one shared entity on one entity of the person's own, the last one current", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { cited } = await sourceOf(sales, "Umbrella renews");
     const added = await remember(
       sales,
@@ -1737,7 +1713,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("answers a retry of a correction with what it saved, confirms it then if it failed before, and refuses its id with other words", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { cited } = await sourceOf(sales, "Hooli renews");
     const added = await remember(
       sales,
@@ -1789,7 +1765,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("names a corrected shared entity live, as the person may read it now, and keeps no name of it", async () => {
     const anna = await signedInApi(idp, "user");
-    const [sales, other] = await Promise.all([teamOf(anna.userId), teamOf()]);
+    const [sales, other] = await Promise.all([newTeam(anna.userId), newTeam()]);
     const old = await sourceOf(sales, "Old");
     const fresh = await sourceOf(sales, "New");
     const first = await remember(
@@ -1894,7 +1870,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("names an own entity whose shared one they may not read exactly as one whose shared one there isn't", async () => {
     const anna = await signedInApi(idp, "user");
-    const hidden = await teamOf();
+    const hidden = await newTeam();
     const secret = await sourceOf(hidden, "Secret");
     const kept = await remember(
       hidden,
@@ -1991,7 +1967,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("takes no correction of a relation, as of a memory there isn't", async () => {
     const anna = await signedInApi(idp, "user");
-    const sales = await teamOf(anna.userId);
+    const sales = await newTeam(anna.userId);
     const { cited } = await sourceOf(sales, "Pat owns Soylent");
     const added = await shared().addMemories({
       change: crypto.randomUUID(),
@@ -2126,7 +2102,7 @@ describe("the Brain's memories, as a person reads them", () => {
 
   it("names the entity with its memories as the person may read it now, and one they may no longer read as one there isn't", async () => {
     const anna = await signedInApi(idp, "user");
-    const [sales, other] = await Promise.all([teamOf(anna.userId), teamOf()]);
+    const [sales, other] = await Promise.all([newTeam(anna.userId), newTeam()]);
     const { id, cited } = await sourceOf(sales, "Vandelay renews");
     const added = await remember(
       sales,

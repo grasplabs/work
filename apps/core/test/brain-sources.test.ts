@@ -20,6 +20,7 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -561,9 +562,7 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
     const { api, userId } = await signedInApi(idp, "user");
     const marker = `Marker${word()}`;
     const long = `${marker}${"a".repeat(1024 * 1024)}`;
-    const logged = (["log", "info", "warn", "error", "debug"] as const).map(
-      (method) => vi.spyOn(console, method)
-    );
+    const lines = consoleLines();
     const answers = {
       forgetNumber: await outcome(api.brainMemories.forget(anything(42))),
       forgetLong: await outcome(api.brainMemories.forget(long)),
@@ -582,14 +581,6 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
       ),
       searchLong: await outcome(api.brainSources.search(long)),
     };
-    const lines = logged.flatMap((spy) =>
-      spy.mock.calls
-        .flat()
-        .map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg)))
-    );
-    for (const spy of logged) {
-      spy.mockRestore();
-    }
     // The refusals come through core's outbox, after their attempts.
     const events = await vi.waitFor(
       async () => {
@@ -608,10 +599,8 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
             Number(a.detail?.outcome === "refused") -
             Number(b.detail?.outcome === "refused")
         ),
-      failuresLogged: lines.filter((line) => line.includes("rpc.failed")),
-      markerAnywhere: [JSON.stringify(events), ...lines].some((text) =>
-        text.includes(marker)
-      ),
+      failureLogged: JSON.stringify(lines).includes("rpc.failed"),
+      markerAnywhere: JSON.stringify([events, lines]).includes(marker),
     }).toStrictEqual({
       answers: {
         forgetNumber: "brain.request_invalid",
@@ -635,7 +624,7 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
           },
         })),
       ],
-      failuresLogged: [],
+      failureLogged: false,
       markerAnywhere: false,
     });
   });

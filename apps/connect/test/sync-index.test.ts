@@ -1860,7 +1860,7 @@ describe("a sync source's index", () => {
             ["relist_since", null],
             ["relist_turn", 0],
             ["relist_failures", 0],
-            ["relist_cut", 0],
+            ["listing_cut", 0],
             ["relist_after", null],
             ["all_verified", 0],
             ["last_listing_empty", 0],

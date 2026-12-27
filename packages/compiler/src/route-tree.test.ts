@@ -80,22 +80,6 @@ describe("an App's route tree", () => {
     });
   });
 
-  it("lists no page where the generator refuses the tree", async () => {
-    const tree = await routeTree({
-      "src/routes/__root.tsx": root,
-      "src/routes/about.tsx": route("/about"),
-      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-
-const path = "/";
-export const Route = createFileRoute(path)({});
-`,
-    });
-    expect({
-      generated: tree.source !== undefined,
-      pages: tree.pages,
-    }).toStrictEqual({ generated: false, pages: [] });
-  });
-
   it("builds a page as the generator corrects it: its route's path as its file names it", async () => {
     const tree = await routeTree({
       "src/routes/__root.tsx": root,
@@ -147,17 +131,30 @@ export const Route = createFileRoute(path)({});
     }).toStrictEqual({ diagnostics: [], routed: true });
   });
 
-  it("says why the generator refuses a route", async () => {
+  it("says why the generator refuses a route, at its file, and lists no page", async () => {
     const tree = await routeTree({
       "src/routes/__root.tsx": root,
+      "src/routes/about.tsx": route("/about"),
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
 const path = "/";
 export const Route = createFileRoute(path)({});
 `,
     });
-    expect(tree.source).toBeUndefined();
-    expect(tree.diagnostics[0]?.message ?? "").not.toContain("routes-");
+    expect(tree).toStrictEqual({
+      source: undefined,
+      routes: {},
+      pages: [],
+      diagnostics: [
+        {
+          rule: "routes",
+          severity: "error",
+          file: "src/routes/index.tsx",
+          message:
+            "Error transforming route file src/routes/index.tsx: Error: expected route id to be a string literal or plain template literal in /",
+        },
+      ],
+    });
   });
 
   it("leaves a route-group layout out of the page list", async () => {

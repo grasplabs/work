@@ -1,7 +1,7 @@
-import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import {
   auditedDuring,
@@ -170,10 +170,7 @@ describe("a person's own name", { timeout: 60_000 }, () => {
     const staff = await whoami(staffSession);
     const { core: staffCore } = await openRpc(staffSession);
 
-    const guest = await signedInApi(idp, "user");
-    await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
-      .bind(guestRole, guest.userId)
-      .run();
+    const guest = await signedInGuest(idp);
     const { core: guestCore } = await openRpc(guest.session);
 
     const outcomes = {
@@ -188,7 +185,7 @@ describe("a person's own name", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       outcomes: { staff: "role.forbidden", guest: "auth.unauthenticated" },
       staffName: staff.name,
-      guestName: guest.person.name,
+      guestName: "",
     });
   });
 });

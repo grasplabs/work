@@ -298,7 +298,7 @@ const everyCard = channelLocales.flatMap((locale) => [
       locale,
       platform: "teams",
       writes: largest(),
-      check: { read: "record", where: heavy(5000) },
+      check: { read: "mail" },
     }),
   },
   {
@@ -1153,8 +1153,8 @@ describe("Stephen's lines", () => {
   });
 
   it("refuse a line missing a value it names", () => {
-    expect(() => fill("checkRecord", "de", { count: 3 })).toThrow(
-      "checkRecord"
+    expect(() => fill("heldAppWrite", "de", { count: 3 })).toThrow(
+      "heldAppWrite"
     );
   });
 });

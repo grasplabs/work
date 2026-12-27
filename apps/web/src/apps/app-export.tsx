@@ -6,8 +6,8 @@ import { DownloadIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { downloadText } from "../download.ts";
 import { failureText } from "../error-words.ts";
-import { downloadText } from "../export/export-file.tsx";
 import { useCore } from "../use-core.ts";
 import { buildsApp } from "./app-role.ts";
 

@@ -1,3 +1,4 @@
+import { skillNeedsOf } from "@grasp-os/brain/skill-needs";
 import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -194,37 +195,76 @@ const searchedFor = (address: string | null, from: string | null): string[] => {
   );
 };
 
-/** What each tool named takes, and the connection it is called through. */
-type ToolInputs = ReadonlyMap<
-  string,
-  { connectionId: ConnectionId; input: string }
->;
+/** What a tool takes, as its connection describes it, and that connection. */
+interface ToolInput {
+  connectionId: ConnectionId;
+  input: string;
+}
 
-/** The input schemas of `tools`, by tool, as their connections describe them. */
-const inputsOf = async (
+/** The tools each skill may use on Home, by the skill's name, then the tool's. */
+type SkillTools = ReadonlyMap<string, ReadonlyMap<string, ToolInput>>;
+
+/**
+ * The tools `spokes` name for Home, as the person's connections describe
+ * them. A skill that needs a connection uses its tools alone: another app
+ * may name a tool the same, and would be asked and written to in its place.
+ */
+const skillToolsOf = async (
   env: Env,
-  tools: readonly { connectionId: ConnectionId; action: string }[]
-): Promise<ToolInputs> => {
-  const byConnection = Map.groupBy(tools, ({ connectionId }) => connectionId);
-  const read = await Promise.all(
-    [...byConnection].map(async ([connectionId, each]) => {
-      try {
-        const described = await env.CONNECT.connectionTools({
-          connectionId,
-          actions: each.map(({ action }) => action),
-        });
-        return described.map(
-          ({ name, input }) => [name, { connectionId, input }] as const
-        );
-      } catch (error) {
-        // Its tools can't be read now: the cards are prepared without them.
-        log.warn("home.tools_unread", errorFields(error));
-        return [];
-      }
-    })
+  { owners, tools }: HomeReach,
+  spokes: readonly HomeSkill[]
+): Promise<SkillTools> => {
+  const providers = new Map(owners.map(({ id, provider }) => [id, provider]));
+  const matched = spokes.map(({ card, home, text }) => {
+    const needed = skillNeedsOf(text)?.connections ?? [];
+    const named = new Set([...home.readTools, ...home.writeTools]);
+    const its = tools.filter(
+      ({ action, connectionId }) =>
+        named.has(action) &&
+        (needed.length === 0 ||
+          needed.includes(providers.get(connectionId) ?? ""))
+    );
+    return { name: card.name, its };
+  });
+  const byConnection = Map.groupBy(
+    matched.flatMap(({ its }) => its),
+    ({ connectionId }) => connectionId
   );
-  // Two connections with one tool: the first, as the reach lists them.
-  return new Map(read.flat().toReversed());
+  const described = new Map(
+    await Promise.all(
+      [...byConnection].map(async ([connectionId, each]) => {
+        try {
+          const read = await env.CONNECT.connectionTools({
+            connectionId,
+            actions: [...new Set(each.map(({ action }) => action))],
+          });
+          return [
+            connectionId,
+            new Map(read.map(({ name, input }) => [name, input])),
+          ] as const;
+        } catch (error) {
+          // Its tools can't be read now: the cards are prepared without them.
+          log.warn("home.tools_unread", errorFields(error));
+          return [connectionId, new Map<string, string>()] as const;
+        }
+      })
+    )
+  );
+  return new Map(
+    matched.map(({ name, its }) => [
+      name,
+      // Two connections with one tool: the first that could be read, as the
+      // reach lists them.
+      new Map(
+        its.toReversed().flatMap(({ action, connectionId }) => {
+          const input = described.get(connectionId)?.get(action);
+          return input === undefined
+            ? []
+            : [[action, { connectionId, input }] as const];
+        })
+      ),
+    ])
+  );
 };
 
 /** What one lookup of a card came to, as its draft reads it. */
@@ -239,16 +279,18 @@ const lookupsOf = async (
   person: Identity,
   words: readonly string[],
   spokes: readonly HomeSkill[],
-  inputs: ToolInputs
+  skillTools: SkillTools
 ): Promise<Lookup[]> => {
   const reads = spokes.flatMap((spoke): SpokeRead<unknown>[] => {
     for (const tool of spoke.home.readTools) {
-      const described = inputs.get(tool);
+      const described = skillTools.get(spoke.card.name)?.get(tool);
       if (described === undefined) {
         continue;
       }
       const asked = words
-        .map((each) => lookupInputOf(described.input, each))
+        .map((each) =>
+          lookupInputOf(described.input, each, spoke.home.readInput[tool])
+        )
         .filter((input) => input !== null);
       if (asked.length > 0) {
         return asked.map((input) => ({
@@ -400,9 +442,9 @@ interface Run {
   reach: HomeReach;
   reader: OwnSyncedReader;
   routed: readonly HomeSkill[];
+  skillTools: SkillTools;
   /** The person's own Souls a card was routed to. */
   souls: readonly HomeSkillCard[];
-  inputs: ToolInputs;
   /** The language the person has Grasp in, where a page has said. */
   language: PageLanguage | undefined;
 }
@@ -605,7 +647,7 @@ const materialOf = async (
   card: HomeCard
 ): Promise<Material | Unprepared> => {
   const { entry } = card;
-  const { env, person, reach, routed, inputs } = run;
+  const { env, person, reach, routed, skillTools } = run;
   const spokes = routed.filter(({ card: { name } }) =>
     entry.consultSkills.includes(name)
   );
@@ -640,7 +682,7 @@ const materialOf = async (
   // ties the sender to the request we are drafting for.
   const words = searchedFor(message.address, entry.from);
   const [lookups, colleagues, knowledge] = await Promise.all([
-    lookupsOf(env, person, words, spokes, inputs),
+    lookupsOf(env, person, words, spokes, skillTools),
     colleaguesAmong(env, [
       ...people,
       ...sent.flatMap((mail) => mail.people),
@@ -710,7 +752,7 @@ const followUpLeaks = (
   { tool, input }: HomeDraftOutput["followUpActions"][number],
   connectionId: ConnectionId,
   material: Material,
-  { reach, inputs }: Run
+  { reach, skillTools }: Run
 ): boolean => {
   const { lookups, external } = material;
   const reachesOthers =
@@ -719,7 +761,9 @@ const followUpLeaks = (
     )?.reachesOthers ?? true;
   const kept = lookups.filter(
     (lookup) =>
-      reachesOthers || inputs.get(lookup.tool)?.connectionId !== connectionId
+      reachesOthers ||
+      skillTools.get(lookup.skill)?.get(lookup.tool)?.connectionId !==
+        connectionId
   );
   return (
     external &&
@@ -733,17 +777,19 @@ const followUpsOf = (
   material: Material,
   run: Run
 ): HomeOfferedAction[] => {
-  const { inputs, usable } = run;
+  const { skillTools, usable } = run;
   return filterFollowUpActions(draft.followUpActions, {
     routedSkills: material.spokes,
-    accepts: (tool, input) => {
-      const schema = inputs.get(tool)?.input;
+    accepts: ({ skill, tool, input }) => {
+      const schema = skillTools.get(skill)?.get(tool)?.input;
       return (
         schema !== undefined && inputCheckOf(schema).safeParse(input).success
       );
     },
   }).flatMap((action) => {
-    const connectionId = inputs.get(action.tool)?.connectionId;
+    const connectionId = skillTools
+      .get(action.skill)
+      ?.get(action.tool)?.connectionId;
     const app = usable.get(connectionId ?? "")?.name;
     if (connectionId === undefined || app === undefined) {
       return [];
@@ -1016,7 +1062,7 @@ const unreachableAmong = (
 
 /** What the model answers for the card of `material`, in a call of its own. */
 const answerFor = async (
-  { env, person, inputs, language }: Run,
+  { env, person, skillTools, language }: Run,
   suite: HomeSkills & { draftSkill: HomeSkill },
   material: Material,
   { now, timeZone, offered }: FreeTime,
@@ -1025,7 +1071,6 @@ const answerFor = async (
   const { entry } = material.card;
   const { related, earlier, knowledge, spokes } = material;
   const pins = pinsOf(material);
-  const writeTools = new Set(spokes.flatMap(({ home }) => home.writeTools));
   return await homeModelCall(
     env,
     person,
@@ -1037,10 +1082,19 @@ const answerFor = async (
         routedSkills: spokes,
         clock: { now: now.toISOString(), timeZone, language },
         you: { name: person.name },
-        followUpTools: [...inputs].flatMap(([tool, { input }]) =>
-          writeTools.has(tool) && input.length <= toolSchemaMax
-            ? [{ tool, input: z.json().parse(JSON.parse(input)) }]
-            : []
+        followUpTools: spokes.flatMap(({ card: { name }, home }) =>
+          home.writeTools.flatMap((tool) => {
+            const input = skillTools.get(name)?.get(tool)?.input;
+            return input === undefined || input.length > toolSchemaMax
+              ? []
+              : [
+                  {
+                    skill: name,
+                    tool,
+                    input: z.json().parse(JSON.parse(input)),
+                  },
+                ];
+          })
         ),
         isExternalRecipient: material.external,
         // A title or summary can outlive a related message it quotes.
@@ -1221,13 +1275,7 @@ const draftCards = async (
     held,
     consulted.filter(({ soul }) => soul === undefined)
   );
-  const named = new Set(
-    routed.flatMap(({ home }) => [...home.readTools, ...home.writeTools])
-  );
-  const inputs = await inputsOf(
-    env,
-    reach.tools.filter(({ action }) => named.has(action))
-  );
+  const skillTools = await skillToolsOf(env, reach, routed);
   const { usable } = connections;
   const run: Run = {
     env,
@@ -1237,7 +1285,7 @@ const draftCards = async (
     reader,
     routed,
     souls,
-    inputs,
+    skillTools,
     language,
   };
   const [free, all] = await Promise.all([
