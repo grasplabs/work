@@ -23,6 +23,7 @@ import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { newSource } from "./brain-leaks-harness.ts";
+import { interruptedDb, steppedDb } from "./d1-faults.ts";
 import { gmailHeld } from "./gmail-mailbox.ts";
 import {
   outlookSends,
@@ -33,7 +34,6 @@ import {
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
-import { interruptedDb, steppedDb } from "./racing-db.ts";
 import {
   googlePerson,
   outcome,

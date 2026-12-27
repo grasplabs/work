@@ -38,8 +38,8 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { memberOf } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
 import { personOf } from "./connection-person.ts";
 import { permissions, users } from "./db/core/schema.ts";

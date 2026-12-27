@@ -34,9 +34,9 @@ import {
 } from "../src/workflow-versions.ts";
 import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { racingDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
-import { racingDb } from "./racing-db.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import {

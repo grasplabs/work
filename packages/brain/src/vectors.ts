@@ -1,12 +1,10 @@
 import { recallLimit } from "./contract.ts";
 import type {
+  ChunkRef,
   Finding,
   FoundChunk,
   Reader,
   VectorModel,
-  VectorsFound,
-  VectorSearch,
-  VectorsToPut,
 } from "./contract.ts";
 import { byNearness } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
@@ -392,6 +390,20 @@ export const reuseCodes = <
   }
   return missing;
 };
+
+/** Vectors of chunks to keep, from one model, each as long as its centre. */
+export interface VectorsToPut {
+  model: VectorModel;
+  vectors: {
+    chunk: ChunkRef;
+    vector: number[];
+    /**
+     * The SHA-256 of the text the vector was made of: kept only if the
+     * chunk still holds that text.
+     */
+    hash?: string;
+  }[];
+}
 
 /**
  * Keeps the codes of each vector for its chunk, if that chunk is of a
@@ -1109,43 +1121,10 @@ const closestOf = (
 };
 
 /**
- * The chunks of current versions `reader` may read whose codes for the
- * model are nearest `vector`, nearest first (`closestOf`); none for a
- * model with no codes. Refused for a vector of other dimensions than the
- * model's.
- */
-export const searchVectors = (
-  sql: SqlStorage,
-  { model, vector, reader, limit }: VectorSearch,
-  withheld?: ReadonlySet<string>
-): VectorsFound => {
-  const stored = storedModel(sql, model);
-  if (stored === undefined) {
-    return { chunks: [] };
-  }
-  if (vector.length !== stored.centre.length) {
-    throw new Error(
-      `The Brain refused it: the model's vectors have ${stored.centre.length} dimensions`
-    );
-  }
-  return {
-    chunks: closestOf(
-      sql,
-      stored,
-      vector,
-      reader,
-      limit,
-      withheld === undefined || withheld.size === 0
-        ? undefined
-        : JSON.stringify([...withheld])
-    ).map(({ found }) => found),
-  };
-};
-
-/**
- * For recall: the chunks `searchVectors` finds for the model named
- * `model`, nearest first, at most `limit`, with their rows and texts, of
- * those whose cosine is at least `floor`, the model's (contract.ts
+ * For recall: the chunks of current versions `reader` may read whose codes
+ * for the model named `model` are nearest `vector` (`closestOf`), nearest
+ * first, at most `limit`, with their rows and texts, of those whose cosine
+ * is at least `floor`, the model's (contract.ts
  * `RecallRequest`): a nearest chunk below it is unrelated, however few
  * others there are. Each chunk is judged on its
  * own cosine alone, so what several stores find, merged, is what one

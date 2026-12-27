@@ -13,7 +13,6 @@ import {
   recallBudgetMax,
   recallLimit,
   vectorModelNameOf,
-  vectorsPerPutMax,
 } from "../src/contract.ts";
 import { hubRelationsMax } from "../src/recall-memories.ts";
 import {
@@ -25,6 +24,7 @@ import {
 } from "./entity-helpers.ts";
 import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { putVectorsIn } from "./vectors-in.ts";
 
 const reader = readerOf("reader", "company", "team");
 const budget = { tokens: recallBudgetMax };
@@ -614,7 +614,7 @@ describe("automatic shared recall", () => {
       "company"
     );
     const team = await add("team", "Dispatch");
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
       vectors: [
         ...Array.from({ length: size }, (_, position) => ({
@@ -683,7 +683,7 @@ describe("automatic shared recall", () => {
   it("keeps an independent strong vector match on an otherwise ambiguous day", async () => {
     const model = { name: "test", build: "1" };
     const version = await add("calendar", "Warehouse audit on 14 March 2027.");
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
       vectors: [{ chunk: { ...version, position: 0 }, vector: [1, 0] }],
     });
@@ -829,7 +829,7 @@ describe("automatic shared recall", () => {
   it("allows a stable semantic answer to support a related detail", async () => {
     const model = { name: "test", build: "1" };
     const version = await add("manifest", "Spices arrive at the warehouse.");
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
       vectors: [{ chunk: { ...version, position: 0 }, vector: [1, 0] }],
     });
@@ -872,7 +872,7 @@ describe("automatic shared recall", () => {
       "notes",
       "Dover deliveries. Warehouse training, induction and orientation materials."
     );
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
       vectors: [
         { chunk: { ...direct, position: 0 }, vector: [0.4, 0.9] },
@@ -1228,22 +1228,23 @@ describe("automatic shared recall", () => {
 
   it("keeps company answers in score order behind a page of weak team vectors", async () => {
     const model = { name: "test", build: "1" };
+    const page = 256;
     const archive = await add(
       "archive",
-      Array.from({ length: vectorsPerPutMax }, (_, index) =>
+      Array.from({ length: page }, (_, index) =>
         `Inventory ${index} `.padEnd(650, "x")
       ).join("\n\n")
     );
     const desk = await add("desk", "Collect passes at reception.", "company");
     const office = await add("office", "Visitor passes upstairs.", "company");
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
-      vectors: Array.from({ length: vectorsPerPutMax }, (_, position) => ({
+      vectors: Array.from({ length: page }, (_, position) => ({
         chunk: { ...archive, position },
         vector: [0.45, 0.89],
       })),
     });
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
       vectors: [
         { chunk: { ...desk, position: 0 }, vector: [0.4, 0.9] },
@@ -1284,7 +1285,7 @@ describe("automatic shared recall", () => {
       ).join("\n\n")
     );
     const version = await add("current", "Cobalt quartz.");
-    await shared().putVectors({
+    await putVectorsIn(shared(), {
       model: { name: vectorModelNameOf(model), centre: [0, 0] },
       vectors: [{ chunk: { ...version, position: 0 }, vector: [0.4, 0.9] }],
     });
@@ -1936,7 +1937,7 @@ describe("automatic shared recall", () => {
         source === "open" ? "company" : "team"
       );
       // oxlint-disable-next-line no-await-in-loop -- install in source order
-      await shared().putVectors({
+      await putVectorsIn(shared(), {
         model: { name: vectorModelNameOf(model), centre: [0, 0] },
         vectors: [{ chunk: { ...version, position: 0 }, vector: [...vector] }],
       });
