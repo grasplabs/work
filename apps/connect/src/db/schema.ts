@@ -1116,6 +1116,10 @@ export const connectorEvents = sqliteTable(
   {
     id: text().primaryKey(),
     key: text().notNull(),
+    /** The source it was read from: its key's first item. */
+    sourceId: text("source_id").generatedAlwaysAs(sql`key ->> '$[0]'`, {
+      mode: "virtual",
+    }),
     connectionId: text("connection_id").notNull(),
     event: text().notNull(),
     attempts: integer().notNull().default(0),
@@ -1137,6 +1141,7 @@ export const connectorEvents = sqliteTable(
       .on(table.connectionId, table.retryAt, table.id)
       .where(sql`${table.triggeredAt} IS NOT NULL`),
     index("connector_events_connection_idx").on(table.connectionId),
+    index("connector_events_source_idx").on(table.sourceId),
   ]
 );
 
