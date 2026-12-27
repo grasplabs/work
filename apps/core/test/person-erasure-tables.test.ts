@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { chatsOf } from "../src/chat-source-keys.ts";
 import { erasureInventory } from "../src/person-erasure-inventory.ts";
 import {

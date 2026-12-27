@@ -23,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { stephenPlaces, stephenReach, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";

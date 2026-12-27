@@ -617,7 +617,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.opinion_candidates": { erased: "interview" },
   "onboarding.opinion_backers": { erased: "interview" },
   // A hash over people's lines and ids, no person named: dropped whenever
-  // what it was taken over loses one (the store's `#forgetOpinionsOf`).
+  // what it was taken over loses one (`OnboardingOpinions.forget`).
   "onboarding.opinion_inputs": { erased: "interview" },
   "onboarding.opinion_people": { erased: "interview" },
   // An interview's (`link:<person>`) go with it; an admin's

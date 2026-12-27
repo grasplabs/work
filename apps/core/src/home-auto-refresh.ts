@@ -4,6 +4,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { standing } from "./auth/membership-sql.ts";
+import { daysAround } from "./company-day.ts";
 import { memberOf } from "./connections.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
@@ -11,7 +13,7 @@ import {
   homeBriefAutoMinIntervalMs,
   homeCardRetryMs,
 } from "./home-brief-cache.ts";
-import { daysAround, expired, standing } from "./home-brief.ts";
+import { expired } from "./home-brief.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
