@@ -1,9 +1,4 @@
-import {
-  brainOf,
-  packItemTokens,
-  personalBrainOf,
-  recallBudgetMax,
-} from "@grasp-os/brain/contract";
+import { packItemTokens, recallBudgetMax } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -30,7 +25,11 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { chatTurnSource } from "../src/brain/origins.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
-import { recalledByMeaning } from "./brain-leaks-harness.ts";
+import {
+  ownStoreOf,
+  recalledByMeaning,
+  sharedStore,
+} from "./brain-leaks-harness.ts";
 import { outWord } from "./brain-out-reads.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
@@ -323,7 +322,7 @@ describe("a chat's first turn, by meaning", () => {
       // What it means is the question's own meaning: the test model's
       // vectors say nothing of what a text means.
       await putVector(
-        personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), personId),
+        ownStoreOf(personId),
         own,
         1,
         await questionVectorIn(question)
@@ -368,12 +367,7 @@ describe("a chat's first turn, by meaning", () => {
       });
       // At the question's own vector: nearer than anything else.
       const vector = await questionVectorIn(question);
-      await putVector(
-        personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), personId),
-        own,
-        1,
-        vector
-      );
+      await putVector(ownStoreOf(personId), own, 1, vector);
       await ownEmbedded(personId);
       // The company's: two by the question's words, the first holding
       // both; one by meaning alone; and one by a word, ranked last, whose
@@ -402,7 +396,7 @@ describe("a chat's first turn, by meaning", () => {
       // holds: half the question's vector, near it, though less near than
       // the person's own passage.
       await putVector(
-        brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+        sharedStore(),
         { producer: "upload", id: ids.meant },
         1,
         vector.map((value, at) => (at % 2 === 0 ? value : 0))

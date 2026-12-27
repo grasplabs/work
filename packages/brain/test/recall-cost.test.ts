@@ -10,15 +10,12 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  recallBudgetMax,
-  vectorModelNameOf,
-  vectorsPerPutMax,
-} from "../src/contract.ts";
+import { recallBudgetMax, vectorModelNameOf } from "../src/contract.ts";
 import { asMigrated } from "./blocks-migrated.ts";
 import { recallFrom, recallInChat } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { drawsOf } from "./seeded-draws.ts";
+import { putVectorsIn } from "./vectors-in.ts";
 
 // What a recall costs the store, against what the reader may not read.
 // #2134's rule: chunks of sources the reader may not read are never
@@ -122,20 +119,15 @@ const drawnVector = (): number[] =>
 
 type Store = ReturnType<typeof env.BRAIN_STORE.getByName>;
 
-/** Puts a vector for each of `chunks`, as many puts as it takes. */
+/** Puts a vector for each of `chunks`. */
 const putVectorsOf = async (
   stub: Store,
   chunks: readonly ChunkRef[]
 ): Promise<void> => {
-  for (let start = 0; start < chunks.length; start += vectorsPerPutMax) {
-    // oxlint-disable-next-line no-await-in-loop -- one put at a time
-    await stub.putVectors({
-      model,
-      vectors: chunks
-        .slice(start, start + vectorsPerPutMax)
-        .map((chunk) => ({ chunk, vector: drawnVector() })),
-    });
-  }
+  await putVectorsIn(stub, {
+    model,
+    vectors: chunks.map((chunk) => ({ chunk, vector: drawnVector() })),
+  });
 };
 
 /** The ways recall reads, each asked of the store as the reader by `asked`. */

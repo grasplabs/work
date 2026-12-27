@@ -41,6 +41,7 @@ import { recallFrom, recallWithOwn } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { drawsOf } from "./seeded-draws.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
+import { putVectorsIn } from "./vectors-in.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
@@ -250,6 +251,14 @@ const nothingFound = {
   memories: { words: [], entities: [], meaning: [], rivals: [] },
 };
 
+/**
+ * A call that may change the person's own store and here changes nothing:
+ * the store sets its alarm after it, from what it has to do.
+ */
+const changed = async (): Promise<void> => {
+  await own().requeueWork(1_000_000);
+};
+
 /** When `store`'s alarm is set for, if it is. */
 const alarmOf = async (store: Store): Promise<number | null> =>
   await runInDurableObject(
@@ -456,11 +465,11 @@ describe("a person's own store", () => {
     ).rejects.toThrow(refused);
     await expect(
       called(
-        own().searchVectors({
-          model: "any@1",
-          vector: [1, 0],
+        own().find({
+          question: "Marker",
           reader: other,
-          limit: 1,
+          budget: whole,
+          meaning: { model: splitModel, vector: [1, 0], floor: -1 },
         })
       )
     ).rejects.toThrow(refused);
@@ -945,7 +954,7 @@ describe("a person's own store", () => {
             access,
           });
           // oxlint-disable-next-line no-await-in-loop -- its vector as the queue would put it
-          await store.putVectors({
+          await putVectorsIn(store, {
             model: { name: splitModelName, centre: splitCentre },
             vectors: [
               {
@@ -986,7 +995,7 @@ describe("a person's own store", () => {
         access: nobody,
       });
       // oxlint-disable-next-line no-await-in-loop -- in order
-      await shared().putVectors({
+      await putVectorsIn(shared(), {
         model: { name: splitModelName, centre: splitCentre },
         vectors: [
           {
@@ -1713,7 +1722,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
       { ...removed, position: 0 },
       ...Array.from({ length: 15 }, (_, position) => ({ ...kept, position })),
     ];
-    await own(who).putVectors({
+    await putVectorsIn(own(who), {
       model: { name: "m@1", centre: [0] },
       vectors: chunks.map((chunk) => ({ chunk, vector: [1] })),
     });
@@ -1767,17 +1776,6 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   },
   find: async (who) => {
     await own(who).find(byMeaningOf(splitModel, who));
-  },
-  // Vectors of a build other than the one the store saw: to remove.
-  putVectors: async (who) => {
-    const kept = await add(own(who), "With a vector", theirs(who));
-    await tick(own(who));
-    await sawModel("m@1", who);
-    await noAlarm(who);
-    await own(who).putVectors({
-      model: { name: "other@1", centre: [0, 0] },
-      vectors: [{ chunk: { ...kept, position: 0 }, vector: [1, 0] }],
-    });
   },
 };
 
@@ -1844,14 +1842,12 @@ const leavingNone = [
   "counterparts",
   "readableVersions",
   "accessEpoch",
-  "repackVectors",
   "restoreStatus",
   "retireMemory",
   // A writer's own word, listed and retired in one statement each
   // (written.ts).
   "listWritten",
   "retireWritten",
-  "searchVectors",
   // A person's skill proposals, listed and settled in one statement each
   // (skill-proposals.ts).
   "settleSkillProposal",
@@ -2059,11 +2055,11 @@ describe("a person's own store's alarm", () => {
   it("is not armed while the store has nothing to do: no model shipped, a model seen and done, or a paused queue with nothing in it", async () => {
     const asleep: Record<string, number | null> = {};
     await settled();
-    await own().repackVectors();
+    await changed();
     asleep.noModel = await alarmOf(own());
 
     await sawModel("m@1");
-    await own().repackVectors();
+    await changed();
     asleep.modelDone = await alarmOf(own());
 
     await inStore((sql) => {
@@ -2191,7 +2187,7 @@ describe("a person's own store's alarm", () => {
     await inStore((sql) => {
       sql.exec("UPDATE embedding_state SET rebuilt = 0");
     });
-    await own().repackVectors();
+    await changed();
     const marking = await alarmOf(own());
 
     person = `person-${crypto.randomUUID()}`;
@@ -2209,13 +2205,31 @@ describe("a person's own store's alarm", () => {
       sql.exec("UPDATE embedding_state SET rebuilt = 0");
     });
     await noAlarm();
-    await own().repackVectors();
+    await changed();
     expect({
       marking: marking !== null,
       parked: await alarmOf(own()),
     }).toStrictEqual({
       marking: true,
       parked: null,
+    });
+  });
+
+  it("is armed to drop the vectors of a build other than the one it saw", async () => {
+    const kept = await add(own(), "With a vector", theirs());
+    await settled();
+    await sawModel("m@1");
+    await changed();
+    const before = await alarmOf(own());
+
+    await putVectorsIn(own(), {
+      model: { name: "other@1", centre: [0, 0] },
+      vectors: [{ chunk: { ...kept, position: 0 }, vector: [1, 0] }],
+    });
+    await changed();
+    expect({ before, armed: (await alarmOf(own())) !== null }).toStrictEqual({
+      before: null,
+      armed: true,
     });
   });
 
@@ -2227,14 +2241,13 @@ describe("a person's own store's alarm", () => {
       await sawModel("m@2");
       // The alarm check should skip all the current build's passages.
       const rowsReadBy = await countRowsRead(own());
-      const check = async () => await own().repackVectors();
-      const before = await rowsReadBy(check);
+      const before = await rowsReadBy(changed);
       await inStore((sql) => {
         for (let index = 0; index < 32; index += 1) {
           addSkippedPassage(sql, "m@2", String(index));
         }
       });
-      const after = await rowsReadBy(check);
+      const after = await rowsReadBy(changed);
       expect(Math.min(before, after)).toBeGreaterThan(0);
       expect(after - before).toBeLessThanOrEqual(3);
       await expect(alarmOf(own())).resolves.toBeNull();
@@ -2242,7 +2255,7 @@ describe("a person's own store's alarm", () => {
       await inStore((sql) => {
         addSkippedPassage(sql, model, "remaining");
       });
-      await check();
+      await changed();
       await expect(alarmOf(own())).resolves.not.toBeNull();
     }
   );
@@ -2285,7 +2298,7 @@ const putTied = async (
   sources: readonly string[],
   vector: number[]
 ): Promise<void> => {
-  await store.putVectors({
+  await putVectorsIn(store, {
     model: { name: splitModelName, centre: splitCentre },
     vectors: sources.map((source) => ({
       chunk: { source, version: 1, position: 0 },

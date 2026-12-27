@@ -35,6 +35,7 @@ import { workAttemptsMax, workParkedMs, workParksMax } from "../src/work.ts";
 import { workRequest } from "./quiet-host.ts";
 import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { nearestIn } from "./vectors-in.ts";
 
 /** The test models' identities, as their embedders give them. */
 let int8: EmbedModel;
@@ -128,13 +129,12 @@ const found = async (
   namespace: DurableObjectNamespace<Embedder> = env.EMBEDDER
 ) => {
   const { vector } = await questionEmbedder(namespace).embed(text);
-  const { chunks } = await store().searchVectors({
+  return await nearestIn(store(), {
     model: vectorModelNameOf(model),
     vector: [...vector],
     reader: { person, groups: [groupOf(person)] },
     limit: 50,
   });
-  return chunks;
 };
 
 /** Where what `person` finds by meaning for `text` is: source, version and position. */
@@ -1411,6 +1411,37 @@ describe("embedding through the queue", () => {
           message: "The embedder gave no vectors for it.",
         },
       ],
+    });
+  });
+
+  it.each([
+    ["of zeros", [0, 0]],
+    ["with no number in it", [1, Number.NaN]],
+    ["with an endless number in it", [1, Number.POSITIVE_INFINITY]],
+  ])("writes nothing of a vector %s", async (_name, vector) => {
+    await add("doc", textOf("Edam", 1), readBy("anna"));
+    let calls = 0;
+    await tick({
+      model: int8,
+      embed: async ({ texts }) => {
+        calls += 1;
+        return await Promise.resolve({
+          kind: "vectors",
+          model: int8,
+          results: texts.map(() => vector),
+        });
+      },
+    });
+
+    const { embedding, waiting } = await store().workOverview();
+    expect({
+      calls,
+      embedded: embedding.embedded,
+      waiting: waiting.map(({ kind, count }) => ({ kind, count })),
+    }).toStrictEqual({
+      calls: 1,
+      embedded: 0,
+      waiting: [{ kind: "embed", count: 1 }],
     });
   });
 

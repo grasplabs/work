@@ -1,4 +1,4 @@
-import { vectorModelNameOf, vectorsPerPutMax } from "@grasp-os/brain/contract";
+import { vectorModelNameOf } from "@grasp-os/brain/contract";
 import type {
   Access,
   ChunkRef,
@@ -11,6 +11,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import {
+  nearestIn,
+  putVectorsIn,
+} from "../../../packages/brain/test/vectors-in.ts";
 import { searchBrainBudget } from "../src/brain/search.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { killStore } from "./brain-store-copy.ts";
@@ -60,8 +64,8 @@ import { testBinding } from "./test-env.ts";
 // warm one at a time, and warm `concurrency` at once from every reader
 // (each timed from when its batch was sent, so it waits on the others:
 // one store answers one request at a time), of the vector scan alone
-// (`searchVectors`) and of the whole recall (words, exact parts, entities,
-// memories and meaning, packed: `recall`), whose meaning way runs the same
+// (`nearestIn`) and of the whole recall (words, exact parts, entities,
+// memories and meaning, packed: `recallFrom`), whose meaning way runs the same
 // scan. The vectors are synthetic, of Engram 1's width, and recall finds
 // by meaning above Engram 1's floor; the question's vector is given: the
 // time the host takes to embed it (core's `questionVectorMs`) is not in
@@ -80,8 +84,8 @@ const { sizes } = z
 /** The width of Engram 1's vectors. */
 const dimensions = 384;
 
-/** Chunks per filler source, one paragraph each: one put of vectors. */
-const perSource = vectorsPerPutMax;
+/** Chunks per filler source, one paragraph each. */
+const perSource = 256;
 
 /** Topics the fillers are about, each a word and a direction. */
 const topics = 32;
@@ -369,21 +373,16 @@ const putVectors = async (
   ref: { source: string; version: number },
   vectors: number[][]
 ): Promise<void> => {
-  for (let start = 0; start < vectors.length; start += vectorsPerPutMax) {
-    // oxlint-disable-next-line no-await-in-loop -- one put at a time
-    await store().putVectors({
-      model: {
-        name: modelName,
-        centre: Array.from({ length: dimensions }, () => 0),
-      },
-      vectors: vectors
-        .slice(start, start + vectorsPerPutMax)
-        .map((vector, offset) => ({
-          chunk: { ...ref, position: start + offset },
-          vector,
-        })),
-    });
-  }
+  await putVectorsIn(store(), {
+    model: {
+      name: modelName,
+      centre: Array.from({ length: dimensions }, () => 0),
+    },
+    vectors: vectors.map((vector, position) => ({
+      chunk: { ...ref, position },
+      vector,
+    })),
+  });
 };
 
 /** Adds a version of `source` of a paragraph per vector, and the vectors. */
@@ -604,7 +603,7 @@ const searched = async (
   vector: number[],
   expected: readonly Expected[]
 ): Promise<string[]> => {
-  const { chunks } = await store().searchVectors({
+  const chunks = await nearestIn(store(), {
     model: modelName,
     vector,
     reader: who.reader,
