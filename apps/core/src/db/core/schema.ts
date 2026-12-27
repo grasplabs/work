@@ -2655,7 +2655,7 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * The catalog entries an admin stopped offering (connections.ts): one row
+ * The catalog entries an admin stopped offering (offered-connections.ts): one row
  * each, by its source (`native` or `composio`) and its ID there. Nobody
  * starts connecting a hidden entry or uses a connection to it, admins
  * included, until an admin offers it again, which deletes its row.

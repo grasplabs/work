@@ -19,7 +19,8 @@ import { hoursPerWeek } from "@grasp-os/shared/thinking";
 
 import { organizationName } from "../company-name.ts";
 import { mayHoldCapturesOf } from "../connection-capture-key.ts";
-import { catalogEntries, personOf } from "../connections.ts";
+import { personOf } from "../connection-person.ts";
+import { catalogEntries } from "../offered-connections.ts";
 import { kickoffSaid } from "../onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";

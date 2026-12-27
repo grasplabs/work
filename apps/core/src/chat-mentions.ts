@@ -18,9 +18,9 @@ import {
   mayAct,
   organizationId,
 } from "./auth/membership-sql.ts";
-import { catalogListing } from "./connections.ts";
 import { members, users } from "./db/core/schema.ts";
 import { entryKey } from "./hidden-connectors.ts";
+import { catalogListing } from "./offered-connections.ts";
 import { chatSkills } from "./skills-rpc.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 
