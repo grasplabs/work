@@ -659,12 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },
@@ -675,7 +671,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "keeps someone erased off the staff list, as keyed hashes of their addresses, by ID, and whether their erasure found an entry by one",
   },
   "onboarding.more_voices": {
-    none: "work to hear more about; who asked is the audit log's",
+    none: "work to hear more about; who asked is in the logs",
   },
   // Each App's store.
   "dataStore.sdk_store": { none: "who deleted the store, a process" },

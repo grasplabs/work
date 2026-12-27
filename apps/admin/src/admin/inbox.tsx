@@ -21,6 +21,7 @@ import { useListFilters } from "./list-filters.tsx";
 import { needsCoverage, needCount, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { EmptyPart } from "./page-part.tsx";
+import { matches } from "./search-words.ts";
 import { orgSections, sectionTo, sectionWords } from "./sections.ts";
 import { plural } from "./words.ts";
 
@@ -112,14 +113,15 @@ export const Inbox = ({
   const areas = orgSections.filter(
     (section) => section === area || all.some((row) => row.section === section)
   );
-  const term = query.trim().toLowerCase();
-  const matches = all
+  const shown = all
     .filter(
       (row) =>
         (area === "all" || row.section === area) &&
-        [row.organization, row.text, sectionWords[row.section].title].some(
-          (text) => text.toLowerCase().includes(term)
-        )
+        matches(query, [
+          row.organization,
+          row.text,
+          sectionWords[row.section].title,
+        ])
     )
     .toSorted(
       (a, b) =>
@@ -127,9 +129,9 @@ export const Inbox = ({
         a.organization.localeCompare(b.organization)
     );
   const affected = new Set(all.map((row) => row.id)).size;
-  const selected = needCount(matches);
+  const selected = needCount(shown);
   const total = needCount(all);
-  const filtered = area !== "all" || term !== "";
+  const filtered = area !== "all" || query.trim() !== "";
   return (
     <>
       {partial ? (
@@ -216,14 +218,14 @@ export const Inbox = ({
                 </Button>
               ) : null}
             </div>
-            {matches.length === 0 ? (
+            {shown.length === 0 ? (
               <EmptyPart>
                 No matching items. Try another organization or section.
               </EmptyPart>
             ) : (
               <DataRows
                 label="Open items"
-                rows={matches}
+                rows={shown}
                 rowKey={(row) => row.key}
                 nameHead="Issue"
                 name={(row) => row.text}

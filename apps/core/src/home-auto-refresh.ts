@@ -141,7 +141,7 @@ export const autoRefreshHomeBrief = async (
       return { status: "failed" };
     }
     // Someone erased meanwhile keeps none of it: their object then holds
-    // no card for it to be kept on (workspace.ts `keepHomeCards`).
+    // no card for it to be kept on (home-store.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
     return { status: "refreshed" };
   } catch (error) {

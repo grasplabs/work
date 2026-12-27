@@ -1,9 +1,10 @@
 import type { NewMemory } from "@grasp-os/brain/contract";
-import { reset, runInDurableObject } from "cloudflare:test";
+import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { audience, readerOf, word } from "./entity-helpers.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 // What a memory's quote against its source's current version costs
 // (quotes.ts), as memories-cost.test.ts counts it: the rows the store's
@@ -17,43 +18,11 @@ import { audience, readerOf, word } from "./entity-helpers.ts";
 // may bring back, never the source's other out memories nor any other
 // memory.
 
-/** Rows the store's SQL read, counted at the store itself. */
-interface Counter {
-  rows: () => number;
-  reset: () => void;
-}
-
-const counters = new Map<string, Counter>();
-
 /** The shared store, from empty storage, its SQL's reads counted. */
 const countedStore = async () => {
   await reset();
   const stub = env.BRAIN_STORE.getByName("brain");
-  await runInDurableObject(stub, (_instance, state) => {
-    const { sql } = state.storage;
-    const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
-    const exec = sql.exec.bind(sql);
-    Object.defineProperty(sql, "exec", {
-      value: (...args: Parameters<typeof sql.exec>) => {
-        const cursor = exec(...args);
-        cursors.push(cursor);
-        return cursor;
-      },
-    });
-    counters.set(stub.id.toString(), {
-      rows: () => cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0),
-      reset: () => {
-        cursors.length = 0;
-      },
-    });
-  });
-  const rowsReadBy = async (ask: () => Promise<unknown>): Promise<number> => {
-    const counter = counters.get(stub.id.toString());
-    counter?.reset();
-    await ask();
-    return counter?.rows() ?? Number.NaN;
-  };
-  return { stub, rowsReadBy };
+  return { stub, rowsReadBy: await countRowsRead(stub) };
 };
 
 type Store = Awaited<ReturnType<typeof countedStore>>["stub"];

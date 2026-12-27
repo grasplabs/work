@@ -1,15 +1,14 @@
-import type {
-  Access,
-  AskModel,
-  EmbedModel,
-  Embedders,
-  HandOvers,
-} from "@grasp-os/brain/contract";
-import { runInDurableObject } from "cloudflare:test";
+import type { Access, EmbedModel, Embedders } from "@grasp-os/brain/contract";
+import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BrainStore } from "../src/store.ts";
+import {
+  addMemories,
+  addPassages,
+  placing,
+  tickUntilIn,
+} from "./embedded-store.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 // What erasing a group costs the store (GRA-1812; the threat model and
@@ -30,9 +29,6 @@ import { countRowsRead } from "./rows-read.ts";
 // rows the store's SQL reads (rows-read.ts), a source at a time, for a
 // group four times the size.
 
-/** How many sources an add call waits on at once. */
-const addingAtOnce = 50;
-
 /**
  * The rows read, a source at a time, by erasing a group of `sources`
  * turns, each just added, so each still has its queued item.
@@ -43,22 +39,7 @@ const rowsPerSourceErased = async (sources: number): Promise<number> => {
   const group = `chat:${crypto.randomUUID()}`;
   const store = env.BRAIN_STORE.getByName(`person:${person}`);
   const rowsReadBy = await countRowsRead(store);
-  for (let at = 0; at < sources; at += addingAtOnce) {
-    // oxlint-disable-next-line no-await-in-loop -- a few at a time
-    await Promise.all(
-      Array.from(
-        { length: Math.min(addingAtOnce, sources - at) },
-        async (_, index) =>
-          await store.addSource({
-            source: `${group}/${at + index}`,
-            change: "1",
-            group,
-            text: `Bilby turn ${at + index}`,
-            access,
-          })
-      )
-    );
-  }
+  await addPassages(store, sources, access, group);
   const rows = await rowsReadBy(
     async () => await store.eraseSource({ source: group, reason: "deleted" })
   );
@@ -107,40 +88,11 @@ const refusing: Embedders = {
   },
 };
 
-/** A model that answers nothing: no work here asks one. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-/** No side of hand-overs: a person's own store queues none. */
-const noHandOvers: HandOvers = {
-  handOver: async (sources) => {
-    await Promise.resolve();
-    return sources.map(() => ({ kind: "nothing" as const }));
-  },
-};
-
 /**
  * Rows an index seek may read more as the indexes grow deeper: a walk of
  * the table would read a row or more for each passage kept.
  */
 const seekMargin = 3;
-
-/** Most ticks a store is given to embed what it was given. */
-const ticksMax = 200;
-
-/** How many passages `store` keeps as ones its model couldn't embed. */
-const unembeddableIn = async (
-  store: DurableObjectStub<BrainStore>
-): Promise<number> =>
-  await runInDurableObject(
-    store,
-    (_instance, state) =>
-      state.storage.sql
-        .exec<{ kept: number }>("SELECT count(*) AS kept FROM unembeddable")
-        .one().kept
-  );
 
 /**
  * The rows read by a new version of a source, and by its erasure, in a
@@ -152,43 +104,10 @@ const rowsLettingGo = async (
   const person = `person-${crypto.randomUUID()}`;
   const access: Access = { kind: "owner", person };
   const store = env.BRAIN_STORE.getByName(`person:${person}`);
-  for (let at = 0; at < unrelated; at += addingAtOnce) {
-    // oxlint-disable-next-line no-await-in-loop -- a few at a time
-    await Promise.all(
-      Array.from(
-        { length: Math.min(addingAtOnce, unrelated - at) },
-        async (_, index) =>
-          await store.addSource({
-            source: `test:unrelated-${at + index}`,
-            change: "1",
-            text: `Numbat note ${at + index}`,
-            access,
-          })
-      )
-    );
-  }
+  await addPassages(store, unrelated, access);
   const source = `test:${crypto.randomUUID()}`;
   await store.addSource({ source, change: "1", text: "Quoll first", access });
-  // Ticked until every passage was refused, one tick after the other.
-  for (let tick = 0; ; tick += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    if ((await unembeddableIn(store)) > unrelated) {
-      break;
-    }
-    if (tick >= ticksMax) {
-      throw new Error(
-        `The store didn't take its passages in ${ticksMax} ticks`
-      );
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    await store.work({
-      ask: quietAsk,
-      at: new Date(),
-      embedders: refusing,
-      handOvers: noHandOvers,
-      contextTokens: null,
-    });
-  }
+  await tickUntilIn(store, "unembeddable", unrelated + 1, refusing);
   const rowsReadBy = await countRowsRead(store);
   const replaced = await rowsReadBy(
     async () =>
@@ -221,6 +140,52 @@ describe("a version letting go of its texts", () => {
       expect(
         Math.max(many.replaced - few.replaced, many.erased - few.erased)
       ).toBeLessThanOrEqual(seekMargin);
+    }
+  );
+});
+
+// What the last source of a set of readers costs to erase: the set goes
+// with it, once no passage's code names it. Both that question and the
+// foreign keys' own check read the codes by set (schema.ts), never walk
+// the codes of everyone else.
+
+/**
+ * The rows read by erasing the only source of a set of readers, in a store
+ * that holds the codes of `others` passages others read, and of as many
+ * memories of theirs.
+ */
+const rowsDroppingReaders = async (others: number): Promise<number> => {
+  await reset();
+  const store = env.BRAIN_STORE.getByName("brain");
+  await addPassages(store, others, { kind: "audience", group: "others" });
+  const source = "test:alone";
+  await store.addSource({
+    source,
+    change: "1",
+    text: "Quoll alone",
+    access: { kind: "audience", group: "alone" },
+  });
+  await addMemories(store, others, { kind: "audience", group: "others" });
+  await tickUntilIn(store, "vector_codes", others + 1, placing);
+  await tickUntilIn(store, "memory_vector_codes", others, placing);
+  const rowsReadBy = await countRowsRead(store);
+  return await rowsReadBy(
+    async () => await store.eraseSource({ source, reason: "deleted" })
+  );
+};
+
+describe("the last source of a set of readers", () => {
+  it(
+    "is erased by reading no more rows however many passages others read",
+    { timeout: 120_000 },
+    async () => {
+      const few = await rowsDroppingReaders(20);
+      const many = await rowsDroppingReaders(200);
+
+      // With the codes grouped by model first, the foreign keys' check
+      // walked every code twice: 360 rows more for the 180 passages, and
+      // as many for the 180 memories. Grouped by set, no more.
+      expect(many - few).toBeLessThanOrEqual(seekMargin);
     }
   );
 });

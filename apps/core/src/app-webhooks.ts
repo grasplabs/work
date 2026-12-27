@@ -415,8 +415,8 @@ const payloadOf = (
 
 /**
  * How many deliveries one drain sends, at most: one takes three queries
- * (claim, webhook, settle), so three tenths of those D1 runs for one
- * invocation, which every task of the clock's shares.
+ * (claim, webhook, settle), so three tenths of those one invocation may
+ * make (`queriesPerInvocationMax`), which every task of the clock's shares.
  */
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 

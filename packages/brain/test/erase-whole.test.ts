@@ -5,7 +5,8 @@
 // has passed since the record's moment, and the listing is empty. A write
 // still on its way a grace on moves the moment and restarts the store: two
 // graces at most. GRA-1839 (review round 5), GRA-1866.
-import type { Access, WorkRequest } from "@grasp-os/brain/contract";
+import type { Access } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -14,31 +15,18 @@ import { z } from "zod";
 import { fileGraceMs, stillDeleting } from "../src/contract.ts";
 import { ledgerRetryMs } from "../src/store.ts";
 import { defineWork, enqueueWork } from "../src/work.ts";
+import { called } from "./entity-helpers.ts";
+import { tick, workRequest } from "./quiet-host.ts";
 import { kill } from "./store-copy.ts";
 
 const unique = (): string => crypto.randomUUID();
 const own = (person: string) => env.BRAIN_STORE.getByName(`person:${person}`);
 const alone = (person: string): Access => ({ kind: "owner", person });
 
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
-
-const sha256 = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /** What is under `person`'s prefix but the record of their erasure. */
 const leftOf = async (person: string): Promise<string[]> => {
   const listed = await env.BRAIN_OBJECTS.list({
-    prefix: `people/${await sha256(person)}/`,
+    prefix: `people/${await sha256Hex(person)}/`,
   });
   return listed.objects
     .map(({ key }) => key)
@@ -47,7 +35,7 @@ const leftOf = async (person: string): Promise<string[]> => {
 
 /** The record of `person`'s erasure moved back past the grace, as time passing would. */
 const aGraceLater = async (person: string): Promise<void> => {
-  const key = `people/${await sha256(person)}/erased`;
+  const key = `people/${await sha256Hex(person)}/erased`;
   const record = await env.BRAIN_OBJECTS.get(key);
   const { reason, at } = z
     .object({ reason: z.string(), at: z.number() })
@@ -139,34 +127,6 @@ const land = async (held: Held): Promise<void> => {
   await env.BRAIN_OBJECTS.put(held.write.key, held.write.value);
 };
 
-const quietAsk = async () => {
-  await Promise.resolve();
-  return { kind: "answer" as const, text: "", model: "test/model" };
-};
-
-const tickRequest = (): WorkRequest => ({
-  ask: quietAsk,
-  at: new Date(),
-  embedders: {
-    model: null,
-    embed: async () => {
-      await Promise.resolve();
-      return { kind: "unavailable" };
-    },
-  },
-  handOvers: {
-    handOver: async (sources) => {
-      await Promise.resolve();
-      return sources.map(() => ({ kind: "nothing" as const }));
-    },
-  },
-  contextTokens: null,
-});
-
-const tick = async (person: string): Promise<void> => {
-  await own(person).work(tickRequest());
-};
-
 /**
  * The erasure of `person`, a write held on its way: not done while it is,
  * and past the grace it moves the moment and restarts the store; the write
@@ -205,7 +165,7 @@ const expected = {
 /** The record of `person`'s erasure: its moment. */
 const momentOf = async (person: string): Promise<number> => {
   const record = await env.BRAIN_OBJECTS.get(
-    `people/${await sha256(person)}/erased`
+    `people/${await sha256Hex(person)}/erased`
   );
   return z
     .object({ at: z.number() })
@@ -245,7 +205,7 @@ describe("a person's own store erased whole, against writes that land late", () 
       access: alone(person),
     });
     // Finish the initial bucket sweep before measuring work without I/O.
-    await tick(person);
+    await tick(own(person));
     let ran = 0;
     const immediate = defineWork({
       kind: `test.immediate_${unique().replaceAll("-", "")}`,
@@ -266,7 +226,7 @@ describe("a person's own store erased whole, against writes that land late", () 
             payload: null,
           });
         }
-        const ticking = instance.work(tickRequest());
+        const ticking = instance.work(workRequest());
         await scheduler.wait(0);
         const before = ran;
         await expect(
@@ -305,7 +265,7 @@ describe("a person's own store erased whole, against writes that land late", () 
       await Promise.allSettled([
         called(own(person).eraseSource({ source, reason: "retention" })),
       ]);
-      await Promise.allSettled([tick(person)]);
+      await Promise.allSettled([tick(own(person))]);
       await expect(erasedPastHeldWrite(person, held)).resolves.toStrictEqual(
         expected
       );
@@ -496,7 +456,7 @@ describe("a person's own store erased whole, against writes that land late", () 
     await aGraceLater(person);
     const moment = await momentOf(person);
     await env.BRAIN_OBJECTS.put(
-      `people/${await sha256(person)}/sources/late`,
+      `people/${await sha256Hex(person)}/sources/late`,
       "landed late"
     );
     // The first call's delete is held on its way.
@@ -573,14 +533,14 @@ describe("a person's own store erased whole, against writes that land late", () 
         priority: "asked",
       });
     });
-    const ticking = Promise.allSettled([tick(person)]);
+    const ticking = Promise.allSettled([tick(own(person))]);
     await reached.promise;
     const recorded = await erase(person);
     open.resolve(true);
     await ticking;
     // Before any later call of the erasure could delete it.
     const landed = await env.BRAIN_OBJECTS.head(
-      `people/${await sha256(person)}/sources/${key}`
+      `people/${await sha256Hex(person)}/sources/${key}`
     );
     await aGraceLater(person);
     const done = await erase(person);

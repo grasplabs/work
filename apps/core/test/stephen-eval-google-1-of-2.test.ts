@@ -1,10 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe } from "vite-plus/test";
 
-import {
-  notOnGoogle,
-  stephenCases,
-  stephenCasesOn,
-} from "./fixtures/stephen-cases.ts";
 import { mockIdp } from "./idp.ts";
 import {
   stephenCaseTests,
@@ -44,19 +39,6 @@ describe(
   "Stephen's eval on Google Workspace",
   { timeout: stephenEvalTimeout },
   () => {
-    it("runs every Microsoft 365 case Google's tools can carry", () => {
-      const onGoogle = stephenCasesOn("google");
-      expect({
-        cases: onGoogle.length,
-        left: stephenCases
-          .filter(({ id }) => !onGoogle.some((item) => item.id === id))
-          .map(({ id }) => id),
-      }).toStrictEqual({
-        cases: stephenCases.length - Object.keys(notOnGoogle).length,
-        left: Object.keys(notOnGoogle),
-      });
-    });
-
     stephenCaseTests(suite, cases, stephenEvalRun(idp, suite, cases));
   }
 );

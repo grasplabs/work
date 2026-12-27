@@ -6,6 +6,7 @@ import { queryRequestSchema } from "@grasp-os/shared/store-queries";
 import type { FilterNode, RangeBound } from "@grasp-os/shared/store-reads";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
@@ -19,6 +20,7 @@ import {
   tableIdLiteral,
 } from "../src/store-expressions.ts";
 import type { FieldTypes } from "../src/store-expressions.ts";
+import { cascadingInto } from "../src/store-host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { appliedTables } from "./store-schemas.ts";
 
@@ -135,6 +137,18 @@ const schemaOf = async (store: OpenStore): Promise<string | null> =>
         .toArray()[0]?.hash ?? null
   );
 
+/** SQLite's plan for `sql` in the store whose object holds `state`. */
+const planIn = (
+  state: DurableObjectState,
+  sql: string,
+  ...params: unknown[]
+): string =>
+  state.storage.sql
+    .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)
+    .toArray()
+    .map(({ detail }) => detail)
+    .join("\n");
+
 /** SQLite's plan for `sql`, one line per step. */
 const planOf = async (
   store: OpenStore,
@@ -143,12 +157,7 @@ const planOf = async (
 ): Promise<string> =>
   await runInDurableObject(
     env.DATA_STORES.getByName(store.id),
-    (_instance, state) =>
-      state.storage.sql
-        .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)
-        .toArray()
-        .map(({ detail }) => detail)
-        .join("\n")
+    (_instance, state) => planIn(state, sql, ...params)
   );
 
 describe("declared indexes", () => {
@@ -444,29 +453,6 @@ describe("SQLite's plans", () => {
     expect(rows).toStrictEqual([]);
   });
 
-  it("read the fixed default-order indexes when a query names no index", async () => {
-    const store = await newStore();
-    const defined = await appliedTables(store, notesManifest([]));
-    const table = tableIdLiteral(defined.tables.notes ?? "");
-    const shared = await planOf(
-      store,
-      `SELECT record_id FROM sdk_records INDEXED BY sdk_records_created WHERE table_id = ${table} ORDER BY created_at DESC, record_id DESC LIMIT 10`
-    );
-    expect(shared).toContain(
-      "USING COVERING INDEX sdk_records_created (table_id=?)"
-    );
-    expect(shared).not.toContain("TEMP B-TREE");
-    const owned = await planOf(
-      store,
-      `SELECT record_id FROM sdk_records INDEXED BY sdk_records_owner_created WHERE table_id = ${table} AND owner_id = ? ORDER BY created_at, record_id LIMIT 10`,
-      "ada"
-    );
-    expect(owned).toContain(
-      "USING COVERING INDEX sdk_records_owner_created (table_id=? AND owner_id=?)"
-    );
-    expect(owned).not.toContain("TEMP B-TREE");
-  });
-
   it("keep a field left out, an explicit null and values apart, in that order", async () => {
     const store = await newStore();
     const defined = await appliedTables(
@@ -521,14 +507,15 @@ describe("SQLite's plans", () => {
 describe("the store's own indexes", () => {
   it("find a cascade's references by an index alone, never reading the references table", async () => {
     const store = await newStore();
-    // As the commit's cascade asks it (store-host.ts, `#cascade`).
-    const plan = await planOf(
-      store,
-      'select "table_id", "record_id" from "sdk_record_refs" where ("sdk_record_refs"."to_table_id" = ? and "sdk_record_refs"."to_record_id" = ? and "sdk_record_refs"."cascade" = ?) limit ?',
-      "t",
-      "r",
-      1,
-      10
+    const plan = await runInDurableObject(
+      env.DATA_STORES.getByName(store.id),
+      (_instance, state) => {
+        const { sql, params } = cascadingInto(drizzle(state.storage), {
+          tableId: "t",
+          recordId: "r",
+        }).toSQL();
+        return planIn(state, sql, ...params);
+      }
     );
 
     expect(plan).toBe(

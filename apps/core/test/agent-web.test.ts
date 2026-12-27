@@ -30,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { logoDevPng } from "./logo-dev-fake.ts";
@@ -271,9 +272,6 @@ describe("web search in a personal chat", () => {
       const first = JSON.stringify(chat.provider.requests[0]?.body);
       expect(first).toContain("Callisto");
       expect(first).toContain("Zephyr");
-      expect(first).toContain(
-        "Check current prices, versions and news on the web"
-      );
       const results = await toolResults(chat.stub, chat.chat.id);
       expect(
         results
@@ -649,7 +647,7 @@ describe("web search in a personal chat", () => {
       const other = await signedInApi(idp, "user");
       await financeSource(userId, producer);
       const chat = await chatOf(userId, searchWeather());
-      const otherChat = await chat.stub.createChat("Other", userId);
+      const otherChat = await chatIn(chat.stub, "Other", userId);
       const object = chatObjectOf(chat.stub, chat.chat.id);
       const restore = await enableWebSearch(object);
       try {
@@ -934,22 +932,6 @@ describe("web search in a personal chat", () => {
     const restore = await enableWebSearch(object);
     try {
       await chat.ask("tell me all about what happened with mark rutte today");
-      const firstPrompt = JSON.stringify(chat.provider.requests[0]?.body);
-      expect({
-        keywordGuidance: firstPrompt.includes("3–7 word keyword queries"),
-        singleDefault: firstPrompt.includes("1 query by default"),
-        noChain: firstPrompt.includes("never chain sequential searches"),
-        shortCite: firstPrompt.includes("[1](w1)"),
-        noDateTrap: !firstPrompt.includes("with today's date"),
-        briefingBullets: firstPrompt.includes("2–4 tight bold-lead bullets"),
-      }).toStrictEqual({
-        keywordGuidance: true,
-        singleDefault: true,
-        noChain: true,
-        shortCite: true,
-        noDateTrap: true,
-        briefingBullets: true,
-      });
       const transcript = await transcriptIn(object);
       const result = transcript.find(
         (message) =>

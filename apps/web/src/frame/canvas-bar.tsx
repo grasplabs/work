@@ -19,7 +19,7 @@ import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
 
 // A canvas runs to the top of the page's card, with no bar across it: what
 // a bar would hold floats over its corners in two small groups, drawn as
-// the canvas's own tools are (workflows/canvas/workflow-canvas.tsx). At its
+// the canvas's own tools are (workflows/canvas/canvas-tools.tsx). At its
 // start, only where the sidebar doesn't already say it, the sidebar's own
 // button and the way back; at its end the page's actions. A page beside the
 // canvas (a workflow's Runs and Settings) keeps the two on a plain line

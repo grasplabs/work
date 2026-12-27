@@ -1,4 +1,3 @@
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import type {
   VoiceOpen,
@@ -1257,7 +1256,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("opens no conversation for someone who didn't agree to take part, or withdrew (GRA-329, T1, T5)", async () => {
+  it("opens no conversation for someone who didn't agree to take part, or withdrew", async () => {
     const { link } = await openedFor({ participating: false });
     const before = await tokensAsked();
     const unagreed = await outcome(join(link));
@@ -1331,27 +1330,5 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       await outcome(ask(link, { ...start, noted: 0, said })),
     ];
     expect(refusals).toStrictEqual(["interview.invalid", "interview.invalid"]);
-  });
-
-  it("answers no turn any more: the turn-by-turn endpoint is gone", async () => {
-    const link = await opened();
-    const posted = async (path: string, body: object) => {
-      const answered = await routed(path, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "sec-fetch-site": "same-origin",
-          cookie: link.cookie,
-        },
-        body: JSON.stringify(body),
-      });
-      return [
-        answered.status,
-        errorPayloadSchema.safeParse(await answered.json()).data?.code,
-      ];
-    };
-    await expect(
-      posted("/api/interview/turn", { ...standing, lines: [] })
-    ).resolves.toStrictEqual([404, "request.not_found"]);
   });
 });

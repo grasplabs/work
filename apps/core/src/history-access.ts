@@ -46,7 +46,7 @@ import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
 import { connectionOfSource } from "./source-connections.ts";
-import { live, standing } from "./teammate-access.ts";
+import { requireTeammate, draftVisibility } from "./teammate-access.ts";
 import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).
@@ -289,11 +289,11 @@ const erasedDrafts = async (
   if (pins.length === 0) {
     return [];
   }
-  const desks = JSON.stringify([
+  const teammateIds = JSON.stringify([
     ...new Set(pins.map(({ teammateId }) => teammateId)),
   ]);
   const [{ hidden }, gone] = await Promise.all([
-    standing(
+    draftVisibility(
       env,
       personId,
       pins.flatMap(({ source, teammateId, people, address }) => {
@@ -311,7 +311,7 @@ const erasedDrafts = async (
     ),
     drizzle(env.DB).all<{ id: string }>(
       sql`SELECT ${teammates.id} AS id FROM ${teammates}
-        WHERE ${teammates.id} IN (SELECT value FROM json_each(${desks}))
+        WHERE ${teammates.id} IN (SELECT value FROM json_each(${teammateIds}))
           AND ${teammates.state} = 'erased'`
     ),
   ]);
@@ -337,7 +337,7 @@ const readableDrafts = async (
       [...new Set(pins.map(({ teammateId }) => teammateId))].map(
         async (teammateId) =>
           await refusedOr(async () => {
-            await live(env, personId, { teammateId }, "review");
+            await requireTeammate(env, personId, { teammateId }, "review");
             return [teammateId];
           }, [])
       )
@@ -347,10 +347,10 @@ const readableDrafts = async (
       ? new Map<string, unknown>()
       : readableWorkflows(env, workflows, personId),
   ]);
-  const desks = new Set(checked.flat());
+  const teammateIds = new Set(checked.flat());
   const gone = new Set(erased);
   return pins.flatMap(({ source, teammateId, workflow }) =>
-    desks.has(teammateId) &&
+    teammateIds.has(teammateId) &&
     !gone.has(source) &&
     (workflow === undefined || asked.has(workflow))
       ? [source]

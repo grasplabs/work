@@ -576,7 +576,7 @@ describe("registered GETs", () => {
           }),
         ],
       })
-    ).toThrow(Error);
+    ).toThrow("isn't a prototype key");
   });
 
   it("leaves nested default handling inside the original connector", () => {
