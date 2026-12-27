@@ -1478,7 +1478,7 @@ msgstr "{name} no ha encontrado esto. ¿Lo sabes tú?"
 msgid "{name} couldn’t write this one."
 msgstr "{name} no ha podido escribir esto."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "{name} decides “{step}”."
 msgstr "{name} determina el resultado de «{step}»."
 
@@ -1536,15 +1536,15 @@ msgstr "{name} tiene tu petición."
 msgid "{name} hasn’t been read yet."
 msgstr "{name} aún no se ha leído."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "{name} is {value}, so “{step}” goes to “{path}”."
 msgstr "{name} vale {value}, así que «{step}» sigue la ruta «{path}»."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "{name} is {value}, so “{step}” goes to No."
 msgstr "{name} vale {value}, así que «{step}» va a No."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "{name} is {value}, so “{step}” goes to Yes."
 msgstr "{name} vale {value}, así que «{step}» va a Sí."
 
@@ -2137,19 +2137,19 @@ msgstr "{share} de {source}"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {Se muestra # conector} other {Se muestran # conectores}}"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} · My AI"
 msgstr "{shown} · Mi IA"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} · Workspace"
 msgstr "{shown} · Espacio de trabajo"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} (My AI)"
 msgstr "{shown} (Mi IA)"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} (Workspace AI)"
 msgstr "{shown} (IA del espacio de trabajo)"
 
@@ -2954,7 +2954,7 @@ msgstr "Empezó una ejecución de la versión {version} para ti"
 msgid "A run starts with one value."
 msgstr "Una ejecución empieza con un solo valor."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "A sample answer decides “{step}”."
 msgstr "Una respuesta de ejemplo determina el resultado de «{step}»."
 
@@ -5794,7 +5794,7 @@ msgstr "Suplente"
 msgid "Bad"
 msgstr "Mal"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Balanced for most work"
 msgstr "Equilibrado para la mayoría del trabajo"
@@ -6459,7 +6459,7 @@ msgstr "Cambio {at} de {of}: {size}"
 msgid "Change {name}"
 msgstr "Cambiar {name}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Change {turned} to {next}"
 msgstr "Cambiar {turned} a {next}"
 
@@ -6536,7 +6536,7 @@ msgstr "Cambiar la petición"
 msgid "Change the step “{name}” ({id}) so that "
 msgstr "Cambia el paso «{name}» ({id}) para que "
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Change to the other path"
 msgstr "Cambiar a la otra ruta"
 
@@ -7467,7 +7467,7 @@ msgstr "Ficha, pide vacaciones y busca a compañeros"
 #: src/settings/erasures.tsx
 #: src/workflows/panel-frame.tsx
 #: src/workflows/start-run.tsx
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-window.tsx
 msgid "Close"
 msgstr "Cerrar"
 
@@ -11376,7 +11376,7 @@ msgstr "Exportó el registro de auditoría"
 msgid "Exporting"
 msgstr "Exportando"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Muy alto"
@@ -13705,7 +13705,7 @@ msgctxt "an advisory's severity"
 msgid "High"
 msgstr "Alto"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "High"
 msgstr "Alto"
@@ -13820,7 +13820,7 @@ msgstr "Cómo se comporta Grasp"
 msgid "How Grasp writes and works for you — tone, language, formatting. Private to you."
 msgstr "Cómo escribe y trabaja Grasp para ti: tono, idioma, formato. Solo tú lo ves."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "How hard it thinks"
 msgstr "Cuánto piensa"
 
@@ -14769,15 +14769,15 @@ msgstr "No hay que rellenar nada."
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Se abre para el miembro que lo creó, los administradores y quienes tengan acceso compartido."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "It ran in {took}, with its waits skipped."
 msgstr "Ha tardado {took}. Se han omitido las esperas."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "It ran in {took}."
 msgstr "Ha tardado {took}."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "It reached a step that stops the run"
 msgstr "Ha llegado a un paso que detiene la ejecución"
 
@@ -14853,7 +14853,7 @@ msgstr "Se queda aquí para que lo leas. Todavía puedes borrarlo."
 msgid "It stopped at “{name}”"
 msgstr "Se ha detenido en «{name}»"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "It stopped at {at}"
 msgstr "Se ha detenido en {at}"
 
@@ -14917,7 +14917,7 @@ msgstr "Estaba demasiado ocupado y pidió esperar."
 msgid "It wasn’t"
 msgstr "No se envió"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "It worked with samples. A live run also needs access to the apps and connections it uses."
 msgstr "Ha funcionado con ejemplos. Una ejecución real también necesita acceso a las apps y conexiones que usa."
 
@@ -16248,7 +16248,7 @@ msgctxt "an advisory's severity"
 msgid "Low"
 msgstr "Bajo"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Low"
 msgstr "Bajo"
@@ -16567,7 +16567,7 @@ msgstr "Marketing"
 msgid "Matched a directory group to a team"
 msgstr "Asoció un grupo del directorio a un equipo"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Máximo"
@@ -16581,7 +16581,7 @@ msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Quizás"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Medio"
@@ -16770,15 +16770,15 @@ msgstr "Modelo"
 msgid "Model call"
 msgstr "Llamada al modelo"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
 msgstr "Modelo: {name}, razonamiento {effort, select, low {bajo} medium {medio} high {alto} xhigh {muy alto} other {máximo}}. Cambiar de modelo o de razonamiento"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Model: {name}. Change model"
 msgstr "Modelo: {name}. Cambiar de modelo"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Models"
 msgstr "Modelos"
 
@@ -16995,7 +16995,7 @@ msgstr "Casi siempre son las cosas pequeñas las que se acumulan y acaban marcan
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Casi siempre son las cosas pequeñas las que se acumulan y acaban marcando la mayor diferencia. Mientras tanto, Grasp es todo tuyo."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Most thorough, slowest"
 msgstr "El más minucioso, el más lento"
@@ -17077,7 +17077,7 @@ msgstr "Silenciar"
 msgid "Mute your microphone for a moment."
 msgstr "Silencia tu micrófono un momento."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/ai-spend.tsx
 #: src/settings/personal-ai.tsx
@@ -17554,7 +17554,7 @@ msgstr "Buen intento. Espero uno que dirías delante de un cliente."
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "No"
 msgstr "No"
 
@@ -18554,7 +18554,7 @@ msgstr "Sin leer: añádelo de nuevo"
 msgid "Not read: no connection"
 msgstr "Sin leer: sin conexión"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-window.tsx
 msgid "Not ready to test"
 msgstr "Aún no está listo para probar"
 
@@ -19001,7 +19001,7 @@ msgstr "Nada de lo que puedes leer contiene {missing}."
 msgid "Nothing you may read matched."
 msgstr "Nada de lo que puedes leer coincide."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "Nothing, as the draft says."
 msgstr "Nada, tal como indica el borrador."
 
@@ -19321,7 +19321,7 @@ msgstr "una de sus opciones"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "Uno de estos paquetes de código se sabe que es dañino, así que Grasp lo bloquea. Pide a Grasp en el chat que lo cree sin él."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "One recent input"
 msgstr "Datos iniciales de una ejecución reciente"
 
@@ -19784,7 +19784,7 @@ msgstr "Abrir el flujo de trabajo"
 msgid "Open the workflow to look at its runs, change its steps and publish a new version."
 msgstr "Abre el flujo de trabajo para ver sus ejecuciones, cambiar sus pasos y publicar una nueva versión."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-window.tsx
 msgid "Open these steps on the canvas and finish them first: {names}."
 msgstr "Abre estos pasos en el lienzo y complétalos primero: {names}."
 
@@ -20044,7 +20044,7 @@ msgid "Other teams"
 msgstr "Otros equipos"
 
 #: src/workflows/canvas/kind-words.ts
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Otherwise"
 msgstr "Si no"
 
@@ -21311,7 +21311,7 @@ msgstr "Preguntas que Stephen no pudo responder"
 msgid "Queued"
 msgstr "En cola"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Quickest answer"
 msgstr "La respuesta más rápida"
@@ -21798,7 +21798,7 @@ msgstr "Recibe correo"
 msgid "Recent emails"
 msgstr "Correos recientes"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Recent inputs"
 msgstr "Datos iniciales recientes"
 
@@ -23284,7 +23284,7 @@ msgctxt "a workflow's builder view"
 msgid "Runs and tests"
 msgstr "Ejecuciones y pruebas"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Runs more than once, with the same answer each time: {repeated}."
 msgstr "Se ejecuta más de una vez, siempre con la misma respuesta: {repeated}."
 
@@ -24154,7 +24154,7 @@ msgstr "Descubre cómo automatizar «{name}»"
 msgid "See it"
 msgstr "Verla"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-window.tsx
 #: src/workflows/waiting-access.tsx
 msgid "See the steps on the canvas"
 msgstr "Ver los pasos en el lienzo"
@@ -26099,7 +26099,7 @@ msgctxt "how an answer was thought out"
 msgid "Steps"
 msgstr "Pasos"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Steps get the same sample answers, whatever you change here."
 msgstr "Los pasos reciben las mismas respuestas de ejemplo, cambies lo que cambies aquí."
 
@@ -26898,7 +26898,7 @@ msgstr "En pruebas"
 msgid "Testing on recent runs"
 msgstr "Probando con ejecuciones recientes"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "Testing the draft"
 msgstr "Probando el borrador"
 
@@ -26907,19 +26907,19 @@ msgctxt "files of an App"
 msgid "Tests"
 msgstr "Pruebas"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Tests the draft on what everyone's most recent runs started with. Only that is real: steps still get sample answers."
 msgstr "Prueba el borrador con los datos iniciales de las últimas ejecuciones de todos. Solo esos datos son reales: los pasos siguen recibiendo respuestas de ejemplo."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Tests the draft on what the run of {when} started with. Only that is real: steps still get sample answers."
 msgstr "Prueba el borrador con los datos iniciales de la ejecución de {when}. Solo esos datos son reales: los pasos siguen recibiendo respuestas de ejemplo."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Tests the draft on what the run you came from started with. Only that is real: steps still get sample answers."
 msgstr "Prueba el borrador con los datos iniciales de la ejecución de la que vienes. Solo esos datos son reales: los pasos siguen recibiendo respuestas de ejemplo."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Tests the draft on what your most recent runs started with. Only that is real: steps still get sample answers."
 msgstr "Prueba el borrador con los datos iniciales de tus últimas ejecuciones. Solo esos datos son reales: los pasos siguen recibiendo respuestas de ejemplo."
 
@@ -27690,15 +27690,15 @@ msgstr "El borrador ha cambiado desde que empezó esta prueba. Vuelve a probarlo
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "El borrador tiene errores. Pide a Grasp en el chat que los corrija."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-window.tsx
 msgid "The draft has something to fix first. Publish shows what."
 msgstr "Primero hay que corregir algo en el borrador. En «Publicar» verás qué."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "The draft ran to its end"
 msgstr "El borrador se ha ejecutado hasta el final"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "The draft stopped this run"
 msgstr "El borrador ha detenido esta ejecución"
 
@@ -28167,11 +28167,11 @@ msgstr "El equipo en {field}"
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "Las entrevistas y la actividad del equipo tienen al menos un sistema en común."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "The test didn't finish"
 msgstr "La prueba no ha terminado"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "The test ended"
 msgstr "La prueba ha terminado"
 
@@ -28567,12 +28567,12 @@ msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Razonamiento"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks it through first"
 msgstr "Lo piensa a fondo primero"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks longer, slower"
 msgstr "Piensa más tiempo, más lento"
@@ -29336,11 +29336,11 @@ msgstr "Esta entrevista siguió en otra ventana. Ahora ves esa."
 msgid "This invitation is no longer open: it was accepted or withdrawn."
 msgstr "Esta invitación ya no está abierta: se aceptó o se retiró."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "This is a fixed sample answer from “{from}”."
 msgstr "Esta es una respuesta de ejemplo fija de «{from}»."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "This is a fixed sample answer from “{from}”. Changing what the test starts with won’t change it."
 msgstr "Esta es una respuesta de ejemplo fija de «{from}». No cambia si modificas los datos iniciales de la prueba."
 
@@ -30723,31 +30723,31 @@ msgctxt "a workflow step with a way when it fails"
 msgid "Try"
 msgstr "Intentar"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try {name} above {value}"
 msgstr "Probar {name} por encima de {value}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try {name} below {value}"
 msgstr "Probar {name} por debajo de {value}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try {name} from {value}"
 msgstr "Probar {name} desde {value}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try {name} up to {value}"
 msgstr "Probar {name} hasta {value}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try {name}: {value}"
 msgstr "Probar con {name}: {value}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try a decline"
 msgstr "Probar un rechazo"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try a sample email"
 msgstr "Probar un correo de ejemplo"
 
@@ -30810,7 +30810,7 @@ msgstr "Prueba con un PDF más pequeño con texto seleccionable o usa un archivo
 msgid "Try again"
 msgstr "Reintentar"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try an approval"
 msgstr "Probar una aprobación"
 
@@ -30844,7 +30844,7 @@ msgstr "Pruébalo primero. Compártelo cuando esté listo."
 msgid "Try it now"
 msgstr "Probar ahora"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try no answer"
 msgstr "Probar sin respuesta"
 
@@ -30856,7 +30856,7 @@ msgstr "Intentarlo solo una vez"
 msgid "Try other words, or clear the search."
 msgstr "Prueba con otras palabras o borra la búsqueda."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Try the other path"
 msgstr "Probar la otra ruta"
 
@@ -31378,7 +31378,7 @@ msgstr "Usa una dirección que empiece por http:// o https://."
 msgid "Use an email address at one of the domains your company signs in with."
 msgstr "Usa una dirección de correo de uno de los dominios con los que inicia sesión tu empresa."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Use an example"
 msgstr "Usar un ejemplo"
 
@@ -31414,7 +31414,7 @@ msgstr "Usar sus propios archivos"
 msgid "Use My AI"
 msgstr "Usar Mi IA"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Use recent inputs"
 msgstr "Usar datos iniciales recientes"
 
@@ -31994,7 +31994,7 @@ msgstr "En espera: el flujo de trabajo no puede iniciar ninguna ejecución ahora
 msgid "Waiting: too many emails came in this hour. Grasp tries it again."
 msgstr "En espera: han llegado demasiados correos en esta hora. Grasp lo intentará de nuevo."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "Waits are skipped, however long they are."
 msgstr "Las esperas se omiten, duren lo que duren."
 
@@ -32353,7 +32353,7 @@ msgstr "Qué llegó"
 msgid "What came in"
 msgstr "Lo que llegó"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 msgstr "No se puede mostrar el resultado: ya no se conserva o no tienes acceso a todo lo que ha usado este flujo de trabajo."
 
@@ -32584,7 +32584,7 @@ msgstr "Lo que cuesta ahora"
 msgid "What it uses"
 msgstr "Qué usa"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "What it would return"
 msgstr "Qué devolvería"
 
@@ -32865,7 +32865,7 @@ msgstr "Lo que se envió ya no se guarda, así que solo puedes confirmar que ocu
 msgid "What was sent is no longer kept."
 msgstr "Lo que se envió ya no se conserva."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "What was simulated"
 msgstr "Qué se ha simulado"
 
@@ -33365,7 +33365,7 @@ msgstr "Quien dejes usar {label} podrá leer todo lo que haya en los lugares que
 msgid "Why"
 msgstr "Por qué"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "Why it stopped"
 msgstr "Por qué se ha detenido"
 
@@ -33441,15 +33441,15 @@ msgctxt "a test on what a real run started with, by when it started"
 msgid "With the input of {when}"
 msgstr "Con los datos iniciales de {when}"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "With these samples, “{step}” goes to “{path}”."
 msgstr "Con estos datos de ejemplo, «{step}» sigue la ruta «{path}»."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "With these samples, “{step}” goes to No."
 msgstr "Con estos ejemplos, «{step}» va a No."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 msgid "With these samples, “{step}” goes to Yes."
 msgstr "Con estos ejemplos, «{step}» va a Sí."
 
@@ -33587,7 +33587,7 @@ msgstr "Trabajo realizado en {time}"
 msgid "Worked on <0><1>{name}</1></0>"
 msgstr "Trabajó en <0><1>{name}</1></0>"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "Worked out as it runs"
 msgstr "Se calcula durante la ejecución"
 
@@ -33746,7 +33746,7 @@ msgctxt "settings group"
 msgid "Workspace"
 msgstr "Espacio de trabajo"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 #: src/settings/ai-spend.tsx
 msgid "Workspace AI"
 msgstr "IA del espacio de trabajo"
@@ -33937,7 +33937,7 @@ msgstr "Escribió lo que un flujo de trabajo guarda entre sus ejecuciones"
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-start.tsx
 #: src/workflows/workflow-edit.ts
 msgid "Yes"
 msgstr "Sí"
@@ -34186,7 +34186,7 @@ msgstr "No puedes leer esta versión."
 msgid "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 msgstr "Aquí no puedes quitarte a ti mismo ni cerrar tus propias sesiones. Pídeselo a otro administrador o cierra sesión."
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "You can't see its result"
 msgstr "No puedes ver su resultado"
 
@@ -34336,7 +34336,7 @@ msgstr "Inicias sesión en la propia página de {app}. El acceso se queda en tu 
 msgid "You stopped taking part"
 msgstr "Has dejado de participar"
 
-#: src/workflows/test-draft.tsx
+#: src/workflows/test-outcome.tsx
 msgid "You stopped the test"
 msgstr "Has detenido la prueba"
 
