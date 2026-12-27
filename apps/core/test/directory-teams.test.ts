@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { landingAt, withD1ValueLimit } from "./d1-landing.ts";
+import { landingAt, refusingBatches, withD1ValueLimit } from "./d1-faults.ts";
 import {
   connectedDirectory,
   directoryHolds,
@@ -159,20 +159,6 @@ const countsOf = async (...teamIds: string[]) => {
     .all<{ id: string; kept: number; counted: number }>();
   return results;
 };
-
-/** D1 refusing every batch, as it would one past its limits. */
-const refusingBatches = new Proxy(env.DB, {
-  get: (target, key) => {
-    if (key === "batch") {
-      return async (): Promise<never> =>
-        await Promise.reject(new Error("D1_ERROR: refused"));
-    }
-    const value: unknown = Reflect.get(target, key, target);
-    return typeof value === "function"
-      ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-      : value;
-  },
-});
 
 /** The read's batch, as its first statement shows it. */
 const readsBatch = /insert into "directory_reads"/u;
@@ -521,7 +507,7 @@ describe("the directory's teams", () => {
     await directoryHolds([user({ id: lou.oid, department: nameOf(sales) })]);
     const at = nextDay();
 
-    const failed = await readAt(at, { DB: refusingBatches })
+    const failed = await readAt(at, { DB: refusingBatches() })
       .then(() => "applied")
       .catch(() => "failed");
     const afterFailure = await countsOf(finance, sales);
