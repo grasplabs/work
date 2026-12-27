@@ -33,7 +33,12 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData, readableWorkflows } from "../app-provenance.ts";
+import { mayReadWorkflowData, readableWorkflows } from "../apps/provenance.ts";
+import {
+  newSeal,
+  releaseSealQuietly,
+  sealReferencedSql,
+} from "../apps/versions/sealed-artifacts.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
@@ -45,11 +50,6 @@ import {
   workflowResources,
 } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
-import {
-  newSeal,
-  releaseSealQuietly,
-  sealReferencedSql,
-} from "../sealed-artifacts.ts";
 import { loadCandidateBuild, releaseBuild, storeBuild } from "./builds.ts";
 import { candidateAnswers } from "./candidate-answers.ts";
 import { draftText } from "./editor.ts";
@@ -376,7 +376,8 @@ export const startCandidateRun = async (
   const readable = await readableStateOf(env, workflow.id, by.userId);
   const snapshot = await snapshotFrom(readable.values);
   const runId = crypto.randomUUID();
-  // Its build's own seal (sealed-artifacts.ts), which its row names.
+  // Its build's own seal (apps/versions/sealed-artifacts.ts), which its row
+  // names.
   const reservation = newSeal();
   const manifest = canonicalJson({
     formatVersion: workflowManifestFormat,
@@ -429,7 +430,8 @@ export const startCandidateRun = async (
         draftRevision: revision,
         manifest,
         // Only while its seal references every artifact its build names:
-        // otherwise NULL, which fails the batch (sealed-artifacts.ts).
+        // otherwise NULL, which fails the batch
+        // (apps/versions/sealed-artifacts.ts).
         manifestHash: sql`(SELECT ${manifestHash} WHERE ${sealReferencedSql(reservation, manifest, "$.build.artifacts")})`,
         buildHash: built.compiled.build.hash,
         reservation,
@@ -1037,7 +1039,8 @@ const removed = async (
         .delete(workflowItemTests)
         .where(eq(workflowItemTests.candidateRunId, id)),
     ]);
-    // What a failure leaves, the sweep takes (sealed-artifacts.ts).
+    // What a failure leaves, the sweep takes
+    // (apps/versions/sealed-artifacts.ts).
     await releaseSealQuietly(env, reservation);
     return true;
   } catch (error) {
@@ -1055,8 +1058,8 @@ const removed = async (
  * kept (`endOverdue`), then removes those that ended and are older, oldest
  * first, batch after batch for as long as the sweep's time allows: each
  * with its engine record and lineage, and its row, whose build's
- * references go with it (sealed-artifacts.ts). From the clock, for the
- * time `at`.
+ * references go with it (apps/versions/sealed-artifacts.ts). From the clock,
+ * for the time `at`.
  */
 export const sweepCandidateRuns = async (
   env: Env,

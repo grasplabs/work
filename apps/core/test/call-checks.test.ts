@@ -4,7 +4,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { PageFrameRpc } from "../src/app-frame-rpc.ts";
+import { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
 import { checkedInCall, noteCall } from "../src/platform/call-context.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole, whoami } from "./sign-in.ts";

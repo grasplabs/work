@@ -13,9 +13,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { AppDataRpc } from "../src/app-data.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { AppDataRpc } from "../src/apps/data.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { identify } from "../src/auth/identity.ts";
 import { testApp, withSensitive } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";

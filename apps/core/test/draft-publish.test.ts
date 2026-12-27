@@ -9,8 +9,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { appKind } from "../src/apps.ts";
+import { appKind } from "../src/apps/apps.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/versions/publish.ts";
 import { readAppVersion } from "../src/versions/versions.ts";

@@ -19,8 +19,12 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { loadRelease } from "../app-releases.ts";
-import { appFor, findApp } from "../apps.ts";
+import { appFor, findApp } from "../apps/apps.ts";
+import type {
+  BoundResource,
+  ResourceBindings,
+} from "../apps/functions/host.ts";
+import { loadRelease } from "../apps/versions/releases.ts";
 import { shownTeamsOf } from "../brain/grant-teams.ts";
 import { personOf } from "../connections/person.ts";
 import {
@@ -32,7 +36,6 @@ import {
 // Each list bound as one parameter: a review may name more permissions
 // than D1's 100 bound parameters.
 import { inList } from "../db/d1.ts";
-import type { BoundResource, ResourceBindings } from "../function-host.ts";
 import { bindingKey, bindingSpendOf } from "../models/spend.ts";
 import {
   approvalOf,
@@ -87,7 +90,7 @@ import { bindWith } from "./targets.ts";
 //   resolved.
 // - A binding the review misses: a request resolves only an alias the
 //   release's manifest declares as a permission an action reaches, which
-//   the function host checks first (function-host.ts). The review lists
+//   the function host checks first (apps/functions/host.ts). The review lists
 //   exactly the manifest's declarations, and every active approval of a
 //   declaration it doesn't make as `undeclared`, which serves nothing: no
 //   approval reaches a version without being listed with it.

@@ -5,7 +5,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { ZodError, z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   approveBinding,
   listBindings,
@@ -13,7 +14,6 @@ import {
 } from "../src/bindings/approvals.ts";
 import { reviewAppBindings } from "../src/bindings/resource-bindings.ts";
 import { appMembers, bindingApprovals } from "../src/db/core/schema.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import {
   active,
   answer,

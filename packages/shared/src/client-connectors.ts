@@ -43,7 +43,7 @@ export const clientConnectorTitleSchema = z
  * character to at most 6 of them, so a draft at this limit always fits
  * (measured in core's connector-drafts.test.ts). And by the draft's
  * store, which keeps a content of at most 7 MB of UTF-8 (core's
- * draft-store.ts): a UTF-16 code unit takes at most 3 bytes.
+ * apps/drafts/store.ts): a UTF-16 code unit takes at most 3 bytes.
  */
 export const clientConnectorLimits = {
   files: appLimits.files,

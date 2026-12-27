@@ -7,7 +7,7 @@ import type {
   PermissionSubjectInput,
 } from "@grasp-os/shared/permissions";
 
-import { appFor } from "../apps.ts";
+import { appFor } from "../apps/apps.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";

@@ -44,7 +44,7 @@ import { plainDataBounds } from "./value-bounds.ts";
 // No isolate either loads has a tail, which would take nothing from a
 // silenced console: what an App's server code writes comes back with each
 // call's answer instead, recorded by the isolate's call runtime (core's
-// release-runner.ts, GRA-919).
+// apps/functions/release-runner.ts, GRA-919).
 
 /**
  * What `quietLoader` needs of a Loader's code: the Worker Loader's own

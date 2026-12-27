@@ -3,7 +3,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { saveDraft } from "../src/app-drafted.ts";
+import { saveDraft } from "../src/apps/drafts/drafted.ts";
 import { redefined, testApp } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";

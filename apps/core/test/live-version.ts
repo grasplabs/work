@@ -3,8 +3,8 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env as testEnv } from "cloudflare:workers";
 
-import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
-import { appKind } from "../src/apps.ts";
+import { appKind } from "../src/apps/apps.ts";
+import { appDraftedAt, draftOf } from "../src/apps/drafts/drafted.ts";
 import { kinds, publish, restoreVersion } from "../src/versions/publish.ts";
 
 /**

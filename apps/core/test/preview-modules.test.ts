@@ -14,8 +14,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { moduleCheckMs } from "../src/app-hosts.ts";
-import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
+import { refreshOf, stagedPreview } from "../src/apps/drafts/preview-build.ts";
+import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
 import {
   deletePreviewBuilds,
   frameKey,
@@ -24,12 +24,15 @@ import {
   pageModuleResponse,
   previewFrame,
   stageFrame,
-} from "../src/page-frame.ts";
-import type { ModuleGate } from "../src/page-frame.ts";
+} from "../src/apps/pages/frame.ts";
+import type { ModuleGate } from "../src/apps/pages/frame.ts";
+import { moduleCheckMs } from "../src/apps/pages/hosts.ts";
+import {
+  fileStatusOf,
+  fileStatusRead,
+} from "../src/apps/versions/release-in-force.ts";
+import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
 import { appHost } from "../src/platform/durable-objects.ts";
-import { refreshOf, stagedPreview } from "../src/preview-build.ts";
-import { PreviewResults } from "../src/preview-results.ts";
-import { fileStatusOf, fileStatusRead } from "../src/release-in-force.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -66,8 +69,8 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// A page's modules on content-hashed addresses (core's page-frame.ts), at
-// the App's own address (app-hosts.ts), from its threat model. A frame
+// A page's modules on content-hashed addresses (core's apps/pages/frame.ts), at
+// the App's own address (apps/pages/hosts.ts), from its threat model. A frame
 // asks with the cookie its document set, which holds while its person's
 // session does. The ways it can fail:
 //
@@ -109,7 +112,7 @@ const asked = async (
 
 /**
  * A gate that lets anyone in, with where the file stands read as the App's
- * address reads it (app-hosts.ts): for serving a module without a frame.
+ * address reads it (apps/pages/hosts.ts): for serving a module without a frame.
  */
 const inForce = ({ app }: { app: string; draft?: boolean }): ModuleGate => ({
   ask: async (from) =>
@@ -1281,7 +1284,7 @@ describe(
       const frame = await framed(await builder.api.apps.preview.open(app));
       const own = modulePartsOf(pageModuleOf(frame));
       // Its start's own checks behind it; the clock stopped from here, so
-      // what a check holds for is exact (app-hosts.ts `moduleChecks`).
+      // what a check holds for is exact (apps/pages/hosts.ts `moduleChecks`).
       pastModuleChecks();
       const first = await asked(frame, own);
       // Signed out: a read of who asks would refuse it now.

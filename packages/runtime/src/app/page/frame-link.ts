@@ -28,8 +28,8 @@ import type { CoreFetch } from "./file-requests.ts";
 import type { FrameCall, PageBridge } from "./page-bridge.ts";
 
 // A frame's own link to its App, at the App's own address (core's
-// app-hosts.ts and app-frame-rpc.ts): its calls and live queries over one
-// socket, its streams, files and problems as requests of its own, each
+// apps/pages/hosts.ts and apps/pages/frame-rpc.ts): its calls and live queries
+// over one socket, its streams, files and problems as requests of its own, each
 // with core's mark of the build the frame's document was handed, for the
 // person the address's cookie names. The mark names a build, nothing
 // else: it holds no person and no session, and the App's code may read
@@ -131,7 +131,7 @@ export const frameLink = (
   /**
    * A new cookie for the person signed in on the page now: a key the
    * page asks core for, posted to the address's renewal (core's
-   * app-hosts.ts `renewResponse`); none once `signal` gave up on it, so
+   * apps/pages/hosts.ts `renewResponse`); none once `signal` gave up on it, so
    * an older key never takes the place of a newer cookie.
    */
   const renewOnce = async (signal: AbortSignal): Promise<void> => {

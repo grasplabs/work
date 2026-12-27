@@ -4,7 +4,7 @@ import { assignable } from "./descriptor-assignable.ts";
 
 // Whether a server function a caller is bound to still serves that
 // caller as another version declares it: what an App's publish checks of
-// each function a workflow calls (core's app-function-bindings.ts). The
+// each function a workflow calls (core's apps/function-bindings.ts). The
 // caller sends what `before` took and reads what `before` answered, so
 // `after` must take every argument `before` took (new arguments only
 // optional ones) and answer what `before` did: a field added to an answer

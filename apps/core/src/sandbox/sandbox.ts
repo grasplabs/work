@@ -2,8 +2,8 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { isolateBase } from "@grasp-os/shared/runtime";
 
 /**
- * How App code runs (its server, app.ts, and a draft's in its preview,
- * app-preview.ts; and its workflows, workflows/sealed-isolate.ts): no
+ * How App code runs (its server, apps/app.ts, and a draft's in its preview,
+ * apps/drafts/preview.ts; and its workflows, workflows/sealed-isolate.ts): no
  * network, no importable env, and a CPU limit per call, enforced by
  * Cloudflare's runtime (a busy loop ends there; memory is the runtime's
  * limit per isolate). Plain workerd (tests, local development) doesn't

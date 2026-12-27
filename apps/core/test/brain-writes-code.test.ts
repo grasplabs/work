@@ -11,17 +11,25 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { exportSettled } from "../../../packages/brain/test/export-reads.ts";
 import { tick } from "../../../packages/brain/test/quiet-host.ts";
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
 import {
   guestRefusalOf,
   heldBy as heldByApp,
   holdingsOf,
-} from "../src/app-provenance.ts";
-import { readBackRelease } from "../src/app-releases.ts";
-import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
-import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
-import { setArchived } from "../src/app-status.ts";
+} from "../src/apps/provenance.ts";
+import { eraseRemovedAppData, removeApp } from "../src/apps/removal.ts";
+import { setArchived } from "../src/apps/status.ts";
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
+import { readBackRelease } from "../src/apps/versions/releases.ts";
+import {
+  applyVersionSchema,
+  resetAppData,
+} from "../src/apps/versions/schema.ts";
 import { uuidFromHash } from "../src/audit/outbox.ts";
 import { appUsersReadBy, appWriteFor } from "../src/brain/app-write-gate.ts";
 import {
@@ -31,7 +39,6 @@ import {
   memoriesAs,
   recallAs,
 } from "../src/brain/index.ts";
-import { admitCall } from "../src/call-admission.ts";
 import {
   deleteStore,
   liveStoreOf,
@@ -39,7 +46,6 @@ import {
 } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
 import { appHost, inJurisdiction } from "../src/platform/durable-objects.ts";
-import { sweepReleases } from "../src/release-retention.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {

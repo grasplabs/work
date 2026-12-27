@@ -25,9 +25,9 @@ import {
 import { mockIdp } from "./idp.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5) from the threat model (core's
-// data-stores/file-host.ts and app-file-route.ts): a cancellation that lost to
-// publication, a request stalled, a deletion with a record still holding
-// the file, a cleanup gone stale, an upload that outlived its time, the
+// data-stores/file-host.ts and apps/pages/file-route.ts): a cancellation that
+// lost to publication, a request stalled, a deletion with a record still
+// holding the file, a cleanup gone stale, an upload that outlived its time, the
 // rest of a download after its file was deleted, a person's and a store's
 // budgets, and a chunk's write that settled late or not at all.
 

@@ -11,8 +11,8 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { readerOf } from "../app-provenance.ts";
-import type { Reader } from "../app-provenance.ts";
+import { readerOf } from "../apps/provenance.ts";
+import type { Reader } from "../apps/provenance.ts";
 import { isGuestNow } from "../auth/guest-codes.ts";
 import { nameableRole } from "../auth/identity.ts";
 import {
@@ -25,7 +25,7 @@ import { members, teams, teamMembers, users } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 
 // Sharing a resource with people and teams of the organization, the same
-// for every kind that is shared (Apps, app-members.ts; workflows,
+// for every kind that is shared (Apps, apps/members.ts; workflows,
 // workflows/members.ts): who a member row is, who is still a member, whom a
 // resource can be shared with, and what the audit log records. Each kind
 // keeps its own table of members, with a `member_type` and a `member_id`
@@ -131,7 +131,7 @@ export interface SharingRules {
  * The organization's guests now, each by ID and named by their address
  * (a guest is made without a name, guest-members.ts), by address, each
  * marked so: whom an App's builders may share it with besides its people
- * (app-members.ts), never anything else. An erased guest is never one
+ * (apps/members.ts), never anything else. An erased guest is never one
  * now: erasure comes after removal.
  */
 export const organizationGuests = async (

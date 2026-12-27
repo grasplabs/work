@@ -9,7 +9,7 @@ import type {
 
 // Whose connections are, from connect. A module of its own, importing
 // nothing of core's, so the Brain's reads can ask who may read a
-// workflow's data (app-provenance.ts) without importing the Brain back
+// workflow's data (apps/provenance.ts) without importing the Brain back
 // (brain/run-access.ts).
 
 /** `ids` in pages of at most `size`. */

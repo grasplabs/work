@@ -13,8 +13,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { loadRelease } from "../app-releases.ts";
-import { appFor } from "../apps.ts";
+import { appFor } from "../apps/apps.ts";
+import { loadRelease } from "../apps/versions/releases.ts";
 import {
   appWorkflowBindings,
   workflowDecisions,

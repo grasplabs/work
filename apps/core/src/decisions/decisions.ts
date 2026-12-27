@@ -39,7 +39,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import type { AppSources } from "../app-provenance.ts";
+import type { AppSources } from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxed,
@@ -274,7 +274,7 @@ export const stillOpen = (decisions: DecisionColumns, now: Date): SQL =>
 /**
  * That the independent run `id` names goes on, as a condition: it hasn't
  * ended, paused or not (a paused run takes a timely answer, which it reads
- * once resumed), and no cancel of it was admitted (page-workflows.ts),
+ * once resumed), and no cancel of it was admitted (apps/pages/workflows.ts),
  * which the engine applies later, the run showing as running until then.
  */
 const resourceRunGoesOn = (id: SQL | SQLiteColumn | string): SQL => sql`EXISTS (

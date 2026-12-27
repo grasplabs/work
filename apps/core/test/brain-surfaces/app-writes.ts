@@ -1,7 +1,7 @@
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 
-import { addMember, removeMember } from "../../src/app-members.ts";
+import { addMember, removeMember } from "../../src/apps/members.ts";
 import { memberOf } from "../../src/auth/identity.ts";
 import * as appWrites from "../../src/brain/app-write-gate.ts";
 import { appOf as writingAppOf } from "../brain-writing-app.ts";

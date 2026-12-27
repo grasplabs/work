@@ -9,7 +9,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";

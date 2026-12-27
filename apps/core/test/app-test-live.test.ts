@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { findApp } from "../src/apps.ts";
+import { findApp } from "../src/apps/apps.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,

@@ -1,4 +1,4 @@
-import { SubjectDraftObject } from "../subject-draft-object.ts";
+import { SubjectDraftObject } from "../apps/drafts/subject-draft-object.ts";
 import { workflowKind } from "./versions.ts";
 
 /**

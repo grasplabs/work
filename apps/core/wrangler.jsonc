@@ -30,7 +30,7 @@
   "workers_dev": false,
   "preview_urls": false,
   // Durable Objects bundle their Drizzle migrations as text, and the Grasp
-  // skills (skills/) and the App kit's changelog (src/kit-changes.ts) ship
+  // skills (skills/) and the App kit's changelog (src/apps/versions/kit-changes.ts) ship
   // as text too. A bundle names them `<hash>-SKILL.md` and
   // `<hash>-CHANGELOG.md`, which their globs match too when the bundle runs
   // as it is (e2e/build.ts).
@@ -61,7 +61,7 @@
   // Query strings stay out of logs and traces: the OAuth callback's carries
   // the code and state (threat model R17, CN3).
   // Page modules' and package artifacts' tokens ride in the query for
-  // this reason, never in a path, which traces keep whole (page-frame.ts).
+  // this reason, never in a path, which traces keep whole (apps/pages/frame.ts).
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -155,7 +155,7 @@
       { "name": "APPS", "class_name": "App" },
       // One object per App, named by its ID: the preview of its draft, run
       // for everyone who builds it, on one store of test data
-      // (src/app-preview.ts).
+      // (src/apps/drafts/preview.ts).
       { "name": "APP_PREVIEWS", "class_name": "AppPreview" },
       // One object per workflow's draft, named by its subject: the draft
       // and the pages that follow it (src/workflows/draft-object.ts).
@@ -183,7 +183,7 @@
       // rebuilt from permissions every time (src/workflows/dispatcher.ts).
       { "name": "WORKFLOW_RUNS", "class_name": "WorkflowRuns" },
       // One object per foreground action invocation, streaming or not, named
-      // by its person, App, contract and key (src/action-invocation.ts).
+      // by its person, App, contract and key (src/apps/functions/action-invocation.ts).
       { "name": "ACTION_INVOCATIONS", "class_name": "ActionInvocation" },
       // The Chat SDK's state for Stephen's door into core from chat apps
       // (@grasp-os/chat/state): one object per key and per conversation.

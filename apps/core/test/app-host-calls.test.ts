@@ -13,9 +13,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
   clientFor,
@@ -54,9 +54,9 @@ import {
 } from "./sign-in.ts";
 
 // What an App's frame asks of its App at the App's own address
-// (app-hosts.ts, app-frame-rpc.ts), from the threat model of moving it
-// there off Grasp's page: its calls and live queries over its socket, its
-// streams, files and problems as requests of its own. The ways it can
+// (apps/pages/hosts.ts, apps/pages/frame-rpc.ts), from the threat model of
+// moving it there off Grasp's page: its calls and live queries over its socket,
+// its streams, files and problems as requests of its own. The ways it can
 // fail:
 //
 // - Someone other than the person the address's cookie names calling:

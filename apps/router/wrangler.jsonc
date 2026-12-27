@@ -27,7 +27,7 @@
   // No platform line per invocation, and query strings stay out of logs and
   // traces: the router sees every client's full URLs, OAuth callbacks'
   // code and state included (threat model R17, RT2), an App frame's
-  // one-time code (core's app-hosts.ts) and the tokens of package
+  // one-time code (core's apps/pages/hosts.ts) and the tokens of package
   // artifacts, which ride in the query so that this redacts them: these
   // traces sit in Grasp's account.
   // Which stage this Worker serves (@grasp-os/shared/names): production

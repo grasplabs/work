@@ -47,7 +47,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import type { AppsRpc } from "../apps-rpc.ts";
+import type { AppsRpc } from "../apps/rpc.ts";
 import type { BindingApprovalsRpc } from "../bindings/approvals-rpc.ts";
 import type { ConnectionsRpc } from "../connections/connections.ts";
 import type { PendingActionsRpc } from "../connections/held-actions/pending-actions.ts";

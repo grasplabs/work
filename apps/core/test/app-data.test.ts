@@ -14,9 +14,9 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AppDataRpc } from "../src/app-data.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { AppDataRpc } from "../src/apps/data.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { identify } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
@@ -27,7 +27,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
-// An App's data from its page (core's app-data.ts) and the change history
+// An App's data from its page (core's apps/data.ts) and the change history
 // its store keeps (data-stores/changes.ts), from their threat model: a change
 // nobody can attribute, or one whose fields go unrecorded; a sensitive
 // table's values copied into the history; someone who doesn't build the

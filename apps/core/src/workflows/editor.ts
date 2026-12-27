@@ -15,10 +15,10 @@ import type {
 } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowDocument } from "@grasp-os/workflow-schema/format";
 
+import { stateOfObject, writeToObject } from "../apps/drafts/object-drafts.ts";
+import type { Drafted } from "../apps/drafts/object-drafts.ts";
+import type { ChatWriter, Live, Who } from "../apps/drafts/store.ts";
 import type { Acting } from "../auth/identity.ts";
-import type { ChatWriter, Live, Who } from "../draft-store.ts";
-import { stateOfObject, writeToObject } from "../object-drafts.ts";
-import type { Drafted } from "../object-drafts.ts";
 import { draftWatch } from "../platform/durable-objects.ts";
 import { withCurrentFunctionNames } from "./app-functions.ts";
 import type { PermittedFunctions } from "./app-functions.ts";
@@ -30,18 +30,18 @@ import { definitionProblems, workflowDraftDefinition } from "./versions.ts";
 
 // A workflow's draft as its editor and its builders' agents write it
 // (platform specification 13.10 and 22.7): its definition, the draft's
-// own as an App's is (draft-store.ts), kept in the workflow's own draft object
-// (draft-object.ts, the store draft-store.ts), whose revisions, conflicts,
-// checkpoints and audit are the store's. Every call is let in here first
-// (`workflowDrafted`), with what is live of the workflow as that check read it.
-// Nothing runs a draft but a test run of an exact revision (candidate-runs.ts);
-// a person publishes it (versions/publish.ts, publish.ts).
+// own as an App's is (apps/drafts/store.ts), kept in the workflow's own draft
+// object (draft-object.ts, the store apps/drafts/store.ts), whose revisions,
+// conflicts, checkpoints and audit are the store's. Every call is let in here
+// first (`workflowDrafted`), with what is live of the workflow as that check
+// read it. Nothing runs a draft but a test run of an exact revision
+// (candidate-runs.ts); a person publishes it (versions/publish.ts, publish.ts).
 //
 // Threat model, and how each is closed:
 //
 // - Two editors, or an editor and an agent, at once: every edit names the
 //   revision it read, and the second of two made from one read is
-//   refused (`draft.conflict`), never merged (drafts.ts).
+//   refused (`draft.conflict`), never merged (apps/drafts/drafts.ts).
 // - Text that doesn't pass: saved all the same, as a draft may be
 //   incomplete, with what the format and the catalog say of it, read
 //   afresh each time (`definitionProblems`), and drawn as a diagram only
@@ -82,7 +82,7 @@ const boundedProblems = (
 };
 
 /**
- * A workflow as its draft's object follows it (draft-store.ts `Live`):
+ * A workflow as its draft's object follows it (apps/drafts/store.ts `Live`):
  * made with no version, so a draft never written is over the version
  * live, if any.
  */
@@ -270,7 +270,7 @@ interface Edit {
  * `by` may write (`workflowDrafted`, checked by the caller before
  * anything of the text is read, and again right before the write): as their own checkpoint, or the turn of
  * `chat`'s agent's; a text that is the live version's again is no change
- * (draft-store.ts). The text is kept canonical (`canonicalDraft`), or as
+ * (apps/drafts/store.ts). The text is kept canonical (`canonicalDraft`), or as
  * written when it isn't JSON, problems and all. `admit`, if given, is
  * the last check before the write. Checked once saved, it answers the
  * draft as the editor shows it, and as its builders see it.

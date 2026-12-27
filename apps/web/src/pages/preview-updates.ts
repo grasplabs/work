@@ -12,8 +12,8 @@ import type {
 // The page's side of the App's preview taking its draft's writes in the
 // frame it has open (spec 19.2.1): core builds each write once, for every
 // preview, and pushes the build on the draft's watch the page already
-// follows (`DraftTold.preview`, core's app-preview.ts `#tellBuilt`); the
-// page hands the frame the address of the page's module over the frame's
+// follows (`DraftTold.preview`, core's apps/drafts/preview.ts `#tellBuilt`);
+// the page hands the frame the address of the page's module over the frame's
 // own bridge, with nothing asked of core. The frame imports it, loading
 // from core only the modules the write changed, and swaps it in with
 // React Fast Refresh (@grasp-os/runtime's preview-updates.ts). The frame
@@ -45,7 +45,7 @@ import type {
 //   don't evaluate (`#hand`).
 //
 // A page that follows the draft again (a reconnect, or a push it missed)
-// is told the latest at once (core's draft-followers.ts), so it converges
+// is told the latest at once (core's apps/drafts/followers.ts), so it converges
 // on the newest build without asking for it.
 //
 // When a build fails, doesn't evaluate or fails to render, the frame
@@ -53,8 +53,8 @@ import type {
 // (`fallback`); when the page reports a problem, it says that
 // (`problem`). Neither says that anyone is fixing it: only the App's chat
 // knows that (page-frame.tsx `FrameStatusLine`). The agent hears of it from
-// the preview's reports (core's preview-reports.ts), never the person as a
-// stack trace. While a newer revision is on its way (the
+// the preview's reports (core's apps/drafts/preview-reports.ts), never the
+// person as a stack trace. While a newer revision is on its way (the
 // watch told it, its build not yet), the frame keeps showing the one it
 // has and the page says it is behind. Core builds again by itself a
 // build it stopped at a bound (`page.build_slow`), the page still behind,

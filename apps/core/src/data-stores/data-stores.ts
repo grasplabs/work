@@ -28,7 +28,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { requireAppRole, requireNotArchived } from "../app-access.ts";
+import { requireAppRole, requireNotArchived } from "../apps/access.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { eraseResetMemories } from "../brain/app-erasure.ts";
@@ -76,7 +76,7 @@ import type {
 //   behind: a store ID enters `app_default_stores` only in the batch that
 //   mints it (`appStoreFor`), and nothing else writes the column, so no
 //   store ever belongs to two Apps. A seal binds only its own App's store,
-//   read from that table (app-releases.ts); no request, manifest or
+//   read from that table (apps/versions/releases.ts); no request, manifest or
 //   permission names a store, and the binding statement requires the
 //   table to agree.
 // - Another App or a workflow reaching the store: there is no grant, call
@@ -104,8 +104,8 @@ import type {
 //   keeps is bound to it (`app_release_stores`, whose rows retention
 //   deletes with their release), read in the statement that marks the
 //   store closing, before its object is touched; a seal's binding in turn
-//   requires the store live and not closing (app-releases.ts), so of the
-//   two, one wins. Deleting an App never deletes its store; a deleted
+//   requires the store live and not closing (apps/versions/releases.ts), so of
+//   the two, one wins. Deleting an App never deletes its store; a deleted
 //   store is replaced by a new one for the versions sealed after it.
 // - A deletion stops half-way, or its records go unaudited: the object is
 //   marked first, with who deleted it and when; then the inventory row and
@@ -308,7 +308,7 @@ export const liveStoreOf = async (
  * The versions sealed on a deleted store stay bound to it and are refused
  * as they are made current (`activateVersion`): their data is gone, and a
  * fresh store isn't it. Its caller decides who may: only the App's
- * builders seal its versions (app-releases.ts).
+ * builders seal its versions (apps/versions/releases.ts).
  */
 export const appStoreFor = async (
   env: Env,
@@ -397,7 +397,7 @@ export const resetAppStore = async (
 
 /** The App a store serves: whose roles decide who manages it. */
 type StoreApp = Pick<App, "id" | "owner" | "currentVersion" | "archived"> & {
-  /** Whether the App was removed (app-removal.ts): its admins' alone then. */
+  /** Whether the App was removed (apps/removal.ts): its admins' alone then. */
   removed: boolean;
 };
 
@@ -493,8 +493,9 @@ const managedBy = async (
  * That some sealed release is bound to store `id` (`app_release_stores`):
  * a retained version of its App, which may still run (as current, a
  * pinned run or an open page's lease), or is one of its last kept.
- * Retention deletes a release's bindings with it (release-retention.ts),
- * so a binding is there exactly while its release is kept.
+ * Retention deletes a release's bindings with it
+ * (apps/versions/release-retention.ts), so a binding is there exactly while its
+ * release is kept.
  */
 const boundSql = (id: StoreId): SQL =>
   sql`EXISTS (SELECT 1 FROM app_release_stores AS bound
@@ -504,7 +505,7 @@ const boundSql = (id: StoreId): SQL =>
  * Marks store `id` closing at `now` for the deletion `owner`, in one
  * statement that requires it live, bound to no sealed release, and not
  * closing for another deletion (unless that mark lapsed,
- * `storeClosingMs`): the mark a seal's binding (app-releases.ts) and
+ * `storeClosingMs`): the mark a seal's binding (apps/versions/releases.ts) and
  * `activateVersion` honour, so of this deletion and a seal that binds
  * the store, exactly one wins. True when this call holds the mark: only
  * then may it close the store.
@@ -760,7 +761,7 @@ export const openStore = async (
 
 /**
  * The files of store `id`, which an App's release names, as core's file
- * channel reaches them (app-file-route.ts): the store's object, which
+ * channel reaches them (apps/pages/file-route.ts): the store's object, which
  * holds every call to that store. Opened only for a store the inventory
  * lists and hasn't deleted (`openStore`).
  */
@@ -776,8 +777,8 @@ export const storeFiles = async (
 };
 
 /**
- * A fixture store an App's tests run on (app-tests.ts): an object of the
- * stores' namespace that core's inventory never lists, so it is opened
+ * A fixture store an App's tests run on (apps/versions/tests.ts): an object of
+ * the stores' namespace that core's inventory never lists, so it is opened
  * only here, never by `openStore`, and no release binds it. Core mints
  * its ID and records it (`app_test_fixtures`) before it is first opened.
  */
@@ -787,7 +788,7 @@ export const openFixtureStore = (
 ): OpenStore => storeClient(env, id);
 
 /**
- * A throwaway store (draft-runs.ts): an object of the stores' namespace
+ * A throwaway store (apps/drafts/runs.ts): an object of the stores' namespace
  * that core's inventory never lists, so `openStore` never opens it and no
  * release binds it. Admitted with `keepThrowawayStore` before it is first
  * touched; it keeps what it holds until `emptyThrowawayStore`.

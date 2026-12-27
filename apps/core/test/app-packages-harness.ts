@@ -8,16 +8,16 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { GateStore } from "../src/app-gate.ts";
+import { checkedBuild } from "../src/apps/drafts/check-builds.ts";
+import { GateStore } from "../src/apps/drafts/gate.ts";
+import { inspectDraft } from "../src/apps/drafts/references.ts";
+import { callDraftOn } from "../src/apps/drafts/runs.ts";
 import {
   buildPages,
   buildAppCode,
   compiledPreview,
   sweepBuilds,
-} from "../src/builds.ts";
-import { checkedBuild } from "../src/draft-check-builds.ts";
-import { inspectDraft } from "../src/draft-references.ts";
-import { callDraftOn } from "../src/draft-runs.ts";
+} from "../src/apps/versions/builds.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import {
   packageFileKey,
@@ -395,7 +395,7 @@ export const approved = async ({ owner, app }: Fixture, packages: string[]) => {
 
 /**
  * `packages` approved for App `fixture` (`approved`), and their types made
- * ready for its checks by what the approval starts (app-preview.ts
+ * ready for its checks by what the approval starts (apps/drafts/preview.ts
  * `packagesApproved`): run here, to its end, in place of the approval's
  * own in the background, which reaches nothing (`previewsNoBuildReaches`),
  * so the types are kept and the draft's verdict against them stored, and
@@ -542,7 +542,10 @@ export const typeErrorsOf = async (
   };
 };
 
-/** `files`' pages as a draft's gate reports their build (draft-check-builds.ts `checkedBuild`). */
+/**
+ * `files`' pages as a draft's gate reports their build
+ * (apps/drafts/check-builds.ts `checkedBuild`).
+ */
 export const pagesSaved = async (app: string, files: Record<string, string>) =>
   await checkedBuild(
     "pages",
@@ -657,8 +660,8 @@ export const previewChecked = async (
   );
 
 /**
- * The clock's sweep (builds.ts `sweepBuilds`) a day past how long a
- * package file is kept, run through the build cache and the package
+ * The clock's sweep (apps/versions/builds.ts `sweepBuilds`) a day past how long
+ * a package file is kept, run through the build cache and the package
  * builder's files until none of those is left.
  */
 export const packageFilesSwept = async (): Promise<void> => {

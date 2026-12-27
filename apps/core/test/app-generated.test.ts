@@ -5,9 +5,9 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf } from "../src/app-drafted.ts";
-import type { Release } from "../src/app-releases.ts";
-import { createApp, readTree, versionFiles } from "../src/apps.ts";
+import { createApp, readTree, versionFiles } from "../src/apps/apps.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { findVersion } from "../src/versions/versions.ts";
 import { definitionOf, redefined, withFiles } from "./app-definitions.ts";
@@ -16,7 +16,7 @@ import { commitDefined, storedVersionRow } from "./apps.ts";
 import { gateVerdict } from "./draft-verdicts.ts";
 import { appWith, artifactKey, failure, person, seal } from "./sealed-apps.ts";
 
-// `server/_generated/` as part of an App's own files (app-definition.ts
+// `server/_generated/` as part of an App's own files (apps/definition.ts
 // says how each way it could fail is closed), written first as the ways
 // it can fail: a builder writes it to reference what the code doesn't
 // declare, or hide what it does; a stale or forged copy in storage

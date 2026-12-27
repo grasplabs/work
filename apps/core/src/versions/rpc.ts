@@ -8,7 +8,7 @@ import type {
 import type { Subject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
-import { diffFiles } from "../apps.ts";
+import { diffFiles } from "../apps/apps.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";

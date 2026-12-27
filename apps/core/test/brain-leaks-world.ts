@@ -15,7 +15,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { handOverProducers } from "../src/brain/handover-notes.ts";
 import {

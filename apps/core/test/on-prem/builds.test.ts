@@ -4,8 +4,8 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createApp } from "../../src/apps.ts";
-import { buildPages } from "../../src/builds.ts";
+import { createApp } from "../../src/apps/apps.ts";
+import { buildPages } from "../../src/apps/versions/builds.ts";
 import { appPreview } from "../../src/platform/durable-objects.ts";
 import { sandboxCpuHeader } from "../../src/sandbox/headers.ts";
 import { platformRunner } from "../../src/sandbox/platform-sandbox.ts";
@@ -147,8 +147,8 @@ describe("the App compiler on-prem", () => {
 
   it("keeps no build of a page the compiler was stopped on at a limit, so the next view tries again", async () => {
     // Every whole build kept. The compiler's transforms are kept besides
-    // (build-cache.ts): it ends, and the type checker is what the types
-    // stop.
+    // (apps/versions/build-cache.ts): it ends, and the type checker is what the
+    // types stop.
     let kept = 0;
     const counting = {
       ...endlessCheck,
@@ -253,7 +253,7 @@ export default class extends WorkerEntrypoint {
     const app = appIdSchema.parse(id);
     let sessions = 0;
     // The App's object as on-prem, the lint never ending on the sandbox
-    // host: its gate lints its draft there (app-gate.ts).
+    // host: its gate lints its draft there (apps/drafts/gate.ts).
     const restore = await setObjectEnv(appPreview(env, app), {
       LOADER: noLoader,
       SANDBOX_DEADLINE_MS: "1500",

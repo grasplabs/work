@@ -1,5 +1,5 @@
 // What crosses the boundary of an isolate core runs untrusted code in, an
-// App's functions (release-runner.ts) or a workflow run's
+// App's functions (apps/functions/release-runner.ts) or a workflow run's
 // (workflows/sealed-isolate.ts), crosses as data both ways: a call
 // settles into `{ ok, value }` or `{ ok: false, error }`, and a failure
 // core settled is rebuilt into an error on the isolate's side. One module
@@ -11,10 +11,10 @@
 // workflow's, so the built-ins it keeps (`Error`, `Object.hasOwn`,
 // `Object.defineProperty`, `String`) are the runtime's, whatever those
 // modules put in their place as they load: in an App's isolate after the
-// call module, which repairs them first (call-modules.ts). How each side
-// reads the rest of an error, and how core bounds it, stays that side's
-// own: an App's error is its caller's contract, a step's goes to the audit
-// log. Everything in the isolate is untrusted, this module too: core
+// call module, which repairs them first (apps/functions/call-modules.ts). How
+// each side reads the rest of an error, and how core bounds it, stays that
+// side's own: an App's error is its caller's contract, a step's goes to the
+// audit log. Everything in the isolate is untrusted, this module too: core
 // checks all of it again.
 
 /** The envelope's module, by its flat name. */

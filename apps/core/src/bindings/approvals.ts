@@ -28,8 +28,8 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { loadRelease } from "../app-releases.ts";
-import { appFor, findApp } from "../apps.ts";
+import { appFor, findApp } from "../apps/apps.ts";
+import { loadRelease } from "../apps/versions/releases.ts";
 import {
   auditedBatch,
   outboxedIfChanged,
@@ -711,7 +711,7 @@ export const approveBinding = async (
     written = await auditedBatch(env, db, [
       ...replaced,
       // An event binding, which only a workflow declares, may let
-      // outsiders send its runs events (app-provenance.ts `outsideIn`):
+      // outsiders send its runs events (apps/provenance.ts `outsideIn`):
       // what every App holding the workflow's data may hold widens
       // (permissions/reach-widened.ts). Another kind names a grant, which
       // widened as it landed, or brings in no source.

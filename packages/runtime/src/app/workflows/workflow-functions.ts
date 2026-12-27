@@ -24,7 +24,7 @@ import { workflowReferenceLimits } from "./workflow-references.ts";
 // declared here once, as schemas, so their descriptors and the types
 // generated from them say the same; the host serves each against the
 // binding in force, checks every item's visibility, and answers only
-// what these declare (page-workflows.ts, workflows/reference-queries.ts).
+// what these declare (apps/pages/workflows.ts, workflows/reference-queries.ts).
 //
 // `decisions` and `decision` exist only for a workflow that declares
 // decisions: one that asks nobody has no inbox to read; `send` only for

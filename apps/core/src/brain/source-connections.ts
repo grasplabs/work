@@ -1,6 +1,6 @@
 // Which connection a Brain source was read through, from its key alone.
 // A module of its own, importing nothing of core's, so the Brain's reads
-// can ask who may read a workflow's data (app-provenance.ts) without
+// can ask who may read a workflow's data (apps/provenance.ts) without
 // importing the Brain back (run-access.ts).
 
 /** The producers whose sources are keyed under the connection they were read through. */

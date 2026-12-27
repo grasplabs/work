@@ -19,8 +19,8 @@ import { inputOf, readReference } from "./client-request.ts";
 //
 // A layer goes once its mutation settles, whatever it settles as: core
 // answers a commit only once the page shows it in every query it follows
-// that the commit changed (query-subscriptions.ts `settled`), so core's
-// results then hold what the layer guessed, or what core made of it; a
+// that the commit changed (apps/pages/query-subscriptions.ts `settled`), so
+// core's results then hold what the layer guessed, or what core made of it; a
 // failure or refusal shows core's results again, and the caller gets it
 // as without an update. As Convex's client drops an update once its
 // query results are past the mutation's commit.

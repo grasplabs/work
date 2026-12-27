@@ -255,7 +255,7 @@ export const membersAmong = async (
 
 /**
  * Who `userId` is now as someone an App may act for after their call
- * (a committed mutation's notification, app-notifications.ts): a member
+ * (a committed mutation's notification, apps/notifications.ts): a member
  * (`memberOf`), or a guest (organization/guest-access.ts), an App's user in no
  * team. `undefined` for neither. What they may do in the App is then
  * `functionRoles`' to decide, as for their call itself.

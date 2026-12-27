@@ -18,7 +18,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   readableWorkflows,
   runsWithReadableSources,
-} from "../src/app-provenance.ts";
+} from "../src/apps/provenance.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import {
@@ -50,7 +51,6 @@ import {
 } from "../src/db/core/schema.ts";
 import { revokePermission } from "../src/permissions/permissions.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,

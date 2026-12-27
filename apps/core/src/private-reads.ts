@@ -33,7 +33,7 @@ import { conversation } from "./platform/durable-objects.ts";
 //   whose audience isn't everyone (one team, or nobody: GRA-2322), a
 //   call's or a confirmed held call's;
 // - an App's answer, when the App may read through such a connection
-//   (app-provenance.ts `sourcesOf`), as connect lets it for the person
+//   (apps/provenance.ts `sourcesOf`), as connect lets it for the person
 //   the chat acts for (agent-apps.ts);
 // - another chat of the person's that is marked, when it asks this one for
 //   a part of its work or answers it (chat-ask-soul.ts).
@@ -87,7 +87,7 @@ import { conversation } from "./platform/durable-objects.ts";
 //   type, which is held in every chat (connect's calls/call.ts `visitsOf`).
 // - A query of an App (`tools.appsCall`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a thrown error that quotes
-//   it, as a page reports it: app-error-log.ts), which its builders and
+//   it, as a page reports it: apps/error-log.ts), which its builders and
 //   their agents read: allowed and audited (GRA-1928). A read of a
 //   connection the App makes for it in its own context isn't held for
 //   being asked from a marked chat: GRA-2220.

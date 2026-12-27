@@ -34,7 +34,7 @@ import { soulMadeNote } from "./agent-propose-soul.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { changedSince } from "./agent-targets.ts";
 import type { QuestionBuilt } from "./agent.ts";
-import { editableApp } from "./apps.ts";
+import { editableApp } from "./apps/apps.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { MadePart } from "./chat-binding.ts";
 import { chatRequests, goOnOnceDecided } from "./chat-connections.ts";

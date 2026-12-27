@@ -18,7 +18,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { sweepReleases } from "../src/release-retention.ts";
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
 import {
   candidateRunFor,
   candidateRunTrace,

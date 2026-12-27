@@ -47,16 +47,16 @@ import {
 } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { invocationFor } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import { cancelArchivedRuns, setArchived } from "../src/apps/status.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { personOf } from "../src/connections/person.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead } from "../src/history-access.ts";
 import {
   grantPermission,
@@ -116,7 +116,7 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting independent workflows from an App's server functions
-// (function-host.ts, workflows/start-intents.ts): an action's
+// (apps/functions/host.ts, workflows/start-intents.ts): an action's
 // `ctx.workflows.<alias>.start` and a mutation's, staged with its commit,
 // from
 // their threat model. App code runs as the SDK's runner runs it, against

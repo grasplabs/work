@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { holdersSql } from "../app-provenance.ts";
+import { holdersSql } from "../apps/provenance.ts";
 import { apps, workflowResources } from "../db/core/schema.ts";
 import { revocationsOf } from "./access-revocations.ts";
 
@@ -12,7 +12,7 @@ import { revocationsOf } from "./access-revocations.ts";
 
 /**
  * What gained reach: a permission's subject, which is a node of the
- * provenance graph (app-provenance.ts) unless it is an agent's, which no
+ * provenance graph (apps/provenance.ts) unless it is an agent's, which no
  * App holds the data of.
  */
 interface Widened {
@@ -25,7 +25,7 @@ interface Widened {
  * once `condition` (that the change landed) holds as the statements run,
  * written in the change's batch after the change itself. It reaches
  * everything that may hold what `widened` holds (`holdersSql` in
- * app-provenance.ts, the graph as the change lands):
+ * apps/provenance.ts, the graph as the change lands):
  *
  * - For each App a revocation for everyone (access-revocations.ts),
  *   returned first for `tellKept`: its open pages look again, so whoever

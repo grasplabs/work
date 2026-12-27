@@ -8,7 +8,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
+import { formSubmissionOf, queueFormSent } from "../src/apps/webhook-queue.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { emailHashOf, emailKeyVersion } from "../src/auth/erased-people.ts";
 import type { Acting } from "../src/auth/identity.ts";

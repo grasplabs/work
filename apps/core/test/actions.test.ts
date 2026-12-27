@@ -28,16 +28,11 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { keepsReceipt } from "../src/action-invocation.ts";
-import { functionRoles } from "../src/app-access.ts";
-import { invocationFor } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { createApp } from "../src/apps.ts";
-import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores/data-stores.ts";
-import type { OpenStore } from "../src/data-stores/data-stores.ts";
-import { appMembers } from "../src/db/core/schema.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
+import { functionRoles } from "../src/apps/access.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { keepsReceipt } from "../src/apps/functions/action-invocation.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type {
   BoundResource,
   ProgressSink,
@@ -45,8 +40,13 @@ import type {
   ResourceContext,
   Runner,
   UseRefusal,
-} from "../src/function-host.ts";
-import { hostedRelease } from "../src/release-runner.ts";
+} from "../src/apps/functions/host.ts";
+import { hostedRelease } from "../src/apps/functions/release-runner.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Acting } from "../src/auth/identity.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { appMembers } from "../src/db/core/schema.ts";
 import {
   callMaxNested,
   callMaxResourceRequests,

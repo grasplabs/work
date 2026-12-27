@@ -3,7 +3,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 
-import { createApp, findApp } from "../../src/apps.ts";
+import { createApp, findApp } from "../../src/apps/apps.ts";
 import type { Acting } from "../../src/auth/identity.ts";
 import { SandboxUnavailableError } from "../../src/sandbox/sandboxed.ts";
 import { noPlaceOf, runInSession } from "../../src/sandbox/session.ts";

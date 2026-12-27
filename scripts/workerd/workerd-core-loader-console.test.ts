@@ -515,7 +515,7 @@ describe("isolates core loads itself off Cloudflare, on a workerd served --verbo
     }
   );
 
-  // Core's v1 server off Cloudflare (apps/core/src/app.ts): its console
+  // Core's v1 server off Cloudflare (apps/core/src/apps/app.ts): its console
   // is silenced like any isolate's, and its throw still crosses as it was
   // thrown.
   it("silences an App class, its throws still crossing", async () => {

@@ -290,7 +290,7 @@ export interface AppOverview {
 }
 
 // One picture of each App's published version, for its card (core's
-// app-pictures.ts). Its type is told by its bytes. No SVG: it can carry
+// apps/pictures.ts). Its type is told by its bytes. No SVG: it can carry
 // script. No GIF: a card shows one still picture.
 
 /** The types an App's picture may be, told by its header. */
@@ -403,14 +403,14 @@ export interface SavedBuild {
    * `failed` on the App's packages, not its code (the package builder's
    * refusal, for good or for now, or no answer from it): told as a
    * refusal of the draft, never kept with its verdict. The App's object
-   * holds what the builder answered (apps/core's src/app-preview.ts).
+   * holds what the builder answered (apps/core's src/apps/drafts/preview.ts).
    */
   packages?: true;
   /**
    * Type-checked without the App's package types, which couldn't be had
    * then (not made yet, the builder or storage unavailable): kept as the
    * verdict, never sealed so. An explicit check checks it again, and
-   * publishing refuses it for now (apps/core's src/app-publish.ts).
+   * publishing refuses it for now (apps/core's src/apps/versions/publish.ts).
    */
   typesLater?: true;
 }

@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { admitCall } from "../src/apps/functions/call-admission.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
-import { admitCall } from "../src/call-admission.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { repairResourceTerminations } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
@@ -41,7 +41,7 @@ import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
-// page-workflows.ts; the threat model is on GRA-626): its starts and
+// apps/pages/workflows.ts; the threat model is on GRA-626): its starts and
 // controls as calls of the workflow reference's mutations, sent over
 // the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the

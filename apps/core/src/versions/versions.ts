@@ -49,7 +49,7 @@ import type { SealedBuild } from "../workflows/manifests.ts";
 // number is compared. A version is never changed or converted; its
 // builders publish it again (publish.ts, `PublishSteps.outdated`). An
 // App's build is its release, a row of its own, read and checked by
-// app-releases.ts with the same refusal.
+// apps/versions/releases.ts with the same refusal.
 
 /** The refusal of a version an earlier Grasp stored, to publish again. */
 export const outdated = () => versionErrors.create("version.outdated");
@@ -63,8 +63,8 @@ const keptMax = 16;
 
 /**
  * Reads of a version's stored text, kept by that text's SHA-256, as
- * app-releases.ts keeps verified releases (`verified`): equal hashes are
- * equal text, so equal reads. Asked only once the text was read and
+ * apps/versions/releases.ts keeps verified releases (`verified`): equal hashes
+ * are equal text, so equal reads. Asked only once the text was read and
  * checked against the hash its row holds, which every read still does,
  * so a text changed in storage is refused before anything kept is
  * answered. A read that throws keeps nothing; one kept is frozen, so no
@@ -208,8 +208,8 @@ export interface AppVersionRead {
 /**
  * Version `version` of App `app`, read: its row found, its definition
  * checked against its hash and parsed (`readStored`). Its build is its
- * release, read by app-releases.ts. `version.outdated` for a definition
- * an earlier Grasp stored.
+ * release, read by apps/versions/releases.ts. `version.outdated` for a
+ * definition an earlier Grasp stored.
  */
 export const readAppVersion = async (
   env: Env,
@@ -231,7 +231,7 @@ export const readAppVersion = async (
  * The definition `release` was sealed with (`definitionHash`), its
  * version's, read (`readAppVersion`): only while that is still the
  * version's definition. What a release's stable IDs are read from
- * (apps.ts `releaseIdsOf`, `releaseFunctionsOf`), on every call of an App
+ * (apps/apps.ts `releaseIdsOf`, `releaseFunctionsOf`), on every call of an App
  * by ID.
  */
 export const releaseDefinitionOf = async (

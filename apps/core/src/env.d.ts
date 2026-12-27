@@ -85,8 +85,8 @@ interface __BaseEnv_Env {
    */
   MODEL_STREAM_CEILING_MS?: string;
   /**
-   * Where the Apps' addresses are (src/app-addresses.ts): the origin every
-   * App's is made from, `*` standing for its label
+   * Where the Apps' addresses are (src/apps/pages/addresses.ts): the origin
+   * every App's is made from, `*` standing for its label
    * (@grasp-os/shared/app-addresses), such as
    * `https://*-acme.graspusercontent.com`, as the admin deploys it, or an
    * install's own `https://*.apps.example.com`. Unset, no App opens.
@@ -200,29 +200,32 @@ interface __BaseEnv_Env {
    * before it is stopped as overdue (`turnIdleMs`, src/chat-harness.ts).
    */
   CHAT_TURN_IDLE_MS?: string;
-  /** Tests only: a shorter limit for one call into an App (src/app.ts). */
+  /** Tests only: a shorter limit for one call into an App (src/apps/app.ts). */
   APP_CALL_TIMEOUT_MS?: string;
   /**
    * Tests only: shorter limits on an App's tests, in milliseconds,
-   * `test/suite/run/cleanup/cpu` (src/app-tests.ts): never longer than
-   * the defaults; a part left empty keeps its default.
+   * `test/suite/run/cleanup/cpu` (src/apps/versions/tests.ts): never longer
+   * than the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
-  /** Tests only: a shorter bound on one build of an App's code (src/builds.ts). */
+  /**
+   * Tests only: a shorter bound on one build of an App's code
+   * (src/apps/versions/builds.ts).
+   */
   BUILD_WAIT_MS?: string;
   /**
    * Tests only: a shorter bound on one load of a release, before it is
-   * taken for abandoned (src/app-releases.ts).
+   * taken for abandoned (src/apps/versions/releases.ts).
    */
   RELEASE_READ_MS?: string;
   /**
    * Tests only: lowers how many bytes of text a definition export packages
-   * (src/definition-export.ts); never raises it.
+   * (src/apps/definition-export.ts); never raises it.
    */
   DEFINITION_EXPORT_MAX_BYTES?: string;
   /**
    * Tests only: a lower live-read budget of a person's pages,
-   * `burst/perMinute` (`liveReadLimitsOf`, src/app.ts); never higher.
+   * `burst/perMinute` (`liveReadLimitsOf`, src/apps/app.ts); never higher.
    */
   LIVE_READ_LIMITS?: string;
   /**

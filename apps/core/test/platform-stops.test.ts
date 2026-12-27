@@ -3,7 +3,7 @@ import { isolateBase } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { buildPages } from "../src/builds.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
 import {
   ExtractorUnavailableError,
   localExtractor,

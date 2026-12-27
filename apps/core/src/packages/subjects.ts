@@ -10,7 +10,7 @@ import type {
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appFor, editableApp } from "../apps.ts";
+import { appFor, editableApp } from "../apps/apps.ts";
 import type { Acting } from "../auth/identity.ts";
 import { appMembers, apps, members, teamMembers } from "../db/core/schema.ts";
 

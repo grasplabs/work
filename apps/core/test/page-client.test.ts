@@ -8,14 +8,17 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { actionInvocation, invocationName } from "../src/action-invocation.ts";
-import { readFunctionRequest } from "../src/app-functions.ts";
-import { versionManifest } from "../src/app-releases.ts";
-import { versionFiles } from "../src/apps.ts";
-import { buildPages } from "../src/builds.ts";
+import { versionFiles } from "../src/apps/apps.ts";
+import {
+  actionInvocation,
+  invocationName,
+} from "../src/apps/functions/action-invocation.ts";
+import { readFunctionRequest } from "../src/apps/functions/functions.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { versionManifest } from "../src/apps/versions/releases.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
 import { actionInvocations } from "../src/db/core/schema.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { publishApp, testApp, withFiles, writeApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

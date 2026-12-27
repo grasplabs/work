@@ -36,7 +36,8 @@ export const connectorContractIdSchema = z
 /**
  * Which contract to read, and the connection that must serve it. Without
  * one, the native contract as this release's connectors describe it, for
- * an App's draft that has no connection (core's sample-resources.ts).
+ * an App's draft that has no connection (core's
+ * apps/drafts/sample-resources.ts).
  */
 export const connectorContractRequestSchema = z.strictObject({
   contract: connectorContractIdSchema,

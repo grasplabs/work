@@ -14,7 +14,7 @@ import type {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
 import type { Acting } from "../auth/identity.ts";
 import { workflowStartReceipts } from "../db/core/schema.ts";
 import { aiWaitsOf } from "./ai-waits.ts";

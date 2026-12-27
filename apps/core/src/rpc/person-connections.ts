@@ -35,7 +35,7 @@ import {
 const connectionTag = "connection";
 
 /**
- * The tag of an App frame's socket's (app-frame-rpc.ts): kept apart from
+ * The tag of an App frame's socket's (apps/pages/frame-rpc.ts): kept apart from
  * the tabs' own, so however many sockets an App's frames open, they push
  * out only each other, never the connection of Grasp's own page.
  */

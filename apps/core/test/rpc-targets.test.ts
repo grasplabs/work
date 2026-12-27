@@ -4,7 +4,7 @@ import { RpcPromise, RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
+import type { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { connectionSession } from "../src/organization/guest-access.ts";
 import { browserApi } from "../src/rpc.ts";
@@ -49,7 +49,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 //   or an area is added that no getter hands out.
 //
 // So the objects are built as rpc.ts builds them for a connection
-// (`browserApi`), signed out and signed in, and as app-frame-rpc.ts
+// (`browserApi`), signed out and signed in, and as apps/pages/frame-rpc.ts
 // builds a frame's socket's (`PageFrameRpc`), and walked: every getter of
 // every target reached, read; each area of the session, built from the one
 // list of them its getters build from (`sessionAreas`), the check through

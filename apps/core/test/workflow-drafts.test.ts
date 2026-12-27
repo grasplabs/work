@@ -5,9 +5,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import type { DraftChange, Writer } from "../src/draft-store.ts";
-import type { Drafted } from "../src/object-drafts.ts";
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import type { Drafted } from "../src/apps/drafts/object-drafts.ts";
 import {
   checkpointsOfObject,
   discardInObject,
@@ -15,7 +14,8 @@ import {
   restoreInObject,
   whoOf,
   writeToObject,
-} from "../src/object-drafts.ts";
+} from "../src/apps/drafts/object-drafts.ts";
+import type { DraftChange, Writer } from "../src/apps/drafts/store.ts";
 import { wakeFor } from "../src/platform/alarms.ts";
 import { draftWatch } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
@@ -33,7 +33,7 @@ import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 
-// A workflow's draft in its own object (draft-store.ts, in
+// A workflow's draft in its own object (apps/drafts/store.ts, in
 // workflows/draft-object.ts), from its threat model: it follows what core's
 // database made live, also when its object heard nothing of it, refuses a call
 // read at an older generation, answers a change sent again under its key as

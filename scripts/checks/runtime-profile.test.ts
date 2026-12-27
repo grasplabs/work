@@ -7,7 +7,7 @@
  * Cloudflare only as the admin deploys it, which sets `cloudflare`
  * (apps/deployer/src/deploy/core-config.ts, `clientRuntimeProfile`). An
  * App's v1 server keeps its tail, its error log's server lines, only where
- * it says `cloudflare` too (apps/core/src/app.ts, GRA-919).
+ * it says `cloudflare` too (apps/core/src/apps/app.ts, GRA-919).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";

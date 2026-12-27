@@ -9,9 +9,9 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { addMember } from "../src/app-members.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { addMember } from "../src/apps/members.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import { addOwnSkill } from "../src/brain/index.ts";
 import {

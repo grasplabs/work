@@ -11,9 +11,13 @@ import type {
 } from "@grasp-os/workerflow/clock";
 import { sql } from "drizzle-orm";
 
-import { cancelArchivedRuns } from "../app-status.ts";
-import { sweepTestFixtures } from "../app-tests.ts";
-import { drainWebhookDeliveries } from "../app-webhooks.ts";
+import { eraseOwedDrafts } from "../apps/drafts/erasures.ts";
+import { sweepPageFrames } from "../apps/pages/frame.ts";
+import { cancelArchivedRuns } from "../apps/status.ts";
+import { sweepBuilds } from "../apps/versions/builds.ts";
+import { sweepReleases } from "../apps/versions/release-retention.ts";
+import { sweepTestFixtures } from "../apps/versions/tests.ts";
+import { drainWebhookDeliveries } from "../apps/webhooks.ts";
 import { sweepForgottenBrainStatements } from "../brain/forget.ts";
 import { expireEvents, workBrain } from "../brain/index.ts";
 import { removeLostRunSources } from "../brain/run-sources.ts";
@@ -24,7 +28,6 @@ import {
 } from "../brain/source-readers.ts";
 import { runSync } from "../brain/sync/index.ts";
 import { completeOwedRemovals } from "../brain/uploads.ts";
-import { sweepBuilds } from "../builds.ts";
 import { recordPlatformUpdateOnce } from "../builtins/platform-updates.ts";
 import { sweepChannelLinks } from "../channels/accounts.ts";
 import { sweepChannelSignals } from "../channels/signals.ts";
@@ -36,7 +39,6 @@ import { holds } from "../db/d1.ts";
 import { readDirectories } from "../directory/people.ts";
 import { readReaderGroups } from "../directory/reader-groups.ts";
 import { pausedUserIds } from "../directory/suspensions.ts";
-import { eraseOwedDrafts } from "../draft-erasures.ts";
 import { sweepHeldStartInputs } from "../held-starts.ts";
 import { drainDueHomeBriefs } from "../home/auto-refresh.ts";
 import { warmQuestionEmbedder } from "../models/embedder.ts";
@@ -46,10 +48,8 @@ import { settleOnboardingBrain } from "../onboarding/brain-bridge.ts";
 import { retryErasures } from "../organization/erasure/person-erasure.ts";
 import { retryDisconnects } from "../organization/members.ts";
 import { rescanPackages } from "../packages/rescan.ts";
-import { sweepPageFrames } from "../page-frame.ts";
 import { retryAccessRevocations } from "../permissions/access-revocations.ts";
 import { objectEnv } from "../platform/durable-objects.ts";
-import { sweepReleases } from "../release-retention.ts";
 import { reconcileSkills } from "../skills/shares.ts";
 import { sweepCandidateRuns } from "../workflows/candidate-runs.ts";
 import { sweepConnectorTriggerHolds } from "../workflows/connector-triggers.ts";
@@ -183,7 +183,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   {
     // The runs archived Apps started, stopped in bounded passes
-    // (app-status.ts).
+    // (apps/status.ts).
     name: "apps.archived_runs",
     period: "minute",
     run: async (env) => {
@@ -191,7 +191,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Apps' events sent to company webhooks, through connect
-  // (src/app-webhooks.ts).
+  // (src/apps/webhooks.ts).
   {
     name: "apps.webhooks",
     period: "minute",
@@ -242,7 +242,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: sweepCandidateRuns,
   },
   // The drafts of removed Apps and deleted workflows whose erasure as
-  // they went failed, erased in their objects (src/draft-erasures.ts).
+  // they went failed, erased in their objects (src/apps/drafts/erasures.ts).
   {
     name: "drafts.erasures",
     period: "quarterHour",

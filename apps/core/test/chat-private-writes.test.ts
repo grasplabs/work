@@ -10,8 +10,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import type { RecalledItem } from "../src/brain/index.ts";
 import {
   addSource,

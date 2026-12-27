@@ -13,7 +13,7 @@ import { buildsApp } from "./app-role.ts";
 
 // Exporting an App's definition from its page: its App's current sealed
 // release and the workflow versions it binds, as the portable package core
-// builds (`apps.exportPackage`, definition-export.ts), saved as JSON for
+// builds (`apps.exportPackage`, apps/definition-export.ts), saved as JSON for
 // another deployment or `vp run package:definition` to take. Core builds
 // it without secrets, audits each export and refuses it to anyone but the
 // App's builders; a page offers it to them alone, and only once a version

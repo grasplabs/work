@@ -55,29 +55,29 @@ import {
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { asApproved, requireApproved, requireTarget } from "./agent-targets.ts";
-import { listBlueprints } from "./app-blueprints.ts";
+import { appFor, appKind, editableApp } from "./apps/apps.ts";
+import { listBlueprints } from "./apps/blueprints.ts";
 import {
   maxDefinitionOperations,
   operationDetail,
   refuseGeneratedFiles,
-} from "./app-definition.ts";
-import { saveDraftChanges, defineInDraft } from "./app-draft-changes.ts";
-import { checkedDraft, maxReported } from "./app-draft-check.ts";
-import type { DraftCheck } from "./app-draft-check.ts";
-import { appDraftedAt, draftOf } from "./app-drafted.ts";
-import type { FunctionAnswer } from "./app-functions.ts";
-import type { GateAnswer, GateBuilds } from "./app-gate.ts";
-import { appFor, appKind, editableApp } from "./apps.ts";
+} from "./apps/definition.ts";
+import { saveDraftChanges, defineInDraft } from "./apps/drafts/changes.ts";
+import { checkedDraft, maxReported } from "./apps/drafts/check.ts";
+import type { DraftCheck } from "./apps/drafts/check.ts";
+import { appDraftedAt, draftOf } from "./apps/drafts/drafted.ts";
+import { changesAnything, filesOf } from "./apps/drafts/drafts.ts";
+import type { GateAnswer, GateBuilds } from "./apps/drafts/gate.ts";
+import { fileOfObject } from "./apps/drafts/object-drafts.ts";
+import { callDraft, draftRunOf } from "./apps/drafts/runs.ts";
+import type { DraftRun } from "./apps/drafts/runs.ts";
+import type { DraftFile, DraftState } from "./apps/drafts/store.ts";
+import type { FunctionAnswer } from "./apps/functions/functions.ts";
+import { countedRequest } from "./apps/pages/rpc.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { codeLimits } from "./code-mode.ts";
-import { callDraft, draftRunOf } from "./draft-runs.ts";
-import type { DraftRun } from "./draft-runs.ts";
-import type { DraftFile, DraftState } from "./draft-store.ts";
-import { changesAnything, filesOf } from "./drafts.ts";
-import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
-import { countedRequest } from "./pages-rpc.ts";
 import { requestPermission } from "./permissions/permissions.ts";
 import { requireResourceRole } from "./permissions/resources.ts";
 import { conversation } from "./platform/durable-objects.ts";
@@ -86,15 +86,15 @@ import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await tools.buildWrite({ app, changes, revision })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
-// create from, by the rules people follow: app-blueprints.ts), and
-// changes one in the App's draft (drafts.ts): one per App, shared by
-// every builder of it and their chats' agents, over the App's live
+// create from, by the rules people follow: apps/blueprints.ts), and
+// changes one in the App's draft (apps/drafts/drafts.ts): one per App, shared
+// by every builder of it and their chats' agents, over the App's live
 // version. Each write lands only over the revision it read,
 // so two agents', or an agent's and a person's, never overwrite each
 // other: the second is refused, and its agent reads the draft again. A
 // draft reaches the App only as a version, committed over its base.
 //
-// An App holds no workflows (app-no-workflows.ts): `write` refuses a file
+// An App holds no workflows (apps/no-workflows.ts): `write` refuses a file
 // under `workflows/`. What runs on its own is an independent workflow,
 // built with the `workflowBuild` API (agent-workflow-build.ts) and bound to the
 // App under an alias; each call it makes outside itself is a binding of
@@ -102,8 +102,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 // version that declares it. So nothing the agent writes reaches a binding that no review
 // lists.
 //
-// Every write answers with what its App's gate found (app-gate.ts), the one
-// build the App's object makes of each change, which its preview shows
+// Every write answers with what its App's gate found (apps/drafts/gate.ts), the
+// one build the App's object makes of each change, which its preview shows
 // once it passes: the pages with their type check, the server code as its
 // seal type-checks it and Ultracite's lint, every gate at once and none
 // hiding another, sorted by file, each named once (`writtenDiagnostics`).
@@ -116,10 +116,10 @@ import { requireWorkContext } from "./work-contexts.ts";
 // draft while anything fails. The agent can also call
 // the draft's server code itself (`call`), in that same preview: the draft
 // sealed into a draft release, on the preview's one store of test data,
-// never the App's live data (draft-runs.ts). Tests run in isolates with an empty
-// env: nothing they do leaves them. The agent never publishes: a builder
-// of the App does, in Grasp, as themselves (versions/publish.ts, `publish`),
-// and what the App asks for waits for an admin to grant it.
+// never the App's live data (apps/drafts/runs.ts). Tests run in isolates with
+// an empty env: nothing they do leaves them. The agent never publishes: a
+// builder of the App does, in Grasp, as themselves (versions/publish.ts,
+// `publish`), and what the App asks for waits for an admin to grant it.
 //
 // The repair loop is the agent loop itself: a write answers with what
 // doesn't compile, the turn's check with what else fails, and the agent
@@ -164,7 +164,7 @@ const detailDiagnosticSchema = z.object({
 /**
  * Why a draft didn't seal, as lines the model fixes it by: each of its
  * build's diagnostics as `file:line: message`, or what its inspection
- * threw (app-inspection.ts). Nothing for details of any other shape.
+ * threw (apps/versions/inspection.ts). Nothing for details of any other shape.
  */
 const detailLines = (details: unknown): string[] => {
   const diagnostics = z
@@ -295,7 +295,7 @@ export interface DraftFailures {
 
 /**
  * What a write of a draft answers: what it changed, and what its App's
- * gate found of the revision it made (`outcome`, app-gate.ts): passed,
+ * gate found of the revision it made (`outcome`, apps/drafts/gate.ts): passed,
  * refused with what to fix, unchecked (a build couldn't run now),
  * superseded by a newer revision before it built (`supersededBy`: read the
  * draft again; nothing of that revision's findings), or pending, still
@@ -319,7 +319,7 @@ export interface DraftWrite extends DraftFailures {
   supersededBy?: { revision: number; personId: string | null };
   /**
    * With `refused`: what changed in the kit since the App last built,
-   * when a platform release changed it (app-preview.ts `checked`).
+   * when a platform release changed it (apps/drafts/preview.ts `checked`).
    */
   kitChanges?: string;
 }
@@ -429,17 +429,17 @@ type CallAnswer =
 export type DraftCall = CallAnswer & {
   /**
    * It ran on the last build that passed its check, not the draft's
-   * newest change, which still builds or doesn't build (draft-runs.ts
+   * newest change, which still builds or doesn't build (apps/drafts/runs.ts
    * `DraftRun.current`).
    */
   olderBuild?: true;
   /**
    * Said of every call: a draft's mail and calendars are samples
-   * (sample-resources.ts), and so is what it saved of them, whichever call
-   * reads it back. What the agent may not tell the person is theirs. Not
-   * all a draft answers is made up: who is signed in and the colleagues the
-   * App declares are real (draft-runs.ts `invocationOf`), as is what its
-   * builders typed there.
+   * (apps/drafts/sample-resources.ts), and so is what it saved of them,
+   * whichever call reads it back. What the agent may not tell the person is
+   * theirs. Not all a draft answers is made up: who is signed in and the
+   * colleagues the App declares are real (apps/drafts/runs.ts `invocationOf`),
+   * as is what its builders typed there.
    */
   testData: true;
 };
@@ -762,7 +762,7 @@ export class BuildApi extends RunApi {
 
   /**
    * The App `app` names, which the person builds: never an archived one,
-   * which is read-only until a builder restores it (app-status.ts).
+   * which is read-only until a builder restores it (apps/status.ts).
    */
   async #buildable(by: Acting, app: unknown): Promise<AppId> {
     const { id } = await this.#editable(by, app);
@@ -823,7 +823,7 @@ export class BuildApi extends RunApi {
 
   /**
    * One file of the App's draft of `app`, at `path`, read in the App's
-   * object with no other content read (draft-store.ts `file`): its
+   * object with no other content read (apps/drafts/store.ts `file`): its
    * content, null for none (with every path the draft has), whether the
    * draft changes it, and the revision it was read at.
    */
@@ -897,7 +897,7 @@ export class BuildApi extends RunApi {
 
   /**
    * Changes the App's definition in its draft
-   * (app-definition.ts): applies `operation` to it, checked whole, and
+   * (apps/definition.ts): applies `operation` to it, checked whole, and
    * writes it with the config and schema generated from it, only over
    * `over`, as `write` writes (`draft.conflict` if it moved since). Answers
    * the problem, saving nothing, for an operation the definition can't
@@ -955,7 +955,7 @@ export class BuildApi extends RunApi {
    * whole as the changes of a commit would be, or when it writes a file
    * under `workflows/`, which the agent never does (it may delete one).
    * Answers with what the App's gate found of the revision it made, once
-   * it built (app-gate.ts): every finding, which the agent fixes next.
+   * it built (apps/drafts/gate.ts): every finding, which the agent fixes next.
    */
   async #save(
     by: Acting,
@@ -1113,11 +1113,11 @@ export class BuildApi extends RunApi {
   /**
    * Calls the App's draft of `app` in its preview, as a page of the
    * draft would: its public function at path `method`, with `args` as its
-   * input, run as the preview runs it (draft-runs.ts), as the person, on
+   * input, run as the preview runs it (apps/drafts/runs.ts), as the person, on
    * the preview's test store and with no resources. How the draft's code failed, if it did,
    * comes back as data; anything else (no draft, a refusal) is thrown.
    * Every draft holds its definition's config and schema from its first
-   * write (apps.ts, `applyChanges`), so every draft previews.
+   * write (apps/apps.ts, `applyChanges`), so every draft previews.
    */
   async call(
     app: unknown,
@@ -1207,7 +1207,7 @@ export class BuildApi extends RunApi {
         try {
           // What the preview shows, as a builder's call runs it: the agent's
           // own calls never count as a viewer having the preview open
-          // (preview-reports.ts).
+          // (apps/drafts/preview-reports.ts).
           run = await draftRunOf(this.env, by, id, { origin: "agent" });
           loaded = run;
           const fn = Object.hasOwn(run.release.app.functions, method)

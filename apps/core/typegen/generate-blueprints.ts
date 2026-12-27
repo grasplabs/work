@@ -2,7 +2,7 @@
  * Writes what Grasp generates among each built-in blueprint's files
  * (blueprints/<id>/files/), and the tests' own (test/fixtures/blueprints/),
  * as every save of an App writes it (`withGeneratedCode`,
- * src/app-definition.ts): `grasp.config.ts` and `server/schema.ts` from
+ * src/apps/definition.ts): `grasp.config.ts` and `server/schema.ts` from
  * its definition.json, and `server/_generated/` from them and its server
  * code. Committed, so the repo checks each built-in's server code against
  * the very modules an App's build reads (each built-in's tsconfig.json),

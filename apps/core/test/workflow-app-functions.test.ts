@@ -8,8 +8,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf } from "../src/app-drafted.ts";
-import { appKind } from "../src/apps.ts";
+import { appKind } from "../src/apps/apps.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
 import { publish, restoreVersion } from "../src/versions/publish.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { makeCall } from "../src/workflows/resource-calls.ts";
@@ -31,7 +31,7 @@ import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 
 // A workflow's run calling one of an App's functions by the stable ID the
 // App's definition gives it (GRA-1663: workflows/app-calls.ts,
-// app-function-bindings.ts). Starts from the ways it can fail: a workflow
+// apps/function-bindings.ts). Starts from the ways it can fail: a workflow
 // calling a function it wasn't granted; a forged or stale ID, or one from
 // another App; a rename that would swap what an ID means; `__proto__`
 // for a name or an ID; a replayed call; and a publish

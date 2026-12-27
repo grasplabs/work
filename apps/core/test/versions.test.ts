@@ -8,7 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
 import {
   readAppVersion,
   readWorkflowDefinition,
@@ -244,7 +244,7 @@ describe("reading a version", { timeout: 60_000 }, () => {
     );
     await publishDefinition(env, owner, workflow, greetingOf(undefined, "v1"));
     // A release of the version, as a call of the App by ID reads its
-    // definition (apps.ts `releaseFunctionsOf`), and a start of the
+    // definition (apps/apps.ts `releaseFunctionsOf`), and a start of the
     // workflow its contract.
     const sealedWith = (definitionHash: string) => ({
       manifest: { resourceId: app, resourceVersion: 1, definitionHash },

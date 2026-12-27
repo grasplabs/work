@@ -29,8 +29,9 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { chatAgentId } from "../agent-scope.ts";
-import { heldBy, outsideHeld, readableWorkflows } from "../app-provenance.ts";
-import { appRoleSql } from "../app-roles-sql.ts";
+import { heldBy, outsideHeld, readableWorkflows } from "../apps/provenance.ts";
+import { appRoleSql } from "../apps/roles-sql.ts";
+import { releaseRevocationSql } from "../apps/versions/release-in-force.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "../audit/outbox.ts";
 import { isStaffUser } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
@@ -57,7 +58,6 @@ import { isUniqueViolation } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
 import { allowingPermissionSql } from "../permissions/permissions.ts";
 import { conversation } from "../platform/durable-objects.ts";
-import { releaseRevocationSql } from "../release-in-force.ts";
 import { readWorkflowRow } from "../versions/versions.ts";
 import { acceptedBy } from "./accepted-values.ts";
 import type { EventListen } from "./event-waits.ts";
@@ -494,7 +494,7 @@ const appGrantHoldsSql = (
  * `person` now, as SQL: the App's own grant, from a version the App has
  * whose release isn't revoked,
  * for someone who may use the App now. What a start by the App is
- * admitted on, and what a page is told it may do (page-workflows.ts),
+ * admitted on, and what a page is told it may do (apps/pages/workflows.ts),
  * so the two never differ.
  */
 export const appStartHoldsSql = (

@@ -103,7 +103,7 @@ interface SessionCall {
   /**
    * Whether the isolate gets `nodejs_als`, `AsyncLocalStorage` alone: the
    * other flag a call may add, for workflow code's run bindings and an
-   * App function's call runtime (core's release-runner.ts).
+   * App function's call runtime (core's apps/functions/release-runner.ts).
    */
   asyncContext: boolean;
   /**
@@ -589,9 +589,9 @@ class Session extends CapnwebTarget {
     // A platform program under its key, kept for its next call, and an
     // App release's function under the release's, kept for that
     // release's next call, as core's Loader keeps one warm on Cloudflare
-    // (release-runner.ts); anything else in an isolate of its own, never
-    // kept. Its code is made, its chunked modules read, only when the
-    // Loader has no isolate of that key (as core's Loader starts a warm
+    // (apps/functions/release-runner.ts); anything else in an isolate of its
+    // own, never kept. Its code is made, its chunked modules read, only when
+    // the Loader has no isolate of that key (as core's Loader starts a warm
     // one, @grasp-os/compiler `startAppCompiler`): on its first call in
     // this process, or again should the runtime have let its isolate go.
     // The supervisor keeps a process for one key alone, of one owner.

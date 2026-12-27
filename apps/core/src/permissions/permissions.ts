@@ -391,7 +391,7 @@ const parseId = (id: unknown): PermissionId => {
 /**
  * Tells App `subject`'s pages that what it may start changed, after a
  * grant or revoke of one of its permissions, so their live workflow
- * queries read again (page-workflows.ts). Best effort: the change
+ * queries read again (apps/pages/workflows.ts). Best effort: the change
  * stands if the App's host can't be reached.
  */
 const tellPolicyChanged = async (
@@ -453,7 +453,7 @@ const requireApps = async (
 
 /**
  * Who may name what in a permission, handed in by the caller: an App's
- * roles (`appFor` in apps.ts) and an independent resource's
+ * roles (`appFor` in apps/apps.ts) and an independent resource's
  * (`requireResourceRole` in resources.ts), passed in because
  * those modules depend on this one. Each refuses as for a resource that
  * doesn't exist.
@@ -596,7 +596,7 @@ const requireObjectFits = (
     refuseRequest("subject: Only an App uses what the platform offers.");
   }
   // Teams only for an App: what it recalls of a team is checked against
-  // whoever it is shared with (app-provenance.ts); nothing checks a
+  // whoever it is shared with (apps/provenance.ts); nothing checks a
   // workflow's runs or an agent's chats so.
   if (
     object.type === "platform" &&
@@ -928,7 +928,7 @@ export const requestPermission = async (
   if (object.type === "app" && object.function !== undefined) {
     // Imported here, not at the top: the App registry reaches back into
     // this module.
-    const { requireAppFunction } = await import("../app-function-bindings.ts");
+    const { requireAppFunction } = await import("../apps/function-bindings.ts");
     await requireAppFunction(env, object.appId, object.function);
   }
   const row: Row = {
@@ -1016,7 +1016,7 @@ const withoutTeams = (object: PermissionObject): PermissionObject => {
 
 /**
  * What a blueprint of App `app` declares as it is marked
- * (app-blueprints.ts), for each App created from it to ask for: of what
+ * (apps/blueprints.ts), for each App created from it to ask for: of what
  * `app` asks for or was given (its permissions that aren't revoked), what
  * the platform offers, which names the same thing for whoever creates
  * from it. A connection is someone's, set up for this
@@ -1095,7 +1095,7 @@ const requestsOf = (
 
 /**
  * Requests for `app`, made by `by` as `app` is created from the blueprint
- * `blueprint` (app-blueprints.ts), of what the blueprint declares: the
+ * `blueprint` (apps/blueprints.ts), of what the blueprint declares: the
  * rows and their audit entries, for the batch that creates `app`. Like
  * any request, each allows nothing until an admin grants it.
  */
@@ -1121,7 +1121,7 @@ export const declaredRequests = (
 /**
  * Requests for `app`, made by `by` as `app` is created from the blueprint
  * `blueprint`, to start each workflow `started` names, the one the
- * creation made of each workflow the blueprint ships (app-blueprints.ts),
+ * creation made of each workflow the blueprint ships (apps/blueprints.ts),
  * under its binding name: the rows and their audit entries, for the batch
  * that creates `app`. Like any request, each allows nothing until an
  * admin grants it.
@@ -1225,7 +1225,7 @@ const functionAppOf = (row: Row): string | undefined =>
 /**
  * For a workflow's request on one of an App's functions (`row`), refuses
  * it unless the App's current version gives a query or mutation its ID
- * (app-function-bindings.ts): one removed since it was asked for is
+ * (apps/function-bindings.ts): one removed since it was asked for is
  * granted to nobody. The grant then holds to that version as it lands
  * (`reviewedApp` in `grantPermission`).
  */
@@ -1236,7 +1236,7 @@ const requireServedFunction = async (env: Env, row: Row): Promise<void> => {
   }
   // Imported here, not at the top: the App registry reaches back into
   // this module.
-  const { requireAppFunction } = await import("../app-function-bindings.ts");
+  const { requireAppFunction } = await import("../apps/function-bindings.ts");
   await requireAppFunction(env, object.appId, object.function);
 };
 
@@ -1504,7 +1504,7 @@ export const declinePermission = async (
 /**
  * Every permission, or those of one App or agent, oldest first; only those
  * in `status` when given. With `openApps` (a condition on `apps`: the Apps
- * the person has a role in, as `appsFoundBy` in app-access.ts says), one that
+ * the person has a role in, as `appsFoundBy` in apps/access.ts says), one that
  * names an App, as its subject or as a workflow's, only if that App is one
  * of them.
  */

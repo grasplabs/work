@@ -12,7 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import {
   candidateRunFor,
   startCandidateRun,

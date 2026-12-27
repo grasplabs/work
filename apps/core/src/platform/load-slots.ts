@@ -55,7 +55,7 @@ export const lookAgainMs = 20;
  * 0.4 s), checks their SHA-256 and hands their text over (at most 0.1 s
  * to decode), so five seconds is ten times one at the cap. A holder
  * still loading past it fails its own load, as busy, rather than run on
- * with no slot (server-packages.ts).
+ * with no slot (apps/versions/server-packages.ts).
  */
 export const slotMs = 5000;
 

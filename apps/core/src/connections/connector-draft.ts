@@ -1,10 +1,10 @@
-import { SubjectDraftObject } from "../subject-draft-object.ts";
+import { SubjectDraftObject } from "../apps/drafts/subject-draft-object.ts";
 import { connectorKind } from "./client-connectors.ts";
 
 /**
  * A client connector's draft object, named `connector:<id>`
- * (subject-draft-object.ts): its draft, written as an App's is, and the pages that
- * follow it.
+ * (apps/drafts/subject-draft-object.ts): its draft, written as an App's is, and
+ * the pages that follow it.
  */
 export class ConnectorDraft extends SubjectDraftObject {
   constructor(ctx: DurableObjectState, env: Env) {

@@ -6,8 +6,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { sweepReleases } from "../src/release-retention.ts";
 import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
 import { loadRunVersion, loadWorkflowBuild } from "../src/workflows/builds.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";

@@ -13,7 +13,7 @@ import {
   checkpointsOfObject,
   draftOfObject,
   restoreInObject,
-} from "../src/object-drafts.ts";
+} from "../src/apps/drafts/object-drafts.ts";
 import {
   grantPermission,
   requestPermission,

@@ -38,6 +38,8 @@ import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import { requireTarget } from "./agent-targets.ts";
+import { filesOfObject } from "./apps/drafts/object-drafts.ts";
+import type { ChatWriter } from "./apps/drafts/store.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { AgentWrite } from "./connections/client-connectors.ts";
 import {
@@ -48,8 +50,6 @@ import {
   listClientConnectors,
   writeConnectorDraft,
 } from "./connections/client-connectors.ts";
-import type { ChatWriter } from "./draft-store.ts";
-import { filesOfObject } from "./object-drafts.ts";
 import { conversation } from "./platform/durable-objects.ts";
 
 // The company's own connectors for a chat's code, in a chat that builds

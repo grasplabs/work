@@ -32,8 +32,8 @@ import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 import { webIconPath } from "@grasp-os/shared/web-sources";
 
-import { appHostResponse } from "./app-hosts.ts";
-import { appPictureResponse } from "./app-pictures.ts";
+import { appHostResponse } from "./apps/pages/hosts.ts";
+import { appPictureResponse } from "./apps/pictures.ts";
 import { auditExportResponse } from "./audit/rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
@@ -186,7 +186,7 @@ const connectionRouteResponse = async (
 /**
  * A run's finished file, downloaded from its run sheet; `undefined` for
  * any other path. A frame's own requests of its App go to the App's
- * address (app-hosts.ts).
+ * address (apps/pages/hosts.ts).
  */
 const appCallResponse = async (
   pathname: string,
@@ -299,7 +299,7 @@ export const route = async (
 ): Promise<Response> => {
   const { pathname } = url;
   // An App's own address answers only what an App's frame asks
-  // (app-hosts.ts), and nothing of Grasp's; nor does anything else on or
+  // (apps/pages/hosts.ts), and nothing of Grasp's; nor does anything else on or
   // under the Apps' domain.
   if (app) {
     return await appHostResponse(env, request, url, requestId);

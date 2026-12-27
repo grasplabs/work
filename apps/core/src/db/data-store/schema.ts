@@ -571,7 +571,7 @@ export const cascadeMembers = sqliteTable(
  * `recordChangeLimits.retentionDays`, and at most
  * `recordChangeLimits.maxEntries` rows, pruned by the transactions that
  * add rows. Read by the App's builders and the organization's admins
- * (core's app-data.ts), never by App code.
+ * (core's apps/data.ts), never by App code.
  */
 export const recordChanges = sqliteTable(
   "sdk_record_changes",

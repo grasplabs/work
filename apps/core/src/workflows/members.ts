@@ -21,7 +21,7 @@ import {
   workflowSourcesOf,
   hasSources,
   unreadableBy,
-} from "../app-provenance.ts";
+} from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxed,
@@ -53,7 +53,7 @@ import {
 import { stillBuildsWorkflow } from "./roles.ts";
 import { sourceAudienceHolds } from "./source-access.ts";
 
-// Sharing a workflow, as an App is shared (app-members.ts): whom it is
+// Sharing a workflow, as an App is shared (apps/members.ts): whom it is
 // open to besides its owner and the admins, and in which role. Its
 // builders share it with people and teams of the organization, change
 // their role and unshare it; everyone with a role in it sees whom
@@ -63,7 +63,7 @@ import { sourceAudienceHolds } from "./source-access.ts";
 
 /**
  * Whom workflow `id` is shared with, for anyone with a role in it, each
- * by name, as an App's members are (app-members.ts): the people still in
+ * by name, as an App's members are (apps/members.ts): the people still in
  * the organization and the teams that still exist, in the order they
  * were shared.
  */

@@ -30,15 +30,18 @@ import {
   RunApi,
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { callAppFunction, readFunctionRequest } from "./app-functions.ts";
-import type { FunctionAnswer } from "./app-functions.ts";
+import { appFor, listApps, listVersions, readFiles } from "./apps/apps.ts";
+import {
+  callAppFunction,
+  readFunctionRequest,
+} from "./apps/functions/functions.ts";
+import type { FunctionAnswer } from "./apps/functions/functions.ts";
 import {
   heldOnceAnswered,
   sourcesOf,
   unresolvedConnectionOf,
-} from "./app-provenance.ts";
-import type { AppSources, Held as AppHeld } from "./app-provenance.ts";
-import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
+} from "./apps/provenance.ts";
+import type { AppSources, Held as AppHeld } from "./apps/provenance.ts";
 import { grantsAppAction, holdAppCall } from "./held-app-calls.ts";
 import type { HeldAppCallAnswer } from "./held-app-calls.ts";
 import { appRead } from "./history-access.ts";
@@ -308,7 +311,7 @@ export class AppsApi extends RunApi {
               sources.connections.map((connection) => connection.id)
             );
             // An App that may read through its person's own connection
-            // (their mailbox: app-provenance.ts) hands over what only
+            // (their mailbox: apps/provenance.ts) hands over what only
             // they may read: the chat is marked first (private-reads.ts).
             // From the walk before the call, unlike the outside-text
             // note: not covered is a grant on a personal or restricted

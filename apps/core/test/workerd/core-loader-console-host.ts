@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 
 // The host of an App's server class, as core's `App` object is
-// (apps/core/src/app.ts, `loadServer`): the class from a Loader isolate,
+// (apps/core/src/apps/app.ts, `loadServer`): the class from a Loader isolate,
 // run as a facet and called as `invokeServer` calls it, its answer opened
 // as it opens it. `quiet` loads it through `quietLoader`, `loud` as the
 // Loader gives it.

@@ -33,7 +33,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
 import { ObjectOutbox } from "../audit/object-outbox.ts";
 import {
   emailHashOf,

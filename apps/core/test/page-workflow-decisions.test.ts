@@ -9,14 +9,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { versionManifest } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { appFor, versionFiles } from "../src/apps.ts";
+import { appFor, versionFiles } from "../src/apps/apps.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
+import { versionManifest } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { buildPages } from "../src/builds.ts";
-import { admitCall } from "../src/call-admission.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -415,7 +418,7 @@ const statusOf = async (decision: string): Promise<string> => {
 
 /**
  * `database`, but ending run `runId` (completed, with an output) right
- * after the read that admits a person to its snapshot (page-workflows.ts,
+ * after the read that admits a person to its snapshot (apps/pages/workflows.ts,
  * `visibleRun`), before the snapshot reads the run again.
  */
 const endsRunAfterAdmission = (database: D1Database, runId: string) => {

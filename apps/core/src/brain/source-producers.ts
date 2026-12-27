@@ -11,7 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { workflowsWithoutSources } from "../app-provenance.ts";
+import { workflowsWithoutSources } from "../apps/provenance.ts";
 import { auditedBatch, outboxedWhere } from "../audit/outbox.ts";
 import { membersAmong } from "../auth/identity.ts";
 import { chatTurnOf, chatsOf } from "../chat-source-keys.ts";

@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { Release } from "../../src/app-releases.ts";
+import { releaseIdsOf } from "../../src/apps/apps.ts";
+import type { Release } from "../../src/apps/versions/releases.ts";
 import {
   appTestOwnerOf,
   fixtureHostFor,
   suiteCapability,
-} from "../../src/app-tests.ts";
-import { releaseIdsOf } from "../../src/apps.ts";
+} from "../../src/apps/versions/tests.ts";
 import { runInSession } from "../../src/sandbox/session.ts";
 import {
   activation,

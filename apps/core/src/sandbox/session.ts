@@ -110,8 +110,9 @@ export interface SessionCall {
    * Whether the isolate gets `AsyncLocalStorage` alone (`nodejs_als`), as
    * workflow code's run bindings and an App function's call runtime need
    * it: what core's Loader gives them off the sandbox host
-   * (workflows/sealed-isolate.ts, `sealedSandbox`; release-runner.ts,
-   * `functionSandbox`), never the rest of Node.js.
+   * (workflows/sealed-isolate.ts, `sealedSandbox`;
+   * apps/functions/release-runner.ts, `functionSandbox`), never the rest of
+   * Node.js.
    */
   readonly asyncContext?: boolean;
   /**
@@ -149,12 +150,12 @@ export interface SessionCall {
   readonly program?: string;
   /**
    * The App release whose function the call runs, by its key
-   * (release-runner.ts `releaseKeyOf`): the supervisor runs it on a process
-   * kept loaded for that release of the call's owner between calls, never
-   * on one that ran anything else, as a warm isolate on Cloudflare. A
-   * top-level session's alone, never a child's; never with `program`. The
-   * session's own call alone runs in the release's kept isolate: one
-   * nested in it names none, and runs in an isolate of its own.
+   * (apps/functions/release-runner.ts `releaseKeyOf`): the supervisor runs it
+   * on a process kept loaded for that release of the call's owner between
+   * calls, never on one that ran anything else, as a warm isolate on
+   * Cloudflare. A top-level session's alone, never a child's; never with
+   * `program`. The session's own call alone runs in the release's kept isolate:
+   * one nested in it names none, and runs in an isolate of its own.
    */
   readonly release?: string;
   /**

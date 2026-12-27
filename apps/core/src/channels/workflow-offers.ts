@@ -17,7 +17,7 @@ import {
   fromChatApp,
 } from "../agent-scope.ts";
 import type { AgentScope } from "../agent-scope.ts";
-import { readableWorkflows } from "../app-provenance.ts";
+import { readableWorkflows } from "../apps/provenance.ts";
 import type { Member } from "../auth/identity.ts";
 import { memberOf } from "../auth/identity.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";

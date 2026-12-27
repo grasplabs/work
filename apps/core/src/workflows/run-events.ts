@@ -11,7 +11,7 @@ import {
 import { decode } from "@grasp-os/workerflow/codec";
 import { z } from "zod";
 
-import { heldBy, outsideHeld } from "../app-provenance.ts";
+import { heldBy, outsideHeld } from "../apps/provenance.ts";
 import { runEngine } from "./engine.ts";
 import { acceptedEventData, pinnedEventDataOf } from "./event-contracts.ts";
 import {

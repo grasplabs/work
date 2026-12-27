@@ -30,8 +30,11 @@ import type {
 } from "@grasp-os/workflow-schema/format";
 import { z } from "zod";
 
+import {
+  checkWorkflowExpressions,
+  withinBuildWait,
+} from "../apps/versions/builds.ts";
 import type { Acting } from "../auth/identity.ts";
-import { checkWorkflowExpressions, withinBuildWait } from "../builds.ts";
 import { teammatesNow } from "../teammates/access.ts";
 import type { StoredContract } from "../versions/versions.ts";
 import { permittedFunctionsOf } from "./app-functions.ts";

@@ -15,8 +15,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { onTestFinished, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { draftOf } from "../src/app-drafted.ts";
-import { defineDraft, writeAppDraft } from "../src/app-review.ts";
 import {
   appKind,
   applyChanges,
@@ -25,9 +23,11 @@ import {
   editableApp,
   findApp,
   latestVersion,
-} from "../src/apps.ts";
+} from "../src/apps/apps.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
+import { filesOf } from "../src/apps/drafts/drafts.ts";
+import { defineDraft, writeAppDraft } from "../src/apps/drafts/review.ts";
 import { appVersions } from "../src/db/core/schema.ts";
-import { filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { publish } from "../src/versions/publish.ts";
@@ -285,8 +285,8 @@ export const release = async (
 ): Promise<number> => {
   const { version } = await commitApp(builder.api, app, files);
   await makeLive(env, await builder.api.whoami(), app, version);
-  // The build of its preview (drafts.ts `preparePreview`), waited for:
-  // nothing of it runs on past the test.
+  // The build of its preview (apps/drafts/drafts.ts `preparePreview`), waited
+  // for: nothing of it runs on past the test.
   await appPreview(env, appIdSchema.parse(app)).prepare();
   return version;
 };
@@ -521,9 +521,10 @@ export const failingDb = (writes: RegExp): D1Database => {
 };
 
 /**
- * Marks `version` of `app` published (src/app-publish.ts) with the release
- * sealed for it, as making it current requires: for tests that make a version current by hand, as
- * another writer would, to race or bypass the real path.
+ * Marks `version` of `app` published (src/apps/versions/publish.ts) with the
+ * release sealed for it, as making it current requires: for tests that make a
+ * version current by hand, as another writer would, to race or bypass the real
+ * path.
  */
 export const markPublished = async (
   app: string,

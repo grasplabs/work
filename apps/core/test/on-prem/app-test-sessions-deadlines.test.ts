@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { appTestOwnerOf } from "../../src/app-tests.ts";
+import { appTestOwnerOf } from "../../src/apps/versions/tests.ts";
 import { sandboxOwnerHeader } from "../../src/sandbox/headers.ts";
 import {
   activation,

@@ -10,7 +10,7 @@ import type { WorkflowDocument } from "@grasp-os/workflow-schema/format";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appFor } from "../apps.ts";
+import { appFor } from "../apps/apps.ts";
 import type { Acting } from "../auth/identity.ts";
 import { catalogListing } from "../connections/offered.ts";
 import { connectionAccessOf } from "../connections/owners.ts";

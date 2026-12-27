@@ -69,7 +69,7 @@ export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 //   reads, of those, the teams the person it acts for is in now, never
 //   wider than the grant nor than them. What the App keeps of that is
 //   held to the same teams for everyone it is shared with: each team any
-//   of its grants names is one of its sources (app-provenance.ts), so it
+//   of its grants names is one of its sources (apps/provenance.ts), so it
 //   is shared with, and answers, only someone in all of them. What a run
 //   is handed may end up anywhere a member reads (a run's state, a
 //   decision, an App a run writes to), so a workflow's grant names no

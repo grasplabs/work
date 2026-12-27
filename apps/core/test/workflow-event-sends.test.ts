@@ -37,9 +37,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { invocationFor } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
 import { setConnectionAudience } from "../src/connections/audiences.ts";
@@ -47,8 +49,6 @@ import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
 import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
 import { erasePerson } from "../src/organization/erasure/person-erasure.ts";
 import {
@@ -92,13 +92,13 @@ import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// The events a mutation sends workflow runs (spec 10.7.4; function-host.ts stages
-// them, workflows/event-sends.ts admits and delivers them), from their
-// threat model: a sent event commits with its mutation's records and
-// receipt or not at all; it is delivered from the store's outbox into the
-// run's inbox once, its event's ID from the receipt and its place, a
-// dispatch that dies after the inbox took it delivering the same event;
-// only an event the function lists, of a run the App started through its
+// The events a mutation sends workflow runs (spec 10.7.4;
+// apps/functions/host.ts stages them, workflows/event-sends.ts admits and
+// delivers them), from their threat model: a sent event commits with its
+// mutation's records and receipt or not at all; it is delivered from the
+// store's outbox into the run's inbox once, its event's ID from the receipt and
+// its place, a dispatch that dies after the inbox took it delivering the same
+// event; only an event the function lists, of a run the App started through its
 // binding, under the App's `send` grant, with data its contract takes, is
 // staged; one the run can no longer take is settled undeliverable,
 // audited, the mutation standing.
@@ -412,7 +412,7 @@ const fixture = async (
   const app = appIdSchema.parse(crypto.randomUUID());
   await env.DB.batch([
     env.DB.prepare(
-      // Published: Bob, who only uses it, sees no draft (app-status.ts).
+      // Published: Bob, who only uses it, sees no draft (apps/status.ts).
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Jobs', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(

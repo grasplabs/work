@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resetAppData } from "../src/app-schema.ts";
-import { findApp } from "../src/apps.ts";
+import { findApp } from "../src/apps/apps.ts";
+import { resetAppData } from "../src/apps/versions/schema.ts";
 import { forget } from "../src/brain/forget.ts";
 import { answerGap, closeGap, redactGapAnswer } from "../src/brain/gaps.ts";
 import { addBrainRecords } from "../src/brain/records.ts";

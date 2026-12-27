@@ -15,7 +15,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   grantPermission,

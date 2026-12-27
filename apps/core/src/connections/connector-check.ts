@@ -20,7 +20,7 @@ import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { diagnosticSchema } from "../app-gate.ts";
+import { diagnosticSchema } from "../apps/drafts/gate.ts";
 import {
   PlatformBoundError,
   platformRunner,

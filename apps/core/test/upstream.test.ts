@@ -10,14 +10,17 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { DraftFollowers, draftToldSchema } from "../src/draft-followers.ts";
+import {
+  DraftFollowers,
+  draftToldSchema,
+} from "../src/apps/drafts/followers.ts";
 import { draftWatch } from "../src/platform/durable-objects.ts";
 import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import { isolateRpcHeld } from "../src/rpc/target.ts";
 import { followObject, reopenJitter } from "../src/rpc/upstream.ts";
 
 // A page's watch of an object, as the Worker holds it (rpc/upstream.ts), on a
-// real object that hibernates with its watchers (draft-followers.ts, in
+// real object that hibernates with its watchers (apps/drafts/followers.ts, in
 // a workflow's draft object). Starts
 // from the ways it can fail: a frame the page couldn't take for a moment,
 // the object asleep or reset under it, a person's pages filling the

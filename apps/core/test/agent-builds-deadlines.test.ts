@@ -4,8 +4,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
-import { discardInObject } from "../src/object-drafts.ts";
+import {
+  appDraftedAt,
+  draftOf,
+  saveDraft,
+} from "../src/apps/drafts/drafted.ts";
+import { discardInObject } from "../src/apps/drafts/object-drafts.ts";
 import {
   endedRefusals,
   gatedFilesDuring,

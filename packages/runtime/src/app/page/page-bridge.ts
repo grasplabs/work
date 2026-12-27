@@ -68,7 +68,7 @@ export interface PageBridge {
   renewal: (renew: () => Promise<void>) => void;
   /**
    * A key that renews the frame's cookie at its App's address for the
-   * person signed in on the page now (core's app-hosts.ts
+   * person signed in on the page now (core's apps/pages/hosts.ts
    * `renewResponse`), which the frame posts there: good only with the
    * frame's own cookie of the same person.
    */
@@ -149,7 +149,7 @@ export interface PageBridge {
 /**
  * A version of an App's preview's pages for its frame to import: the
  * address of their route tree's module among the frame's own (core's
- * page-frame.ts), and the CSS of that version.
+ * apps/pages/frame.ts), and the CSS of that version.
  */
 export interface PreviewLoad {
   /** The address of the route tree's module. */

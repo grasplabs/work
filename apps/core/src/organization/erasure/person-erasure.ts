@@ -873,7 +873,7 @@ const workspaceArea: ErasureStep = {
 /**
  * What they left in the company's Apps that is theirs alone (GRA-1184):
  * what the forms they sent held in each store's outbox for its webhooks, and the deliveries of the
- * forms they sent to the Apps' webhooks (app-webhooks.ts): one still
+ * forms they sent to the Apps' webhooks (apps/webhooks.ts): one still
  * waiting carries what they sent out of the company, so it goes unsent,
  * and one settled names them by ID only, so it goes too. None is queued
  * for them after this (`queueFormSent`). What the forms wrote is the
@@ -883,7 +883,7 @@ const workspaceArea: ErasureStep = {
  * deleted (a deleted store keeps it, `deleted_at` set), so every store
  * there ever was is listed; one never set up holds nothing. So are the
  * stores of every App's preview, its test data, shared by its builders
- * (app-preview.ts): its records the App's, kept as an App's store keeps
+ * (apps/drafts/preview.ts): its records the App's, kept as an App's store keeps
  * them, the values of their changes theirs, gone. So do the codes their
  * Apps' frames were opening with, which no open of theirs takes now.
  */
@@ -901,7 +901,7 @@ const apps: ErasureStep = {
         .getByName(storeId)
         .forgetPerson(storeId, userId);
     }
-    // A removed App's preview was discarded with it (app-removal.ts).
+    // A removed App's preview was discarded with it (apps/removal.ts).
     const previewed = await db
       .select({ id: appRegistry.id })
       .from(appRegistry)
@@ -915,8 +915,8 @@ const apps: ErasureStep = {
         .delete(appWebhookDeliveries)
         .where(eq(appWebhookDeliveries.personId, userId)),
       // The codes, keys and seals their Apps' frames were opening with
-      // (frame-codes.ts): each a grant of theirs for a minute at most,
-      // gone now rather than then.
+      // (apps/pages/frame-codes.ts): each a grant of theirs for a minute at
+      // most, gone now rather than then.
       db.delete(appFrameCodes).where(eq(appFrameCodes.userId, userId)),
       completed(db, userId, "apps"),
     ]);

@@ -310,7 +310,7 @@ const isChat = inArray(modelUsage.purpose, [
 ]);
 
 /**
- * What an App card's sample records are made for (app-picture-samples.ts):
+ * What an App card's sample records are made for (apps/picture-samples.ts):
  * counted in the month's total and its day, for the builder who asked,
  * each call's audit event naming the App.
  */

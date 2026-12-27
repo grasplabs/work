@@ -10,7 +10,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import { workflowRunFiles } from "../src/db/core/schema.ts";
 import {

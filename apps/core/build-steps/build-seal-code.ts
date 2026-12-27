@@ -1,10 +1,10 @@
 /**
  * Writes the version of core's own part of a draft's seal into
  * dist/seal-code.js, which core imports as `#seal-code`
- * (src/seal-code.d.ts): a hash of the code that decides what a seal holds
- * beside the toolchain's output, which `compilerVersion` stands for. A
- * sealed draft is kept under a key that names it (src/draft-seals.ts), so
- * a change of that code seals every draft again, and a deploy that
+ * (src/apps/versions/seal-code.d.ts): a hash of the code that decides what a
+ * seal holds beside the toolchain's output, which `compilerVersion` stands for.
+ * A sealed draft is kept under a key that names it (src/apps/drafts/seals.ts),
+ * so a change of that code seals every draft again, and a deploy that
  * changes none of it seals nothing again: nothing to remember to raise.
  * Core's build runs it, and its tests' setup.
  */
@@ -27,17 +27,17 @@ const sealCodeModule = path.join(coreDir, "dist/seal-code.js");
 
 /**
  * What decides a seal, by path from core's folder: what core inspects,
- * generates, checks, builds and packages (app-releases.ts
+ * generates, checks, builds and packages (apps/versions/releases.ts
  * `sealDraftRelease`, and the modules it runs for that: the builds and
- * their cache, builds.ts, packages/build.ts and build-cache.ts; the
- * package builder's answers as read and their files as copied into a
- * seal, packages/builder.ts and packages/files.ts, and the package texts
- * its inspection runs, server-packages.ts and call-modules.ts; what the
- * sandbox's answers are read as, sandbox/sandboxed.ts; the definitions it
- * seals, apps.ts `versionTree` and `draftDefinition` and versions/versions.ts
- * `storedDefinition`; the
+ * their cache, apps/versions/builds.ts, packages/build.ts and
+ * apps/versions/build-cache.ts; the package builder's answers as read and their
+ * files as copied into a seal, packages/builder.ts and packages/files.ts, and
+ * the package texts its inspection runs, apps/versions/server-packages.ts and
+ * apps/functions/call-modules.ts; what the sandbox's answers are read as,
+ * sandbox/sandboxed.ts; the definitions it seals, apps/apps.ts `versionTree`
+ * and `draftDefinition` and versions/versions.ts `storedDefinition`; the
  * stores' rules it writes, data-stores/rules.ts), the entry it keeps
- * (draft-seals.ts), the release manifest it writes and the canonical JSON
+ * (apps/drafts/seals.ts), the release manifest it writes and the canonical JSON
  * and hashes it writes it with (shared's json.ts and encoding.ts), and the
  * whole of the runtime, whose host generates the App's modules and reads
  * its manifest and definition.
@@ -45,22 +45,22 @@ const sealCodeModule = path.join(coreDir, "dist/seal-code.js");
  * key of all of it would seal again at nearly every deploy.
  */
 export const sealCode = [
-  "src/app-releases.ts",
-  "src/app-inspection.ts",
-  "src/host-modules.ts",
+  "src/apps/versions/releases.ts",
+  "src/apps/versions/inspection.ts",
+  "src/apps/versions/host-modules.ts",
   "src/bindings/bound-workflows.ts",
-  "src/check-evidence.ts",
-  "src/migration-run.ts",
-  "src/draft-seals.ts",
-  "src/builds.ts",
+  "src/apps/versions/check-evidence.ts",
+  "src/apps/versions/migration-run.ts",
+  "src/apps/drafts/seals.ts",
+  "src/apps/versions/builds.ts",
   "src/packages/build.ts",
   "src/packages/builder.ts",
   "src/packages/files.ts",
-  "src/server-packages.ts",
-  "src/call-modules.ts",
-  "src/build-cache.ts",
+  "src/apps/versions/server-packages.ts",
+  "src/apps/functions/call-modules.ts",
+  "src/apps/versions/build-cache.ts",
   "src/sandbox/sandboxed.ts",
-  "src/apps.ts",
+  "src/apps/apps.ts",
   "src/versions/versions.ts",
   "src/data-stores/rules.ts",
   "../../packages/shared/src/app-releases.ts",

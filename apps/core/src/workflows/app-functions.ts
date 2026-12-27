@@ -4,9 +4,9 @@ import { canonicalText } from "@grasp-os/shared/json";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import type { Bindings } from "@grasp-os/workflow-schema/format";
 
-import { publicReleaseFunctions } from "../app-function-bindings.ts";
-import { loadRelease } from "../app-releases.ts";
-import { usableApp } from "../apps.ts";
+import { usableApp } from "../apps/apps.ts";
+import { publicReleaseFunctions } from "../apps/function-bindings.ts";
+import { loadRelease } from "../apps/versions/releases.ts";
 import type { Acting } from "../auth/identity.ts";
 
 // What a workflow's App bindings (`bindings.apps`, GRA-1663) name,

@@ -63,12 +63,12 @@ const securityPaths: readonly RegExp[] = [
   // What each Worker binds, and at which addresses it answers.
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
   // Core's folders that guard, whatever a file in them is called: the audit
-  // log's chain, and what an App or a workflow may use.
-  /^apps\/core\/src\/(?:audit|bindings)\//u,
-  // Guards whose names don't say so: where App code and pages run and what
-  // they reach, which App an address is, what only one person may read, and
+  // log's chain, what an App or a workflow may use, where App code and pages
+  // run and what they reach, and which App an address is.
+  /^apps\/core\/src\/(?:audit|bindings|apps\/(?:functions|pages))\//u,
+  // Guards whose names don't say so: what only one person may read, and
   // which servers and company networks connect may reach.
-  /^apps\/core\/src\/(?:function-host|page-frame|app-hosts|frame-codes|private-reads)\.ts$/u,
+  /^apps\/core\/src\/private-reads\.ts$/u,
   /^apps\/connect\/src\/(?:mcp\/mcp-discovery|network\/company-network)\.ts$/u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).

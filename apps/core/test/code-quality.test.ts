@@ -7,8 +7,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { GateStore } from "../src/app-gate.ts";
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { GateStore } from "../src/apps/drafts/gate.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
 import { savedVerdict } from "./draft-verdicts.ts";
 import { person } from "./sealed-apps.ts";
@@ -426,7 +426,7 @@ const newApp = async () => {
  * The lint of `changes` as the gate of `app`'s draft lints it, once
  * `owner` wrote them into it as their own save (draft-verdicts.ts): what
  * the draft changes, with what the App's object keeps of earlier lints
- * (app-gate.ts).
+ * (apps/drafts/gate.ts).
  */
 const savedLint = async (
   { owner, app }: Awaited<ReturnType<typeof newApp>>,

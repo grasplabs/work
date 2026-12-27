@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import type { GateAnswer } from "../src/app-gate.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import type { GateAnswer } from "../src/apps/drafts/gate.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
 import { buildingApisIn, chatOf, says, setObjectEnv } from "./agent-chat.ts";
 import { agentWriting } from "./draft-writers.ts";
@@ -17,8 +17,8 @@ import { withSandbox } from "./sandbox-holds.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
-// The one gate every change of an App's draft passes (app-gate.ts), built
-// once per change in the App's object: the write waits for it and answers
+// The one gate every change of an App's draft passes (apps/drafts/gate.ts),
+// built once per change in the App's object: the write waits for it and answers
 // what it found; the turn's check and publishing look it up. From its
 // threat model: an edit refused or lost; a refused change shown; a change
 // built twice, or checked again where it is only looked up; a verdict of
@@ -543,7 +543,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       restarted,
       again: again.outcome,
       // Built again: compiled; its type check's parts are kept by their
-      // files, which didn't change (builds.ts `compiledPreview`).
+      // files, which didn't change (apps/versions/builds.ts `compiledPreview`).
       rebuilt: builds.since(from).previewCompiles,
     }).toStrictEqual({
       kept: "passed",

@@ -14,7 +14,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
 import { permissionsOpenTo } from "../src/permissions/open.ts";
 import {
   grantPermission,

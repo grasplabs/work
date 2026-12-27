@@ -10,7 +10,7 @@ import {
   runsWithReadableSources,
   sourceWalkDepth,
   sourcesOfApps,
-} from "../src/app-provenance.ts";
+} from "../src/apps/provenance.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";

@@ -29,19 +29,19 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { functionRoles } from "../src/app-access.ts";
-import { AppDataRpc } from "../src/app-data.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { reviewDraft, reviewFiles } from "../src/app-review.ts";
-import { createApp } from "../src/apps.ts";
+import { functionRoles } from "../src/apps/access.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { AppDataRpc } from "../src/apps/data.ts";
+import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { Runner } from "../src/apps/functions/host.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import type { MigrationRow } from "../src/data-stores/host.ts";
 import { appMembers, teamMembers, teams } from "../src/db/core/schema.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { Runner } from "../src/function-host.ts";
 import type { SessionCheck } from "../src/rpc/session-check.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -1537,9 +1537,9 @@ const ticketsStore = async (
 
 /**
  * Migrates `store` to v2, standing in for core's transform as a publish
- * runs it (migration-run.ts): every ticket the store hands out answered
- * with `rewrite` of its fields and staged, after `meanwhile` ran on what
- * was handed; then v2 applied with what was staged. What was handed, and
+ * runs it (apps/versions/migration-run.ts): every ticket the store hands out
+ * answered with `rewrite` of its fields and staged, after `meanwhile` ran on
+ * what was handed; then v2 applied with what was staged. What was handed, and
  * what applying answered or why it was refused.
  */
 const migrateTickets = async (
@@ -1609,8 +1609,8 @@ const storedTickets = async (store: OpenStore): Promise<StoreFields[]> =>
 
 // A migration's transform reads every ticket, whichever team it is for.
 // A builder in Sales, or the AI for them, ships one that hands Support's
-// tickets to Sales (migration-run.ts keeps each call to one team's
-// tickets, so its module state carries nothing between teams).
+// tickets to Sales (apps/versions/migration-run.ts keeps each call to one
+// team's tickets, so its module state carries nothing between teams).
 describe("a migration of a table with row rules", () => {
   it("applies every ticket's output with the schema, in one transaction", async () => {
     const { store } = await ticketsStore(

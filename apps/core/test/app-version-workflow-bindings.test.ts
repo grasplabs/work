@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { readStored } from "../src/versions/versions.ts";
 import { boundIn, publishApp } from "./app-definitions.ts";
 import { rewrite } from "./app-releases-harness.ts";
@@ -27,7 +27,7 @@ import { publishAs } from "./workflow-publishing.ts";
 
 // A workflow bound from an App's draft (`bindWorkflow`) is recorded with
 // the App version the draft becomes, and bound as that version is made
-// current, in the same switch, never before (app-workflow-bindings.ts);
+// current, in the same switch, never before (apps/workflow-bindings.ts);
 // like any binding, its starts run the workflow's live version. These
 // tests start from the ways that can fail: an older version restored and
 // published by someone with no role in a workflow it binds; the

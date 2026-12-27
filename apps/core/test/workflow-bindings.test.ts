@@ -19,10 +19,10 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { removeApp } from "../src/app-removal.ts";
-import { setArchived } from "../src/app-status.ts";
-import { startAppBinding } from "../src/app-workflow-bindings.ts";
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { removeApp } from "../src/apps/removal.ts";
+import { setArchived } from "../src/apps/status.ts";
+import { startAppBinding } from "../src/apps/workflow-bindings.ts";
 import {
   approveBinding,
   listBindings,
@@ -87,7 +87,7 @@ import {
 } from "./workflow-publishing.ts";
 
 // Catalog bindings, App bindings and parameters of independent workflows
-// (workflows/catalog.ts, bindings/approvals.ts, app-workflow-bindings.ts,
+// (workflows/catalog.ts, bindings/approvals.ts, apps/workflow-bindings.ts,
 // workflows/params.ts), and what a start freezes of them
 // (workflows/starts.ts), from their threat model: a binding to a resource
 // the workflow can't use, an approval racing a version or a start, a

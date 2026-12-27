@@ -9,7 +9,8 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { markBrainOutsideRead } from "../app-provenance.ts";
+import type { BoundResource } from "../apps/functions/host.ts";
+import { markBrainOutsideRead } from "../apps/provenance.ts";
 import { isGuestNow } from "../auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "../brain/app-write-gate.ts";
 import {
@@ -25,7 +26,6 @@ import type {
 } from "../brain/code-recall.ts";
 import { connectionOfSource } from "../brain/source-connections.ts";
 import { brainDefaultReads } from "../db/core/schema.ts";
-import type { BoundResource } from "../function-host.ts";
 import { tellKept } from "../permissions/access-revocations.ts";
 import { reachWidened } from "../permissions/reach-widened.ts";
 import type {
@@ -229,7 +229,7 @@ export const brainAdapter: ResourceAdapter<"brain"> = {
 /**
  * Marks App or workflow `subject` (`brain_default_reads`), for good, as
  * reading the Brain by default, before anything is read: from then on it
- * counts as a grant to read the Brain (app-provenance.ts `heldBy`), so an
+ * counts as a grant to read the Brain (apps/provenance.ts `heldBy`), so an
  * App that may hold its data takes no guests. The first mark widens what
  * those Apps may hold in its own batch (`reachWidened`): their open pages
  * look again before the read's answer is handed over. Already marked, it writes
@@ -286,7 +286,7 @@ export const brainByDefault = (
   call: async (method, args) => {
     // A guest's call (organization/guest-access.ts) reads nothing of the Brain,
     // which is a member's: refused before the mark, which would close the App
-    // to every guest for good (app-access.ts) for a read never made.
+    // to every guest for good (apps/access.ts) for a read never made.
     if (await isGuestNow(env, caller.authority.onBehalfOf)) {
       // In the function host's words, as a refused read of the Brain.
       throw functionErrors.create("permission.unavailable");

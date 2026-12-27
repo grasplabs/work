@@ -7,7 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, evaluateAppQuery } from "../src/app-functions.ts";
+import {
+  callAppFunction,
+  evaluateAppQuery,
+} from "../src/apps/functions/functions.ts";
 import {
   grantPermission,
   requestPermission,

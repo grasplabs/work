@@ -149,7 +149,7 @@ export const sessionAreas = (
       return new ChatsRpc(env, check, closed);
     }),
     apps: once(ended, async () => {
-      const { AppsRpc } = await import("./apps-rpc.ts");
+      const { AppsRpc } = await import("./apps/rpc.ts");
       return new AppsRpc(env, check, sessionId);
     }),
     brain: once(ended, async () => {
@@ -190,7 +190,7 @@ export const sessionAreas = (
       return new ConnectionsRpc(env, check);
     }),
     drafts: once(ended, async () => {
-      const { DraftsRpc } = await import("./drafts-rpc.ts");
+      const { DraftsRpc } = await import("./apps/drafts/rpc.ts");
       return new DraftsRpc(env, check, closed);
     }),
     clientConnectors: once(ended, async () => {
@@ -220,7 +220,7 @@ export const sessionAreas = (
       return new DependenciesRpc(env, check);
     }),
     pages: once(ended, async () => {
-      const { PagesRpc } = await import("./pages-rpc.ts");
+      const { PagesRpc } = await import("./apps/pages/rpc.ts");
       return new PagesRpc(
         env,
         check,

@@ -1,7 +1,7 @@
 import type { AppDataAccess } from "./app-data.ts";
 
 // An App's data model as its workspace's Data view shows and changes it
-// (core's app-definition.ts, over the App's definition): its tables, each
+// (core's apps/definition.ts, over the App's definition): its tables, each
 // field's kind as a person picks it, and what publishing the draft does
 // to the records the App holds. The view changes the model only through
 // the definition's own operations (`@grasp-os/runtime/definition`), as the

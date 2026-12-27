@@ -34,7 +34,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { appsOwnedOrSharedNow } from "../app-access.ts";
+import { appsOwnedOrSharedNow } from "../apps/access.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -535,8 +535,8 @@ const removeMember = async (
   identityChanged(env, [target]);
   await tellKept(env, kept);
   // What they typed into Apps' previews stays with each App's test data,
-  // which its other builders share (app-preview.ts): no preview is theirs
-  // alone, and they no longer reach any.
+  // which its other builders share (apps/drafts/preview.ts): no preview is
+  // theirs alone, and they no longer reach any.
   return {
     connectionsDisconnected: await disconnectPersonal(env, by, target),
   };

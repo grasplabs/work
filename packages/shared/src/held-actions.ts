@@ -497,7 +497,7 @@ export const bindingDropRequestSchema = z.union([
 
 export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 
-/** Which removed App's held actions to drop, as expired (app-removal.ts). */
+/** Which removed App's held actions to drop, as expired (apps/removal.ts). */
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });

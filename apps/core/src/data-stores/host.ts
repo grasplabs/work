@@ -223,7 +223,7 @@ import {
 //   one commits. The commit looks the receipt up in its transaction, and
 //   an attempt that finds its mutation committed by another answers that
 //   outcome, writing nothing. One that fails instead (its reads saw the
-//   other's commit) looks again before it answers (function-host.ts
+//   other's commit) looks again before it answers (apps/functions/host.ts
 //   `runMutation`), so the failure doesn't pass for the submission's.
 // - A call is killed, or times out, after its handler staged its writes:
 //   nothing is written before the commit, and the commit checks the
@@ -651,14 +651,14 @@ const resetTables = [
 
 /**
  * A form's intent without what the form sent (`app.form_sent`, core's
- * app-webhook-queue.ts): its values are kept only to hand them to the
+ * apps/webhook-queue.ts): its values are kept only to hand them to the
  * App's webhooks, and may hold fields no record keeps.
  */
 const formValuesCleared = sql`json_set(${outbox.intent}, '$.data.values', json('null'))`;
 
 /**
  * A send to people without what it said (`app.notify`, core's
- * app-notifications.ts): its title and body are kept only to tell them,
+ * apps/notifications.ts): its title and body are kept only to tell them,
  * and the notifications they got hold them from then on.
  */
 const notificationCleared = sql`json_set(${outbox.intent}, '$.data.notification', json('null'))`;
@@ -1006,8 +1006,8 @@ const summaryOf = (
  * that publish goes over it: far longer than the step from applying a
  * schema to making its version current takes. It decides only one case:
  * a schema applied before the publish began, by a version core's database
- * doesn't show current as the publish reads it next (app-schema.ts), so
- * one whose publish stopped between its apply and its batch. Anything
+ * doesn't show current as the publish reads it next (apps/versions/schema.ts),
+ * so one whose publish stopped between its apply and its batch. Anything
  * applied after the publish began is refused by its `onlyIfAppliedAt`,
  * however long its migration took.
  */
@@ -1022,7 +1022,7 @@ const migrationPage = 100;
 /**
  * How many characters of fields a page of a migration's rows holds, about:
  * at three bytes a character, still within the 2 MiB one call into the
- * sandbox takes (migration-run.ts).
+ * sandbox takes (apps/versions/migration-run.ts).
  */
 const migrationPageChars = 512 * 1024;
 
@@ -2125,7 +2125,7 @@ export class StoreHost {
    * The schema in force, its hash and its catalog, kept tables and fields
    * included (`StoredSchema`), read without writing anything: what a
    * draft's plan starts from, as its publish's apply would
-   * (app-definition.ts `definitionPlan`). Null before the store's first
+   * (apps/definition.ts `definitionPlan`). Null before the store's first
    * schema.
    */
   heldSchema(storeId: StoreId): StoredSchema | null {
@@ -3011,7 +3011,7 @@ export class StoreHost {
   /**
    * Stages one batch of import `importId`'s rows: new records of `table`
    * for `principal`, as core checked them against the table's schema
-   * (app-data.ts). Nothing of it is a record until `applyImport` lands
+   * (apps/data.ts). Nothing of it is a record until `applyImport` lands
    * every batch at once; rows an import left staged longer than
    * `importStagedMs` go with the store's alarm (`runAlarm`). A batch at a
    * place already staged, or for an import of another person or table,

@@ -12,24 +12,28 @@ import { subjectSchema } from "@grasp-os/shared/subject";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
-import { appDrafted } from "../app-drafted.ts";
-import { appSteps } from "../app-publish.ts";
 import {
   appKind,
   requireVersionContentUnrevoked,
   requireReleaseInForce,
-} from "../apps.ts";
+} from "../apps/apps.ts";
+import { appDrafted } from "../apps/drafts/drafted.ts";
+import { changesAnything } from "../apps/drafts/drafts.ts";
+import type { DraftKind } from "../apps/drafts/drafts.ts";
+import {
+  filesOfObject,
+  restoreInObject,
+  whoOf,
+} from "../apps/drafts/object-drafts.ts";
+import type { Drafted, MadeLive } from "../apps/drafts/object-drafts.ts";
+import type { DraftFiles, DraftState } from "../apps/drafts/store.ts";
+import { appSteps } from "../apps/versions/publish.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   checkConnectorDraft,
   connectorDrafted,
   connectorKind,
 } from "../connections/client-connectors.ts";
-import type { DraftFiles, DraftState } from "../draft-store.ts";
-import { changesAnything } from "../drafts.ts";
-import type { DraftKind } from "../drafts.ts";
-import { filesOfObject, restoreInObject, whoOf } from "../object-drafts.ts";
-import type { Drafted, MadeLive } from "../object-drafts.ts";
 import { callObject } from "../platform/durable-objects.ts";
 import { workflowDrafted } from "../workflows/editor.ts";
 import { workflowSteps } from "../workflows/publish.ts";
@@ -42,11 +46,11 @@ import { workflowKind } from "../workflows/versions.ts";
 // here: the draft is published only at the revision the builder read,
 // only when it changes something, checked and built as the next version,
 // and made live over the version live when the publish began. The draft
-// is its subject's own object's (draft-store.ts), which follows what was
+// is its subject's own object's (apps/drafts/store.ts), which follows what was
 // made live itself (its generation fence). Each kind is defined
 // the same way: what drafts and versions read of it (its `DraftKind`, in
-// apps.ts and workflows/versions.ts) and how a draft of it is built and
-// made live (its `PublishSteps`, in app-publish.ts and
+// apps/apps.ts and workflows/versions.ts) and how a draft of it is built and
+// made live (its `PublishSteps`, in apps/versions/publish.ts and
 // workflows/publish.ts), both registered here (`kinds`). A version takes its
 // label (`YY.MM.N`) only in the batch that first makes it live, so a publish
 // that fails takes none.
@@ -72,7 +76,7 @@ import { workflowKind } from "../workflows/versions.ts";
 //   the one live, so the retry writes nothing twice. One whose answer is
 //   lost for good is answered as live when its event is still in the
 //   outbox, or the version is live with the revision it recorded
-//   (object-drafts.ts, `landedLive`), for both kinds.
+//   (apps/drafts/object-drafts.ts, `landedLive`), for both kinds.
 
 /** How a kind publishes a draft (`steps`). */
 export interface PublishSteps {
@@ -104,8 +108,8 @@ export interface PublishSteps {
    * Makes `version` live over `basedOn` (null for none), audited as
    * `version.published`, recording `made` (none for a version no draft
    * was published to: a blueprint's) in the batch that does and only if
-   * it does (object-drafts.ts, `madeLiveStatement`), building it first if
-   * it never was: its label. A version live already is answered as it
+   * it does (apps/drafts/object-drafts.ts, `madeLiveStatement`), building it
+   * first if it never was: its label. A version live already is answered as it
    * is, and so is one whose batch landed though its answer was lost
    * (`landedLive`). `draft.conflict` once another version went live since
    * `basedOn`.
@@ -172,7 +176,7 @@ type LetIn<D extends Drafted> = (
 
 /**
  * How each kind that publishes lets a caller in to its draft: an App's
- * (app-drafted.ts), a workflow's (workflows/editor.ts). To change it
+ * (apps/drafts/drafted.ts), a workflow's (workflows/editor.ts). To change it
  * (`writes`), an App must not be archived.
  */
 const publishable: Readonly<Record<PublishedKind, LetIn<Drafted>>> = {
@@ -225,7 +229,7 @@ const stateOf = (read: DraftFiles): DraftState => ({
 
 /**
  * Has `drafted`'s object follow what a publish just made live
- * (draft-store.ts, the fence), now rather than at its next call.
+ * (apps/drafts/store.ts, the fence), now rather than at its next call.
  * Never thrown: the publish landed, and the next call follows it all the
  * same.
  */

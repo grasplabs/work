@@ -14,12 +14,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { filesManifest } from "../src/app-inspection.ts";
-import { appKind, latestVersion } from "../src/apps.ts";
-import { buildCachePrefix } from "../src/build-cache.ts";
-import { inspectAppCode, buildPages } from "../src/builds.ts";
+import { appKind, latestVersion } from "../src/apps/apps.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
+import { inspectAppCode, buildPages } from "../src/apps/versions/builds.ts";
+import { filesManifest } from "../src/apps/versions/inspection.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import {
   newPackageWork,
@@ -32,7 +33,6 @@ import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appPreview, inJurisdiction } from "../src/platform/durable-objects.ts";
-import { PreviewResults } from "../src/preview-results.ts";
 import { publish as publishDraft } from "../src/versions/publish.ts";
 import { withFiles } from "./app-definitions.ts";
 import {

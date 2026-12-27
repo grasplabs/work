@@ -13,7 +13,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { readableWorkflows } from "../app-provenance.ts";
+import { readableWorkflows } from "../apps/provenance.ts";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
 import { holds } from "../db/d1.ts";
 import {

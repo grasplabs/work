@@ -26,17 +26,20 @@ import type { SealedTable, SealedTask } from "@grasp-os/workflow-schema/sealed";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { buildGeneratedWorkflow, withinBuildWait } from "../builds.ts";
-import { workflowResourceVersions } from "../db/core/schema.ts";
-import { keepRecent, readRecent } from "../platform/keep-recent.ts";
+import {
+  buildGeneratedWorkflow,
+  withinBuildWait,
+} from "../apps/versions/builds.ts";
 import {
   artifactKey,
   generationsOf,
   releaseSeal,
   storeArtifacts,
   verifiedArtifactBytes,
-} from "../sealed-artifacts.ts";
-import { readsAtOnce } from "../server-packages.ts";
+} from "../apps/versions/sealed-artifacts.ts";
+import { readsAtOnce } from "../apps/versions/server-packages.ts";
+import { workflowResourceVersions } from "../db/core/schema.ts";
+import { keepRecent, readRecent } from "../platform/keep-recent.ts";
 import { readContract, readWorkflowVersion } from "../versions/versions.ts";
 import type { WorkflowVersionRead } from "../versions/versions.ts";
 import type { PinnedResourceRun } from "./engine.ts";
@@ -49,10 +52,10 @@ import type { SealedBuild } from "./manifests.ts";
 // type-checked and compiled into JavaScript by the App compiler, as App code
 // is, and sealed with the version: the generated code, the table of tasks the
 // host holds it to, the compiled modules and the SDK modules they were
-// compiled against, each a content-addressed artifact (sealed-artifacts.ts,
-// as an App release's) named by the version's manifest. A run loads exactly
-// those bytes, every hash checked; nothing is generated or compiled when a
-// run starts or resumes.
+// compiled against, each a content-addressed artifact
+// (apps/versions/sealed-artifacts.ts, as an App release's) named by the
+// version's manifest. A run loads exactly those bytes, every hash checked;
+// nothing is generated or compiled when a run starts or resumes.
 //
 // Threat model, and how each is closed:
 //
@@ -80,7 +83,7 @@ import type { SealedBuild } from "./manifests.ts";
 //   artifact it names before uploading them, the version row is written
 //   only while every reference stands, versions are never deleted, and an
 //   artifact is collected only once nothing references it
-//   (sealed-artifacts.ts).
+//   (apps/versions/sealed-artifacts.ts).
 // - Injection through the definition into code, and code reaching past
 //   the SDK: closed by the generator (literals only, expressions printed
 //   from their checked syntax tree) and the compiler (generated code may
@@ -178,10 +181,10 @@ export const compileWorkflow = async (
   const generated = generateWorkflow(checked);
   // A build that runs past the build wait, or whose isolate gave up (its
   // CPU on a large module, or any stop of the sandbox host's: CPU, memory,
-  // a crash, its deadline, never cached, src/builds.ts), is the platform's to
-  // finish, never the definition's fault: the publication is refused as
-  // one to try again (`workflow.build_slow`), and a late build runs on and
-  // is cached for it.
+  // a crash, its deadline, never cached, src/apps/versions/builds.ts), is the
+  // platform's to finish, never the definition's fault: the publication is
+  // refused as one to try again (`workflow.build_slow`), and a late build runs
+  // on and is cached for it.
   let built: Awaited<ReturnType<typeof buildGeneratedWorkflow>> | "late";
   try {
     built = await withinBuildWait(

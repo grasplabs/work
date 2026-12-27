@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { ChatSession } from "../src/chat-session.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
 import {
@@ -648,7 +648,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       true
     );
     // The compiler can't start: no build can run now. (The build cache
-    // being out is only a miss: the build runs, build-cache.ts.)
+    // being out is only a miss: the build runs, apps/versions/build-cache.ts.)
     const { LOADER: loader } = env;
     const down: WorkerLoader = {
       get: (name, code) => {
@@ -659,7 +659,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       },
       load: (code) => loader.load(code),
     };
-    // In the App's object too, which builds its draft (app-gate.ts).
+    // In the App's object too, which builds its draft (apps/drafts/gate.ts).
     const apps = await person.api.apps.list();
     const made = apps.find(({ name }) => name === appName);
     const restore = await setObjectEnv(

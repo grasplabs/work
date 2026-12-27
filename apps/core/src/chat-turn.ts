@@ -776,7 +776,7 @@ export const turnContext = async (
   // and tools to build with, in their own chat, in Grasp's app or their
   // direct message on a chat app: thousands of tokens in every request,
   // of no use to anyone else. Building, an App included, needs a role
-  // that builds (app-access.ts).
+  // that builds (apps/access.ts).
   const builds = buildsIn({ shared, teammate, role });
   const admin = !shared && isAdmin(role);
   return {

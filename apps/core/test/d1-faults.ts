@@ -208,7 +208,7 @@ const readsOnly = /^\s*select\b/iu;
 
 /**
  * Whether `sent` writes: holds any statement but a `select`. A check reads
- * in a batch too (app-access.ts `appRoleReads`): only the write races. Nor
+ * in a batch too (apps/access.ts `appRoleReads`): only the write races. Nor
  * is the drain an earlier write started in the background one
  * (`isDrainQuery`), which lands whenever it does.
  */

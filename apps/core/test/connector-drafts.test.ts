@@ -8,13 +8,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { writeToObject } from "../src/apps/drafts/object-drafts.ts";
 import {
   connectorDrafted,
   createClientConnector,
   deleteClientConnector,
 } from "../src/connections/client-connectors.ts";
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { writeToObject } from "../src/object-drafts.ts";
 import { connectorDraft } from "../src/platform/durable-objects.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { allEvents } from "./audit-events.ts";
