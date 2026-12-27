@@ -254,6 +254,7 @@ import {
   agreementsIn,
   closesOn,
   dueLinks,
+  firstName,
   leads,
   leadsTalked,
   mondayOf,
@@ -261,7 +262,6 @@ import {
   sendsFrom,
   takingPart,
   teamHold,
-  firstName,
   whoIs,
 } from "./rules.ts";
 import type { InterviewState, TeamCount } from "./rules.ts";
@@ -4743,18 +4743,17 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Sends every mail of someone's that failed again, from its first try,
-   * to their address as the roster has it now: staff do it once what
-   * stopped it is put right, an address the admin corrected among it.
-   * Their link with the reminder, when both failed: the link is what the
-   * company's admin is told failed (`OnboardingMail.linkFailed`), so it must
-   * go too.
+   * Sends every mail of someone's that failed again, from its first try, to
+   * their address as the roster has it now: staff do it once what stopped
+   * it is put right, an address the admin corrected among it. Their link
+   * with the reminder, when both failed: the link is what the company's
+   * admin is told failed (`OnboardingMail.linkFailed`), so it must go too.
    * A reminder only while it is still owed (`#reminderOwed`): never to
    * someone who finished, withdrew or deleted their interview since it
    * failed. The audit log has that staff did, never for whom nor which
    * mail: the admin reads it, and a reminder goes only to whoever hasn't
-   * finished. Says why when nothing goes: none failed, they have no
-   * address now, or what failed was a reminder no longer owed.
+   * finished. Says why when nothing goes: none failed, they have no address
+   * now, or what failed was a reminder no longer owed.
    */
   sendAgain(
     person: string,

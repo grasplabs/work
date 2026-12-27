@@ -389,9 +389,9 @@ export class OnboardingMail {
   }
 
   /**
-   * `person`'s link follows the list's address while no account opened
-   * it (store.ts `#heldAt`), unless a mail of Grasp's carried this link (its link
-   * mail or a reminder that went): the address a mail that never went
+   * `person`'s link follows the list's address while no account opened it
+   * (store.ts `#heldAt`), unless a mail of Grasp's carried this link (its
+   * link mail or a reminder that went): the address a mail that never went
    * would have reached is no longer its own.
    */
   unsent(person: string): void {
