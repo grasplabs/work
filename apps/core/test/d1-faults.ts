@@ -197,7 +197,7 @@ export const steppedDb = (steps: [RegExp, Step][]): D1Database =>
     return await send();
   });
 
-/** The read of whether someone is a member, as signing in asks it (auth.ts `membershipIdOf`). */
+/** The read of whether someone is a member, as signing in asks it (joining.ts `membershipIdOf`). */
 export const membershipRead = /^select "id" from "members" where/iu;
 
 /** A membership being written. */
