@@ -1,13 +1,10 @@
 import { isRecord } from "@grasp-os/shared/json";
 import { sampleRunFileId } from "@grasp-os/shared/run-files";
 
+import { documentOf } from "./draft-document.ts";
+import { isExpressionNode, parsedExpression } from "./expression-reads.ts";
 import { sampleFile } from "./test-samples.ts";
 import type { TestInput, TestPart } from "./test-samples.ts";
-import {
-  documentOf,
-  isExpressionNode,
-  parsedExpression,
-} from "./workflow-edit.ts";
 
 // What a simulated call would have been given, for whoever tests a draft to
 // read: its arguments with each value that comes from the input or a sample

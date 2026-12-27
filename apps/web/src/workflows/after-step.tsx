@@ -19,25 +19,24 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { formatList } from "../format.ts";
+import { answerWays, followingSteps } from "./after-approval.ts";
+import { mayPartNoReply } from "./answer-branch.ts";
 import { recordName, stepTitle } from "./canvas/step-words.ts";
+import {
+  documentOrEmpty,
+  expressionOf,
+  stepRecordsOf,
+} from "./draft-document.ts";
+import { expressionParserLoaded } from "./expression-reads.ts";
 import { AddButton } from "./field-parts.tsx";
 import type { After, FormState } from "./form-state.ts";
 import { shortList } from "./kind-parts.tsx";
+import { neverRuns } from "./never-runs.ts";
 import { NamedRows, PanelRow } from "./panel-frame.tsx";
 import { popup } from "./popup.styles.ts";
 import { recordOf } from "./step-fields.tsx";
 import type { StepRecord } from "./step-fields.tsx";
-import {
-  answerWays,
-  documentOrEmpty,
-  expressionOf,
-  expressionParserLoaded,
-  followingSteps,
-  mayPartNoReply,
-  neverRuns,
-  stepRecordsOf,
-  workflowResult,
-} from "./workflow-edit.ts";
+import { workflowResult } from "./step-readers.ts";
 
 // What follows a step that asks for approval, or a branch: where each answer
 // goes, and what runs whichever way it does.

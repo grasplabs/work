@@ -56,6 +56,7 @@ import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { branchOnAnswer, partNoReply, underYes } from "./answer-branch.ts";
 import {
   KeepUnsaved,
   RemovedText,
@@ -78,8 +79,20 @@ import {
   stepName,
 } from "./canvas/step-words.ts";
 import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
+import { addPath, deleteFirstPath, movePath } from "./choice-paths.ts";
+import {
+  StepEditError,
+  pointerOf,
+  stepIdIn,
+  stepRecordAt,
+  documentOf,
+  stepRecordsOf,
+} from "./draft-document.ts";
+import type { InsertAt } from "./draft-document.ts";
 import { withEarlyEnds } from "./early-ends.ts";
 import { EndInspector, useEndingWords } from "./end-inspector.tsx";
+import { callableMembers, insertAction, lackFor } from "./insert-action.ts";
+import { strandedBy } from "./never-runs.ts";
 import type { CanvasAsk } from "./page-search.ts";
 import {
   PanelHead,
@@ -88,7 +101,15 @@ import {
   useStepKind,
 } from "./panel-frame.tsx";
 import type { RunFace } from "./start-run.tsx";
+import { askSoul, withAttachedFiles } from "./step-bindings.ts";
+import type { ActionChoice } from "./step-bindings.ts";
 import { StepFacts, StepInspector } from "./step-inspector.tsx";
+import {
+  fieldReaders,
+  referencingSteps,
+  requireSameTarget,
+  workflowResult,
+} from "./step-readers.ts";
 import { useCalledFrom } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
 import { TestDraft } from "./test-draft.tsx";
@@ -106,40 +127,17 @@ import type {
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
 import {
-  StepEditError,
-  addPath,
   anchorOf,
-  askSoul,
-  branchOnAnswer,
-  callableMembers,
-  deleteFirstPath,
   deleteStep,
   duplicateStep,
-  fieldReaders,
   insertAtOf,
-  insertAction,
-  lackFor,
   keptInOrder,
-  movePath,
   moveStep,
-  partNoReply,
-  pointerOf,
-  referencingSteps,
-  requireSameTarget,
   sideOf,
-  stepIdIn,
   stepIdsWithin,
-  stepRecordAt,
-  strandedBy,
-  underYes,
   updateStep,
   updateTop,
-  withAttachedFiles,
-  workflowResult,
-  documentOf,
-  stepRecordsOf,
 } from "./workflow-edit.ts";
-import type { ActionChoice, InsertAt } from "./workflow-edit.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
 // zooms (canvas/workflow-canvas.tsx), from what starts it through its

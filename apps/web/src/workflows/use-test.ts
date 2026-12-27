@@ -16,6 +16,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useNarrow } from "../use-narrow.ts";
 import { stepName } from "./canvas/step-words.ts";
+import { documentOf } from "./draft-document.ts";
 import { useItemTest } from "./item-test.tsx";
 import { failureOf } from "./run-detail.tsx";
 import { followRunReads } from "./run-reads.ts";
@@ -39,7 +40,6 @@ import {
 } from "./test-samples.ts";
 import type { TestDrafts, TestInput, TypedParts } from "./test-samples.ts";
 import { scopeOf } from "./test-values.ts";
-import { documentOf } from "./workflow-edit.ts";
 
 // The state of a draft's test (test-draft.tsx).
 
