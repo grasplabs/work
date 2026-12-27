@@ -1059,6 +1059,9 @@ importers:
 
   apps/research:
     dependencies:
+      '@elevenlabs/client':
+        specifier: 'catalog:'
+        version: 1.37.1(@types/dom-mediacapture-record@1.0.22)
       '@grasp-os/mail':
         specifier: workspace:*
         version: link:../../packages/mail

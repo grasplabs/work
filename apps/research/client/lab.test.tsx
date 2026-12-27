@@ -1,20 +1,25 @@
-// @vitest-environment happy-dom
 import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import type { PersonaBrief } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewApi,
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
+import { formatDate } from "@grasp-os/web/format";
+import { UiWords } from "@grasp-os/web/frame/ui-words";
+import { progressNow, update } from "@grasp-os/web/interview/kept";
+import { doneNow } from "@grasp-os/web/interview/loop";
+import { freshProgress } from "@grasp-os/web/interview/progress";
+import {
+  fakeInterview,
+  refusedWith,
+} from "@grasp-os/web/interview/test-interview";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { formatDate } from "../format.ts";
-import { UiWords } from "../frame/ui-words.tsx";
-import { progressNow, update } from "./kept.ts";
 import {
   LabInterview,
   LabRevoked,
@@ -22,18 +27,13 @@ import {
   LabWelcome,
 } from "./lab.tsx";
 import type { LabRecordingHost } from "./lab.tsx";
-import { doneNow } from "./loop.ts";
-import { freshProgress } from "./progress.ts";
-import { recordVoice, useRecordingStatus } from "./research-audio.ts";
-import { readResearchMetrics } from "./research-metrics.ts";
-import { fakeInterview, refusedWith } from "./test-interview.ts";
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+import { readResearchMetrics } from "./metrics.ts";
+import { recorder, recordVoice } from "./recorder.ts";
 
 // The English catalog, which the page loads as they pick English (i18n.ts
 // `chooseLocale`): fetched while this file loads, so none of the time a test
 // gives the page goes to it.
-await import("../locales/en/messages.po");
+await import("@grasp-os/web/locales/en/messages.po");
 const labNotice = labNoticeFor(undefined, "optional");
 const expiresAt = Date.parse("2030-10-12T10:15:00Z");
 const session: InterviewSession = {
@@ -70,7 +70,7 @@ let root: Root | undefined;
 
 /** What the recorder holds: off, or ready for clips once they said yes. */
 const RecorderProbe = () => (
-  <output>{`recorder:${useRecordingStatus()}`}</output>
+  <output>{`recorder:${useSyncExternalStore(recorder.subscribe, recorder.status)}`}</output>
 );
 
 /** The lab's recording calls, as the research site makes them. */

@@ -18,7 +18,9 @@ export default defineProject({
   ],
   test: {
     name: "@grasp-os/research:client",
-    include: ["client/**/*.test.tsx"],
+    include: ["client/**/*.test.{ts,tsx}"],
+    // Node's own project runs these (the root vite.config.ts).
+    exclude: ["client/**/*.node.test.ts"],
     setupFiles: ["@grasp-os/web/test-setup"],
     environment: "happy-dom",
     // As the web app's tests, which draw the same screens (apps/web/vite.config.ts).

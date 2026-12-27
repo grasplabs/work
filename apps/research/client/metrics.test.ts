@@ -4,7 +4,7 @@ import {
   beginResearchMetrics,
   clearResearchMetrics,
   readResearchMetrics,
-} from "./research-metrics.ts";
+} from "./metrics.ts";
 
 describe("research conversation metrics", () => {
   afterEach(clearResearchMetrics);
