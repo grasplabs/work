@@ -73,11 +73,8 @@ import { useAdmin } from "../use-admin.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useNarrow } from "../use-narrow.ts";
-import {
-  stepName,
-  stepTitle,
-  useUnderFlow,
-} from "./canvas/workflow-canvas.tsx";
+import { useUnderFlow } from "./canvas/panel-place.ts";
+import { stepName, stepTitle } from "./canvas/step-words.ts";
 import { ItemTestRuns, useItemTest } from "./item-test.tsx";
 import { holdsSubjectKey, useWorkflowPeople } from "./people-names.ts";
 import type { WorkflowPeople } from "./people-names.ts";
