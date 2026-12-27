@@ -26,10 +26,16 @@ export const intakeRetryMs = (tries: number): number | undefined =>
   drawRetryMs[tries - 1] ??
   (tries <= drawRetryMs.length + mapRetriesLater ? mapRetryLaterMs : undefined);
 
-/** Most tries a team's intake, or an interview's review, gets (`intakeRetryMs`), cut off or failed. */
+/**
+ * Most tries a team's intake, or an interview's review, gets
+ * (`intakeRetryMs`), cut off or failed.
+ */
 export const intakeTriesMax = drawRetryMs.length + mapRetriesLater + 1;
 
-/** How long a proposal or a review asked is claimed: past the 3 minutes the gateway gives a call. */
+/**
+ * How long a proposal or a review asked is claimed: past the 3 minutes the
+ * gateway gives a call.
+ */
 export const proposeClaimMs = 5 * 60_000;
 
 /** When what was given up is due: never. */

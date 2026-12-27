@@ -3912,7 +3912,10 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /** Reviews the next agreed interview owed one; whose, or null (`OnboardingReviews.next`). */
+  /**
+   * Reviews the next agreed interview owed one (`OnboardingReviews.next`):
+   * whose, or null.
+   */
   async reviewNext(now?: number): Promise<string | null> {
     return await this.#reviews.next(now);
   }
