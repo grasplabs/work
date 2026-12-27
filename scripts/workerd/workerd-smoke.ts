@@ -48,6 +48,9 @@ import {
   compilerAssets,
   kitFilePath,
 } from "../../packages/compiler/src/kit.ts";
+import { nativeWorkerd } from "../../packages/sandbox/src/host-files.ts";
+import { startSandboxSupervisor } from "../../packages/sandbox/src/supervisor.ts";
+import type { SandboxSupervisor } from "../../packages/sandbox/src/supervisor.ts";
 import {
   mailIngressRequest,
   mailRejectedStatus,
@@ -59,8 +62,6 @@ import { pageKitPath } from "../../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../../packages/shared/src/router.ts";
 import { freePort } from "../free-port.ts";
 import { verifyRelease, writeWorkerModules } from "../release/manifest-lib.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "../workerd-sandbox.ts";
-import type { SandboxSupervisor } from "../workerd-sandbox.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
 import { bundledModules, checkMinified } from "./workerd-minified-checks.ts";

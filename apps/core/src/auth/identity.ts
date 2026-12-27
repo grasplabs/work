@@ -15,10 +15,14 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { authFor, currentMembership, organizationId } from "./auth.ts";
+import { authFor } from "./auth.ts";
 import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
-import { staffNow } from "./membership-sql.ts";
+import {
+  currentMembership,
+  organizationId,
+  staffNow,
+} from "./membership-sql.ts";
 
 /**
  * A member's reads as `memberOf` makes them, for one batch with others,

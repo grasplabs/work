@@ -1,6 +1,6 @@
 /**
  * A stand-in core on plain workerd, for the on-prem sandbox's tests
- * (workerd-sandbox-*.test.ts): a test Worker under apps/core/test/workerd,
+ * (packages/sandbox/test): a test Worker under apps/core/test/workerd,
  * bundled as core's own deploy bundles, served with `SANDBOX_HOST` bound to
  * the sandbox supervisor's socket, as on-prem binds it.
  */

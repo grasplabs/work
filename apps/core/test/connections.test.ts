@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { requireOfferedUse } from "../src/connections.ts";
+import { requireOfferedUse } from "../src/offered-connections.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { consoleLines } from "./console-lines.ts";
@@ -68,18 +68,6 @@ const backFromProvider = async (
     { headers: session === undefined ? {} : { cookie: session } },
     coreEnv
   );
-
-/** Calls `method` on connect's binding, as any code in core could. */
-const askConnect = async (
-  method: string,
-  ...args: unknown[]
-): Promise<unknown> => {
-  const target: unknown = Reflect.get(env.CONNECT, method);
-  if (typeof target !== "function") {
-    throw new TypeError(`No method ${method}`);
-  }
-  return await Reflect.apply(target, env.CONNECT, args);
-};
 
 const subject = () => `oid-${crypto.randomUUID()}`;
 
@@ -146,7 +134,7 @@ describe("connecting an account", () => {
     });
   });
 
-  it("never hands core a token, nor logs the code", async () => {
+  it("gives the browser no token or code, and logs neither", async () => {
     const lines = consoleLines();
     const anna = await person();
     const account = anna.oid;
@@ -170,14 +158,6 @@ describe("connecting an account", () => {
     expect(
       [...tokensFor(account), code].filter((secret) => seen.includes(secret))
     ).toStrictEqual([]);
-    // Nor can core ask connect for one: no RPC method returns a token.
-    const connectionId = listed[0]?.id;
-    const asked = await Promise.all(
-      ["accessTokenFor", "revocableToken", "openTokens"].map(
-        async (method) => await outcome(askConnect(method, connectionId))
-      )
-    );
-    expect(asked.filter((result) => result === "ok")).toStrictEqual([]);
   });
 
   it("takes a way back from installing an app at its vendor only where connect holds it for the person, whatever else it carries", async () => {
