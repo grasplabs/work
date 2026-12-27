@@ -3437,7 +3437,7 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (waiting-rpc.ts): an item
+ * What a person set aside of what waits on them (home-set-aside.ts): an item
  * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it
