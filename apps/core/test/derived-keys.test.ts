@@ -12,6 +12,16 @@ const spelledOtherwise = (mac: string): string =>
   `${mac.slice(0, -1)}${alphabet[alphabet.indexOf(mac.slice(-1)) + 1] ?? ""}`;
 
 describe("core's own MACs", () => {
+  it("stay the same for what is already stored", async () => {
+    await expect(
+      macOf(
+        { BETTER_AUTH_SECRET: "a secret of this test, long enough" },
+        "test one",
+        "text"
+      )
+    ).resolves.toBe("TW_32b6u9aql0Ln27RfzepBHVyUe-PC0L7Yw4qDYuDE");
+  });
+
   it("hold for the text and purpose they were made for, spelled one way", async () => {
     const mac = await macOf(env, "test one", "text");
     const other = spelledOtherwise(mac);
