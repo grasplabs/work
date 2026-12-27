@@ -17,7 +17,7 @@ import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 import {
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
 } from "@grasp-os/shared/app-releases";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -344,7 +344,7 @@ const zeros = "0".repeat(64);
 
 /** The release manifest of version 1 of `app`, sealed. */
 const sealedManifest = async (app: string) => {
-  const parsed = releaseManifestSchema.parse({
+  const parsed = appVersionManifestSchema.parse({
     formatVersion: releaseFormatVersion,
     resourceId: app,
     resourceVersion: 1,

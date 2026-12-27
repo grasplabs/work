@@ -1,4 +1,4 @@
-import { releaseManifestSchema } from "@grasp-os/shared/app-releases";
+import { appVersionManifestSchema } from "@grasp-os/shared/app-releases";
 import {
   sha256Hex,
   sha256HexOfBytes,
@@ -1641,7 +1641,7 @@ export const Route = createFileRoute("/orders/$id")({ component: Order });
       throw new Error("Expected sealed release manifest");
     }
     // As the previous format sealed it: no pages, its hash checking out.
-    const { pages: _pages, ...previous } = releaseManifestSchema.parse(
+    const { pages: _pages, ...previous } = appVersionManifestSchema.parse(
       JSON.parse(row.manifest)
     );
     const text = canonicalText({ ...previous, formatVersion: 12 });
