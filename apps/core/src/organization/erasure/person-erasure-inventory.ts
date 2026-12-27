@@ -374,7 +374,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_form_submissions": {
     kept: "which forms were told, as hashes, forgotten once no repeat can come",
   },
-  "core.business_stores": { company: "stores they created" },
+  "core.data_stores": { company: "stores they created" },
   "core.workflow_resources": { company: "workflows they own" },
   // A client connector: who made it and who deleted it, the company's
   // record as its audit events are; its draft is its object's, the
@@ -487,11 +487,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_lineage_accounts": noPerson,
   "core.run_lineage_children": noPerson,
   "core.run_lineages": noPerson,
-  "core.sdk_artifact_refs": noPerson,
-  "core.sdk_artifacts": noPerson,
-  "core.sdk_release_manifests": noPerson,
-  "core.sdk_release_pins": noPerson,
-  "core.sdk_resource_bindings": noPerson,
+  "core.sealed_artifact_refs": noPerson,
+  "core.sealed_artifacts": noPerson,
+  "core.release_manifests": noPerson,
+  "core.release_pins": noPerson,
+  "core.resource_bindings": noPerson,
   "core.app_release_stores": noPerson,
   // An approved graph's pinned types-only part: public packages, no person.
   "core.package_types": noPerson,
@@ -1009,7 +1009,7 @@ export const reviewedPersonColumns: Readonly<
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
-  "core.business_stores": ["closing_owner", "owner_id"],
+  "core.data_stores": ["closing_owner", "owner_id"],
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.client_connectors": ["created_by", "deleted_by"],
   "core.channel_conversations": ["user_id"],

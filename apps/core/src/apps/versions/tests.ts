@@ -138,7 +138,7 @@ import type { TestTransaction } from "./test-transactions.ts";
 // - Tests read or change the App's data: each test runs on a store of its
 //   own, created empty for it with the release's schema and discarded
 //   after it. A fixture store is never in the store inventory, so
-//   nothing opens or binds it as a business store, and its object refuses
+//   nothing opens or binds it as a data store, and its object refuses
 //   to be discarded once it is listed (`DataStore.discardFixture`). Its
 //   principals are the fixture's (`fixture-<name>`), never a person of
 //   the organization, and no resource (connection, Knowledge, model) is

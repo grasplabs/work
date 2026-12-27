@@ -532,7 +532,7 @@ export const markPublished = async (
 ): Promise<void> => {
   await env.DB.prepare(
     `UPDATE app_versions SET published_manifest_hash =
-      (SELECT manifest_hash FROM sdk_release_manifests WHERE app_id = ?1 AND version = ?2)
+      (SELECT manifest_hash FROM release_manifests WHERE app_id = ?1 AND version = ?2)
     WHERE app_id = ?1 AND version = ?2`
   )
     .bind(app, version)

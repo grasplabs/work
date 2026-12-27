@@ -179,7 +179,7 @@ import {
   searchObjectsLeft,
 } from "./search.ts";
 
-// The host of a business store (data-store.ts is its Durable Object): one
+// The host of a data store (data-store.ts is its Durable Object): one
 // object per store, named by the store's ID (data-stores.ts), with a
 // SQLite database of its own that holds all of the store's logical tables
 // and their records. The layout is the host's and fixed

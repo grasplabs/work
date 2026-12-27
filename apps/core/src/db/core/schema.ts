@@ -1601,8 +1601,8 @@ export const appVersions = sqliteTable(
  * seal of the same version with another manifest is refused. Its trust
  * isn't here: the manifest always says `unreviewed`.
  */
-export const sdkReleaseManifests = sqliteTable(
-  "sdk_release_manifests",
+export const releaseManifests = sqliteTable(
+  "release_manifests",
   {
     appId: text("app_id")
       .notNull()
@@ -1617,7 +1617,7 @@ export const sdkReleaseManifests = sqliteTable(
      */
     revokedAt: timestamp("revoked_at"),
     /**
-     * The seal whose references (`sdk_artifact_refs`) keep its artifacts
+     * The seal whose references (`sealed_artifact_refs`) keep its artifacts
      * (src/apps/versions/sealed-artifacts.ts). Null for a release sealed before
      * seals, which this release refuses as of another format.
      */
@@ -1634,7 +1634,7 @@ export const sdkReleaseManifests = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.appId, table.version] }),
     // Whether a release names a seal (src/apps/versions/sealed-artifacts.ts).
-    index("sdk_release_manifests_seal").on(table.sealId),
+    index("release_manifests_seal").on(table.sealId),
   ]
 );
 
@@ -1644,7 +1644,7 @@ export const sdkReleaseManifests = sqliteTable(
  * `artifacts/<sha256>/<generation>`. Deleted only in the statement that
  * finds no reference to it; a row made again gets a new generation.
  */
-export const sdkArtifacts = sqliteTable("sdk_artifacts", {
+export const sealedArtifacts = sqliteTable("sealed_artifacts", {
   sha256: text().primaryKey(),
   generation: text().notNull(),
   createdAt: timestamp("created_at").notNull(),
@@ -1655,8 +1655,8 @@ export const sdkArtifacts = sqliteTable("sdk_artifacts", {
  * `seal` is the random ID the row naming the seal keeps (a release's or a
  * workflow version's `seal_id`, a test run's `reservation`).
  */
-export const sdkArtifactRefs = sqliteTable(
-  "sdk_artifact_refs",
+export const sealedArtifactRefs = sqliteTable(
+  "sealed_artifact_refs",
   {
     seal: text().notNull(),
     sha256: text().notNull(),
@@ -1664,7 +1664,7 @@ export const sdkArtifactRefs = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.seal, table.sha256] }),
-    index("sdk_artifact_refs_sha256").on(table.sha256),
+    index("sealed_artifact_refs_sha256").on(table.sha256),
   ]
 );
 
@@ -1686,8 +1686,8 @@ export const packageTypes = sqliteTable("package_types", {
  * past its retention until the hold is released
  * (apps/versions/release-retention.ts).
  */
-export const sdkReleasePins = sqliteTable(
-  "sdk_release_pins",
+export const releasePins = sqliteTable(
+  "release_pins",
   {
     appId: text("app_id").notNull(),
     version: integer().notNull(),
@@ -1714,8 +1714,8 @@ export const sdkReleasePins = sqliteTable(
  * by (bindings/requests.ts). Retention deletes an App release's rows with
  * it.
  */
-export const sdkResourceBindings = sqliteTable(
-  "sdk_resource_bindings",
+export const resourceBindings = sqliteTable(
+  "resource_bindings",
   {
     resourceId: text("resource_id").notNull(),
     resourceVersion: integer("resource_version").notNull(),
@@ -1784,7 +1784,7 @@ export const appDefaultStores = sqliteTable("app_default_stores", {
  * recorded before its object is first touched and deleted once the object is
  * discarded: a row left behind is a test run that died between the two,
  * whose store the sweep discards. A fixture store is never in the store
- * inventory (`business_stores`), so nothing opens or binds it as a store.
+ * inventory (`data_stores`), so nothing opens or binds it as a store.
  */
 export const appTestFixtures = sqliteTable(
   "app_test_fixtures",
@@ -1919,7 +1919,7 @@ export const appTestDecisions = sqliteTable(
  * Which concrete resource serves each binding an App or a workflow
  * declares (bindings/approvals.ts): approved by an admin of the
  * organization for one declaration of its subject (`subject_type`,
- * `subject_id`), as a version of it records it (`sdk_resource_bindings`):
+ * `subject_id`), as a version of it records it (`resource_bindings`):
  * its alias, kind, the contract it asks for (`contract_id`) and the
  * declaration's hash (`declaration_hash`, that row's `schema_hash`), in
  * the version they reviewed it in (`reviewed_version`). `target` is the
@@ -3518,7 +3518,7 @@ export const homeBriefDue = sqliteTable(
  * which no App, workflow or run ID becomes. A deleted store
  * keeps its row, with `deleted_at` set, and is never served again.
  */
-export const businessStores = sqliteTable("business_stores", {
+export const dataStores = sqliteTable("data_stores", {
   id: text().primaryKey(),
   /**
    * The builder whose seal created it. It gives them nothing: the App's
@@ -3686,7 +3686,7 @@ export const clientConnectors = sqliteTable("client_connectors", {
  * `contract` the canonical JSON of its input, output
  * and parameter schemas, and `manifest` the canonical JSON of what the
  * version pins: its definition, contract, build and the exact versions its
- * bindings resolved to (also in `sdk_resource_bindings`), each with its
+ * bindings resolved to (also in `resource_bindings`), each with its
  * SHA-256. Expressions are compiled into the build, so its hash covers
  * them: no evaluator is pinned beside it.
  */
@@ -3712,7 +3712,7 @@ export const workflowResourceVersions = sqliteTable(
     authorId: text("author_id").notNull(),
     createdAt: timestamp("created_at").notNull(),
     /**
-     * The seal whose references (`sdk_artifact_refs`) keep its build's
+     * The seal whose references (`sealed_artifact_refs`) keep its build's
      * artifacts (src/apps/versions/sealed-artifacts.ts). Null for a version
      * published before seals, which this release refuses, to publish again.
      */

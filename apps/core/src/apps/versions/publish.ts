@@ -134,7 +134,7 @@ const buildRelease = async (
           eq(appVersions.version, version),
           // Only while the release it tested is stored: one deleted
           // since leaves it unmarked.
-          sql`EXISTS (SELECT 1 FROM sdk_release_manifests
+          sql`EXISTS (SELECT 1 FROM release_manifests
             WHERE app_id = ${app} AND version = ${version}
               AND manifest_hash = ${manifestHash})`
         )

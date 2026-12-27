@@ -41,7 +41,7 @@ const builder: Acting = {
   staff: false,
 };
 
-// A business store's receipts and outbox (data-stores/data-store.ts), from the
+// A data store's receipts and outbox (data-stores/data-store.ts), from the
 // threat model in its header: what a mutation's attempts rely on to commit
 // once, never late or stale, and to tell others what they committed exactly
 // once. Each test makes stores of its own.

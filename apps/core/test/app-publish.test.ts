@@ -352,7 +352,7 @@ export const hello = query({
     const { owner, app } = await builtNotLive();
     // Deleted past core's sweep: the version's own columns untouched.
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
+      "DELETE FROM release_manifests WHERE app_id = ? AND version = 2"
     )
       .bind(app)
       .run();
@@ -423,7 +423,7 @@ export const hello = query({
     // The copy sealed and made live just before the revocation writes.
     const racing = racingDb(async () => {
       await makeLive(env, owner, app, copy);
-    }, /update "sdk_release_manifests"/iu);
+    }, /update "release_manifests"/iu);
 
     await revokeRelease(
       { ...env, DB: racing },

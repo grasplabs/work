@@ -478,7 +478,7 @@ const appGrantHoldsSql = (
 ): SQL => sql`(${appRoleSql(env, person, app)}
   AND EXISTS (SELECT 1 FROM app_versions AS code
     WHERE code.app_id = ${app} AND code.version = ${appVersion})
-  AND NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS sealed
+  AND NOT EXISTS (SELECT 1 FROM release_manifests AS sealed
     WHERE sealed.app_id = ${app} AND sealed.version = ${appVersion}
       AND ${releaseRevocationSql(sql.raw("sealed"))} IS NOT NULL)
   AND ${grantSql(

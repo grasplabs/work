@@ -1418,7 +1418,7 @@ const revokedContentSql = (
   { tree, definitionHash }: { tree: SQL; definitionHash: SQL }
 ) =>
   sql`EXISTS (SELECT 1 FROM app_versions AS revoked
-    JOIN sdk_release_manifests AS manifest
+    JOIN release_manifests AS manifest
       ON manifest.app_id = revoked.app_id
       AND manifest.version = revoked.version
     WHERE revoked.app_id = ${app}
@@ -1524,7 +1524,7 @@ const requireRunnableRelease = async (
 export const publishedSql = (app: AppId, version: number) =>
   sql`EXISTS (SELECT 1 FROM app_versions AS published
     WHERE published.app_id = ${app} AND published.version = ${version}
-      AND EXISTS (SELECT 1 FROM sdk_release_manifests AS tested
+      AND EXISTS (SELECT 1 FROM release_manifests AS tested
         WHERE tested.app_id = published.app_id
           AND tested.version = published.version
           AND tested.manifest_hash = published.published_manifest_hash))`;

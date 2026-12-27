@@ -28,7 +28,7 @@ import {
   versionManifest,
 } from "../src/apps/versions/releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
+import { appVersions, releaseManifests } from "../src/db/core/schema.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appHost } from "../src/platform/durable-objects.ts";
@@ -645,7 +645,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const reads: string[] = [];
     const { prepare } = { prepare: env.DB.prepare.bind(env.DB) };
     Reflect.set(env.DB, "prepare", (query: string) => {
-      if (/from "sdk_artifacts"/u.test(query)) {
+      if (/from "sealed_artifacts"/u.test(query)) {
         reads.push(query);
       }
       return prepare(query);
@@ -719,7 +719,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const stored = await env.FILES.get(before);
     const bytes = await stored?.arrayBuffer();
     await env.DB.prepare(
-      "UPDATE sdk_artifacts SET generation = lower(hex(randomblob(16))) WHERE sha256 = ?"
+      "UPDATE sealed_artifacts SET generation = lower(hex(randomblob(16))) WHERE sha256 = ?"
     )
       .bind(sha256)
       .run();
@@ -1191,7 +1191,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // The release records another graph too, as its server code's or its
     // tests' is, which no approval in force names: revoked as malware.
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET package_graphs = json_insert(package_graphs, '$[#]', ?) WHERE app_id = ?"
+      "UPDATE release_manifests SET package_graphs = json_insert(package_graphs, '$[#]', ?) WHERE app_id = ?"
     )
       .bind("f".repeat(64), app)
       .run();
@@ -1635,8 +1635,8 @@ export const Route = createFileRoute("/orders/$id")({ component: Order });
     const { id } = await published();
     const [row] = await drizzle(env.DB)
       .select()
-      .from(sdkReleaseManifests)
-      .where(eq(sdkReleaseManifests.appId, id));
+      .from(releaseManifests)
+      .where(eq(releaseManifests.appId, id));
     if (row === undefined) {
       throw new Error("Expected sealed release manifest");
     }
@@ -1646,9 +1646,9 @@ export const Route = createFileRoute("/orders/$id")({ component: Order });
     );
     const text = canonicalText({ ...previous, formatVersion: 12 });
     await drizzle(env.DB)
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({ manifest: text, manifestHash: await sha256Hex(text) })
-      .where(eq(sdkReleaseManifests.appId, id));
+      .where(eq(releaseManifests.appId, id));
 
     await expect(
       failure(async () => await loadRelease(env, id, 1))

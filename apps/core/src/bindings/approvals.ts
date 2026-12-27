@@ -39,8 +39,8 @@ import type { Acting } from "../auth/identity.ts";
 import {
   bindingApprovals,
   permissions,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../db/core/schema.ts";
 import { holds as holdsIn, isUniqueViolation } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
@@ -209,8 +209,8 @@ export const servesVersion = (
     type === "workflow"
       ? eq(bindingApprovals.reviewedVersion, version)
       : sql`EXISTS (
-      SELECT 1 FROM ${sdkReleaseManifests} AS reviewed
-      JOIN ${sdkReleaseManifests} AS requested ON requested.app_id = reviewed.app_id
+      SELECT 1 FROM ${releaseManifests} AS reviewed
+      JOIN ${releaseManifests} AS requested ON requested.app_id = reviewed.app_id
       WHERE reviewed.app_id = ${bindingApprovals.subjectId}
         AND reviewed.version = ${bindingApprovals.reviewedVersion}
         AND reviewed.sealed_at <= ${bindingApprovals.approvedAt}
@@ -248,7 +248,7 @@ const servesBinding = (
 
 /** Join a version's recorded declarations to the approvals that serve them. */
 export const servesRecordedBinding = (type: BindingSubject["type"]) => {
-  const declared = sdkResourceBindings;
+  const declared = resourceBindings;
   return servesBinding(
     { type, id: declared.resourceId },
     {

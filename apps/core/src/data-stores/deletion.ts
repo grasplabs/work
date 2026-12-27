@@ -12,7 +12,7 @@ import {
   uuidFromHash,
 } from "../audit/outbox.ts";
 import { eraseDeletedStoresMemories } from "../brain/app-erasure.ts";
-import { businessStores } from "../db/core/schema.ts";
+import { dataStores } from "../db/core/schema.ts";
 
 // Recording a store's deletion in core's inventory: its row marked deleted
 // and its `store.deleted` event, in one batch. Core runs it as it deletes
@@ -26,7 +26,7 @@ import { businessStores } from "../db/core/schema.ts";
 // the same event, which the audit log takes once.
 
 /**
- * How long a store's closing mark (`business_stores.closing_at`) holds:
+ * How long a store's closing mark (`data_stores.closing_at`) holds:
  * longer than any invocation of core runs, so a deletion that stopped
  * half-way never keeps a store's versions from being made current for
  * good.
@@ -35,10 +35,10 @@ export const storeClosingMs = 15 * 60_000;
 
 /**
  * That the store `store` (a column or expression naming its ID) is live
- * and not being deleted at `now`: as SQL over `business_stores`.
+ * and not being deleted at `now`: as SQL over `data_stores`.
  */
 export const liveStoreSql = (store: SQL, now: number): SQL =>
-  sql`EXISTS (SELECT 1 FROM business_stores AS live
+  sql`EXISTS (SELECT 1 FROM data_stores AS live
     WHERE live.id = ${store} AND live.deleted_at IS NULL
       AND (live.closing_at IS NULL OR live.closing_at <= ${now - storeClosingMs}))`;
 
@@ -73,9 +73,9 @@ export const inventoriedDeleted = async (
   store: StoreId
 ): Promise<boolean> => {
   const row = await drizzle(env.DB)
-    .select({ deletedAt: businessStores.deletedAt })
-    .from(businessStores)
-    .where(eq(businessStores.id, store))
+    .select({ deletedAt: dataStores.deletedAt })
+    .from(dataStores)
+    .where(eq(dataStores.id, store))
     .get();
   return row?.deletedAt !== null && row?.deletedAt !== undefined;
 };
@@ -103,11 +103,9 @@ export const recordStoreDeleted = async (
   const event = await storeDeletedEvent(store, mark);
   await auditedBatch(env, db, [
     db
-      .update(businessStores)
+      .update(dataStores)
       .set({ deletedAt: new Date(deletedAt) })
-      .where(
-        and(eq(businessStores.id, store), isNull(businessStores.deletedAt))
-      ),
+      .where(and(eq(dataStores.id, store), isNull(dataStores.deletedAt))),
     // A deterministic event (above), which `outboxedIfChanged` can't make.
     outboxedEventWhere(db, event, sql`changes() > 0`),
   ]);

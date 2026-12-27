@@ -60,7 +60,7 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
 // Apps telling people (apps/notifications.ts): an action's
 // `ctx.notifyPeople` and a mutation's, staged with its commit, through the real function host,
-// a real business store and its outbox, into the person's notifications
+// a real data store and its outbox, into the person's notifications
 // as their inbox lists them. App code runs as the SDK's runner runs it.
 
 const schema = defineSchema({
@@ -190,7 +190,7 @@ const fixture = async (): Promise<Fixture> => {
   const text = canonicalText(sealed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();
@@ -947,7 +947,7 @@ describe("a mutation's ctx.notifyPeople", () => {
       to: fx.ada.userId,
     });
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ?"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ?"
     )
       .bind(Date.now(), fx.app)
       .run();
