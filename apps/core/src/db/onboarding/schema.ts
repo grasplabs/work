@@ -797,7 +797,7 @@ export const brainInterviews = sqliteTable(
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
     /**
-     * Whether core added it to the new Brain (onboarding/brain-bridge.ts):
+     * Whether core added it to the Brain (onboarding/brain-bridge.ts):
      * until then core adds it, right after the person's request and on its
      * clock. Core adds it itself, not through the hand-over, whose audit
      * events the company reads.

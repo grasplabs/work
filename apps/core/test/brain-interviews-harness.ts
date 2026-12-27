@@ -44,7 +44,7 @@ import {
   withSignIn,
 } from "./sign-in.ts";
 
-// Each interview in the new Brain, readable by the person interviewed
+// Each interview in the Brain, readable by the person interviewed
 // alone (GRA-1790), and the team claims of how they work, from the first
 // who told it (GRA-1987),
 // readable by their team (GRA-1741): from the threat model on GRA-1790.
@@ -413,7 +413,7 @@ export const claimsOf = async (userId: string) => {
 };
 
 /**
- * Core's clock, as it runs every minute: what the onboarding owes the new
+ * Core's clock, as it runs every minute: what the onboarding owes the
  * Brain settled (erasures, then interviews to add), and the hand-overs of
  * team claims taken to the Brain.
  */

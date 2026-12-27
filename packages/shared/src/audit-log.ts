@@ -166,7 +166,7 @@ const typeRules: readonly {
   // rewriting a record's words.
   { action: "brain.records", type: "action" },
   // A chat's agent's read through a connection kept as a source in the
-  // new Brain, skipped, or failed (core's connections/captures/capture.ts): IDs
+  // Brain, skipped, or failed (core's connections/captures/capture.ts): IDs
   // and counts, never what was read; and every such source of a connection
   // erased once it was disconnected (`brain.capture.erased`, core's
   // connections/captures/erasures.ts).
@@ -242,11 +242,11 @@ const typeRules: readonly {
   // An erased person forgotten as who answered gaps.
   { action: "brain.gap.answerer_erased", type: "action" },
   { action: "brain.gap", type: "decision" },
-  // The new Brain's memories (core's src/brain/memory-actions.ts): one saved
+  // The Brain's memories (core's src/brain/memory-actions.ts): one saved
   // for a person, or retired by them, its attempt and then its outcome.
   // Ids and codes only, never what a memory says.
   { action: "brain.memory", type: "action" },
-  // Core handing a source over to the new Brain (GRA-1727): started, handed
+  // Core handing a source over to the Brain (GRA-1727): started, handed
   // over, refused, or skipped with why (a chat's noted question it may no
   // longer keep: deleted, not a member, no text), by ids alone.
   { action: "brain.source", type: "action" },

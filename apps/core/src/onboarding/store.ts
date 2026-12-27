@@ -310,7 +310,7 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   link, by staff, with a new start or by taking someone off the roster,
 //   takes out at once what they said, where it stood, every drawing it
 //   was in (drawn again from who is left, or emptied), every claim and
-//   drawing of the new Brain that no longer stands without it (out of use
+//   drawing of the Brain that no longer stands without it (out of use
 //   before the change commits, `#recountStanding`), and Stephen's lines
 //   kept from it (shared/interview-speech.ts). A drawing or an intake under way when
 //   it goes is thrown away, or what it noted forgotten, as it ends.
@@ -346,7 +346,7 @@ const queuedKey = "forget_lines_queued";
 
 /**
  * How often the kickoff changed (a save or an answer), store-wide: the
- * key the new Brain is given with its text at each hand-over
+ * key the Brain is given with its text at each hand-over
  * (`kickoffToHand`). A version is that text as it stood when the
  * hand-over ran: changes that land between two hand-overs are one
  * version, the later text holding all of them, so nothing anyone could
@@ -417,7 +417,7 @@ const rosterConfirmedSchema = z.object({
 });
 
 /**
- * What the new Brain was last given of the company's teams: under which of
+ * What the Brain was last given of the company's teams: under which of
  * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
@@ -449,7 +449,7 @@ const rosterErasurePrefix = "roster_erasure_owed:";
 
 /**
  * What starts the key of each kickoff the admin deleted whose source the
- * new Brain still holds (`deleteKickoff`), the rest being its id there:
+ * Brain still holds (`deleteKickoff`), the rest being its id there:
  * set with the delete in one transaction, gone once core's erasure of it
  * returned (`kickoffErased`). One a deleted kickoff, so a second delete
  * before the first's erasure leaves both owed.
@@ -504,7 +504,7 @@ export type LinkAnswer<T> =
   | { ok: false; code: LinkRefusal };
 
 /**
- * What core settles with the new Brain after a request on someone's link
+ * What core settles with the Brain after a request on someone's link
  * (interview-rpc.ts, onboarding/brain-bridge.ts): whose link it is, and the teams
  * whose claims they backed before it. Only for whoever holds the link, so
  * anyone else's request does nothing more on a real link than on one that
@@ -515,7 +515,7 @@ export interface LinkWork {
   backed: string[];
 }
 
-/** A request on a link that may change what the new Brain holds. */
+/** A request on a link that may change what the Brain holds. */
 export type LinkActed<T> = LinkAnswer<T> & { work?: LinkWork };
 
 const refused = (code: LinkRefusal) => ({ ok: false, code }) as const;
@@ -867,7 +867,7 @@ export interface StandingClaim {
 }
 
 /**
- * An erasure the onboarding still owes the new Brain (`owedErasures`), for
+ * An erasure the onboarding still owes the Brain (`owedErasures`), for
  * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
  * gave that no longer stands.
  */
@@ -882,7 +882,7 @@ export type OwedErasure =
   | { kind: "opinion"; source: string };
 
 /**
- * When what the new Brain holds of someone's interview is to be decided
+ * When what the Brain holds of someone's interview is to be decided
  * again, as SQL over their link `l` (`links.brain_mark`): their account,
  * their link's version (every save, delete and new start moves it), their
  * withdrawal and their approvals. It says only when to
@@ -1560,7 +1560,7 @@ export class Onboarding extends CoreObject {
     ).length;
   }
 
-  /** Whether the kickoff is kept, or deleted with its source in the new Brain still being erased (`kickoffErasuresOwed`). */
+  /** Whether the kickoff is kept, or deleted with its source in the Brain still being erased (`kickoffErasuresOwed`). */
   #kickoffState(): OnboardingView["kickoff"] {
     const [row] = this.#db.select({ id: kickoff.id }).from(kickoff).all();
     if (row !== undefined) {
@@ -5828,7 +5828,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The kickoff's id in the new Brain (`kickoff:<id>`, onboarding/
+   * The kickoff's id in the Brain (`kickoff:<id>`, onboarding/
    * brain-bridge.ts): one a kickoff, from how often one was deleted
    * (`purgeMark`), so a kickoff brought in after a delete is a source of
    * its own, never under the key that delete's erasure closed.
@@ -5843,7 +5843,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The kickoff `id` as the hand-over gives the new Brain now: its text
+   * The kickoff `id` as the hand-over gives the Brain now: its text
    * for every member as it stands (kickoff-company.ts), under the count of
    * changes so far (`kickoffChangesKey`). Changes since the last hand-over
    * are in this one text, one version. Null when `id` is not the kickoff
@@ -6016,20 +6016,20 @@ export class Onboarding extends CoreObject {
     };
   }
 
-  /** The company's teams' id in the new Brain now: `teams-<erases>` (`rosterErasesKey`). */
+  /** The company's teams' id in the Brain now: `teams-<erases>` (`rosterErasesKey`). */
   rosterBrainId(): string {
     const erases = this.ctx.storage.kv.get(rosterErasesKey);
     return `teams-${typeof erases === "number" ? erases : 0}`;
   }
 
-  /** What the new Brain was last given of the company's teams (`rosterHandedKey`); null before any, or since the admin erased it. */
+  /** What the Brain was last given of the company's teams (`rosterHandedKey`); null before any, or since the admin erased it. */
   #rosterHanded(): z.infer<typeof rosterHandedSchema> | null {
     const held = this.ctx.storage.kv.get(rosterHandedKey);
     return held === undefined ? null : rosterHandedSchema.parse(held);
   }
 
   /**
-   * The company's teams as the hand-over gives the new Brain now: as the
+   * The company's teams as the hand-over gives the Brain now: as the
    * admin last confirmed them, under the key of that change, so confirmed
    * changes since the last hand-over are one version. Null for any
    * id but the one they were given under, or once the admin erased them.
@@ -6115,7 +6115,7 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Notes that core erased the company's teams `id` from the new Brain: nothing of them is owed. */
+  /** Notes that core erased the company's teams `id` from the Brain: nothing of them is owed. */
   rosterErased(id: string): void {
     this.ctx.storage.kv.delete(`${rosterErasurePrefix}${id}`);
   }
@@ -6128,14 +6128,14 @@ export class Onboarding extends CoreObject {
     return this.#rosterHanded() === null ? null : "in";
   }
 
-  /** The ids of the deleted kickoffs whose source the new Brain still holds (`kickoffErasurePrefix`). */
+  /** The ids of the deleted kickoffs whose source the Brain still holds (`kickoffErasurePrefix`). */
   kickoffErasuresOwed(): string[] {
     return [...this.ctx.storage.kv.list({ prefix: kickoffErasurePrefix })].map(
       ([key]) => key.slice(kickoffErasurePrefix.length)
     );
   }
 
-  /** Notes that core erased the deleted kickoff `id` from the new Brain: nothing of it is owed. */
+  /** Notes that core erased the deleted kickoff `id` from the Brain: nothing of it is owed. */
   kickoffErased(id: string): void {
     this.ctx.storage.kv.delete(`${kickoffErasurePrefix}${id}`);
   }
@@ -6177,7 +6177,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps the kickoff's transcript and its reading, replacing any before
    * them; the sponsor's answers stay, for they answer the company, not one
-   * transcript. What every member reads of it goes to the new Brain at the
+   * transcript. What every member reads of it goes to the Brain at the
    * next hand-over, as a version of the kickoff's source
    * (`#kickoffChanged`). A save whose
    * reading began before the kickoff was deleted (`mark`, `purgeMark` as
@@ -6225,7 +6225,7 @@ export class Onboarding extends CoreObject {
    * its file's name, its reading and the sponsor's answers. Whatever reads
    * it reads nothing of it from then on: the admin's onboarding, Stephen's
    * setup, every interview turn's brief and the Brain page. Its source in
-   * the new Brain is owed an erasure in the same transaction
+   * the Brain is owed an erasure in the same transaction
    * (`kickoffErasuresOwed`), which core does right after and on its clock
    * until done (onboarding/brain-bridge.ts `eraseOwedKickoffs`); the purge
    * mark moves on, so a staff save whose reading began before is refused
@@ -6262,7 +6262,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps the sponsor's answer to what the kickoff left open about
    * `field`; an empty one takes it back. An answer about the vision, what
-   * every member reads of the kickoff, goes to the new Brain at the
+   * every member reads of the kickoff, goes to the Brain at the
    * next hand-over (`#kickoffChanged`). False before
    * the kickoff is in, or after its delete: there is nothing to answer.
    */
@@ -6442,7 +6442,7 @@ export class Onboarding extends CoreObject {
    * to be the member the directory made (`to`), at their first sign-in once
    * the gate opened (joining.ts `adoptDirectoryMember`), while their interview
    * was opened under the account their sign-in made before. Its copy in the
-   * new Brain is replaced under `to` (`#decideInterview`: the mark names the
+   * Brain is replaced under `to` (`#decideInterview`: the mark names the
    * account), erased under `from` by core's clock. Nothing when `from` holds
    * none, or `to` holds one already.
    */
@@ -8001,7 +8001,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes what a team learned, as it was due at `dueAt` (brain-intake.ts):
    * its claims and the drawings of its work, which the onboarding keeps
-   * and hands the new Brain itself (GRA-1748), and who each rests on, here
+   * and hands the Brain itself (GRA-1748), and who each rests on, here
    * alone. Noting the same again adds nothing. Whether it gave the team:
    * not where something it was made from moved under it, when it notes
    * nothing it made and the team is tried again (`#intakeDue`).
@@ -8221,7 +8221,7 @@ export class Onboarding extends CoreObject {
             .onConflictDoNothing()
             .run();
         }
-        // The team's claims (GRA-1741) and drawings (GRA-1748), for the new
+        // The team's claims (GRA-1741) and drawings (GRA-1748), for the
         // Brain and the Brain page, each standing as read.
         this.#noteClaims(
           teamId,
@@ -8321,7 +8321,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * People whose interview the new Brain may hold otherwise than the
+   * People whose interview the Brain may hold otherwise than the
    * store last decided: something it rests on moved (`interviewDueSql`),
    * or they left the list with a source of theirs still standing.
    */
@@ -8351,7 +8351,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What the new Brain should hold of `person`'s interview now: the facts
+   * What the Brain should hold of `person`'s interview now: the facts
    * they approved, readable by the account it belongs to, and its mark,
    * which names exactly that: the account and each approved fact at its
    * revision (`#admittedKeys`, a hash of what was read back and kept).
@@ -8380,7 +8380,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Decides, in the caller's transaction, what the new Brain is to hold
+   * Decides, in the caller's transaction, what the Brain is to hold
    * of `person`'s interview, from one read of the store: a source stands
    * for one mark of it (`#interviewWanted`), so one made for another mark
    * is marked to be erased at once, and a new one is noted
@@ -8434,7 +8434,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Notes, in the caller's transaction, that the new Brain is to take the
+   * Notes, in the caller's transaction, that the Brain is to take the
    * team claim `source`: an audit event naming it, which the outbox's
    * drain notes as a hand-over (brain/handover-notes.ts), in the same
    * transaction as the row that says it stands. What it holds is read when
@@ -8445,7 +8445,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Notes `producer`'s source `id` for core's hand-over to the new Brain,
+   * Notes `producer`'s source `id` for core's hand-over to the Brain,
    * in the transaction of the change that moved it: an event in the
    * onboarding's log, and its audit event in the outbox, whose drain
    * notes the hand-over (brain/handover-notes.ts). Names the source by its id
@@ -8477,7 +8477,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Decides, in one transaction, what the new Brain is to hold of every
+   * Decides, in one transaction, what the Brain is to hold of every
    * interview whose decision is due (`#decideInterview`): at most everyone
    * on the list, which `onboardingPeopleMax` bounds. Each new source waits
    * for core to add it (`interviewsToAdd`); each that no longer stands is
@@ -8525,7 +8525,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The interview sources core is to add to the new Brain now: each the
+   * The interview sources core is to add to the Brain now: each the
    * store decided stands and core hasn't added yet, with the account that
    * reads it and the text it stands for, as they are now; only `person`'s
    * when given (after a request of theirs). Core adds each with
@@ -8548,7 +8548,7 @@ export class Onboarding extends CoreObject {
     });
   }
 
-  /** Notes that core added the interview `source` to the new Brain: it is not added again. */
+  /** Notes that core added the interview `source` to the Brain: it is not added again. */
   addedToBrain(source: string): void {
     this.ctx.storage.transactionSync(() => {
       this.#db
@@ -8719,7 +8719,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Every erasure the onboarding still owes the new Brain: each source it
+   * Every erasure the onboarding still owes the Brain: each source it
    * noted that no longer stands, until core says it is erased
    * (`erasedFromBrain`). Interviews are decided first. Scoped to what a
    * request erases at once, the rest left to core's clock:
@@ -8922,7 +8922,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What core settles with the new Brain once `person`'s own request on
+   * What core settles with the Brain once `person`'s own request on
    * their link is done (`LinkWork`), read before it changes anything.
    */
   #linkWork(person: string): LinkWork {
@@ -8976,7 +8976,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes, in the caller's transaction, that the statements `claims` of
    * `team` are the team's claims now: each new one is to be written to
-   * the new Brain under a change key minted here. Each written before that
+   * the Brain under a change key minted here. Each written before that
    * isn't one of them any more (no longer made, or no longer backed by
    * five) falls: it is out of use in the Brain before this transaction
    * commits (`SourcesFallError`, `#fallenFirst`), as for any change that
@@ -9035,7 +9035,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes, in the caller's transaction, that `drawings` of `team` are the
    * drawings of its pieces of work now (GRA-1748): each new one is to be
-   * written to the new Brain under a change key minted here, and shown on
+   * written to the Brain under a change key minted here, and shown on
    * the Brain page. Each noted before that isn't one of them any more
    * (drawn anew, no longer drawn, or no longer standing) falls: it is out
    * of use in the Brain before this transaction commits
@@ -11053,7 +11053,7 @@ export class Onboarding extends CoreObject {
    */
   async #afterForget(forgetting: readonly string[]): Promise<void> {
     await this.#armDrawing();
-    // What the new Brain holds of their interview is decided again: an
+    // What the Brain holds of their interview is decided again: an
     // erasure owed, before anything else (`owedErasures`).
     this.#decideInterviews();
     this.#forgetFallen();
