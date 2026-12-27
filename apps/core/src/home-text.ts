@@ -1,5 +1,5 @@
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 
 import { promptJsonOf } from "./prompt-text.ts";
 

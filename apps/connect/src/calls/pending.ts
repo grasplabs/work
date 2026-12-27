@@ -10,7 +10,7 @@ import type {
   CapabilityClaims,
   HeldBinding,
 } from "@grasp-os/shared/capability";
-import type { ChatPlatform } from "@grasp-os/shared/chat";
+import type { ChatPlatform } from "@grasp-os/shared/chat-platforms";
 import { connectCallSchema, connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectCall, PendingReference } from "@grasp-os/shared/connect";
 import { connectionPersonSchema } from "@grasp-os/shared/connection-person";

@@ -1,4 +1,4 @@
-import type { ChatAsked, ChatAskItem } from "@grasp-os/shared/chat";
+import type { ChatAsked, ChatAskItem } from "@grasp-os/shared/chat-asks";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldDescription } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";

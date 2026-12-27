@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { appProviderSchema } from "./app-provider.ts";
-import { askLine, chatSecretInputSchema } from "./chat.ts";
+import { chatSecretInputSchema } from "./chat-asks.ts";
 import {
   companyToolClassSchema,
   companyToolClasses,
@@ -29,6 +29,7 @@ import {
 } from "./ids.ts";
 import { isAdmin } from "./roles.ts";
 import type { ToolClass } from "./tool-classes.ts";
+import { askLine } from "./visible-text.ts";
 
 // Connecting accounts. A person starts and finishes the OAuth flow in their
 // own browser, signed in to core; core says who they are, and connect keeps

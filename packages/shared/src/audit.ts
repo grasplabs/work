@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { chatPlatformSchema } from "./chat.ts";
-import type { ChatChannel } from "./chat.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
+import type { ChatChannel } from "./chat-platforms.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
   teammateActorSchema,

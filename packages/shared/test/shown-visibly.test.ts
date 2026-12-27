@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { shownVisibly } from "../src/chat.ts";
+import { shownVisibly } from "../src/visible-text.ts";
 
 // What a person is shown of text that will be sent as it is (a held
 // write's request or values): every character nobody sees as an escape,

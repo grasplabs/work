@@ -7,7 +7,7 @@ import type {
   BrainSharedListed,
   BrainStoreCursor,
 } from "@grasp-os/shared/brain-memories";
-import { shownVisibly } from "@grasp-os/shared/chat";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,

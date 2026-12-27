@@ -7,15 +7,13 @@ import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
   ChatBinding,
   ChatMode,
-  ChatPlanApproval,
   ChatPlanStanding,
   ChatQuestion,
   ChatUpdate,
   ChatWaits,
   ChatWork,
-  PreviewBundle,
-  PreviewRefresh,
 } from "@grasp-os/shared/chat";
+import type { ChatPlanApproval } from "@grasp-os/shared/chat-plans";
 import type {
   Draft,
   DraftCheck,
@@ -32,6 +30,7 @@ import {
   pageSandbox,
 } from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
+import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/previews";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import type {

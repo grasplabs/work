@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatCodeDescriptionMax, scriptDescription } from "../src/chat.ts";
+import {
+  chatCodeDescriptionMax,
+  scriptDescription,
+} from "../src/chat-tools.ts";
 
-// What the chat shows of a code step (chat.ts `scriptDescription`): the
+// What the chat shows of a code step (chat-tools.ts `scriptDescription`): the
 // first comment line of its script, which the model writes. Starts from
 // the ways it can mislead: words hidden or turned by characters nobody
 // sees, a label past what a line holds, pi's own options read as one.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatHeldDecisionSchema } from "../src/chat.ts";
+import { chatHeldDecisionSchema } from "../src/chat-held.ts";
 import { confirmActionSchema } from "../src/held-actions.ts";
 import { editedInput, heldEditsSchema } from "../src/held-edits.ts";
 

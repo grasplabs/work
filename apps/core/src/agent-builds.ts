@@ -24,7 +24,7 @@ import { appErrors, fileChangesSchema } from "@grasp-os/shared/apps";
 import type { App, BuildDiagnostic, Blueprint } from "@grasp-os/shared/apps";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import type { definitionToolNames } from "@grasp-os/shared/chat";
+import type { definitionToolNames } from "@grasp-os/shared/chat-tools";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { ResolvedDependencyRequest } from "@grasp-os/shared/dependencies";
 import { diagnosticCategories } from "@grasp-os/shared/diagnostics";

@@ -1,5 +1,4 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { deadline, whenAborted, withinTime } from "@grasp-os/shared/deadline";
 import { isPlainObject } from "@grasp-os/shared/json";
 import {
@@ -13,6 +12,7 @@ import {
   pageRenewPath,
 } from "@grasp-os/shared/page-limits";
 import type { PageFrameApi, PageProblem } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 

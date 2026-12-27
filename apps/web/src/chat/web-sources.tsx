@@ -1,4 +1,4 @@
-import { webIconUrl } from "@grasp-os/shared/chat";
+import { webIconUrl } from "@grasp-os/shared/web-sources";
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {

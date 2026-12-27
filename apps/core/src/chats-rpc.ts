@@ -1,25 +1,14 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  chatHeldDecisionSchema,
-  chatMentionsSchema,
   chatListOptionsSchema,
   subjectChatsOptionsSchema,
   chatModes,
-  chatReactionMax,
   chatStartSchema,
   chatTitleSchema,
-  isOneEmoji,
-  unmetNeeds,
 } from "@grasp-os/shared/chat";
 import type {
-  ChatBuild,
-  ChatBuilt,
-  ChatPlan,
-  ChatPlanApproval,
   ChatMode,
-  ChatFile,
-  ChatFileInput,
   ChatHistoryPage,
   ChatListOptions,
   SubjectChatsOptions,
@@ -28,15 +17,29 @@ import type {
   ChatSearchHit,
   ChatStart,
   ChatsApi,
-  ChatHeldAnswer,
-  ChatHeldDecided,
-  ChatHeldDecision,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
+} from "@grasp-os/shared/chat";
+import type { ChatFile, ChatFileInput } from "@grasp-os/shared/chat-files";
+import { chatHeldDecisionSchema } from "@grasp-os/shared/chat-held";
+import type {
+  ChatHeldAnswer,
+  ChatHeldDecided,
+  ChatHeldDecision,
+} from "@grasp-os/shared/chat-held";
+import { chatMentionsSchema } from "@grasp-os/shared/chat-mentions";
+import type {
   MentionableConnector,
   MentionablePerson,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-mentions";
+import { unmetNeeds } from "@grasp-os/shared/chat-plans";
+import type {
+  ChatBuild,
+  ChatBuilt,
+  ChatPlan,
+  ChatPlanApproval,
+} from "@grasp-os/shared/chat-plans";
 import { wasTaken } from "@grasp-os/shared/connect";
 import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
@@ -53,6 +56,7 @@ import { chatAboutSchema } from "@grasp-os/shared/subject";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { soulYesSchema } from "@grasp-os/shared/teammates";
 import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
+import { chatReactionMax, isOneEmoji } from "@grasp-os/shared/visible-text";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 

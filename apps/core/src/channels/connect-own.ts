@@ -1,5 +1,5 @@
 import { durableObjectState } from "@grasp-os/chat/state";
-import { chatChannelSchema } from "@grasp-os/shared/chat";
+import { chatChannelSchema } from "@grasp-os/shared/chat-platforms";
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { roleSchema } from "@grasp-os/shared/roles";

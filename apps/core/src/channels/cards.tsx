@@ -1,5 +1,5 @@
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import { shownVisibly } from "@grasp-os/shared/chat";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import {
   convertEmojiPlaceholders,
   Actions,

@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
-import { askLine } from "./chat.ts";
 import {
   specSchemeSchema,
   specUrlSchema,
@@ -11,6 +10,7 @@ import {
 import type { clientConnectorIdSchema } from "./connectors.ts";
 import type { DraftProblem } from "./drafts.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { askLine } from "./visible-text.ts";
 
 // A client's own connector, built in Grasp by its builders and their
 // agents for a system no catalogue connector covers: seen by that client

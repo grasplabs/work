@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatPlatform } from "@grasp-os/shared/chat";
+import type { ChatPlatform } from "@grasp-os/shared/chat-platforms";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
 import type { ConnectResult } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";

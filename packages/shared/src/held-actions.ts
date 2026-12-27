@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { HeldBinding } from "./capability.ts";
-import { chatPlatformSchema } from "./chat.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
 import { connectCallSchema } from "./connect.ts";
 import type { ConnectResult } from "./connect.ts";
 import { connectionPersonSchema } from "./connection-person.ts";

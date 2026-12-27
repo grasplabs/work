@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatPlanKinds } from "@grasp-os/shared/chat-plans";
 
 import { connectorBuildApi } from "./agent-connector-build.ts";
 import { connectorGuideSection, guidesSection } from "./agent-docs.ts";

@@ -5,16 +5,17 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatListPage, chatMakeKinds } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
   SubjectChatsOptions,
   ChatListUpdate,
-  KeptChatMake,
   ChatStart,
   ChatSearchHit,
   ChatSearchSnippet,
   ChatSummary,
 } from "@grasp-os/shared/chat";
+import { chatMakeKinds } from "@grasp-os/shared/chat-plans";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { toHex } from "@grasp-os/shared/encoding";

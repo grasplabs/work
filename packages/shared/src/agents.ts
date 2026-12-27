@@ -1,4 +1,4 @@
-import type { ChatFileType } from "./chat.ts";
+import type { ChatFileType } from "./chat-files.ts";
 import type { CompanyToolClass } from "./company-tool-classes.ts";
 import type { ModelRole } from "./deployment-config.ts";
 import type { AppClassAudience } from "./stephen-reach.ts";

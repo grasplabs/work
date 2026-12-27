@@ -16,7 +16,7 @@ import type {
   Tx,
 } from "@earendil-works/pi-durable";
 import { obj, oneOf, opt } from "@earendil-works/pi-schema";
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   HeldOutcome as ConnectOutcome,

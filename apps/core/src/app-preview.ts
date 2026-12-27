@@ -4,8 +4,6 @@ import {
 } from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
-import { readOnlyRevision } from "@grasp-os/shared/chat";
-import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -17,6 +15,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { GraspLock, PackageImports } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
+import { readOnlyRevision } from "@grasp-os/shared/previews";
+import type { PreviewProblem } from "@grasp-os/shared/previews";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
 import { z } from "zod";
 

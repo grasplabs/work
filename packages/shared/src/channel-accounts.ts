@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { chatPlatformSchema } from "./chat.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
 import { oneLineText } from "./one-line-text.ts";
 
 // A person's account on a chat platform, linked to their Grasp person
