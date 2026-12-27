@@ -27,8 +27,8 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { requireStepKey, runStubCall } from "../bindings.ts";
-import { captureRunRead } from "../connection-capture.ts";
+import { requireStepKey, runStubCall } from "../bindings/bindings.ts";
+import { captureRunRead } from "../connections/captures/capture.ts";
 import { permissions } from "../db/core/schema.ts";
 import { models } from "../models/models.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
@@ -89,7 +89,7 @@ import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 //   own grant; for a connector, once more just before the call goes to
 //   connect, with nothing but the attempt's lease after it. Then the
 //   permission itself, as every call of the platform: connect's capability
-//   (`authorize`, bindings.ts).
+//   (`authorize`, bindings/bindings.ts).
 // - An effect repeated by a retry or a replay. A replay never calls: the
 //   step answers what it recorded. Each effect has its own idempotency
 //   key, its step's (`Effect.key`, the run and the task, so the same in
@@ -116,8 +116,8 @@ import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 //   record, the bytes go beside the input and are checked against its
 //   digests by connect and again by the connector, and none is kept
 //   (a held write keeps the digests only; its release reads the files
-//   again, pending-actions.ts). The call's receipts list each file's ID,
-//   type, size and digest, never its name or content.
+//   again, connections/held-actions/pending-actions.ts). The call's receipts
+//   list each file's ID, type, size and digest, never its name or content.
 // - Sensitive values in what a run records. A binding argument (a
 //   sensitive parameter's value, put in by the host) is sent to connect
 //   only, and a connector's answer that echoes one is refused
@@ -692,7 +692,7 @@ const callConnector = async (
     {
       // A write that attaches files names the files use they come from,
       // so a held one's release decides that use's authority again
-      // (pending-actions.ts).
+      // (connections/held-actions/pending-actions.ts).
       context: runContext(run, call.from),
       permissionId: permissionIdSchema.parse(target.permissionId),
       connection: {
@@ -705,7 +705,7 @@ const callConnector = async (
     attached.files
   );
   // When the tool answered, before anything else is awaited: the Brain
-  // keeps the read made last (connection-capture.ts `Read`).
+  // keeps the read made last (connections/captures/capture.ts `Read`).
   const readAt = new Date();
   if (result.pending !== undefined) {
     // Connect never holds a workflow run's side effect: a held answer is

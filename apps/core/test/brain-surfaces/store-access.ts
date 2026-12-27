@@ -30,7 +30,7 @@ export const missingSource = (): SourceRef => ({
 });
 
 /**
- * A capture source in the shape capture keys one (connection-capture-key.ts),
+ * A capture source in the shape capture keys one (connections/captures/key.ts),
  * through a connection connect doesn't know: one no one kept.
  */
 export const missingCapture = (): SourceRef => ({

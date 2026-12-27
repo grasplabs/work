@@ -10,7 +10,7 @@ import {
   skillsFor,
 } from "../src/brain/skill-selection.ts";
 import releaseSkills from "../src/builtins/release-skills.ts";
-import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
+import { nativeToolClasses } from "../src/connections/native-tool-classes.gen.ts";
 import {
   chatOf,
   codeResults,

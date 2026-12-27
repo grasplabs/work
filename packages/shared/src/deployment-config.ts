@@ -130,7 +130,7 @@ export const signInConfigSchema = z
      * How Grasp's staff sign in here, with Google: through Grasp's OAuth
      * app, the people of its Workspace (pinned by its primary domain,
      * `hd`). Whether they may is the organization's own setting, not this
-     * config (core's staff-access.ts). Absent, nobody signs in as staff.
+     * config (core's auth/staff-access.ts). Absent, nobody signs in as staff.
      */
     staff: googleWorkspaceSchema.optional(),
   })

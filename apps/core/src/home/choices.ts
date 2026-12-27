@@ -12,11 +12,11 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { personOf } from "../connection-person.ts";
-import { offeredConnections } from "../offered-connections.ts";
+import { offeredConnections } from "../connections/offered.ts";
+import { personOf } from "../connections/person.ts";
+import { ownedBy } from "../permissions/ungranted-reads.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
-import { ownedBy } from "../ungranted-reads.ts";
 import type { KeptPrepared } from "./brief-cache.ts";
 
 // Which connections a person's Home may use: their own, still active and

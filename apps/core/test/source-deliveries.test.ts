@@ -17,7 +17,10 @@ import { Webhook } from "standardwebhooks";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { grantPermission, listPermissions } from "../src/permissions.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { sweepSourceDeliveries } from "../src/workflows/source-deliveries.ts";
 import { allEvents } from "./audit-events.ts";

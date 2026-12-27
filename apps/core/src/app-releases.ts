@@ -80,7 +80,12 @@ import {
 import { appFor, versionFiles, versionTree } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { sealedWorkflowBindings } from "./bound-workflows.ts";
+import { sealedWorkflowBindings } from "./bindings/bound-workflows.ts";
+import { targetKindOf } from "./bindings/resource-adapter.ts";
+import {
+  declarationHash,
+  declaredContract,
+} from "./bindings/resource-declarations.ts";
 import { buildAppTests, pageArtifact, versionPages } from "./builds.ts";
 import type { BuildProfile, BuiltPage } from "./builds.ts";
 import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
@@ -113,8 +118,6 @@ import {
   releaseRevocationSql,
   requireInForceIn,
 } from "./release-in-force.ts";
-import { targetKindOf } from "./resource-adapter.ts";
-import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {
   artifactKey,
   generationsOf,
@@ -259,9 +262,9 @@ export interface Release {
   /** The store it reads and writes, if it declares tables. */
   readonly store: DataStoreBinding | null;
   /**
-   * What its seal resolved of each workflow it declares (bound-workflows.ts),
-   * as its contracts seal it: what its references were generated with,
-   * whatever the App's bindings say now.
+   * What its seal resolved of each workflow it declares
+   * (bindings/bound-workflows.ts), as its contracts seal it: what its
+   * references were generated with, whatever the App's bindings say now.
    */
   readonly workflows: readonly WorkflowBindingExtras[];
 }
@@ -2061,7 +2064,7 @@ export const sealRelease = async (
           alias,
           kind,
           // A contract, by its key: what serves it is an approval's
-          // (resource-bindings.ts), never this row's.
+          // (bindings/resource-bindings.ts), never this row's.
           targetId: contractId,
           contractId,
           schemaHash: fingerprint,

@@ -476,7 +476,7 @@ export const requireChosen = async (
 /**
  * Whether a tool of `toolClass` only reads: the one rule for Read, for a
  * connector's tool (its class by the rules) and a suite's (by what it
- * declares) alike, as core's tool-classes.ts reads the class.
+ * declares) alike, as core's connections/tool-classes.ts reads the class.
  */
 export const onlyReads = (toolClass: ToolClass): boolean =>
   toolClass === "read-own" ||
@@ -910,7 +910,7 @@ export const readsAllowedAtFirst = async (
  * connection `connectionId` to a suite with (`readsAllowedAtFirst`) for
  * its tools of `classes` (`ConnectApi.withdrawStartedReads`): core sends the classes it
  * sent with the consent or the key that changed before it read them
- * again, once connect stored the connection (core's tool-classes.ts
+ * again, once connect stored the connection (core's connections/tool-classes.ts
  * `withdrawReadsChangedSince`). Turned off meanwhile, a class's reads
  * would otherwise start allowed though it was off, and run once it is on
  * again; turned on again, they would be allowed by that. Only a Read that
@@ -1344,8 +1344,8 @@ const choiceRefusal = (
     return connectionErrors.create("connection.tool_paid");
   }
   // A person's own connection is used with no grant only to read, signed
-  // read-only (core's ungranted-reads.ts): a read held as a change there
-  // would be refused at every call, so a read of theirs is Read or Never.
+  // read-only (core's permissions/ungranted-reads.ts): a read held as a change
+  // there would be refused at every call, so a read of theirs is Read or Never.
   // A paid one is held as the read it is (`asChosen`), so it can ask first.
   if (
     choice === "write" &&

@@ -19,7 +19,7 @@ import {
   authorize,
   grantPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { grantReviewed, outlook, reviewedOf } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

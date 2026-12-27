@@ -92,8 +92,8 @@ import { followObject } from "./rpc/upstream.ts";
 // - A snapshot stays on screen after access is lost, because nothing
 //   commits to what it read (spec 11.4): every write that can take a role
 //   in an App away, or its data from code (its release revoked), tells
-//   the App's host once it committed (access-revocations.ts), and the
-//   host tells every connection of those people that follows the App
+//   the App's host once it committed (permissions/access-revocations.ts), and
+//   the host tells every connection of those people that follows the App
 //   (`#follow`), on every tab and isolate. The connection reads the session
 //   again now (`forget`), then passes each of the App's queries through the
 //   gate: a refusal ends it as above, clearing the page; roles that changed
@@ -530,8 +530,8 @@ export interface LiveReads<By extends Reader> {
   /**
    * Whether `by`'s access is read again before every push, by a look
    * begun after the push was asked for, never one kept for
-   * `accessCacheMs`: a guest's (guest-access.ts), whose App closes to
-   * them the moment it gains a source (app-access.ts). None: kept.
+   * `accessCacheMs`: a guest's (organization/guest-access.ts), whose App closes
+   * to them the moment it gains a source (app-access.ts). None: kept.
    */
   readonly uncached?: (by: By) => boolean;
   /**
@@ -1920,17 +1920,17 @@ export class QuerySubscriptions<By extends Reader = Identity> {
 
   /**
    * Has `look` called whenever `by`'s access to `app` may have dropped (a
-   * role taken away, a build's trust taken back: access-revocations.ts),
-   * as the connection's live queries of it are looked at again, until the
-   * returned handle is let go of: for a callback of the App's that isn't a
-   * live query (a server call's, a run subscription's), which checks its
-   * own access in `look` and lets itself go when refused, so what it last
-   * pushed doesn't stay on screen until its next push. When the App's
-   * revocations can't be followed, `lose` lets go of it, as the App's
-   * queries are then (`#lose`); its own check before each push stays.
-   * `versioned`, if given, is called each time the App's host says another
-   * of its versions was made current (`versionChanged`): a page following
-   * the App's version (pages-rpc.ts, `watchVersion`). An event missed
+   * role taken away, a build's trust taken back:
+   * permissions/access-revocations.ts), as the connection's live queries of it
+   * are looked at again, until the returned handle is let go of: for a callback
+   * of the App's that isn't a live query (a server call's, a run
+   * subscription's), which checks its own access in `look` and lets itself go
+   * when refused, so what it last pushed doesn't stay on screen until its next
+   * push. When the App's revocations can't be followed, `lose` lets go of it,
+   * as the App's queries are then (`#lose`); its own check before each push
+   * stays. `versioned`, if given, is called each time the App's host says
+   * another of its versions was made current (`versionChanged`): a page
+   * following the App's version (pages-rpc.ts, `watchVersion`). An event missed
    * while the host restarted is made up for as the connection's socket to
    * it opens again (`#follow`).
    */

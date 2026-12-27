@@ -81,7 +81,7 @@ const ConnectionMark = ({ name }: { name: string }) => {
 /**
  * How the person's connections feed the Brain. What an agent reads as one
  * item (a message, a page) through a connection of their own is kept in
- * their own Brain, for them alone (core's connection-capture.ts,
+ * their own Brain, for them alone (core's connections/captures/capture.ts,
  * GRA-1730); everything else agents search live, and the Brain keeps
  * nothing of it. A full copy comes with native sync. These connections
  * don't say which are the person's own, so the rule is said once.

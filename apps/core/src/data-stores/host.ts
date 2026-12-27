@@ -2702,12 +2702,12 @@ export class StoreHost {
 
   /**
    * Forgets what this store keeps of `personId` alone, as core asks once
-   * an admin erased them (GRA-903, core's person-erasure.ts): the values
-   * of the forms they sent kept in the outbox for the App's webhooks,
-   * handed over or not (core queues none of theirs after). A store never
-   * set up holds none, and is set up by nothing here. The values the
-   * store's change history kept of changes made for them, or by them, and
-   * an import of theirs never landed, go too.
+   * an admin erased them (GRA-903, core's
+   * organization/erasure/person-erasure.ts): the values of the forms they sent
+   * kept in the outbox for the App's webhooks, handed over or not (core queues
+   * none of theirs after). A store never set up holds none, and is set up by
+   * nothing here. The values the store's change history kept of changes made
+   * for them, or by them, and an import of theirs never landed, go too.
    */
   forgetPerson(storeId: StoreId, personId: string): void {
     const id = storeIdSchema.parse(storeId);

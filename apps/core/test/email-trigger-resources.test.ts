@@ -25,7 +25,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import worker from "../src/index.ts";
-import { revokePermission } from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   deleteExpiredEmail,

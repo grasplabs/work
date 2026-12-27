@@ -492,17 +492,17 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
    * whether they stand and its write is closed here. Someone removed
    * meanwhile keeps a row nobody reads, as they can't sign in, which their
    * erasure wipes with their object. An erasure is recorded before it
-   * empties their object (person-erasure.ts): a save that landed before that
-   * goes with the wipe, one that landed during it was refused (`#erasing`).
-   * After it, only a first save writes (version 1, an insert): a later one
-   * updates the row at the version it names, which an emptied object doesn't
-   * hold, or a row a first save inserted after the wipe, whose own check
-   * here deletes the row. A check before the write can't take its place: the
-   * erasure may be recorded, and their object emptied, between it and the
-   * write. What can go is this call's own save and, as the row goes whole, a
-   * save another window made on top of it during the check, which that window
-   * finds gone when it opens them again; never choices kept before this one.
-   * Undone, they are back to never saved, which Home reads as every
+   * empties their object (organization/erasure/person-erasure.ts): a save that
+   * landed before that goes with the wipe, one that landed during it was
+   * refused (`#erasing`). After it, only a first save writes (version 1, an
+   * insert): a later one updates the row at the version it names, which an
+   * emptied object doesn't hold, or a row a first save inserted after the wipe,
+   * whose own check here deletes the row. A check before the write can't take
+   * its place: the erasure may be recorded, and their object emptied, between
+   * it and the write. What can go is this call's own save and, as the row goes
+   * whole, a save another window made on top of it during the check, which that
+   * window finds gone when it opens them again; never choices kept before this
+   * one. Undone, they are back to never saved, which Home reads as every
    * connection they may use, whatever this save chose: so the call fails in
    * words that say nothing was kept (`home.preferences_not_kept`), and the
    * dialog, which keeps what they chose on a refused save, lets them save it

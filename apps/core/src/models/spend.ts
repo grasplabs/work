@@ -25,7 +25,6 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { companyMidnightsBetween } from "../company-day.ts";
 import {
   apps,
   graspAiMonths,
@@ -36,6 +35,7 @@ import {
   workflowResources,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { companyMidnightsBetween } from "../organization/company-day.ts";
 import { ownerName } from "../teammates/access.ts";
 import { graspAiLimitKind, storedGraspLimitSchema } from "./ai-model-choice.ts";
 import { nanosPerDollar } from "./prices.ts";

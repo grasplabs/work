@@ -29,7 +29,7 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
-import { stillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { stillAdmin, stillAdminSql } from "./organization/admin.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   requireStillBuilds,

@@ -32,6 +32,7 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "../audit/outbox.ts";
+import { emailHashOf, emailKeyVersion } from "../auth/erased-people.ts";
 import { erasureBegan, memberMayAct } from "../auth/membership-sql.ts";
 import {
   permissions,
@@ -40,7 +41,6 @@ import {
   teammates,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { emailHashOf, emailKeyVersion } from "../erased-people.ts";
 import type { Check, Pin } from "../home/company-evidence.ts";
 import { derivedHmacKey } from "../platform/derived-keys.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
@@ -133,7 +133,7 @@ export const handedTo = (user: string) =>
 /**
  * Whether an erasure for teammate `id` still has to clean its store: either
  * queued for `cleanupTeammates`, or a person's erasure not yet handed off to
- * it (`person-erasure.ts`).
+ * it (`organization/erasure/person-erasure.ts`).
  */
 export const erasing = (id: string | SQL) =>
   sql`(exists (select 1 from teammate_erasures e where e.teammate_id=${id} and e.phase='pending')

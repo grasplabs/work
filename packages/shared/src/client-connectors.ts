@@ -15,7 +15,7 @@ import { askLine } from "./visible-text.ts";
 // A client's own connector, built in Grasp by its builders and their
 // agents for a system no catalogue connector covers: seen by that client
 // alone. Its source is a draft in its own object, as an App's and a
-// workflow's are (core's client-connectors.ts), written as files.
+// workflow's are (core's connections/client-connectors.ts), written as files.
 
 /** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connectors). */
 export type ClientConnectorId = z.infer<typeof clientConnectorIdSchema>;

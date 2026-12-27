@@ -90,7 +90,7 @@
   // and encrypts sign-in state. CAPABILITY_SIGNING_KEY is shared with
   // connect: core signs the capability every call to connect carries.
   // ERASURE_KEY keys the hashes that keep erased people out
-  // (src/erased-people.ts): unlike the others it never rotates, so it is
+  // (src/auth/erased-people.ts): unlike the others it never rotates, so it is
   // set once, hosted by the deployer and on-prem by the install, and never
   // replaced.
   //
@@ -162,7 +162,7 @@
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       { "name": "TEAMMATES", "class_name": "Teammate" },
       // One object per client connector's draft, named by its subject: the
-      // draft and the pages that follow it (src/connector-draft.ts).
+      // draft and the pages that follow it (src/connections/connector-draft.ts).
       { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release
@@ -193,7 +193,7 @@
       { "name": "CHAT_SESSIONS", "class_name": "ChatSession" },
       // One object per person and chat app thread: the platform's
       // assistant answering them there, never a chat in Grasp
-      // (src/channel-conversation.ts).
+      // (src/channels/conversation.ts).
       { "name": "CHANNEL_CONVERSATIONS", "class_name": "ChannelConversation" },
       // The Brain's one store (@grasp-os/brain), reached only through
       // its contract (src/brain.ts).

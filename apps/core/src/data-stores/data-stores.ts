@@ -40,7 +40,7 @@ import {
   sdkReleaseManifests,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { callObject, inJurisdiction } from "../platform/durable-objects.ts";
 import { recordStoreDeleted, storeClosingMs } from "./deletion.ts";
 import type { StoreDeletionMark } from "./deletion.ts";

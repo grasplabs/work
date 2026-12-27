@@ -48,8 +48,10 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { AppsRpc } from "../apps-rpc.ts";
-import type { BindingApprovalsRpc } from "../binding-approvals-rpc.ts";
-import type { ConnectionsRpc } from "../connections.ts";
+import type { BindingApprovalsRpc } from "../bindings/approvals-rpc.ts";
+import type { ConnectionsRpc } from "../connections/connections.ts";
+import type { PendingActionsRpc } from "../connections/held-actions/pending-actions.ts";
+import type { UnknownOutcomesRpc } from "../connections/held-actions/unknown-outcomes.ts";
 import { notifications } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import type { HeldStartsRpc } from "../held-starts-rpc.ts";
@@ -63,10 +65,12 @@ import {
   takeBack,
   withoutAnswered,
 } from "../home/set-aside.ts";
-import { waitingNotifications, withinRole } from "../notifications.ts";
-import type { NotificationsRpc } from "../notifications.ts";
-import type { PendingActionsRpc } from "../pending-actions.ts";
-import type { PermissionsRpc } from "../permissions-rpc.ts";
+import {
+  waitingNotifications,
+  withinRole,
+} from "../organization/notifications.ts";
+import type { NotificationsRpc } from "../organization/notifications.ts";
+import type { PermissionsRpc } from "../permissions/rpc.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { allInOrder } from "../platform/in-order.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
@@ -74,7 +78,6 @@ import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
 import type { SkillsRpc } from "../skills/rpc.ts";
-import type { UnknownOutcomesRpc } from "../unknown-outcomes.ts";
 import type { DecisionsRpc } from "./rpc.ts";
 import { briefPart, dedupBriefItems } from "./waiting-brief.ts";
 
@@ -82,15 +85,16 @@ import { briefPart, dedupBriefItems } from "./waiting-brief.ts";
 // keeps nothing of its own: each part is read through the namespace the
 // person reaches it by anyway, with that namespace's checks, so the feed
 // can't show anyone more than those do; what connect holds for them is
-// read as their chats' follows read it (pending-actions.ts `heldInGrasp`); a verdict is that namespace's own
-// call, which checks again and audits as it always does. What the feed
-// decides itself is only whom a kind waits on, where its namespace
-// lists more than that: permission requests (listed for builders too)
+// read as their chats' follows read it
+// (connections/held-actions/pending-actions.ts `heldInGrasp`); a verdict is
+// that namespace's own call, which checks again and audits as it always does.
+// What the feed decides itself is only whom a kind waits on, where its
+// namespace lists more than that: permission requests (listed for builders too)
 // and apps to approve wait on the organization's admins; a connection on
-// whoever may sign in to it again; a version up for review on the member
-// who answers for its App; a share of a skill on the organization's
-// admins. Not audited: reading it shows a person what
-// they may already see, as the parts do.
+// whoever may sign in to it again; a version up for review on the member who
+// answers for its App; a share of a skill on the organization's admins. Not
+// audited: reading it shows a person what they may already see, as the parts
+// do.
 //
 // The one thing it keeps is what each person set aside of their own feed
 // (home/set-aside.ts): an item snoozed until a time, or a notice
@@ -101,7 +105,10 @@ import { briefPart, dedupBriefItems } from "./waiting-brief.ts";
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
-  /** What connect holds for the person (pending-actions.ts `heldInGrasp`). */
+  /**
+   * What connect holds for the person
+   * (connections/held-actions/pending-actions.ts `heldInGrasp`).
+   */
   held: (person: Identity) => Promise<PendingAction[]>;
   pendingActions: Pick<PendingActionsRpc, "confirm" | "decline">;
   unknownOutcomes: UnknownOutcomesRpc;
@@ -573,7 +580,7 @@ const parts: Parts = {
   connections: connectionItems,
   // Live App and workflow versions whose bindings no admin approved: an
   // App's requests through them and a workflow's starts are refused, so
-  // they are urgent. Every one, however many are live (binding-requests.ts
+  // they are urgent. Every one, however many are live (bindings/requests.ts
   // reads them a page at a time), as `outcomes` reads every page.
   bindings: async ({ bindings }, { admin }) => {
     if (!admin) {

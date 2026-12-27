@@ -9,8 +9,6 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 
-import { teamLeftRevocations } from "../access-revocations.ts";
-import type { KeptRevocation } from "../access-revocations.ts";
 import { auditedBatch } from "../audit/outbox.ts";
 import type { Made } from "../auth/directory-members.ts";
 import { activeMember, organizationId } from "../auth/membership-sql.ts";
@@ -28,6 +26,8 @@ import {
 } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
+import { teamLeftRevocations } from "../permissions/access-revocations.ts";
+import type { KeptRevocation } from "../permissions/access-revocations.ts";
 import type { GroupRead } from "./group-reads.ts";
 import { namingAccount } from "./ties.ts";
 import type { DirectoryKind } from "./ties.ts";

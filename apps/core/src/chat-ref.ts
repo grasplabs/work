@@ -18,7 +18,7 @@ interface ChatTable {
 /**
  * `personalWorkspacePrefix` as an SQL literal, not a bound value: a check
  * of a start's grants inlines a chat's once per grant, in one statement
- * at D1's limit of bound values (permissions.ts, `holdsIn`).
+ * at D1's limit of bound values (permissions/permissions.ts, `holdsIn`).
  */
 const personalPrefixSql = sql.raw(`'${personalWorkspacePrefix}'`);
 

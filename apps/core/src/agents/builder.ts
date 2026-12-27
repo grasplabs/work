@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
+import { audienceOf, off } from "../connections/tool-classes.ts";
 import {
   agentApps,
   agentDocuments,
@@ -17,7 +18,6 @@ import {
   agentToolClasses,
   agentWakes,
 } from "../db/core/schema.ts";
-import { audienceOf, off } from "../tool-classes.ts";
 import {
   agentOfRow,
   changeableAgent,

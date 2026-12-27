@@ -31,7 +31,7 @@ import {
   eraseChat,
 } from "../src/brain/origins.ts";
 import { personErasureAreas } from "../src/db/core/schema.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { signerFor } from "./admin-signing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";

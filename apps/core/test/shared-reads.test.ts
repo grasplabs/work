@@ -12,16 +12,16 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { ConnectionsRpc } from "../src/connections.ts";
-import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import {
   claimSharedRead,
   completeOwedErasures,
   eraseSharedReadsOfDisconnect,
   keptOf,
   stepErasure,
-} from "../src/shared-reads.ts";
+} from "../src/connections/captures/shared-reads.ts";
+import { ConnectionsRpc } from "../src/connections/connections.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   erasuresCounted,

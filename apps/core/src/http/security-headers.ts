@@ -229,10 +229,10 @@ export const pageFramePolicy = ({
 };
 
 /**
- * The policy of every answer on the path of catalog logos (catalog-logos.ts):
- * Logo.dev's logos, raster images only. Were one an SVG,
- * which can carry script: shown in an `<img>`, an SVG runs none; opened on
- * its own, as a document, this policy runs none either: nothing
+ * The policy of every answer on the path of catalog logos
+ * (connections/catalog-logos.ts): Logo.dev's logos, raster images only. Were
+ * one an SVG, which can carry script: shown in an `<img>`, an SVG runs none;
+ * opened on its own, as a document, this policy runs none either: nothing
  * loads, and `sandbox` gives it an opaque origin, so nothing in it reaches
  * this origin's cookies or storage. Inline styles stay, as SVGs draw with
  * them.
@@ -340,7 +340,7 @@ export const setSecurityHeaders = (
     // A run file's or a Brain export's bytes
     // (workflows/run-file-downloads.ts, brain/export-routes.ts), always an
     // attachment, or the
-    // organization's logo (organization-logo.ts), a chat's picture
+    // organization's logo (organization/logo.ts), a chat's picture
     // (chat-file-route.ts) or an App version's (app-pictures.ts), an
     // image only: should a
     // browser open one as a document anyway, a sandbox that runs nothing,

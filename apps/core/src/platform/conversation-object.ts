@@ -3,7 +3,7 @@ import { CoreObject, withOwnObject } from "./durable-objects.ts";
 
 /**
  * What a chat's object and a chat app conversation's (chat-session.ts,
- * channel-conversation.ts) share over RPC, and nothing else: the methods
+ * channels/conversation.ts) share over RPC, and nothing else: the methods
  * the agent's tool stubs and core call on whichever holds the conversation
  * (durable-objects.ts `conversation`). Each is the conversation's own,
  * which checks its person first (`ownedBy`) where it takes one.

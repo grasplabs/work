@@ -46,7 +46,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { notificationWhere } from "./notifications.ts";
+import { notificationWhere } from "./organization/notifications.ts";
 import { defaultMaxAttempts } from "./platform/outbox-delivery.ts";
 import type { OutboxEntry } from "./platform/outbox-delivery.ts";
 import { requireInForce } from "./release-in-force.ts";
@@ -55,8 +55,8 @@ import type { CallingAgent } from "./workflow-start-intents.ts";
 
 // Apps telling people (`ctx.notifyPeople`, of an action or a mutation): a
 // notification in the person's Grasp notifications
-// (notifications.ts, `app_message`), which their inbox lists and which
-// opens the App. It is the one
+// (organization/notifications.ts, `app_message`), which their inbox lists and
+// which opens the App. It is the one
 // channel the platform tells people through; nothing here sends mail or
 // chat messages. Threat model, and how each is closed:
 //

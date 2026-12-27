@@ -69,7 +69,7 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { stillAdminSql } from "../organization-admin.ts";
+import { stillAdminSql } from "../organization/admin.ts";
 
 // Writing skills, and sharing one with the company (GRA-1754) or one of
 // the asker's teams (GRA-1844). Threat models on both; what could go

@@ -11,8 +11,8 @@ import { accounts, auditOutbox, members, users } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
 import { accountNaming, entra, entraPersonOf } from "../directory/ties.ts";
-import { entraSubject, isErasedSubject } from "../erased-people.ts";
 import { directoryProviderId, signInConfig } from "./config.ts";
+import { entraSubject, isErasedSubject } from "./erased-people.ts";
 import { mayAct, organizationId } from "./membership-sql.ts";
 
 // Members made from the organization's directory (GRA-748), so Stephen

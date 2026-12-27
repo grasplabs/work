@@ -32,7 +32,7 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
 import { derivedHmacKey } from "./platform/derived-keys.ts";
 
 // Event sources (GRA-1560): where an outside system sends events into the
@@ -47,7 +47,7 @@ import { derivedHmacKey } from "./platform/derived-keys.ts";
 //   creates, rotates, revokes or deletes a source (`requireAdmin`); each
 //   change is audited. A source grants nothing by itself: a trigger on it starts a
 //   workflow only once an admin grants that trigger `start`, naming the
-//   source and the event type it starts on (permissions-open.ts).
+//   source and the event type it starts on (permissions/open.ts).
 // - The URL leaking. It ends in 128 random bits of the source's own,
 //   never its ID (which builders and the audit log see), and is shown to
 //   admins alone: builders list a source by name to start a workflow on

@@ -24,13 +24,13 @@ import { organizationId } from "../auth/membership-sql.ts";
 import { stephenSignalsOf } from "../channels/signals.ts";
 import { clock } from "../clock/start.ts";
 import { adminAsked } from "../http/console-signed.ts";
-import { membersOf } from "../members.ts";
 import { graspAiForAdmin } from "../models/grasp-ai.ts";
 import { gateView } from "../onboarding/gate.ts";
 import { closesOn, talkingMs } from "../onboarding/rules.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import type { AdminInterviewFacts } from "../onboarding/store.ts";
-import { readOrganization } from "../organization.ts";
+import { membersOf } from "../organization/members.ts";
+import { readOrganization } from "../organization/organization.ts";
 import { soulSignalsOf } from "../teammates/signals.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { adminIntegrationsOf } from "./integrations.ts";
@@ -55,7 +55,7 @@ import { adminIntegrationsOf } from "./integrations.ts";
 //   schema names. Nobody at Grasp reads what anyone said (GRA-329).
 //
 // - Grasp reading on after the company said stop: while the company's
-//   admins keep Grasp's staff out (staff-access.ts), this read is refused
+//   admins keep Grasp's staff out (auth/staff-access.ts), this read is refused
 //   too. It names people and their emails, and the switch is the
 //   company's one way to say no.
 // - A credential of the company's leaving through it: what it connected

@@ -39,15 +39,15 @@ import {
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
-import { personOf } from "./connection-person.ts";
-import { permissions, users } from "./db/core/schema.ts";
-import { isUniqueViolation } from "./db/d1.ts";
-import { insertWhere } from "./db/insert-where.ts";
 import {
   offeredAmong,
   offeredConnections,
   requireOfferedConnection,
-} from "./offered-connections.ts";
+} from "./connections/offered.ts";
+import { personOf } from "./connections/person.ts";
+import { permissions, users } from "./db/core/schema.ts";
+import { isUniqueViolation } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import {
   changeEntry,
   findRow,
@@ -56,7 +56,7 @@ import {
   requireNoBindingClash,
   tellChat,
   toPermission,
-} from "./permissions.ts";
+} from "./permissions/permissions.ts";
 import {
   callObject,
   chatSession,
@@ -68,13 +68,13 @@ import {
 // denies a request for their own personal connection (a mailbox, a drive)
 // on a card in the chat, and nobody else sees it. A shared connection is
 // never asked for: its one audience, which an admin chose, decides who
-// uses it in every chat, with no grant (ungranted-reads.ts, GRA-2322).
-// The grant is an ordinary permission of the chat's agent that holds
+// uses it in every chat, with no grant (permissions/ungranted-reads.ts,
+// GRA-2322). The grant is an ordinary permission of the chat's agent that holds
 // only in that chat and only for that person: its `chat_id`, its
 // `requested_by` the person the call acts for, and its `workspace_id`
 // that person's own, which the call's chat's is (`holdsIn` in
-// permissions.ts), so every call is checked, signed and audited as any
-// other, connect still refuses a personal connection to
+// permissions/permissions.ts), so every call is checked, signed and audited as
+// any other, connect still refuses a personal connection to
 // anyone but its owner, and every write from chat is still held for the
 // person to confirm.
 //
@@ -88,7 +88,7 @@ import {
 //   anyway. An admin never sees, grants or revokes a personal one.
 // - A grant that widens a shared connection's audience: none is asked
 //   for or stored here, and any grant on one holds only within its
-//   audience (ungranted-reads.ts `requireAudienceOfGrant`).
+//   audience (permissions/ungranted-reads.ts `requireAudienceOfGrant`).
 // - The agent grants itself: its code reaches only its env's stubs; the
 //   decision is on `/rpc` alone, behind the person's session.
 // - A card replayed or forged: a decision names a request by ID only, and

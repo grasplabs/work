@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { companyDayOf, daysAround } from "../src/company-day.ts";
 import { autoRefreshHomeBrief } from "../src/home/auto-refresh.ts";
 import { homeCardClaimMs } from "../src/home/brief-cache.ts";
 import { prepareCards } from "../src/home/drafts.ts";
@@ -16,6 +15,7 @@ import {
   soulsShareOf,
 } from "../src/home/spend.ts";
 import type { HomeCaller } from "../src/home/spend.ts";
+import { companyDayOf, daysAround } from "../src/organization/company-day.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";

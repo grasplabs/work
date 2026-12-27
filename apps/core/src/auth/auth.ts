@@ -28,12 +28,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  teamAccessMayHaveDropped,
-  teamGone,
-  tellKept,
-} from "../access-revocations.ts";
 import { keepAuditEvent } from "../audit/outbox.ts";
+import { keepSignInAddress } from "../brain/source-readers.ts";
 import {
   accounts,
   invitations,
@@ -48,17 +44,15 @@ import {
 } from "../db/core/schema.ts";
 import { pinTeamMember, placeMember } from "../directory/teams.ts";
 import { directoryKinds, tieSignedIn } from "../directory/ties.ts";
-import {
-  isErasedEmail,
-  isErasedSubject,
-  subjectsOf,
-} from "../erased-people.ts";
 import { mayComeIn, memberMayBeIn } from "../onboarding/gate.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { namedOnListUnmade } from "../organization/staff-list-teams.ts";
+import {
+  teamAccessMayHaveDropped,
+  teamGone,
+  tellKept,
+} from "../permissions/access-revocations.ts";
 import { identityChanged } from "../rpc/identity-changes.ts";
-import { keepSignInAddress } from "../source-readers.ts";
-import { staffAccessOn } from "../staff-access.ts";
-import { namedOnListUnmade } from "../staff-list-teams.ts";
 import { checkClaims } from "./claims.ts";
 import {
   devIdpOrigin,
@@ -69,6 +63,7 @@ import {
   signInProviders,
 } from "./config.ts";
 import type { OidcProvider } from "./config.ts";
+import { isErasedEmail, isErasedSubject, subjectsOf } from "./erased-people.ts";
 import { graspSystem, guestSource } from "./grasp-system.ts";
 import type { Join } from "./grasp-system.ts";
 import {
@@ -91,6 +86,7 @@ import {
   notBanned,
   organizationId,
 } from "./membership-sql.ts";
+import { staffAccessOn } from "./staff-access.ts";
 
 /** Better Auth's routes, under core's API. */
 export const authBasePath = "/api/auth";
@@ -484,7 +480,7 @@ const claimsOf = (idToken: unknown): z.infer<typeof idTokenClaimsSchema> => {
  * (`oid`); the address only where the provider marks it verified
  * (`email_verified`, as Google's tokens do; a Google sign-in is refused
  * without it, claims.ts), which an item's reader list may name its
- * account by (source-readers.ts); and the tenant the token was checked
+ * account by (brain/source-readers.ts); and the tenant the token was checked
  * against (claims.ts), Entra's `tid` or Google's `hd`, which that account
  * counts in only while the sign-in config names it. Entra's `email` is
  * never verified, so none of Entra's is kept.
@@ -508,7 +504,7 @@ const keptClaimsOf = (
   };
 };
 
-/** Keeps the address a sign-in proved, if any (source-readers.ts). */
+/** Keeps the address a sign-in proved, if any (brain/source-readers.ts). */
 const keepSignInAddressOf = async (
   env: Env,
   account: Record<string, unknown>
@@ -610,7 +606,7 @@ const refuseNameOnListUnmade = async (env: Env, name: string) => {
 /**
  * Why a user Better Auth would make some other way than an SSO sign-in
  * may not be made: none for a guest's, made by `graspSystem.inviteGuest`
- * alone (no route), once guest-members.ts checked the address.
+ * alone (no route), once organization/guest-members.ts checked the address.
  */
 const methodRefusal = (method: string): SignInRefusal | undefined =>
   method === guestSource ? undefined : "method_not_allowed";
@@ -847,10 +843,11 @@ const createAuth = (
           log.warn("auth.refused", { provider, refusal });
           return { error: refusal };
         }
-        // Someone erased (person-erasure.ts), by the address or an identity
-        // that was theirs: refused here, before Better Auth writes a user,
-        // an account or an email for them, so nothing of theirs is stored
-        // again. They are told what a removed person is, nothing more.
+        // Someone erased (organization/erasure/person-erasure.ts), by the
+        // address or an identity that was theirs: refused here, before Better
+        // Auth writes a user, an account or an email for them, so nothing of
+        // theirs is stored again. They are told what a removed person is,
+        // nothing more.
         const erased = await isErasedSignIn(
           env,
           provider,
@@ -1029,7 +1026,7 @@ const createAuth = (
         teams: { enabled: true, allowRemovingAllTeams: true },
         // Leaving a team, or the team's deletion, can take a role in each
         // App shared with it away: their hosts tell the open pages to
-        // look again (access-revocations.ts).
+        // look again (permissions/access-revocations.ts).
         organizationHooks: {
           // An admin's hand change of a membership, pinned ahead of Better
           // Auth's own write (directory/teams.ts): the directory's read
@@ -1081,9 +1078,9 @@ const createAuth = (
             await teamEventsDeleted(env, team.id);
           },
           // The onboarding's staff list names these same teams (GRA-2055,
-          // staff-list-teams.ts), whose names change here alone: a rename
-          // shows on the list at once. The rename is kept whatever comes of
-          // that, so a failure is logged, not answered: the list's next
+          // organization/staff-list-teams.ts), whose names change here alone: a
+          // rename shows on the list at once. The rename is kept whatever comes
+          // of that, so a failure is logged, not answered: the list's next
           // save takes the name from here again (`intoMembersTeams`). A
           // team on the list, saved or confirmed, is taken off there
           // first, so it never names one gone.

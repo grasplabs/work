@@ -22,6 +22,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { auditLog } from "../audit/log.ts";
 import { organizationId } from "../auth/membership-sql.ts";
+import { staffAccessOn } from "../auth/staff-access.ts";
 import {
   agents,
   apps,
@@ -30,7 +31,6 @@ import {
 } from "../db/core/schema.ts";
 import { adminAsked } from "../http/console-signed.ts";
 import { summaryOf } from "../onboarding/summary.ts";
-import { staffAccessOn } from "../staff-access.ts";
 import { activityOf } from "../workflows/activity.ts";
 import { everyRun } from "../workflows/run-view.ts";
 import { appsAskedCount } from "./catalog-requests.ts";

@@ -6,14 +6,14 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { listNotifications } from "../src/notifications.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { listNotifications } from "../src/organization/notifications.ts";
 import {
   grantPermission,
   listPermissions,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import {
   createTriggerResource,
   deleteTriggerResource,

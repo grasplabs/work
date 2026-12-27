@@ -14,7 +14,9 @@ import { z } from "zod";
 
 import { statesAtConnect } from "../brain/sync/staff-view.ts";
 import { homeFeeds } from "../brain/sync/taken.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
+import { offeredAmong } from "../connections/offered.ts";
+import { connectionOwnersOf } from "../connections/owners.ts";
+import { classesOn } from "../connections/tool-classes.ts";
 import { brainSyncItems, brainSyncSources } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { expired } from "../home/brief.ts";
@@ -29,10 +31,8 @@ import { withDueFollowUps } from "../home/follow-ups.ts";
 import { withStandingDrafts } from "../home/knowledge.ts";
 import { keepHomeLanguage } from "../home/refresh.ts";
 import { modelSettings } from "../models/models.ts";
-import { offeredAmong } from "../offered-connections.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
-import { classesOn } from "../tool-classes.ts";
 import type { PartRead, Reader, WaitingSources } from "./waiting-rpc.ts";
 
 // The Home brief in the feed of what waits on a person (waiting-rpc.ts):

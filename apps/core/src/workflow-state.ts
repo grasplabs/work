@@ -78,9 +78,9 @@ import {
 // - Concurrent runs: each key's value is the last write that landed (the
 //   database serializes batches). Nothing merges.
 // - Erasure: state is the company's record of what its runs computed, as
-//   their outputs are (D3, person-erasure-inventory.ts). It goes with its
-//   workflow when the workflow is deleted, and its builders can empty it
-//   any time.
+//   their outputs are (D3, organization/erasure/person-erasure-inventory.ts).
+//   It goes with its workflow when the workflow is deleted, and its builders
+//   can empty it any time.
 // - A copy of what a run read outliving what it was read from (GRA-1996):
 //   a step may keep part of what its run read in the Brain (a card, a
 //   passage), checked as it writes (sealed-run.ts `stepRecording`), and

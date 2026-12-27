@@ -8,20 +8,21 @@ import type { McpTool } from "../mcp/mcp.ts";
 
 // Which mailboxes a chat's agent reaches (GRA-724, GRA-2405): the
 // connection's own, and the further mailboxes the account may open that
-// its company pointed it at for its person (core's shared-mailboxes.ts,
-// in the capability core signs). A native mail tool takes, as its
-// resource (its manifest's `mail` and `resource`), any mailbox the account
-// may open, so it is checked here, where the call's mailbox is known.
+// its company pointed it at for its person (core's
+// connections/shared-mailboxes.ts, in the capability core signs). A native mail
+// tool takes, as its resource (its manifest's `mail` and `resource`), any
+// mailbox the account may open, so it is checked here, where the call's mailbox
+// is known.
 //
 // A connection's own mailbox is its person's own on a personal connection
 // (connect refuses anyone else's personal connection before this,
 // `connect.not_owner`), and on a company connection it is the company's,
 // open to whoever the connection is open to: core signs a capability for
 // the chat's agent on a company connection only while its one audience
-// holds the person (core's ungranted-reads.ts), as it does for every other
-// tool of it. Its own addresses are those the provider gives the account,
-// never ones it merely sends as (`accountSenders`): its sign-in's address
-// and name, as its checked ID token says them, and those its mailbox
+// holds the person (core's permissions/ungranted-reads.ts), as it does for
+// every other tool of it. Its own addresses are those the provider gives the
+// account, never ones it merely sends as (`accountSenders`): its sign-in's
+// address and name, as its checked ID token says them, and those its mailbox
 // receives at (connectors/account-addresses.ts).
 //
 // The ways it can fail, which the tests start from: a further mailbox the

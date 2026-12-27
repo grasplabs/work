@@ -7,16 +7,16 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { directoryProviderId, providerIds } from "../auth/config.ts";
+import { entraSubject } from "../auth/erased-people.ts";
 import { keptMember, memberMayAct, notBanned } from "../auth/membership-sql.ts";
 import { accounts, directoryPeople } from "../db/core/schema.ts";
-import { entraSubject } from "../erased-people.ts";
 
 // Who of the directory's people is which member (GRA-2056): the one rule
 // that ties them, by the provider's ID and the tenant a verified sign-in
 // named, never an address; used by the daily read (people.ts)
 // for every row, by sign-in (auth.ts) for the person signing in, and by
-// erasure (person-erasure.ts) to find a person's rows. Apart from the
-// read, which reaches connect, so sign-in imports none of it.
+// erasure (organization/erasure/person-erasure.ts) to find a person's rows.
+// Apart from the read, which reaches connect, so sign-in imports none of it.
 
 /**
  * A directory the daily read keeps the people of, and how a sign-in names
@@ -45,7 +45,10 @@ export interface DirectoryKind {
    * no other comparison of it changes.
    */
   signedInAs: SQLiteColumn;
-  /** The subject erasure keeps of a person with provider ID `id` (erased-people.ts). */
+  /**
+   * The subject erasure keeps of a person with provider ID `id`
+   * (auth/erased-people.ts).
+   */
   subjectOf: (id: string) => string;
   /** The tenant the deployment signs people in from, which alone its directory may be. */
   tenantIn: (config: SignInConfig) => string | undefined;
@@ -69,7 +72,7 @@ export const entra: DirectoryKind = {
  * `id` and Google's ID tokens as `sub` (shown on a real Workspace, 19 Nov,
  * GRA-2056), kept as the sign-in account's own ID, in the Workspace its
  * `hd` names. Erasure keeps a Google account by that same ID
- * (erased-people.ts `subjectsOf`: `google:<sub>`).
+ * (auth/erased-people.ts `subjectsOf`: `google:<sub>`).
  */
 const google: DirectoryKind = {
   provider: "google-directory",
@@ -210,14 +213,14 @@ export const tieSignedIn = async (env: Env, userId: string): Promise<void> => {
 };
 
 /**
- * Deletes the directory's rows of a person being erased (person-erasure.ts,
- * the identity area), in the batch that deletes their accounts, before it
- * does: the rows tied to `userId`, and those of every ID any account of
- * theirs carries, whichever provider's, tied or not (the tie lasts only
- * while they are a member, and is only ever a sign-in's; the directory
- * made Teams writers members under an account of its own). The read
- * writes none of them again: the keyed hash of each subject stays
- * (erased-people.ts).
+ * Deletes the directory's rows of a person being erased
+ * (organization/erasure/person-erasure.ts, the identity area), in the batch
+ * that deletes their accounts, before it does: the rows tied to `userId`, and
+ * those of every ID any account of theirs carries, whichever provider's, tied
+ * or not (the tie lasts only while they are a member, and is only ever a
+ * sign-in's; the directory made Teams writers members under an account of its
+ * own). The read writes none of them again: the keyed hash of each subject
+ * stays (auth/erased-people.ts).
  */
 export const forgetDirectoryPeople = (db: DrizzleD1Database, userId: string) =>
   db.delete(directoryPeople).where(

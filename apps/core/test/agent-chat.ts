@@ -31,7 +31,7 @@ import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { resultRunId } from "../src/agent.ts";
-import type { ChannelConversation } from "../src/channel-conversation.ts";
+import type { ChannelConversation } from "../src/channels/conversation.ts";
 import { questionKind, ShownDoc } from "../src/chat-entries.ts";
 import type { TurnStop } from "../src/chat-harness.ts";
 import type { ShownBody } from "../src/chat-messages.ts";
@@ -40,8 +40,8 @@ import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
 import { turnStopError } from "../src/chat-turn.ts";
 import type { AskedQuestion } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { memberOf } from "../src/connection-person.ts";
-import { declinePendingAction } from "../src/pending-actions.ts";
+import { declinePendingAction } from "../src/connections/held-actions/pending-actions.ts";
+import { memberOf } from "../src/connections/person.ts";
 import {
   channelConversation,
   chatSession,
@@ -196,7 +196,7 @@ export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
 
 /**
  * The object of `stub`'s person's conversation `chatId`: their chat app
- * conversation's, when one of theirs has that ID (channel-threads.ts),
+ * conversation's, when one of theirs has that ID (channels/threads.ts),
  * else their chat's in Grasp.
  */
 const objectOf = async (stub: WorkspaceStub, chatId: string) => {
@@ -235,8 +235,8 @@ export const heldStepIn = async (
 
 /**
  * Declines each of `ids` as their person `personId` does in the Inbox
- * (pending-actions.ts `declinePendingAction`): connect drops them, and
- * tells the chat each was held in.
+ * (connections/held-actions/pending-actions.ts `declinePendingAction`): connect
+ * drops them, and tells the chat each was held in.
  */
 export const declinedByPerson = async (
   personId: string,
@@ -763,7 +763,7 @@ export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
       .toArray()
       .map(({ id }) => id)
   );
-  // And their chat app conversations (channel-threads.ts), after.
+  // And their chat app conversations (channels/threads.ts), after.
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
   )

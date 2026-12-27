@@ -87,8 +87,8 @@ export const agentErrors = defineErrorFamily({
   "agent.plan_mode_read_only":
     "This turn is in Plan mode, which only reads: nothing was changed. Write the plan with writeAppPlan; the change is built once the person approves it.",
   // A chat app where Settings › Chat apps lets him only answer
-  // (core's stephen-reach.ts `requireActs`). The line under the answer is
-  // channels/words.ts' `answersOnly`.
+  // (core's channels/stephen-reach.ts `requireActs`). The line under the answer
+  // is channels/words.ts' `answersOnly`.
   "agent.answers_only":
     "In this chat app you only answer questions, so this was not done, and no retry will help. Answer what you can. Grasp itself tells the person under your answer that they can ask for this in a chat in Grasp, so don't promise it here.",
   "agent.run_revoked":

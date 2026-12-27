@@ -5,9 +5,9 @@ import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { standing } from "../auth/membership-sql.ts";
-import { daysAround } from "../company-day.ts";
-import { memberOf } from "../connection-person.ts";
+import { memberOf } from "../connections/person.ts";
 import { accounts, homeBriefDue } from "../db/core/schema.ts";
+import { daysAround } from "../organization/company-day.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { homeBriefAutoMinIntervalMs, homeCardRetryMs } from "./brief-cache.ts";

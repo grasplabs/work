@@ -22,13 +22,13 @@ import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import {
   listNotifications,
   markNotificationsRead,
-} from "../src/notifications.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+} from "../src/organization/notifications.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { teammateObject } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { createProfile } from "../src/teammates/access.ts";

@@ -95,6 +95,7 @@ import { z } from "zod";
 import type { PeopleNotifications } from "./app-notifications.ts";
 import { answerPeople } from "./app-people.ts";
 import type { PeopleAccess } from "./app-people.ts";
+import type { InvocationOrigin } from "./bindings/resource-adapter.ts";
 import { CallTree } from "./call-tree.ts";
 import type { RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores/data-stores.ts";
@@ -102,7 +103,6 @@ import { readConsistently, StoreReader } from "./data-stores/reader.ts";
 import { valueFiles } from "./data-stores/references.ts";
 import { openChannel } from "./function-channel.ts";
 import type { OpenChannel } from "./function-channel.ts";
-import type { InvocationOrigin } from "./resource-adapter.ts";
 import {
   callMaxDepth,
   callMaxNested,

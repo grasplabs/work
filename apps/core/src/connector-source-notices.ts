@@ -16,14 +16,14 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { uuidFromHash } from "./audit/outbox.ts";
 import type { Held } from "./audit/outbox.ts";
 import { organizationId } from "./auth/membership-sql.ts";
-import { connectionAccessOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connections/owners.ts";
 import { members } from "./db/core/schema.ts";
 import { chunks } from "./db/d1.ts";
 import {
   eventsDropNoticeStatements,
   eventsStopNoticed,
-} from "./notifications.ts";
-import type { StopToldAs } from "./notifications.ts";
+} from "./organization/notifications.ts";
+import type { StopToldAs } from "./organization/notifications.ts";
 import { triggerListeners } from "./workflows/connector-triggers.ts";
 
 // Telling people that connect stopped hearing a source their triggers
@@ -54,8 +54,8 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 //   record it read (events/event-polling.ts `keepRead`), so a connector that
 //   matches nothing tells each person once, not once a minute, even once they
 //   read it: once for as long as the notice's row is kept. A read notice
-//   is dropped 30 days on (notifications.ts `keptReadMs`), and an episode
-//   that outlasts it tells them once more, on purpose: a reminder that
+//   is dropped 30 days on (organization/notifications.ts `keptReadMs`), and an
+//   episode that outlasts it tells them once more, on purpose: a reminder that
 //   the source still leaves records out, at most one a month, with no
 //   record kept of it beside the notice. One whose records fit and
 //   don't by turns (someone outside making their own unfit, say) tells a
@@ -90,9 +90,9 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // Only what the event says leaves for the notice: codes, never what the
 // vendor said, which connect never records. Each admin is told only while
 // they are an admin who may act, and reads it only while they are one
-// (notifications.ts `visibleTo`). A disconnect takes the notices of its
-// connection with it, and none is written after it (brain/sync/disconnects.ts
-// `closeSyncOfDisconnect`).
+// (organization/notifications.ts `visibleTo`). A disconnect takes the notices
+// of its connection with it, and none is written after it
+// (brain/sync/disconnects.ts `closeSyncOfDisconnect`).
 
 /** Connect's actions that say it stopped hearing a source, and why. */
 const stopReasons: Readonly<Record<string, "refused" | "failed">> = {

@@ -21,15 +21,15 @@ import type { FunctionAnswer } from "./app-functions.ts";
 import { appFor, findApp } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
+import { requireActs } from "./channels/stephen-reach.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
-import { grantedPermissions } from "./permissions.ts";
+import { grantedPermissions } from "./permissions/permissions.ts";
 import { conversation } from "./platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
 } from "./platform/personal-workspace.ts";
-import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
@@ -57,8 +57,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 //   write that couldn't run is refused at once; confirming checks both
 //   again before the call, and the grant again before every protected
 //   step of it (`stillAllowed`). So is, on a chat app's card, whether
-//   Stephen does things there (stephen-reach.ts `requireActs`): before the
-//   hold is taken, refused with it still waiting, and before every
+//   Stephen does things there (channels/stephen-reach.ts `requireActs`): before
+//   the hold is taken, refused with it still waiting, and before every
 //   protected step.
 // - A hold waiting for ever, or keeping what it would send: it lapses
 //   after a day (`heldStartMs`, as a held start does), and whenever the
@@ -138,7 +138,7 @@ export const holdAppCall = async (
 
 /**
  * Where `userId`'s conversations that came through `via` are: their chats
- * in Grasp, or their chat app conversations (channel-conversation.ts).
+ * in Grasp, or their chat app conversations (channels/conversation.ts).
  */
 const workspaceOf = (userId: string, via: ChatChannel) =>
   via === "web" ? personalWorkspaceId(userId) : channelWorkspaceId(userId);

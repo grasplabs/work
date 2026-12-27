@@ -54,8 +54,8 @@ import {
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
-import { servesRecordedBinding } from "./binding-approvals.ts";
-import { connectionAccessOf } from "./connection-owners.ts";
+import { servesRecordedBinding } from "./bindings/approvals.ts";
+import { connectionAccessOf } from "./connections/owners.ts";
 import {
   bindingApprovals,
   connectorTriggerHolds,
@@ -68,8 +68,8 @@ import {
   workflowStartReceipts,
 } from "./db/core/schema.ts";
 import { inList, notNullFailed } from "./db/d1.ts";
-import { triggerWorkflowNoticed } from "./notifications.ts";
-import { triggerRequests } from "./permissions.ts";
+import { triggerWorkflowNoticed } from "./organization/notifications.ts";
+import { triggerRequests } from "./permissions/permissions.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   previousChanged,
@@ -173,9 +173,9 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   keeps the event's read action as connect reported it, never as its
 //   builder said. It hears nothing until an admin grants it that action
 //   alone on exactly that connection (and part of it), a grant of its own
-//   beside `start` (permissions.ts), which it asks for as it is created,
-//   as it does `start`. Its input is a fixed mapping (JSON Pointers into
-//   the event, RFC 6901) with literal defaults, never an expression.
+//   beside `start` (permissions/permissions.ts), which it asks for as it is
+//   created, as it does `start`. Its input is a fixed mapping (JSON Pointers
+//   into the event, RFC 6901) with literal defaults, never an expression.
 //   Its events start runs as workflows/connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
 //   who learned its ID or guessed its name: its address is always `t-`
@@ -1606,7 +1606,7 @@ const triggersWhere = async (
 /**
  * What each of the live triggers `ids` is (`TriggerSummary`), by ID, for
  * the permissions they hold as listed to whoever may see them
- * (permissions-open.ts): one read, however many. A trigger deleted since
+ * (permissions/open.ts): one read, however many. A trigger deleted since
  * has none.
  */
 export const triggerSummaries = async (

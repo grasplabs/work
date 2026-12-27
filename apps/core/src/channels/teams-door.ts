@@ -11,7 +11,6 @@ import { memberFromDirectory } from "../auth/directory-members.ts";
 import { audienceMaxMembers } from "../chat-audiences.ts";
 import type { Audience } from "../chat-audiences.ts";
 import { inJurisdiction } from "../platform/durable-objects.ts";
-import { stephenFor } from "../stephen-reach.ts";
 import { answerInChat } from "./answer.ts";
 import { helpfulAction, notHelpfulAction, signInCard } from "./cards.tsx";
 import {
@@ -28,6 +27,7 @@ import {
 import type { ChannelPlace, DoorLine, DoorOptions } from "./door-steps.ts";
 import { markedQuotes, teamsWords } from "./quoted-reply.ts";
 import { countSignal } from "./signals.ts";
+import { stephenFor } from "./stephen-reach.ts";
 import { rateRequest } from "./stephen-requests.ts";
 import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
 import { teamsAdapter, verifiedTeamsRequest } from "./teams.ts";
@@ -511,7 +511,7 @@ export const teamsResponse = async (
   // behind another in its thread, the Chat SDK would hand it to whoever's
   // request is being handled, and all but the newest that waits would be
   // dropped. One sent while a turn works joins it in the person's own
-  // conversation (channel-conversation.ts).
+  // conversation (conversation.ts).
   const chat = new Chat({
     userName: "Stephen",
     adapters: { teams: adapter },

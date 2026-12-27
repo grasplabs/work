@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { connectionSession } from "../src/guest-access.ts";
+import { connectionSession } from "../src/organization/guest-access.ts";
 import { browserApi } from "../src/rpc.ts";
 import type { CoreRpc } from "../src/rpc.ts";
 import { CoreRpcTarget } from "../src/rpc/target.ts";

@@ -23,11 +23,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { bindingsFor } from "../src/bindings.ts";
+import { bindingsFor } from "../src/bindings/bindings.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { personOf } from "../src/connection-person.ts";
+import { confirmPendingAction } from "../src/connections/held-actions/pending-actions.ts";
+import { personOf } from "../src/connections/person.ts";
 import { chatTurnPurpose } from "../src/models/spend.ts";
-import { confirmPendingAction } from "../src/pending-actions.ts";
 import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import {

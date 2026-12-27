@@ -37,10 +37,13 @@ import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
+  captureRead,
+  captureRunRead,
+} from "../src/connections/captures/capture.ts";
+import {
   captureIdOf,
   sharedReadHashOf,
-} from "../src/connection-capture-key.ts";
-import { captureRead, captureRunRead } from "../src/connection-capture.ts";
+} from "../src/connections/captures/key.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { instructionFilesFor } from "../src/skills/instruction-files.ts";
 import { askIn, says } from "./agent-chat.ts";
@@ -555,7 +558,7 @@ const plantWorld = async () => {
     }),
   ];
   // Read in the holder's chat through their own Gmail and captured
-  // as capture keeps it (connection-capture.ts): theirs alone, its
+  // as capture keeps it (connections/captures/capture.ts): theirs alone, its
   // connection's ID holding a marker too, so a pack or a citation that
   // named it for anyone else would show it.
   const captureConnection = `connection-${captureMarker}`;
@@ -608,7 +611,7 @@ const plantWorld = async () => {
     ),
   };
   // Read by a workflow run the holder started, through their own
-  // connection (GRA-1828, connection-capture.ts
+  // connection (GRA-1828, connections/captures/capture.ts
   // `captureRunRead`): kept as their agent's read is, theirs alone, its
   // connection's ID holding a marker too. Its twin, the same read by a
   // run a trigger started, acts as the workflow itself and is kept for
@@ -668,7 +671,7 @@ const plantWorld = async () => {
   };
   // Read through a shared connection an admin opened in the Brain to a
   // team the outsider isn't in (GRA-1831), by the capture of a chat's
-  // reads (connection-capture.ts): readable by that team, as core's
+  // reads (connections/captures/capture.ts): readable by that team, as core's
   // records say at each read, its connection's ID holding a marker
   // too. The outsider's own agent read it, on purpose: having read it
   // gives them nothing of it. Its twin, the same read through a shared

@@ -2,7 +2,7 @@ import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 
-import { emailHashOf } from "../erased-people.ts";
+import { emailHashOf } from "../auth/erased-people.ts";
 import { teammateObject, workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { requireTeammate, mayAllRead } from "../teammates/access.ts";

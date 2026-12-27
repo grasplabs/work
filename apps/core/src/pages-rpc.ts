@@ -31,7 +31,7 @@ import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { openFrame, renewalFor, saveAddressOf } from "./app-hosts.ts";
 import { sealedPages } from "./app-releases.ts";
 import { appFor, listApps, usableApp } from "./apps.ts";
-import type { GuestRpc } from "./guest-access.ts";
+import type { GuestRpc } from "./organization/guest-access.ts";
 import {
   deliveryOf,
   deliveryStateOf,
@@ -366,7 +366,10 @@ const errorLog = async (
 export class PagesRpc extends CoreRpcTarget implements PagesApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
-  /** The connection's check for a method a guest may call too (guest-access.ts). */
+  /**
+   * The connection's check for a method a guest may call too
+   * (organization/guest-access.ts).
+   */
   readonly #open: (method: GuestRpc) => SessionCheck;
   /** The session the connection is signed in with, which a frame's code is bound to. */
   readonly #sessionId: string;
@@ -382,7 +385,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     check: SessionCheck,
     /**
      * The check for `method`, which lets a guest through for what
-     * guest-access.ts opens to them; `check` refuses them.
+     * organization/guest-access.ts opens to them; `check` refuses them.
      */
     open: (method: GuestRpc) => SessionCheck,
     sessionId: string

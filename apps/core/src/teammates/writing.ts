@@ -35,7 +35,6 @@ import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 
-import { companyDayZone, dayInWords } from "../company-day.ts";
 import { readableSlots } from "../home/calls.ts";
 import {
   checkCompanyEvidence,
@@ -48,6 +47,7 @@ import {
 import type { Check, Evidence, Pin } from "../home/company-evidence.ts";
 import { namesAppointment } from "../home/mail-facts.ts";
 import { ownWordsOf } from "../home/mail-text.ts";
+import { companyDayZone, dayInWords } from "../organization/company-day.ts";
 import { allInOrder } from "../platform/in-order.ts";
 import { lookupGone, mayAllRead, refuse } from "./access.ts";
 import {

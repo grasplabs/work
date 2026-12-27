@@ -276,7 +276,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CHAT_STATE",
   // One chat's agent (core's src/chat-session.ts).
   "CHAT_SESSIONS",
-  // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
+  // One person's conversation in a chat app thread (core's
+  // src/channels/conversation.ts).
   "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
   // The Brain's store (core's src/brain/index.ts).
@@ -295,7 +296,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "COMPANY_NETWORK",
   "CONNECT",
   // A client connector's draft and the pages that follow it (core's
-  // src/connector-draft.ts).
+  // src/connections/connector-draft.ts).
   "CONNECTOR_DRAFTS",
   "DATA_STORES",
   "DB",
@@ -307,7 +308,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // Our own embedding model's objects (core's src/models/embedder.ts).
   "EMBEDDER",
   "ENTRA_CLIENT_SECRET",
-  // What keeps erased people out is keyed from (core's src/erased-people.ts).
+  // What keeps erased people out is keyed from (core's
+  // src/auth/erased-people.ts).
   "ERASURE_KEY",
   "FILES",
   "GOOGLE_CLIENT_ID",

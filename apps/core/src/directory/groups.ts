@@ -28,7 +28,7 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { connectionOf } from "../onboarding/directory.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";

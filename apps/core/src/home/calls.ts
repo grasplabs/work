@@ -19,11 +19,8 @@ import { z } from "zod";
 
 import { chatAgentId, chatAuthority } from "../agent-scope.ts";
 import { signInConfig } from "../auth/config.ts";
-import { signedHomeCall } from "../bindings.ts";
-import { dayStart } from "../company-day.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
-import { workspace } from "../platform/durable-objects.ts";
-import { personalWorkspaceId } from "../platform/personal-workspace.ts";
+import { signedHomeCall } from "../bindings/bindings.ts";
+import { connectionOwnersOf } from "../connections/owners.ts";
 import {
   checkedClassOf,
   classesOn,
@@ -34,8 +31,11 @@ import {
   toolKey,
   toolsClassedOn,
   toSuite,
-} from "../tool-classes.ts";
-import { ownedBy } from "../ungranted-reads.ts";
+} from "../connections/tool-classes.ts";
+import { dayStart } from "../organization/company-day.ts";
+import { ownedBy } from "../permissions/ungranted-reads.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { ReplyFiles } from "./attachments.ts";
 import { homeConnectionsOf } from "./choices.ts";
 import type { HomeConnections } from "./choices.ts";
@@ -50,8 +50,8 @@ import { automaticSubject } from "./mail-text.ts";
 // - Reaching what isn't theirs, or what they switched off: only an active
 //   connection the person connected themself and left on for Home
 //   (choices.ts) is offered here, and that it is theirs is checked
-//   again as each call is signed (bindings.ts `signedHomeCall`) and once
-//   more in connect. Never a shared one, and never with an admin's or the
+//   again as each call is signed (bindings/bindings.ts `signedHomeCall`) and
+//   once more in connect. Never a shared one, and never with an admin's or the
 //   company's rights.
 // - Text in a mail steering a call: a lookup's tool is one a skill of the
 //   person names and whose class only reads, its input is built here from
@@ -206,7 +206,7 @@ const toolsOf = (owner: ConnectionOwner) =>
  * What `person`'s Home may call now: their own active connections of
  * entries no admin hid that are on for Home (`connections`, when the caller
  * read them already), each with the tools the gate lets it call
- * (tool-classes.ts). A listing only: every call is checked again.
+ * (connections/tool-classes.ts). A listing only: every call is checked again.
  */
 export const homeReachOf = async (
   env: Env,

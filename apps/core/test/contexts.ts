@@ -8,8 +8,8 @@ import type {
 } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 
-import { bindingsFor } from "../src/bindings.ts";
-import type { ConnectionBinding } from "../src/connection-binding.ts";
+import { bindingsFor } from "../src/bindings/bindings.ts";
+import type { ConnectionBinding } from "../src/connections/binding.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 

@@ -25,20 +25,20 @@ import { z } from "zod";
 
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainQueries, isOutboxWrite } from "../src/audit/outbox.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { WorkflowClock, workflowClocks } from "../src/clock/workflow-clock.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connection-person.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { personOf } from "../src/connections/person.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { createEventSource } from "../src/event-sources.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";

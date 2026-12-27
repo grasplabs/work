@@ -55,7 +55,7 @@ import type { Change } from "./use-agent-change.ts";
 // company's chat apps and who can talk to him there (stephen-card.tsx),
 // then the places people reach him, each managed in a sheet. A place only
 // narrows the card over it; core holds him to both from the next message
-// (stephen-reach.ts). Every control saves at once, and only what it sets.
+// (channels/stephen-reach.ts). Every control saves at once, and only what it sets.
 
 const styles = stylex.create({
   // On a phone a place's state and "Manage" stay beside its name.

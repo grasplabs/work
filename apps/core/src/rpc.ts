@@ -14,11 +14,12 @@ import { RpcSession, WebSocketTransport } from "capnweb";
 
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { memberOf, readSession, sessionNow } from "./auth/identity.ts";
-import { connectionSession } from "./guest-access.ts";
+import { staffAccessOn } from "./auth/staff-access.ts";
 import { errorResponse } from "./http/errors.ts";
 import { frontendBuild } from "./http/frontend.ts";
 import { isOwnOrigin } from "./http/own-origin.ts";
 import type { CallCount, InterviewRpc } from "./onboarding/interview-rpc.ts";
+import { connectionSession } from "./organization/guest-access.ts";
 import { checkedInCall } from "./platform/call-context.ts";
 import { workspace } from "./platform/durable-objects.ts";
 import { mailSends } from "./platform/mail.ts";
@@ -40,7 +41,6 @@ import {
 } from "./rpc/target.ts";
 import { followObject } from "./rpc/upstream.ts";
 import type { SessionRpc } from "./session-rpc.ts";
-import { staffAccessOn } from "./staff-access.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
 export class CoreRpc extends CoreRpcTarget implements CoreApi {
@@ -147,7 +147,7 @@ const maxQueuedRechecks = 4096;
 
 /**
  * The ways in the sign-in page offers: the configured providers, less
- * Grasp staff's while the organization keeps them out (staff-access.ts),
+ * Grasp staff's while the organization keeps them out (auth/staff-access.ts),
  * so staff's own page says so rather than offer a way that is refused.
  * The sign-in itself still checks (auth.ts).
  */
@@ -542,8 +542,8 @@ const sessionApi = async (
       connectedAs,
       expiresAt,
       // A guest's too: each namespace answers them as nobody but for
-      // what guest-access.ts opens to them (session-rpc.ts). Whose it
-      // was is known, so their membership is read beside the session.
+      // what organization/guest-access.ts opens to them (session-rpc.ts). Whose
+      // it was is known, so their membership is read beside the session.
       read: async () => {
         const session = await connectionSession(
           env,

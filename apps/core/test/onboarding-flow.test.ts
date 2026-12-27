@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { emailHashOf } from "../src/erased-people.ts";
+import { emailHashOf } from "../src/auth/erased-people.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   adminCommands,

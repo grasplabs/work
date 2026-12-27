@@ -10,18 +10,18 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import { emailHashOf, emailKeyVersion } from "../src/auth/erased-people.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import {
   erasureAreas,
   erasureInventory,
-} from "../src/person-erasure-inventory.ts";
+} from "../src/organization/erasure/person-erasure-inventory.ts";
 import {
   chatSession,
   inJurisdiction,
@@ -3259,8 +3259,8 @@ describe("erasing a person", () => {
     const keyMark = await accountFor(address);
 
     // Their page keeps saving for as long as core erases their interview
-    // (`eraseEntries`, as person-erasure.ts asks it), the cleanup
-    // after the delete included, between every step that waits.
+    // (`eraseEntries`, as organization/erasure/person-erasure.ts asks it), the
+    // cleanup after the delete included, between every step that waits.
     const saves = await runInDurableObject(
       onboardingStore(env),
       async (store: Onboarding) => {

@@ -649,14 +649,14 @@ type CallFields<Output> = z.input<typeof callSchema> & {
   /**
    * Whether an answer that doesn't fit `schema` is asked for once more
    * (the default). False when the call's token bound must hold for the
-   * call as a whole rather than for each request (resource-model.ts).
+   * call as a whole rather than for each request (bindings/resource-model.ts).
    */
   askAgain?: boolean;
   /**
    * The caller's last check before each provider request is sent, with
    * nothing awaited between: it throws to stop the request, which is then
    * never sent, and the call fails with what it threw (a workflow run's
-   * attempt let go of meanwhile, resource-model.ts).
+   * attempt let go of meanwhile, bindings/resource-model.ts).
    */
   beforeSend?: () => void;
   /**
@@ -738,8 +738,8 @@ const promisedAnswer = (model: Model<Api>): number =>
  * The longest answer model `<provider>/<model>` can promise an App's
  * request (`promisedAnswer`); undefined for a model the gateway doesn't
  * offer. A model binding is approved only when its declaration's longest
- * request fits (resource-model.ts), and a call through a binding that asks
- * for more is refused, as its approval would be now. Each request is sent
+ * request fits (bindings/resource-model.ts), and a call through a binding that
+ * asks for more is refused, as its approval would be now. Each request is sent
  * with its bound; pi still fits it into the window the prompt leaves, so
  * only a prompt that takes more than the rest of the window gets a
  * shorter answer, which says it was cut off (`truncated`).
@@ -1824,7 +1824,7 @@ export const platformOf = ({ work }: Session): { platform: string } | object =>
  * The App's model binding a call is made through, for its audit events:
  * its alias and its App, which a call made, through other Apps, from a
  * workflow run's doesn't name otherwise (its trigger is the run, of the
- * first App: resource-model.ts).
+ * first App: bindings/resource-model.ts).
  */
 const bindingOf = ({
   binding,

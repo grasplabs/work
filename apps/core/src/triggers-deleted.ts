@@ -4,7 +4,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
 import { triggerResources } from "./db/core/schema.ts";
-import { revokedWith } from "./permissions.ts";
+import { revokedWith } from "./permissions/permissions.ts";
 
 /**
  * The statements deleting, for `by`, the triggers `which` finds (a

@@ -15,8 +15,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import type { z } from "zod";
 
-import { companyDayOf, daysAround } from "../company-day.ts";
 import { companyEvidenceRead } from "../history-access.ts";
+import { companyDayOf, daysAround } from "../organization/company-day.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
 import {
   requirePins,

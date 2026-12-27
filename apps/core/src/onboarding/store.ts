@@ -151,8 +151,13 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { ObjectOutbox } from "../audit/object-outbox.ts";
+import {
+  emailHashOf,
+  erasedEmailsAmong,
+  isErasedEmail,
+  normalizedEmail,
+} from "../auth/erased-people.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { organizationName } from "../company-name.ts";
 import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { migrateOnWake } from "../db/migrate.ts";
@@ -190,13 +195,8 @@ import {
   teams,
   works,
 } from "../db/onboarding/schema.ts";
-import {
-  emailHashOf,
-  erasedEmailsAmong,
-  isErasedEmail,
-  normalizedEmail,
-} from "../erased-people.ts";
 import { forgetStored } from "../models/voice/speech-cache.ts";
+import { organizationName } from "../organization/company-name.ts";
 import { CoreObject, withOwnObject } from "../platform/durable-objects.ts";
 import {
   dropMailAbout,
@@ -381,8 +381,9 @@ export interface OnboardingHooks {
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
  * name, with a version one more at each confirm: what core makes in
- * Settings › Members when it doesn't have them yet (staff-list-teams.ts
- * `syncTeams`), never an older version after a newer.
+ * Settings › Members when it doesn't have them yet
+ * (organization/staff-list-teams.ts `syncTeams`), never an older version after
+ * a newer.
  */
 const confirmedTeamsKey = "confirmed_teams";
 
@@ -5107,9 +5108,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * Takes everything the voice said for the admin `user` out of the cache,
-   * as erasing them as a person does (person-erasure.ts). Otherwise their
-   * notes are bounded by their voice budget (an hour of new speech a
-   * day) and go with the kickoff's deletion.
+   * as erasing them as a person does (organization/erasure/person-erasure.ts).
+   * Otherwise their notes are bounded by their voice budget (an hour of new
+   * speech a day) and go with the kickoff's deletion.
    */
   async forgetSpokenForAdmin(user: string): Promise<void> {
     const forgetting = this.ctx.storage.transactionSync(() =>
@@ -9646,7 +9647,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Whether core erased `person`: it recorded the erasure of the address
-   * their entry has (erased-people.ts), or of the account their link
+   * their entry has (auth/erased-people.ts), or of the account their link
    * belongs to, whatever address the entry has (`#linkedToErased`), or its
    * interview area took the address off and closed their link already
    * (`eraseEntries`), read last, after the wait.
@@ -9725,7 +9726,7 @@ export class Onboarding extends CoreObject {
     const teamNames = new Map(roster.teams.map(({ id, name }) => [id, name]));
     // Someone erased stays on the list, the company's entry (D5), but is
     // never named again: found by the address that was theirs, as their
-    // erasure keeps it (erased-people.ts), until an admin releases it, and
+    // erasure keeps it (auth/erased-people.ts), until an admin releases it, and
     // by the account their link belongs to, whatever address the entry has
     // (`#linkedToErased`); and, once their erasure took the address off
     // their entry, by its link, closed for good (`eraseEntries`). Core's
@@ -11071,8 +11072,8 @@ export class Onboarding extends CoreObject {
    * Whether any of the voice's lines waits to go from its cache
    * (`linesToForget`), whoever it was said for: a line queued to go names
    * no one. A person's formal erasure is done only once none does
-   * (person-erasure.ts). While one does, the alarm is set for it: one
-   * lost with an object that went mid-erasure is set again.
+   * (organization/erasure/person-erasure.ts). While one does, the alarm is set
+   * for it: one lost with an object that went mid-erasure is set again.
    */
   async linesWaiting(): Promise<boolean> {
     const waiting =

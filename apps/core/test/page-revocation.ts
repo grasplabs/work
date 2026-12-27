@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { retryAccessRevocations } from "../src/access-revocations.ts";
+import { retryAccessRevocations } from "../src/permissions/access-revocations.ts";
 import { appHost } from "../src/platform/durable-objects.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { writes } from "./d1-faults.ts";

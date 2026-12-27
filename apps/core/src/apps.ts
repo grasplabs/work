@@ -56,7 +56,6 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { versionMadeCurrent } from "./access-revocations.ts";
 import {
   appRoleRead,
   appRoleReads,
@@ -102,6 +101,7 @@ import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
 import { landedLive, madeLiveStatement } from "./object-drafts.ts";
 import type { MadeLive } from "./object-drafts.ts";
+import { versionMadeCurrent } from "./permissions/access-revocations.ts";
 import { pathCollisions } from "./platform/path-collisions.ts";
 import {
   releaseInForceSql,

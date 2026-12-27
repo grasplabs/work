@@ -40,14 +40,14 @@ import type {
   OwnSyncedReader,
 } from "../brain/index.ts";
 import type { HomeSkillCard } from "../brain/skill-selection.ts";
-import { companyDayOf, daysAround } from "../company-day.ts";
-import { connectionAccessOf } from "../connection-owners.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import { homeItemState, users } from "../db/core/schema.ts";
 import { promptJsonOf } from "../models/prompt-text.ts";
+import { companyDayOf, daysAround } from "../organization/company-day.ts";
+import { ownedBy } from "../permissions/ungranted-reads.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { fewAtATime, inTurns } from "../platform/in-turns.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
-import { ownedBy } from "../ungranted-reads.ts";
 import { homeBriefMailWindowMs, homeThreadPrefix } from "./brief-cache.ts";
 import type { HomeBriefThreadDecision, HomeSourceRead } from "./brief-cache.ts";
 import {
@@ -129,8 +129,8 @@ import {
 // by `home-triage` (skills.ts), as the person's own listing has that
 // skill, the policies and the skills a card may be routed to. Preparing a
 // card is drafts.ts; what Home may spend is spend.ts. "Today" is
-// the organization's day, in its time zone (company-day.ts): there is no
-// zone of a person's own.
+// the organization's day, in its time zone (organization/company-day.ts): there
+// is no zone of a person's own.
 //
 // What it can't list yet, and leaves out rather than list wrong:
 //

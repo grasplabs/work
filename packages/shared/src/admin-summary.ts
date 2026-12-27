@@ -127,7 +127,7 @@ export const adminSummarySchema = z
      */
     connectors: z.object({ works: count, again: count }).nullable(),
     /**
-     * Whether the company lets Grasp's staff in (core's staff-access.ts).
+     * Whether the company lets Grasp's staff in (core's auth/staff-access.ts).
      * Off, its admins turned Grasp staff access off: Grasp's admin then gets
      * only what running the service needs (onboarding, needs, connectors),
      * and its snapshot, kickoff, commands and deck are refused.

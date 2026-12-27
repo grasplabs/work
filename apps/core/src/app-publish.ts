@@ -92,7 +92,8 @@ import { findVersion, isOutdated, readAppVersion } from "./versions.ts";
 //   (`actingNow`), and by the statement that makes the version live, which
 //   holds only while they build the App (`stillEditableSql`).
 //   What an admin granted the App stays granted, whichever version runs;
-//   new access a version declares waits for an admin (permissions.ts).
+//   new access a version declares waits for an admin
+//   (permissions/permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
 //   request names a store. Sealing binds the App's one store, keyed by the
 //   App (data-stores/data-stores.ts, `appStoreFor`); a version whose release

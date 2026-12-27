@@ -35,14 +35,14 @@ import { z } from "zod";
 
 import { mayReadWorkflowData } from "../app-provenance.ts";
 import { ObjectOutbox } from "../audit/object-outbox.ts";
-import { memberOf } from "../connection-person.ts";
-import { migrateOnWake } from "../db/migrate.ts";
-import migrations from "../db/teammate/migrations/migrations.js";
 import {
   emailHashOf,
   emailKeyVersion,
   normalizedEmail,
-} from "../erased-people.ts";
+} from "../auth/erased-people.ts";
+import { memberOf } from "../connections/person.ts";
+import { migrateOnWake } from "../db/migrate.ts";
+import migrations from "../db/teammate/migrations/migrations.js";
 import type { DraftAbout } from "../history-access.ts";
 import type { Check, Evidence } from "../home/company-evidence.ts";
 import { wakeFor } from "../platform/alarms.ts";

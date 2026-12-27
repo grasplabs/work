@@ -18,7 +18,7 @@ import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
-import { writeConnectorDraft } from "./client-connectors.ts";
+import { writeConnectorDraft } from "./connections/client-connectors.ts";
 import { draftToldSchema } from "./draft-followers.ts";
 import type { PreviewTold } from "./draft-followers.ts";
 import {

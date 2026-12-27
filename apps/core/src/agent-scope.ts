@@ -24,6 +24,7 @@ import { z } from "zod";
 
 import type { Capability } from "./agent-capabilities.ts";
 import { keepAuditEvent } from "./audit/outbox.ts";
+import { requireActs } from "./channels/stephen-reach.ts";
 import type { Rests } from "./chat-code-runs.ts";
 import { ofChat } from "./chat-ref.ts";
 import {
@@ -34,7 +35,6 @@ import { permissions } from "./db/core/schema.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { conversation } from "./platform/durable-objects.ts";
 import { isChannelWorkspace } from "./platform/personal-workspace.ts";
-import { requireActs } from "./stephen-reach.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that
@@ -650,7 +650,7 @@ export const endedBy = (
  * whether it ended, was cancelled, ran out of time or lost a permission
  * meanwhile; in the build of an approved plan, once that approval was
  * paused or is over; and, from a chat app, while Stephen only answers
- * there (stephen-reach.ts `requireActs`), unless the call only `reads`
+ * there (channels/stephen-reach.ts `requireActs`), unless the call only `reads`
  * and is admitted as a write is for its other checks. Counts no call. The slow read of revocations comes
  * first and the chat's own check last, of the lease and the approval at
  * once, right before the effect. A write into the chat's object checks the

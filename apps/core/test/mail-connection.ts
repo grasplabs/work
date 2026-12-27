@@ -13,8 +13,8 @@ import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { classesOn } from "../src/tool-classes.ts";
+import { nativeToolClasses } from "../src/connections/native-tool-classes.gen.ts";
+import { classesOn } from "../src/connections/tool-classes.ts";
 import {
   appServerKeyHeader,
   appServerUrl,
@@ -439,7 +439,7 @@ const listRunsOut = async (id: string): Promise<void> => {
  * gate a chat's agent goes by for a connector, which no pointer or class
  * switch narrows. The server answers its next calls as `plan` says (then
  * sends mail) and tells what it did. A shared one is for nobody, as one no
- * admin chose an audience for (connection-audiences.ts), unless `audience`
+ * admin chose an audience for (connections/audiences.ts), unless `audience`
  * is everyone in the company or one team.
  */
 export const appConnection = async (

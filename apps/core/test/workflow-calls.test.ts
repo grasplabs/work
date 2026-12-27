@@ -2,17 +2,17 @@ import { maxAttemptTimeoutMs } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connection-person.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { pendingBindingsOf } from "../src/bindings/requests.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { resolveUnknownOutcome } from "../src/connections/held-actions/unknown-outcomes.ts";
+import { personOf } from "../src/connections/person.ts";
 import {
   listPermissions,
   grantPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
   shareWorkflowResource,

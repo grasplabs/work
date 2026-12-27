@@ -8,8 +8,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { ChannelConversation } from "../src/channel-conversation.ts";
 import { undoAction } from "../src/channels/cards.tsx";
+import { ChannelConversation } from "../src/channels/conversation.ts";
 import { inertOn } from "../src/channels/inert.ts";
 import {
   decideDependency,
@@ -58,7 +58,7 @@ import {
 } from "./teams-door.ts";
 
 // A conversation with the agent in a chat app is never a chat in Grasp
-// (GRA-1919): it has its own object (src/channel-conversation.ts), and
+// (GRA-1919): it has its own object (src/channels/conversation.ts), and
 // through the real Teams door, nothing a person, an admin or Grasp staff
 // reads in Grasp lists, finds or opens it, and asked for by its ID it
 // answers exactly as a chat that doesn't exist; it goes on in Teams with all it was told,
@@ -72,7 +72,10 @@ watched();
 /** Signing people in, and several turns, can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** `userId`'s conversations in chat apps, as core's table of them holds them (channel-threads.ts). */
+/**
+ * `userId`'s conversations in chat apps, as core's table of them holds them
+ * (channels/threads.ts).
+ */
 const conversationsOf = async (userId: string): Promise<string[]> => {
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
@@ -225,7 +228,7 @@ const retiredOnce = [
 /**
  * A member whose Teams direct message saved a memory whose notice Teams
  * holds back for the rest of the test: still unseen when the conversation
- * is forgotten or erased, which retires it (channel-conversation.ts
+ * is forgotten or erased, which retires it (channels/conversation.ts
  * `erasing`), each time its erase runs, recorded in the audit log.
  */
 const savedUnseen = async () => {
@@ -897,8 +900,9 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       },
       { timeout: 15_000, interval: 20 }
     );
-    // Their erasure (person-erasure.ts) erases it while the delete's steps
-    // outside it still wait: the delete's own erase then finds it erased.
+    // Their erasure (organization/erasure/person-erasure.ts) erases it while
+    // the delete's steps outside it still wait: the delete's own erase then
+    // finds it erased.
     await stub.eraseFor(userId);
     connect.open();
     const deleted = await first;

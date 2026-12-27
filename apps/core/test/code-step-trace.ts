@@ -95,7 +95,7 @@ export const chatIdsOf = async (
   personId: string,
   via?: string
 ): Promise<{ id: string }[]> => {
-  // A chat app's conversations are their own objects (channel-threads.ts).
+  // A chat app's conversations are their own objects (channels/threads.ts).
   if (via !== undefined && via !== "web") {
     const { results } = await env.DB.prepare(
       "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? AND platform = ? ORDER BY created_at"

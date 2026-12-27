@@ -47,12 +47,15 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
-import { catalogLogoResponse, isCatalogLogoPath } from "./catalog-logos.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
   clientMetadataResponse,
   handleConnectionCallback,
-} from "./connection-callback.ts";
+} from "./connections/callback.ts";
+import {
+  catalogLogoResponse,
+  isCatalogLogoPath,
+} from "./connections/catalog-logos.ts";
 import { errorReportResponse } from "./http/error-reports.ts";
 import { errorResponse } from "./http/errors.ts";
 import { frontendResponse } from "./http/frontend.ts";
@@ -62,7 +65,7 @@ import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
-import { logoResponse } from "./organization-logo.ts";
+import { logoResponse } from "./organization/logo.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,

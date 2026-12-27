@@ -18,7 +18,7 @@ import { z } from "zod";
 import { platformAi } from "../models/platform-ai.ts";
 import { usualHostsOf } from "../models/platform-hosts.ts";
 import { voiceModels } from "../models/voice/gateway.ts";
-import { readOrganization } from "../organization.ts";
+import { readOrganization } from "../organization/organization.ts";
 import { derivedHmacKey } from "../platform/derived-keys.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";

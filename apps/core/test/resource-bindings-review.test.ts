@@ -1,10 +1,13 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
-import { revokePermission } from "../src/permissions.ts";
-import { reviewAppBindings } from "../src/resource-bindings.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import {
+  pendingBindings,
+  pendingBindingsOf,
+} from "../src/bindings/requests.ts";
+import { reviewAppBindings } from "../src/bindings/resource-bindings.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import {
   answer,
   bindDesk,

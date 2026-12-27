@@ -7,7 +7,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
-import { servesRecordedBinding } from "../binding-approvals.ts";
+import { servesRecordedBinding } from "../bindings/approvals.ts";
 import {
   sdkResourceBindings,
   bindingApprovals,

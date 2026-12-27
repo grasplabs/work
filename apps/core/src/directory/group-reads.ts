@@ -10,6 +10,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 
+import { entraGroupPrefix } from "../brain/source-readers.ts";
 import {
   directoryGroupMembers,
   directoryGroupTeams,
@@ -17,7 +18,6 @@ import {
   sourceReaderGroups,
 } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
-import { entraGroupPrefix } from "../source-readers.ts";
 import { jsonValuesOf } from "./teams.ts";
 import type { DirectoryKind } from "./ties.ts";
 

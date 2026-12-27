@@ -16,12 +16,12 @@ import type { OpportunityMap } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { organizationName } from "../company-name.ts";
+import { staffAccessOn } from "../auth/staff-access.ts";
 import { models } from "../models/models.ts";
 import { platformAi } from "../models/platform-ai.ts";
 import { promptJsonOf } from "../models/prompt-text.ts";
 import { listOpportunities } from "../opportunities/opportunities.ts";
-import { staffAccessOn } from "../staff-access.ts";
+import { organizationName } from "../organization/company-name.ts";
 import { privateProblems } from "./opportunity-map-checks.ts";
 import type { MapInput, PlacedText } from "./opportunity-map-checks.ts";
 import {
@@ -756,7 +756,7 @@ export const makeOpportunityDeck = async (
 /**
  * The staff member `email` as Grasp's staff are in a staff session here
  * (auth/identity.ts): an admin in no team; none while the company keeps
- * Grasp's staff out (staff-access.ts).
+ * Grasp's staff out (auth/staff-access.ts).
  */
 const staffOf = async (env: Env, email: string): Promise<Identity | null> =>
   (await staffAccessOn(env))

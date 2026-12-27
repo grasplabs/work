@@ -45,7 +45,7 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { companyAdmin } from "../organization-admin.ts";
+import { companyAdmin } from "../organization/admin.ts";
 import { tracked, finished } from "./feedback.ts";
 import { opportunityToActOn } from "./opportunities.ts";
 

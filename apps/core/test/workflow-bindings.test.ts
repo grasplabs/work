@@ -27,12 +27,18 @@ import {
   approveBinding,
   listBindings,
   revokeBinding,
-} from "../src/binding-approvals.ts";
-import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
-import { orgReads, requireTargetServes } from "../src/binding-targets.ts";
-import { boundEventsOf } from "../src/bound-workflows.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+} from "../src/bindings/approvals.ts";
+import { boundEventsOf } from "../src/bindings/bound-workflows.ts";
+import {
+  pendingBindings,
+  pendingBindingsOf,
+} from "../src/bindings/requests.ts";
+import { orgReads, requireTargetServes } from "../src/bindings/targets.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   publishCatalogContract,
@@ -78,7 +84,7 @@ import {
 } from "./workflow-publishing.ts";
 
 // Catalog bindings, App bindings and parameters of independent workflows
-// (workflow-catalog.ts, binding-approvals.ts, app-workflow-bindings.ts,
+// (workflow-catalog.ts, bindings/approvals.ts, app-workflow-bindings.ts,
 // workflow-params.ts), and what a start freezes of them
 // (workflow-starts.ts), from their threat model: a binding to a resource
 // the workflow can't use, an approval racing a version or a start, a

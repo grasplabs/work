@@ -46,13 +46,13 @@ export interface SyncDisconnect {
 
 /**
  * Closes the disconnected connection for Brain sync, for
- * good, before connect's event leaves its outbox (capture-erasures.ts):
- * for a person's own, everything synced into their own store erased at
- * once, in one call (the connection's group, closed, so a late add in it
- * is refused); then, for a shared one too, in one batch, the connection closed here (nothing
- * named under it again), its sources gone, the notices that one of them
- * stopped gone (connector-source-notices.ts, which writes none once it is
- * closed), and the erasure of what it
+ * good, before connect's event leaves its outbox
+ * (connections/captures/erasures.ts): for a person's own, everything synced
+ * into their own store erased at once, in one call (the connection's group,
+ * closed, so a late add in it is refused); then, for a shared one too, in one
+ * batch, the connection closed here (nothing named under it again), its sources
+ * gone, the notices that one of them stopped gone (connector-source-notices.ts,
+ * which writes none once it is closed), and the erasure of what it
  * synced into the shared store owed to the clock (`stepSyncErasure`). A
  * repeat of the same disconnect changes nothing. Throws when the Brain or
  * the database failed: the disconnect is held for the next drain.
@@ -134,8 +134,8 @@ export const closeSyncOfDisconnect = async (
  * event of it is drained: a stand-in of the row that drain writes
  * (`closeSyncOfDisconnect`, which takes its place), naming no disconnect
  * and owing nothing, so every write fenced by `disconnectedSql` (sync's, and the
- * forgetting of single captures: capture-forgetting.ts) stops at once,
- * while the Brain's erasures still wait for the drain. Safe to repeat.
+ * forgetting of single captures: connections/captures/forgetting.ts) stops at
+ * once, while the Brain's erasures still wait for the drain. Safe to repeat.
  */
 export const fenceDisconnect = async (
   env: Pick<Env, "DB">,

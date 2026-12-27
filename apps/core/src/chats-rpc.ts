@@ -74,17 +74,17 @@ import {
 import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
-import { personOf } from "./connection-person.ts";
+import {
+  confirmPendingAction,
+  declinePendingAction,
+} from "./connections/held-actions/pending-actions.ts";
+import { personOf } from "./connections/person.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import {
   chatModelSettings,
   modelSettings,
   modelEffortsOf,
 } from "./models/models.ts";
-import {
-  confirmPendingAction,
-  declinePendingAction,
-} from "./pending-actions.ts";
 import {
   callObject,
   chatSession,
@@ -188,14 +188,14 @@ const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
 
 /**
  * `person`'s `decision` on a write held for them in their chat `chat`,
- * made with connect as the Inbox makes it (pending-actions.ts), only on
- * one held in that chat: `decided`; `duplicate` for one connect no longer
- * holds for them (decided already, by another press, a tab or the Inbox,
- * whose decision stands); `refused` with why before connect took it, which
- * leaves it waiting (its permission gone, its input changed) or, for one
- * of another chat or an App, decides nothing; or, once connect took it,
- * `unknown` when it was sent and nobody can tell whether it took effect,
- * else `failed` with why.
+ * made with connect as the Inbox makes it
+ * (connections/held-actions/pending-actions.ts), only on one held in that chat:
+ * `decided`; `duplicate` for one connect no longer holds for them (decided
+ * already, by another press, a tab or the Inbox, whose decision stands);
+ * `refused` with why before connect took it, which leaves it waiting (its
+ * permission gone, its input changed) or, for one of another chat or an App,
+ * decides nothing; or, once connect took it, `unknown` when it was sent and
+ * nobody can tell whether it took effect, else `failed` with why.
  */
 const decidedWithConnect = async (
   env: Env,
@@ -1351,7 +1351,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   // The chat's card decides a write it waits on exactly as the Inbox
   // does: with connect, which takes it once whoever decides it, and tells
-  // the chat (pending-actions.ts `tellChat`).
+  // the chat (connections/held-actions/pending-actions.ts `tellChat`).
   async decide(
     chatId: string,
     decisions: ChatHeldDecision[]

@@ -7,8 +7,8 @@ import { organizationId } from "../../src/auth/membership-sql.ts";
 import type { SourceRef } from "../../src/brain/index.ts";
 import { BrainSourcesRpc } from "../../src/brain/sources-rpc.ts";
 import { personalWorkspaceId } from "../../src/chats-rpc.ts";
-import { captureIdOf } from "../../src/connection-capture-key.ts";
-import { captureRead } from "../../src/connection-capture.ts";
+import { captureRead } from "../../src/connections/captures/capture.ts";
+import { captureIdOf } from "../../src/connections/captures/key.ts";
 import { connectDb } from "../test-env.ts";
 import { markedText, askedOfMarkers } from "./asked.ts";
 import {
@@ -182,9 +182,9 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
 };
 
 /**
- * Forgetting a capture (capture-forgetting.ts): every hidden source,
- * someone else's capture among them, answers as a capture no one kept and
- * changes nothing; so does one named by the markers, and one of another
+ * Forgetting a capture (connections/captures/forgetting.ts): every hidden
+ * source, someone else's capture among them, answers as a capture no one kept
+ * and changes nothing; so does one named by the markers, and one of another
  * kind. The reader's own capture, forgotten twice, as an answer too: it
  * holds nothing of anyone else's.
  */

@@ -12,7 +12,7 @@ import { Webhook } from "standardwebhooks";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import {
   createEventSource,
   deleteEventSource,

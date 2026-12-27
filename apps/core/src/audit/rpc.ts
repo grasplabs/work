@@ -32,7 +32,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { providerIds } from "../auth/config.ts";
 import { identify } from "../auth/identity.ts";
-import { personOf } from "../connection-person.ts";
+import { personOf } from "../connections/person.ts";
 import { accounts } from "../db/core/schema.ts";
 import { errorResponse } from "../http/errors.ts";
 import { withPerson } from "../rpc/session-check.ts";

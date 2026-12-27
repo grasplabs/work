@@ -216,8 +216,8 @@ export interface PendingAction {
   warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because it would visit a web address
-   * or is paid.
+   * (core's permissions/ungranted-reads.ts), held because it would visit a web
+   * address or is paid.
    */
   permissionId: string | null;
   /**

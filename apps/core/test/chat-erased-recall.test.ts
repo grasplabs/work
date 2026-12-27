@@ -21,7 +21,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { channelThreadsOf } from "../src/channel-threads.ts";
+import { channelThreadsOf } from "../src/channels/threads.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";

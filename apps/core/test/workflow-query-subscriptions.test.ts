@@ -20,8 +20,11 @@ import {
   decisionOutcome,
   prepareDecision,
 } from "../src/decisions/decisions.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { appHost } from "../src/platform/durable-objects.ts";
 import { reopenJitter } from "../src/rpc/upstream.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";

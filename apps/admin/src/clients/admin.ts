@@ -137,7 +137,7 @@ const statusError = async (response: Response): Promise<AdminReadError> => {
     return answeredByCore(response) ? "not_served" : "no_route";
   }
   if (status === 403 && answeredByCore(response)) {
-    // Its company keeps Grasp's staff out (core's staff-access.ts).
+    // Its company keeps Grasp's staff out (core's auth/staff-access.ts).
     return (await errorCodeOf(response)) === staffAccessOffCode
       ? "staff_access_off"
       : "refused";

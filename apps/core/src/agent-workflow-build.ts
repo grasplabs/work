@@ -59,8 +59,8 @@ import { requireTarget } from "./agent-targets.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { requireResourceRole } from "./permission-resources.ts";
-import { requestPermission } from "./permissions.ts";
+import { requestPermission } from "./permissions/permissions.ts";
+import { requireResourceRole } from "./permissions/resources.ts";
 import { conversation } from "./platform/durable-objects.ts";
 import { teammatesNow } from "./teammates/access.ts";
 import { rankTools } from "./tool-search.ts";
@@ -123,7 +123,7 @@ import {
 //   something with a grant starts it; each catalog binding it declares
 //   (a connector, model or decision) waits for an
 //   admin's approval of that binding, whichever version declares it
-//   (binding-approvals.ts); an App
+//   (bindings/approvals.ts); an App
 //   starts it only through its own `start` permission, which an admin
 //   grants; and a request asks for a permission for the workflow it
 //   names, never for the agent (`subject` is set here, whatever the code

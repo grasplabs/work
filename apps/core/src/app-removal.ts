@@ -31,7 +31,7 @@ import {
   permissions,
 } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
-import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
 import { withdrawApprovals } from "./packages/approvals.ts";
 import { appHost } from "./platform/durable-objects.ts";
 import {

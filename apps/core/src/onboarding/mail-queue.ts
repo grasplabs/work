@@ -10,8 +10,8 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { signInConfig } from "../auth/config.ts";
-import { organizationName } from "../company-name.ts";
 import { events, links } from "../db/onboarding/schema.ts";
+import { organizationName } from "../organization/company-name.ts";
 import {
   deliverMail,
   mailsByAbout,

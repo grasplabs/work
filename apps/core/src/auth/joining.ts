@@ -18,12 +18,8 @@ import {
 } from "../audit/outbox.ts";
 import { accounts, invitations, members, users } from "../db/core/schema.ts";
 import { isBannedRefusal, retriedBatch } from "../db/d1.ts";
-import {
-  isErasedEmail,
-  isErasedSubject,
-  subjectsOf,
-} from "../erased-people.ts";
 import { directoryProviderId, providerIds, signInConfig } from "./config.ts";
+import { isErasedEmail, isErasedSubject, subjectsOf } from "./erased-people.ts";
 import type { Join } from "./grasp-system.ts";
 import {
   currentMembership,
@@ -330,8 +326,8 @@ const membershipIdOf = async (
  * made admin when nobody is one (`restoreAdmin`).
  *
  * A configured admin joins as admin, anyone else as a user. Someone with
- * an open invitation (`members.ts`) takes it up in one batch after the
- * join (`takenUp`), and only the sign-in whose join made the membership
+ * an open invitation (`organization/members.ts`) takes it up in one batch after
+ * the join (`takenUp`), and only the sign-in whose join made the membership
  * does, for that membership and while it has the role the join gave it: a
  * role an admin gave them since, in between or later, is never undone. The invited role is given only while the
  * invitation is still open as the batch runs, so one withdrawn, lapsed or
@@ -365,7 +361,7 @@ export const ensureMember = async (
   const email = user?.email.toLowerCase();
   // Someone an admin removed and then erased signs in again under the email
   // that was theirs: a new user to Better Auth, but kept out all the same
-  // (person-erasure.ts).
+  // (organization/erasure/person-erasure.ts).
   if (email !== undefined && (await isErasedEmail(env, email))) {
     return false;
   }

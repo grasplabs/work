@@ -386,8 +386,8 @@ export const requestGranted = async (
 /**
  * Revokes permission `id` behind the API's back, as a revoke whose drop of
  * the held actions made under it didn't reach connect (best effort,
- * permissions.ts `dropHeldFor`): only the check on confirming stands
- * between them and running.
+ * permissions/permissions.ts `dropHeldFor`): only the check on confirming
+ * stands between them and running.
  */
 export const revokedUntold = async (id: string): Promise<void> => {
   await env.DB.prepare(

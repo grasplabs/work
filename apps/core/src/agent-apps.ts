@@ -43,7 +43,7 @@ import { grantsAppAction, holdAppCall } from "./held-app-calls.ts";
 import type { HeldAppCallAnswer } from "./held-app-calls.ts";
 import { appRead } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import { grantedPermissions } from "./permissions.ts";
+import { grantedPermissions } from "./permissions/permissions.ts";
 import { markPrivateRead, mustConfirmForOthers } from "./private-reads.ts";
 import { inTurn, runSessionOf } from "./sandbox/run-sessions.ts";
 
@@ -299,8 +299,8 @@ export class AppsApi extends RunApi {
               return answer;
             }
             // The connections this call read, as connect answered each
-            // (resource-connector.ts): the walk ran before the call, so
-            // a grant approved while it ran reaches only these.
+            // (bindings/resource-connector.ts): the walk ran before the call,
+            // so a grant approved while it ran reaches only these.
             const readNow = (answer.provenance?.connections ?? []).map(
               ({ connectionId }) => connectionId
             );

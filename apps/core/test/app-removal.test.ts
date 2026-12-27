@@ -13,7 +13,7 @@ import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores/data-stores.ts";
 import { eraseDraft, eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { requestPermission } from "../src/permissions.ts";
+import { requestPermission } from "../src/permissions/permissions.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
 import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import { published, settlingStop } from "./apps.ts";

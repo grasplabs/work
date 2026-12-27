@@ -6,8 +6,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
+import { resolveUnknownOutcome } from "../src/connections/held-actions/unknown-outcomes.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
@@ -24,13 +24,13 @@ import {
   started,
 } from "./workflow-calls.ts";
 
-// A workflow run's call whose answer was lost (unknown-outcomes.ts), once
-// the run may no longer read what it read (run-evidence.ts, GRA-1999):
-// what it sent is withheld from its person, and it may only be said to
-// have happened, so nothing they can no longer read goes out again. Runs
-// for real, through the dispatcher, the engine, connect and the App's own
-// code; only the mail server and the model provider behind connect are
-// faked.
+// A workflow run's call whose answer was lost
+// (connections/held-actions/unknown-outcomes.ts), once the run may no longer
+// read what it read (run-evidence.ts, GRA-1999): what it sent is withheld from
+// its person, and it may only be said to have happened, so nothing they can no
+// longer read goes out again. Runs for real, through the dispatcher, the
+// engine, connect and the App's own code; only the mail server and the model
+// provider behind connect are faked.
 
 const idp = mockIdp();
 

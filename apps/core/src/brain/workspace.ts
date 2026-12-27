@@ -17,13 +17,13 @@ import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";
 
-import { organizationName } from "../company-name.ts";
-import { mayHoldCapturesOf } from "../connection-capture-key.ts";
-import { personOf } from "../connection-person.ts";
-import { catalogEntries } from "../offered-connections.ts";
+import { mayHoldCapturesOf } from "../connections/captures/key.ts";
+import { catalogEntries } from "../connections/offered.ts";
+import { personOf } from "../connections/person.ts";
 import { kickoffSaid } from "../onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { organizationName } from "../organization/company-name.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
 import {
   countedConversations,
@@ -177,7 +177,7 @@ const connectionsOf = async (
     activeListed.map(({ source, provider }) => entryKey(source, provider))
   );
   // What capture keeps by and disconnecting erases by
-  // (connection-capture-key.ts `mayHoldCapturesOf`): the person's own
+  // (connections/captures/key.ts `mayHoldCapturesOf`): the person's own
   // connection of a kind capture keeps reads from. The same rule, so the
   // page never says nothing is kept from a connection that may hold some.
   const keeping = new Set(

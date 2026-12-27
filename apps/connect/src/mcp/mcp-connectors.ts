@@ -376,9 +376,9 @@ const checkReach = async (
 
 /**
  * Adds a connector made from its server's URL, for an admin: core generated its source from what the admin entered and built
- * it (core's connections.ts `addConnector`). Connect reads its manifest by
- * loading its code, and keeps it only as the platform generated it: the
- * source must be exactly `mcpConnectorSource` of the manifest's own fields,
+ * it (core's connections/connections.ts `addConnector`). Connect reads its
+ * manifest by loading its code, and keeps it only as the platform generated it:
+ * the source must be exactly `mcpConnectorSource` of the manifest's own fields,
  * so no source a person or an agent wrote is kept or run (GRA-2325);
  * what they write is proposed instead (connectors/client-connectors.ts). Its
  * code is taken as core built it, not built again here: it is run only to read

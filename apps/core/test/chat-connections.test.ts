@@ -17,7 +17,7 @@ import { addSource } from "../src/brain/index.ts";
 import { revokeChatPermissions } from "../src/chat-connections.ts";
 import { askedKeyPrefix, routineKeyPrefix } from "../src/chat-entries.ts";
 import { ChatsRpc } from "../src/chats-rpc.ts";
-import { retryDisconnects } from "../src/members.ts";
+import { retryDisconnects } from "../src/organization/members.ts";
 import { chatSession } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";

@@ -22,7 +22,7 @@ import {
 import { publishSettleMs } from "./data-stores/host.ts";
 import type { AppliedSchema, SchemaApply } from "./data-stores/host.ts";
 import { runMigrations } from "./migration-run.ts";
-import { requireStillAdmin } from "./organization-admin.ts";
+import { requireStillAdmin } from "./organization/admin.ts";
 
 // A version's schema applied to its App's store as the version is made
 // current by a publish (apps.ts, `activateVersion`): the

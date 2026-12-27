@@ -182,7 +182,7 @@ export interface ModelSettings {
 export const bindingSpendListed = 100;
 
 /**
- * An App's model binding (resource-bindings.ts), and what its requests
+ * An App's model binding (bindings/resource-bindings.ts), and what its requests
  * spent: the calls the App's actions make through it, never a workflow's
  * own model steps.
  */

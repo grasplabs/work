@@ -726,7 +726,7 @@ const buildVersion = async (
           alias: binding.alias,
           kind: binding.kind,
           // A catalog contract, by its key: what serves it is an
-          // approval's (binding-approvals.ts), never this row's.
+          // approval's (bindings/approvals.ts), never this row's.
           targetId: binding.contractId,
           contractId: binding.contractId,
           schemaHash: binding.fingerprint,

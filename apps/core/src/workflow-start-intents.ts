@@ -33,7 +33,10 @@ import {
 } from "./audit/outbox.ts";
 import { permissions } from "./db/core/schema.ts";
 import type { WorkflowStarts } from "./function-host.ts";
-import { allowingPermissionSql, grantedPermissions } from "./permissions.ts";
+import {
+  allowingPermissionSql,
+  grantedPermissions,
+} from "./permissions/permissions.ts";
 import {
   attemptsExhausted,
   defaultMaxAttempts,

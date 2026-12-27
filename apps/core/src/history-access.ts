@@ -38,16 +38,19 @@ import type {
   SkillAt,
 } from "./brain/index.ts";
 import { recordAccess } from "./brain/record-access.ts";
+import { connectionOfSource } from "./brain/source-connections.ts";
 import { audienceOf } from "./chat-audiences.ts";
-import { sharedFor } from "./connection-audiences.ts";
-import { connectionAccessOf } from "./connection-owners.ts";
+import { sharedFor } from "./connections/audiences.ts";
+import { connectionAccessOf } from "./connections/owners.ts";
 import { personErasures, teammates } from "./db/core/schema.ts";
 import { refusedOr } from "./http/refused.ts";
-import { grantedPermissions } from "./permissions.ts";
+import { grantedPermissions } from "./permissions/permissions.ts";
+import {
+  readsWithoutGrant,
+  ungrantedReadOf,
+} from "./permissions/ungranted-reads.ts";
 import type { OutsideRead } from "./run-result.ts";
-import { connectionOfSource } from "./source-connections.ts";
 import { requireTeammate, draftVisibility } from "./teammates/access.ts";
-import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).
 // A result rests on what its run read, each recorded with the run: each
@@ -623,8 +626,8 @@ const readableConnections = async (
 };
 
 /**
- * Of the reads with no grant in `sources` (ungranted-reads.ts), those the
- * person still reads so: a connection not disconnected that is still
+ * Of the reads with no grant in `sources` (permissions/ungranted-reads.ts),
+ * those the person still reads so: a connection not disconnected that is still
  * their own, or shared with an audience that holds them now, as
  * `readableConnections` holds a granted one.
  */

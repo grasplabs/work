@@ -33,16 +33,16 @@ import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
-import { withPerson } from "./rpc/session-check.ts";
-import type { SessionCheck } from "./rpc/session-check.ts";
-import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   shareReaders,
   memberEntry,
   organizationPeopleAndTeams,
   requireSharable,
   stillMembers,
-} from "./sharing.ts";
+} from "./organization/sharing.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   nextGeneration,
   previousChanged,

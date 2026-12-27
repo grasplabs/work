@@ -18,7 +18,7 @@ import { say } from "./words.ts";
 //
 // What could go wrong, and what stops each:
 // - A memory kept that the person never sees. Its notice is part of what
-//   the conversation posts (channel-conversation.ts `partsOf`), kept until
+//   the conversation posts (conversation.ts `partsOf`), kept until
 //   it is posted, through a restart too. One the platform refuses is
 //   retired at once, and so is one whose conversation was erased or
 //   forgotten first (unseen-memories.ts). What is left, in use with no

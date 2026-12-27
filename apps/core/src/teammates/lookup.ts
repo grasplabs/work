@@ -10,9 +10,9 @@ import { skillErrors } from "@grasp-os/shared/skills";
 import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { z } from "zod";
 
+import { normalizedEmail } from "../auth/erased-people.ts";
 import { memberOf } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
-import { normalizedEmail } from "../erased-people.ts";
 import { allInOrder } from "../platform/in-order.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { startWorkflow } from "../workflow-starts.ts";

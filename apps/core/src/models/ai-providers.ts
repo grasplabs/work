@@ -55,7 +55,7 @@ import {
 } from "../audit/outbox.ts";
 import { drainConnectOutboxSoon } from "../clock/audit-drains.ts";
 import { orgSettings, providerHealth } from "../db/core/schema.ts";
-import { stillAdminSql } from "../organization-admin.ts";
+import { stillAdminSql } from "../organization/admin.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";

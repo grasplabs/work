@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import { organizationId } from "../auth/membership-sql.ts";
-import { approvalServing, declarationOfPinned } from "../binding-approvals.ts";
+import { approvalServing, declarationOfPinned } from "../bindings/approvals.ts";
 import { teams, users } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
@@ -31,12 +31,12 @@ import { coversRecipient, partsOf } from "../workflows/resource-decisions.ts";
 // - Told to someone who may not read its definition: a workflow's builders
 //   may, and so may the organization's admins, builders of every workflow
 //   (`requireWorkflowRole`). What waits on an admin is asked for by one
-//   (binding-requests.ts).
+//   (bindings/requests.ts).
 // - A draft taken for what runs: only a published version is read.
 // - Said to be covered, and refused by the run, or the other way around:
 //   both ask `coversRecipient`.
 // - A choice made for the admin: it only says. Approving takes the
-//   deciders they name, checked as ever (binding-targets.ts).
+//   deciders they name, checked as ever (bindings/targets.ts).
 
 /** Whom decision binding `alias` asks, as a definition's steps say. */
 interface Named {

@@ -346,7 +346,7 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 /**
  * The one rule for which of `personId`'s chats Grasp's own surfaces show
  * (GRA-1919), never one being deleted (`notDeleting`). A conversation in
- * a chat app has its own object (channel-conversation.ts) and no row here.
+ * a chat app has its own object (channels/conversation.ts) and no row here.
  */
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
@@ -650,7 +650,7 @@ export class Workspace extends CoreObject {
    * Started by "Make something" (`make`), it keeps what it came to make;
    * with a teammate (`about`), who that is, until the chat's own object
    * tells what it is about. A conversation in a chat app is no chat
-   * (channel-conversation.ts), so every chat here came through Grasp's own
+   * (channels/conversation.ts), so every chat here came through Grasp's own
    * app.
    *
    * Synchronous, on this object's own storage alone, so nothing else here
@@ -2930,16 +2930,17 @@ export class Workspace extends CoreObject {
 
   /**
    * Erases everything this object holds, as core asks once an admin erased
-   * the person it is for (GRA-903, GRA-1181; core's person-erasure.ts):
-   * it is theirs alone (`personalWorkspaceId`), and nobody else's data is
-   * ever in it. Actions held for them in connect are connect's erasure
-   * step's (`erasePersonal` drops every one made for them), not this. First what lives outside it: any connection granted in
-   * their chats, and the stores their drafts' previews wrote to. Then its own storage, all of
-   * it, once its audit outbox is delivered (an event never goes with it),
-   * and the object restarts empty. Refused (`agent.busy`) while a turn
-   * works, never for one that only waits on its person, which the erase
-   * stops (`#healRunning`); asking again finishes what a failure left. Answers how many
-   * chats it held.
+   * the person it is for (GRA-903, GRA-1181; core's
+   * organization/erasure/person-erasure.ts): it is theirs alone
+   * (`personalWorkspaceId`), and nobody else's data is ever in it. Actions held
+   * for them in connect are connect's erasure step's (`erasePersonal` drops
+   * every one made for them), not this. First what lives outside it: any
+   * connection granted in their chats, and the stores their drafts' previews
+   * wrote to. Then its own storage, all of it, once its audit outbox is
+   * delivered (an event never goes with it), and the object restarts empty.
+   * Refused (`agent.busy`) while a turn works, never for one that only waits on
+   * its person, which the erase stops (`#healRunning`); asking again finishes
+   * what a failure left. Answers how many chats it held.
    */
   async erasePerson(personId: string): Promise<{ chats: number }> {
     if (this.ctx.id.name !== `person:${personId}`) {
@@ -3102,10 +3103,10 @@ export class Workspace extends CoreObject {
 
   /**
    * Tells `personId`'s own chat that connect decided a call it had held
-   * for them (pending-actions.ts), so it reads how it ended and stops
-   * waiting on it (`ChatSession.heldDecided`): `outcome`, as connect told
-   * it. Told twice, the chat reacts once: its run, which waited on it, goes
-   * on.
+   * for them (connections/held-actions/pending-actions.ts), so it reads how it
+   * ended and stops waiting on it (`ChatSession.heldDecided`): `outcome`, as
+   * connect told it. Told twice, the chat reacts once: its run, which waited on
+   * it, goes on.
    */
   async heldDecided(
     chatId: unknown,

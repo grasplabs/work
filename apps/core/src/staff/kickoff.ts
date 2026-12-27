@@ -18,11 +18,11 @@ import type { z } from "zod";
 
 import { appendAuditEvent } from "../audit/outbox.ts";
 import { organizationId } from "../auth/membership-sql.ts";
+import { staffAccessOn } from "../auth/staff-access.ts";
 import { adminAsked, staffShutOut } from "../http/console-signed.ts";
 import { errorResponse } from "../http/errors.ts";
 import { readKickoff, transcriptOf } from "../onboarding/kickoff.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { staffAccessOn } from "../staff-access.ts";
 
 // The kickoff brought in from Grasp's admin (GRA-1099,
 // `@grasp-os/shared/admin-kickoff`, which lists what can go wrong): the
@@ -32,7 +32,7 @@ import { staffAccessOn } from "../staff-access.ts";
 // - Only the admin's request signed for this purpose with this company's
 //   key reaches it (http/console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
-//   (staff-access.ts), and once more after the reading, which takes a
+//   (auth/staff-access.ts), and once more after the reading, which takes a
 //   while, before anything of it is kept but what the reading took.
 // - The admin gets what it brought and the questions it left, never the
 //   words it rests on (`adminKickoffViewOf`).

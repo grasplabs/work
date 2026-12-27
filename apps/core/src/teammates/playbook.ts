@@ -14,8 +14,9 @@ import {
 import type { Input, Suggested } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
-import { sharedFor } from "../connection-audiences.ts";
-import { personOf } from "../connection-person.ts";
+import { sharedFor } from "../connections/audiences.ts";
+import { offeredConnections } from "../connections/offered.ts";
+import { personOf } from "../connections/person.ts";
 import { companyEvidenceRead } from "../history-access.ts";
 import {
   fromOutside,
@@ -24,9 +25,8 @@ import {
   toldOf,
   verifyCompanyEvidence,
 } from "../home/company-evidence.ts";
-import { offeredConnections } from "../offered-connections.ts";
+import { readsWithoutGrant } from "../permissions/ungranted-reads.ts";
 import { allInOrder } from "../platform/in-order.ts";
-import { readsWithoutGrant } from "../ungranted-reads.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { skillFor } from "./skill.ts";
 

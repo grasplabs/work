@@ -21,7 +21,7 @@ import type { z } from "zod";
 
 import { appendAuditEvent, auditedIdOf } from "../audit/outbox.ts";
 import { permissions } from "../db/core/schema.ts";
-import { authorize } from "../permissions.ts";
+import { authorize } from "../permissions/permissions.ts";
 import { inHostBrainWords, inHostWords } from "./audited.ts";
 import { storedTeamsOf } from "./grant-teams.ts";
 import {
@@ -48,7 +48,7 @@ import { uploadersOf } from "./uploads.ts";
 
 export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 
-// The Brain's recall for code: an App's action (resource-brain.ts), a
+// The Brain's recall for code: an App's action (bindings/resource-brain.ts), a
 // workflow's step (workflows/brain-calls.ts) and a chat's code
 // (agent-brain.ts) all come here, with the same request and the same pack
 // (`BrainRecall`, `BrainPack` in @grasp-os/runtime). The threat model is
@@ -73,7 +73,7 @@ export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 //   is shared with, and answers, only someone in all of them. What a run
 //   is handed may end up anywhere a member reads (a run's state, a
 //   decision, an App a run writes to), so a workflow's grant names no
-//   team (permissions.ts), and its recall holds nothing any member
+//   team (permissions/permissions.ts), and its recall holds nothing any member
 //   couldn't read at the source, whoever called. A chat's code (and its
 //   `searchBrain` tool) reads as the person the chat is for, their teams
 //   alone (`personal: false`), only in their own chat, in Grasp or their
@@ -107,10 +107,10 @@ export interface RecallCaller {
   readonly permissionId: PermissionId | null;
   /**
    * An App's or a workflow run's read with no grant, as core makes it for
-   * one that declares no permission to read the Brain (resource-brain.ts
-   * `brainByDefault`, GRA-2218; workflows/brain-calls.ts, GRA-2228): set
-   * by core alone, with a null `permissionId`, and read as the company
-   * alone.
+   * one that declares no permission to read the Brain
+   * (bindings/resource-brain.ts `brainByDefault`, GRA-2218;
+   * workflows/brain-calls.ts, GRA-2228): set by core alone, with a null
+   * `permissionId`, and read as the company alone.
    */
   readonly byDefault?: true;
   /**
@@ -626,7 +626,7 @@ export const skillsCallFor = async (
 };
 
 // The Brain's entities for code (GRA-1837 and GRA-1894, threat models on
-// the issues): an App's action (resource-brain.ts), a workflow's step
+// the issues): an App's action (bindings/resource-brain.ts), a workflow's step
 // (workflows/brain-calls.ts) and a chat's code (agent-brain.ts) read an
 // entity's card and find entities. In order, as a recall's:
 //
@@ -663,7 +663,7 @@ export interface EntitiesCaller extends Omit<RecallCaller, "keep"> {
    */
   readonly keep?: (restsOn: CodeRestsOn) => Promise<void> | void;
   /**
-   * For an App's code alone (resource-brain.ts): the App whose own
+   * For an App's code alone (bindings/resource-brain.ts): the App whose own
    * memories it reads too, decided as it reads (brain/app-write-gate.ts
    * `appUsersReadBy`); none reads the company's alone.
    */

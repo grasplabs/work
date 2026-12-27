@@ -14,8 +14,8 @@ import {
   activeAudiences,
   audiencesRead,
   sharedPlacesRead,
-} from "../connection-audiences.ts";
-import type { AudienceRow } from "../connection-audiences.ts";
+} from "../connections/audiences.ts";
+import type { AudienceRow } from "../connections/audiences.ts";
 import {
   directoryGroupsRead,
   heldPrincipalsOf,
@@ -23,7 +23,7 @@ import {
   plainPrincipalOf,
   readerPrincipalsOf,
   signInAccountsRead,
-} from "../source-readers.ts";
+} from "./source-readers.ts";
 import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 /**

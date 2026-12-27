@@ -30,7 +30,6 @@ import {
   removeSource,
 } from "../src/brain/index.ts";
 import { runSync } from "../src/brain/sync/index.ts";
-import { daysAround } from "../src/company-day.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
@@ -44,6 +43,7 @@ import type { HomeBriefThreadDecision } from "../src/home/brief-cache.ts";
 import { makeHomeBrief } from "../src/home/brief.ts";
 import type { MadeHomeBrief } from "../src/home/brief.ts";
 import { homeBriefClaimMs } from "../src/home/store.ts";
+import { daysAround } from "../src/organization/company-day.ts";
 import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
