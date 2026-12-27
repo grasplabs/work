@@ -9,10 +9,10 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { addMember } from "../src/app-members.ts";
-import type { Release } from "../src/app-releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { addMember } from "../src/apps/members.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { addOwnSkill } from "../src/brain/index.ts";
 import {
   installShippedSkills,
@@ -24,18 +24,18 @@ import {
   decisionFor,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { revokePermission } from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   approveShare,
   saveOwnSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/skills/shares.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import {
   chatOf,
   codeResults,

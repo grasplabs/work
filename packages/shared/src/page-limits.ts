@@ -10,13 +10,13 @@ import { valueDepth } from "./value-depth.ts";
 
 /**
  * Where the frontend frames an App's pages from, on the App's own address
- * (core's app-hosts.ts): `?code=` its one-time code, `load` and `lang`.
+ * (core's apps/pages/hosts.ts): `?code=` its one-time code, `load` and `lang`.
  */
 export const pageOpenPath = "/_grasp/open";
 
 /**
  * The sandbox an App's page runs in, as its frame (the frontend's
- * page-frame.tsx) and its document's policy (core's security-headers.ts)
+ * page-frame.tsx) and its document's policy (core's http/security-headers.ts)
  * both give it: scripts, its own origin (the App's address, apart from
  * Grasp's and every other App's), forms (their `submit` events; the
  * document's policy sends none), and `alert`, `confirm`, `prompt` and
@@ -32,7 +32,7 @@ export const pageSandbox =
 
 /**
  * Where an App's address forgets what it kept in this browser, its cookie
- * and storage, as the page signs the person out (core's app-hosts.ts).
+ * and storage, as the page signs the person out (core's apps/pages/hosts.ts).
  */
 export const pageSignedOutPath = "/_grasp/signed-out";
 
@@ -53,21 +53,21 @@ export const pageLanguageOf = (value: unknown): PageLanguage =>
 /**
  * Where a frame's document, once a data request of its found the frame's
  * cookie gone with the session it named, takes a new one for the person's
- * session now, with a key Grasp's page hands it (core's app-hosts.ts):
+ * session now, with a key Grasp's page hands it (core's apps/pages/hosts.ts):
  * for the same person only, so nothing the address kept is forgotten.
  */
 export const pageRenewPath = "/_grasp/renew";
 
 /**
  * Where a frame's runtime connects to its App's server, on the App's own
- * address (core's app-frame-rpc.ts): one socket per frame, which its
+ * address (core's apps/pages/frame-rpc.ts): one socket per frame, which its
  * calls and live queries go over, with the build its document runs named
  * as it opens (`pageLiveProtocol`).
  */
 export const pageLivePath = "/_grasp/live";
 
 /**
- * Where a frame's streaming actions go (core's page-calls.ts), a running
+ * Where a frame's streaming actions go (core's apps/pages/calls.ts), a running
  * App's and a builder's preview of a draft alike, each a request of its
  * own on the App's own address: `POST <path>/<what>`. Every other call
  * of its functions goes over its socket (`pageLivePath`).
@@ -86,12 +86,15 @@ export const streamCallActions = ["stream", "attach", "cancel"] as const;
 /** One of `streamCallActions`. */
 export type StreamCallAction = (typeof streamCallActions)[number];
 
-/** Where a frame reports its page's problems, on the App's own address (core's app-frame-rpc.ts). */
+/**
+ * Where a frame reports its page's problems, on the App's own address (core's
+ * apps/pages/frame-rpc.ts).
+ */
 export const pageProblemsPath = "/_grasp/problems";
 
 /**
  * The header that names, on a frame's request of its App's address, the
- * build its document runs: core's mark of it (app-hosts.ts), which only
+ * build its document runs: core's mark of it (apps/pages/hosts.ts), which only
  * core makes and which names nobody.
  */
 export const pageBuildHeader = "x-grasp-build";
@@ -102,7 +105,7 @@ export const pageBuildHeader = "x-grasp-build";
  * the frame's runtime offers core's mark of its build as a second
  * subprotocol (@grasp-os/runtime's frame-link.ts), which core reads and
  * never answers with. The mark is no secret: it names a build, and
- * nobody (core's app-hosts.ts).
+ * nobody (core's apps/pages/hosts.ts).
  */
 export const pageLiveProtocol = "grasp-frame";
 
@@ -129,7 +132,7 @@ export const frameSocketCloseCodes = {
 /**
  * The refusal each close of a frame's socket for a refusal stands for
  * (`frameSocketCloseCodes`), by its code: what the same refusal of one of the
- * frame's requests answers (core's app-hosts.ts). Its message is the
+ * frame's requests answers (core's apps/pages/hosts.ts). Its message is the
  * close's reason.
  */
 export const frameSocketErrorCodes: Readonly<Record<number, string>> = {
@@ -294,7 +297,7 @@ export const pageLimits = {
 // A page starts in two stages, each bound to this load of the frame and
 // each within `pageLimits.stageMs`:
 //
-// 1. The frame's own document (core's page-frame.ts) says it listens
+// 1. The frame's own document (core's apps/pages/frame.ts) says it listens
 //    (`pageFrameReady`), with the `load` its address carried.
 // 2. The page hands it the page (`pageFrameMessage`); once that has
 //    loaded and rendered for the first time, the runtime says so

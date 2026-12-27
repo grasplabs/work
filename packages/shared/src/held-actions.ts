@@ -209,15 +209,15 @@ export interface PendingAction {
   /**
    * Only as core lists it, what to warn the person of before they confirm
    * it: `privateRead`, it comes from a chat that read what only its person
-   * may read by now (core's private-reads.ts), so what it sends out may
+   * may read by now (core's chat/private-reads.ts), so what it sends out may
    * carry that; `unknown`, where it comes from couldn't be checked (a
    * context that can't be read, an App's action naming no version).
    */
   warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because it would visit a web address
-   * or is paid.
+   * (core's permissions/ungranted-reads.ts), held because it would visit a web
+   * address or is paid.
    */
   permissionId: string | null;
   /**
@@ -497,7 +497,7 @@ export const bindingDropRequestSchema = z.union([
 
 export type BindingDropRequest = z.input<typeof bindingDropRequestSchema>;
 
-/** Which removed App's held actions to drop, as expired (app-removal.ts). */
+/** Which removed App's held actions to drop, as expired (apps/removal.ts). */
 export const appDropRequestSchema = z.strictObject({
   appId: identifierSchema,
 });

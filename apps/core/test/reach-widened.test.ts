@@ -2,7 +2,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import { release, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -13,9 +13,9 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { definitionOf, ended, endOf, started } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
-// Every way what an App may hold grows (reach-widened.ts), and whose open
-// pages are told to look again as it does: each App that may hold what
-// gained a source, and no App apart. How far a grant carries through a
+// Every way what an App may hold grows (permissions/reach-widened.ts), and
+// whose open pages are told to look again as it does: each App that may hold
+// what gained a source, and no App apart. How far a grant carries through a
 // chain of workflows is workflow-bindings.test.ts's.
 
 const idp = mockIdp();

@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import {
   editing,
   fixed,

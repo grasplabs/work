@@ -15,9 +15,9 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { holds, inList } from "../db/d1.ts";
-import type { MemberColumns } from "../sharing.ts";
-import { staffAccessOnSql } from "../staff-access.ts";
+import type { MemberColumns } from "../organization/sharing.ts";
 import { providerIds, signInConfig } from "./config.ts";
+import { staffAccessOnSql } from "./staff-access.ts";
 
 // Who is a member of the organization now, as SQL, and the two reads that
 // ask one of these alone (`isRemoved`, `mayNotAct`). Apart from auth.ts,
@@ -47,7 +47,8 @@ export const notBanned = (
 /**
  * That an admin removed `userId` (an ID, or the column holding one), as
  * a SQL condition: banned for good (`removed`), the one ban the
- * directory never lifts. What erasure needs first (person-erasure.ts).
+ * directory never lifts. What erasure needs first
+ * (organization/erasure/person-erasure.ts).
  */
 export const removedSql = (
   userId: string | SQLiteColumn | SQL
@@ -170,7 +171,7 @@ export const staffNow = (
  * its own people, never Grasp's staff. For what is a person's own
  * presence in the company rather than an admin's power (who writes from
  * a chat app, who links an account of theirs there), and for what only
- * the company's own admins decide (organization-admin.ts, `companyAdmin`).
+ * the company's own admins decide (organization/admin.ts, `companyAdmin`).
  */
 export const memberMayAct = (
   userId: string | SQLiteColumn | SQL,
@@ -205,8 +206,8 @@ export const activeMember = (
  * the organization, nobody has taken it up or withdrawn it, it hasn't
  * lapsed, and whoever made it is still an admin, so an admin's demotion or
  * removal also ends what they invited. Listing, inviting and joining all
- * read it (`members.ts`), and joining checks it again in the statements
- * that act on it.
+ * read it (`organization/members.ts`), and joining checks it again in the
+ * statements that act on it.
  */
 export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
   and(
@@ -217,9 +218,9 @@ export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
   ) ?? sql`0`;
 
 /**
- * That a member row of something shared (sharing.ts) is `userId`'s as the
- * statement runs: their own, or a team's they are in then, whatever teams
- * their session said.
+ * That a member row of something shared (organization/sharing.ts) is `userId`'s
+ * as the statement runs: their own, or a team's they are in then, whatever
+ * teams their session said.
  */
 export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
   sql`((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
@@ -233,8 +234,8 @@ export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
  * That `userId` builds something shared as the statement runs, as SQL: an
  * admin of the organization, or someone whose role there builds and who
  * owns it (`owns`) or is shared with as a builder (`shared`, whose rows
- * are theirs by `rowsOfNow`). The one rule for Apps (app-access.ts,
- * `stillBuiltBy`) and workflows (workflow-roles.ts,
+ * are theirs by `rowsOfNow`). The one rule for Apps (apps/access.ts,
+ * `stillBuiltBy`) and workflows (workflows/roles.ts,
  * `stillBuildsWorkflow`): role, teams and shares all read by the write it
  * guards, so any of them lost since the caller was let in stops it.
  */
@@ -272,8 +273,8 @@ export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
  * address or account of theirs, carries `NOT` it in its own statement:
  * computed from what was read before the erasure, it writes nothing once
  * the erasure began, and nothing is left after its `identity` area ran
- * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
- * a trigger (migration 0272).
+ * (organization/erasure/person-erasure.ts). Better Auth's own writes of
+ * `accounts` carry it in a trigger (migration 0272).
  */
 export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;

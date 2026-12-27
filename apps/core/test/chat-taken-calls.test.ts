@@ -3,7 +3,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   activeTurnIn,
   chatOf,
@@ -17,7 +17,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // Build it reads a plan of the chat's agent from the chat's own object, with
-// the parts it makes of it (chat-session.ts `takePlan`), until it is built
+// the parts it makes of it (chat/session.ts `takePlan`), until it is built
 // (`planBuilt`). How Build it goes: make.test.ts.
 
 const idp = mockIdp();

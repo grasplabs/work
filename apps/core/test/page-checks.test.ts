@@ -11,8 +11,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { buildPages } from "../src/builds.ts";
-import { callStub } from "../src/sandboxed.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
+import { callStub } from "../src/sandbox/sandboxed.ts";
 import { designCases, designFindings } from "./design-cases.ts";
 
 /** A typical page: a list with a filter, on the kit, with its own component. */
@@ -451,8 +451,8 @@ const messageOf = async (classes: readonly string[]) => {
 
 // The design system's checks of a page's classes, in its build's Tailwind
 // step (packages/compiler/src/classes.ts): they fail every checked build,
-// as the type check does, a draft's gate too (app-gate.ts), never what a
-// frame alone runs: a checkpoint or a version opened read-only, shown as
+// as the type check does, a draft's gate too (apps/drafts/gate.ts), never what
+// a frame alone runs: a checkpoint or a version opened read-only, shown as
 // it was whatever today's checks say of it.
 describe("the design system's class checks", { timeout: 60_000 }, () => {
   it("fails the checked builds of a restyled kit component, never a frame's", async () => {

@@ -100,9 +100,10 @@ catalog:
   # recorded vendor answers (apps/connect/build.ts): the one Wrangler runs.
   miniflare: 5.20261129.0-beta
   # Bundle core's release as Wrangler bundles a Worker, split into modules
-  # (apps/core/bundle.ts): the esbuild, unenv and Cloudflare unenv preset
-  # Wrangler runs: Renovate moves them with it (its "cloudflare toolchain"
-  # group), and scripts/release/core-toolchain.test.ts fails when they differ.
+  # (apps/core/build-steps/bundle.ts): the esbuild, unenv and Cloudflare unenv
+  # preset Wrangler runs: Renovate moves them with it (its "cloudflare
+  # toolchain" group), and scripts/release/core-toolchain.test.ts fails when
+  # they differ.
   esbuild: 0.28.2
   unenv: 2.0.0-rc.24
   "@cloudflare/unenv-preset": 2.16.2
@@ -164,7 +165,7 @@ catalog:
   # Vite's lexer.
   es-module-lexer: 3.0.4
   # Where in an App's server code its module threw, read back through the
-  # module's source map (core's app-inspection.ts).
+  # module's source map (core's apps/versions/inspection.ts).
   "@jridgewell/trace-mapping": 0.3.31
   # Text of uploaded files, extracted in core: PDF, Word and Excel.
   fflate: 0.8.3
@@ -208,16 +209,16 @@ catalog:
   tldts: 7.4.13
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
   # moved with pi-ai), and Chord, its document state and contexts: the chat
-  # agent as a pi-durable extension (apps/core/src/chat-agent.ts).
+  # agent as a pi-durable extension (apps/core/src/chat/assistant/chat-agent.ts).
   "@earendil-works/pi-durable": 1.6.1
   "@earendil-works/chord": 1.6.1
   # pi's code mode, moved with pi-durable: the declarations of the chat
   # agent's capabilities are rendered from their schemas by its renderer
-  # (apps/core/src/agent-capabilities.ts).
+  # (apps/core/src/chat/assistant/capabilities.ts).
   "@earendil-works/pi-codemode": 1.6.1
   # pi's JSON Schema builders and validator, moved with pi-durable: the
   # schemas of the chat agent's capabilities
-  # (apps/core/src/agent-capabilities.ts), checked without echoing their
+  # (apps/core/src/chat/assistant/capabilities.ts), checked without echoing their
   # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2

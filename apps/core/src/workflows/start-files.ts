@@ -27,8 +27,8 @@ import { fileChecker, runLiveBytes, workflowLiveBytes } from "./run-files.ts";
 // workflow's own `files` binding. Threat note on GRA-885:
 //
 // - Only an App's page or code hands a run an App's file (`StartFiles`,
-//   which app-start-files.ts builds), and only an email trigger's start
-//   its message's attachments (inbound-email.ts, GRA-1363). Any other
+//   which apps/functions/start-files.ts builds), and only an email trigger's
+//   start its message's attachments (inbound-email.ts, GRA-1363). Any other
 //   start holding a `file` value is refused (`file.start_files`): nothing
 //   to take it from.
 // - Which files, and whether the person may read each, is the App's store

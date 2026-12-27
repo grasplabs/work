@@ -3,7 +3,7 @@ import type { Brain } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
 import type { SourceRef } from "../../src/brain/index.ts";
-import { inJurisdiction } from "../../src/durable-objects.ts";
+import { inJurisdiction } from "../../src/platform/durable-objects.ts";
 import type { Probing } from "./probe.ts";
 
 // The Brain's stores as the probes reach them, and the sources in them.
@@ -30,7 +30,7 @@ export const missingSource = (): SourceRef => ({
 });
 
 /**
- * A capture source in the shape capture keys one (connection-capture-key.ts),
+ * A capture source in the shape capture keys one (connections/captures/key.ts),
  * through a connection connect doesn't know: one no one kept.
  */
 export const missingCapture = (): SourceRef => ({

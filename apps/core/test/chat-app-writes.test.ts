@@ -5,16 +5,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { confirmAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { say } from "../src/channels/words.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   callsInto,

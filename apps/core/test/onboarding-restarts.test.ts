@@ -9,9 +9,9 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { platformAi } from "../src/models/platform-ai.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
-import { platformAi } from "../src/platform-ai.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";

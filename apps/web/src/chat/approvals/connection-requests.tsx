@@ -22,7 +22,7 @@ import { DecisionButton } from "./decision-button.tsx";
 import { RequestCard, RequestList } from "./request-card.tsx";
 
 // The connections the chat's agent asked to use in this chat (core's
-// chat-connections.ts), each on a card: always the person's own personal
+// chat/connections.ts), each on a card: always the person's own personal
 // connection, which they grant or deny here. A shared connection is never
 // asked for in a chat: its audience decides who may use it
 // (connection-audience.tsx). The card shows the request exactly as stored,

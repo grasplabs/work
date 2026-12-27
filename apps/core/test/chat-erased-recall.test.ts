@@ -8,9 +8,6 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { WorkflowsApi } from "../src/agent-workflows.ts";
-import { withheldResult } from "../src/agent.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import {
@@ -21,19 +18,22 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { channelThreadsOf } from "../src/channel-threads.ts";
-import { ChatTranscript } from "../src/chat-transcript.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { channelThreadsOf } from "../src/channels/threads.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { WorkflowsApi } from "../src/chat/assistant/workflows.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { ChatTranscript } from "../src/chat/transcript.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import {
   channelConversation,
   chatSession,
   inJurisdiction,
   workspace,
-} from "../src/durable-objects.ts";
-import { brainVersionRead } from "../src/history-access.ts";
-import { personOfWorkspace } from "../src/personal-workspace.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/platform/durable-objects.ts";
+import { personOfWorkspace } from "../src/platform/personal-workspace.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,
@@ -221,7 +221,7 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
  * of what it read, what its scripts gave their calls, anything. But pi's
  * log (`pi_entries`) only `withLog`: its entries keep the original by
  * design, as the model's context and what the chat shows drop what an
- * erasure took (agent-conversation.ts `withholdErased`).
+ * erasure took (chat/assistant/conversation.ts `withholdErased`).
  */
 const objectHolds = async (
   stub:
@@ -2457,7 +2457,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const source = await added(`Depot ${depot} bills by invoice.`, readers);
       await brainWorkedNow();
       // The step recalls the source, then looks up a web address the
-      // person didn't type: the read waits for them (held-steps.ts).
+      // person didn't type: the read waits for them (chat/held/steps.ts).
       const chat = await chatOf(
         person.userId,
         codeStep(

@@ -8,7 +8,7 @@ import type { ErrorCategory } from "./client-error.ts";
  * build they run no longer gets the App's data: the release the build is
  * of out of force among them, whatever the cause (`outOfForceCodes`), and
  * a frame refused at its App's own address (`request.forbidden`, core's
- * app-hosts.ts), once its person may no longer use the App.
+ * apps/pages/hosts.ts), once its person may no longer use the App.
  */
 export const fencingCodes: ReadonlySet<string> = new Set([
   "role.forbidden",

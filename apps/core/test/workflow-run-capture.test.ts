@@ -10,18 +10,18 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { recallAs } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import {
   captureIdOf,
   sharedReadHashOf,
-} from "../src/connection-capture-key.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/connections/captures/key.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { racingDb } from "./d1-faults.ts";
 import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
@@ -40,8 +40,8 @@ import {
 } from "./workflow-calls.ts";
 
 // What a workflow run reads through a connection, kept for the one person
-// it acts for (GRA-1828, src/connection-capture.ts `captureRunRead`), by
-// the chat's rules and code. Through the real engine and connect, with
+// it acts for (GRA-1828, src/connections/captures/capture.ts `captureRunRead`),
+// by the chat's rules and code. Through the real engine and connect, with
 // only Google faked (test/stephen-google-fake.ts). From the threat model on GRA-1828: someone else recalls a run's read; a run a
 // trigger started copies someone's data with nobody there; a sensitive
 // parameter reaches the Brain or its key; a run is refused for what it

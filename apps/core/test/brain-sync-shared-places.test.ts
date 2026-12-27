@@ -11,7 +11,6 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   addSource,
   codeCardAs,
@@ -21,11 +20,12 @@ import {
   recallPassagesAs,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { pickSyncPlaces } from "../src/brain/sync-picks.ts";
 import { syncForStaff } from "../src/brain/sync/staff-view.ts";
-import { personOf } from "../src/connection-person.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { completeOwedErasures } from "../src/shared-reads.ts";
-import { pickSyncPlaces } from "../src/sync-picks.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { completeOwedErasures } from "../src/connections/captures/shared-reads.ts";
+import { personOf } from "../src/connections/person.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { leave, newTeam } from "./brain-leaks-harness.ts";
@@ -118,7 +118,10 @@ const connectSharedDrives = async (
 /** The first write in an admin's versioned save. */
 const savePicksStatement = /^insert into "brain_sync_picks"/u;
 
-/** The end of an erasure of a connection's records (shared-reads.ts `ended`). */
+/**
+ * The end of an erasure of a connection's records
+ * (connections/captures/shared-reads.ts `ended`).
+ */
 const erasureEndStatement =
   /^update "connection_brain_erasures" set "erasing" = \?/u;
 
@@ -1057,7 +1060,8 @@ describe("a shared connection’s picked Google drives", () => {
   it("still reads a reader's own, the company's and what their provider groups are given, and all but the last places, when their audiences hold more picked places than a reader can", async () => {
     const reader = await signedInApi(idp, "user");
     // A Microsoft group of the reader's, as their own connection's latest
-    // read of their groups names it (source-readers.ts `heldPrincipalsOf`).
+    // read of their groups names it (brain/source-readers.ts
+    // `heldPrincipalsOf`).
     const providerGroup = crypto.randomUUID();
     const { connectionId: personal } = await connectMicrosoft(reader);
     await connectDb()
@@ -1069,7 +1073,7 @@ describe("a shared connection’s picked Google drives", () => {
     const word = markerOf();
     // Two connections everyone may read, kept in the reverse of their
     // order by ID, so only an ordered read holds the first one's places
-    // first (connection-audiences.ts `audiencesRead`).
+    // first (connections/audiences.ts `audiencesRead`).
     const [first, last] = [`0-${unique()}`, `~-${unique()}`];
     const perConnection = 600;
     const placesOf = (connectionId: string) =>

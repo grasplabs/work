@@ -16,8 +16,8 @@ import type {
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
-import { defaultModelOf, modelSettings, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
@@ -78,7 +78,7 @@ import type { Took } from "./usage.ts";
 //   and of it only the lines they kept: a line they removed holds nothing
 //   (`removedLine`).
 // - The company's own admin reading the totals: they leave the store only
-//   in the admin's snapshot (admin-snapshot.ts), which only Grasp's signed
+//   in the admin's snapshot (staff/snapshot.ts), which only Grasp's signed
 //   request reads, never `/rpc` or any session.
 // - What was said reaching a log: a failure is logged by its kind of
 //   error alone, never the answer.

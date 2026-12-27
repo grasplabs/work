@@ -5,11 +5,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { askedLeadText } from "../src/agent.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { conversation, workspace } from "../src/durable-objects.ts";
-import { Workspace } from "../src/workspace.ts";
+import { askedLeadText } from "../src/chat/assistant/agent.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { Workspace } from "../src/chat/workspace.ts";
+import { conversation, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   conversationIn,
@@ -45,7 +45,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 
 // One chat of a person's has their Souls do parts of its work
-// (src/chat-ask-soul.ts, whose threats these hold), from what the model calls
+// (src/chat/ask-soul.ts, whose threats these hold), from what the model calls
 // to what each chat holds after.
 
 const idp = mockIdp();

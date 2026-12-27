@@ -8,8 +8,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { runSync } from "../src/brain/sync/index.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {

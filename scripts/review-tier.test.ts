@@ -15,21 +15,21 @@ const changed = (filename: string, lines: number): ChangedFile => ({
 
 const withTests = (testLines: number): string =>
   assess([
-    changed("apps/core/src/chat-messages.ts", 40),
+    changed("apps/core/src/chat/messages.ts", 40),
     changed("apps/core/test/chat-messages.test.ts", testLines),
   ]).complexity;
 
 describe("ranking a pull request's complexity", () => {
   it("calls a small change in one place Low", () => {
     expect(
-      assess([changed("apps/core/src/chat-messages.ts", 40)]).complexity
+      assess([changed("apps/core/src/chat/messages.ts", 40)]).complexity
     ).toBe("Low");
   });
 
   it("calls a small change across two apps Medium", () => {
     expect(
       assess([
-        changed("apps/core/src/chat-messages.ts", 20),
+        changed("apps/core/src/chat/messages.ts", 20),
         changed("apps/web/src/chat/thread/thread.tsx", 20),
       ]).complexity
     ).toBe("Medium");
@@ -72,7 +72,7 @@ describe("ranking a pull request's complexity", () => {
   it("leaves generated files out of the count", () => {
     expect(
       assess([
-        changed("apps/core/src/chat-messages.ts", 10),
+        changed("apps/core/src/chat/messages.ts", 10),
         changed("pnpm-lock.yaml", 5000),
         changed("apps/core/worker-configuration.d.ts", 3000),
         changed("apps/web/src/routeTree.gen.ts", 400),
@@ -134,14 +134,14 @@ describe("the Security floor", () => {
 
   it("marks server code that guards something as Security, by its name", () => {
     for (const filename of [
-      "apps/core/src/permissions.ts",
-      "apps/core/src/sandbox-session.ts",
+      "apps/core/src/permissions/permissions.ts",
+      "apps/core/src/sandbox/session.ts",
       "apps/connect/src/credentials/tokens.ts",
       "apps/connect/src/credentials/oauth-client.ts",
       "apps/connect/src/network/egress.ts",
       "apps/connect/src/credentials/provider-rights.ts",
       "apps/core/src/knowledge/recall-grants.ts",
-      "apps/core/src/audit-chain.ts",
+      "apps/core/src/audit/chain.ts",
       "apps/deployer/src/deploy/sealed-secrets.ts",
       "packages/shared/src/permissions.ts",
       "packages/connectors/microsoft-365/src/oauth.ts",
@@ -157,18 +157,18 @@ describe("the Security floor", () => {
       "apps/connect/src/network/company-network.ts",
       "apps/connect/src/credentials/session-login.ts",
       "apps/router/src/sign-in-broker.ts",
-      "apps/core/src/draft-seals.ts",
+      "apps/core/src/apps/drafts/seals.ts",
       "apps/connect/src/ai/ai-endpoint-guard.ts",
-      "apps/core/src/function-host.ts",
-      "apps/core/src/page-frame.ts",
-      "apps/core/src/app-hosts.ts",
-      "apps/core/src/frame-codes.ts",
-      "apps/core/src/private-reads.ts",
-      "apps/core/src/call-admission.ts",
-      "apps/core/src/sharing.ts",
-      "apps/core/src/app-roles-sql.ts",
-      "apps/core/src/binding-approvals.ts",
-      "apps/core/src/console-signed.ts",
+      "apps/core/src/apps/functions/host.ts",
+      "apps/core/src/apps/pages/frame.ts",
+      "apps/core/src/apps/pages/hosts.ts",
+      "apps/core/src/apps/pages/frame-codes.ts",
+      "apps/core/src/chat/private-reads.ts",
+      "apps/core/src/apps/functions/call-admission.ts",
+      "apps/core/src/organization/sharing.ts",
+      "apps/core/src/apps/roles-sql.ts",
+      "apps/core/src/bindings/approvals.ts",
+      "apps/core/src/http/console-signed.ts",
       "apps/core/src/brain/readers.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeTruthy();
@@ -182,7 +182,7 @@ describe("the Security floor", () => {
       "apps/web/src/brain/brain.ts",
       "apps/core/test/permission-probing.ts",
       "apps/core/test/permissions.test.ts",
-      "apps/core/src/chat-messages.ts",
+      "apps/core/src/chat/messages.ts",
       "packages/shared/src/audit-log.ts",
       "scripts/dev/dev.ts",
       "scripts/release/upload-release.test.ts",
@@ -208,12 +208,12 @@ describe("the Security floor", () => {
   it("says why, naming the files", () => {
     expect(
       assess([
-        changed("apps/core/src/permissions.ts", 30),
+        changed("apps/core/src/permissions/permissions.ts", 30),
         changed("apps/core/test/permissions.test.ts", 40),
       ]).reasons
     ).toStrictEqual([
       "30 code lines, 40 weighted with tests, in 1 area",
-      "security: apps/core/src/permissions.ts",
+      "security: apps/core/src/permissions/permissions.ts",
     ]);
   });
 });

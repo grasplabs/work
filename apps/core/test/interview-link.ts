@@ -502,7 +502,7 @@ export const noReviewsOwed = async (): Promise<void> => {
       `INSERT OR REPLACE INTO draw_failures (item, tries, after)
        SELECT 'review:' || person, 0, '9999-12-31T00:00:00.000Z'
        FROM interview_states
-       WHERE completed_at IS NOT NULL
+       WHERE agreed_at IS NOT NULL
          AND person NOT IN (SELECT person FROM interview_reviews)`
     );
   });

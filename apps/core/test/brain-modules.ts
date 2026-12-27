@@ -15,27 +15,27 @@
  * on nothing new.
  */
 export const brainModules = {
-  "apps/core/src/instruction-files.ts": "instructions",
+  "apps/core/src/skills/instruction-files.ts": "instructions",
   // The skills' rules (GRA-1826): its own surface, each export probed.
   "apps/core/src/brain/skill-selection.ts": "skills",
   // Runs core's workBrain and expireEvents on the clock, and hands nothing
   // of them on.
-  "apps/core/src/clock.ts": "core",
+  "apps/core/src/clock/clock.ts": "core",
   // Keeps the tool calls connect audited as events with core's
   // recordEvents, which answers nothing.
   "apps/core/src/brain/call-events.ts": "core",
   // Only the company evidence and pin states probed by companyEvidenceAs
   // and companyEvidenceStatesAs.
-  "apps/core/src/company-evidence.ts": "core",
+  "apps/core/src/home/company-evidence.ts": "core",
   // The company's skill a teammate's draft follows, at the company's reach
   // alone, as core's listSkillsAs and readSkillAs answer it, whose probes
   // hold what they return: for the owner's model call, and for whoever
   // checks the draft, each read as themselves.
-  "apps/core/src/teammate-skill.ts": "core",
+  "apps/core/src/teammates/skill.ts": "core",
   // An admin's opportunities: the routines seen in activity, as core's
   // observedRoutinesOf answers them (its probe holds what it returns),
   // with their systems by catalog name, and nothing more of the Brain.
-  "apps/core/src/opportunities.ts": "core",
+  "apps/core/src/opportunities/opportunities.ts": "core",
   // Answers the staff with core's brainStaffReport, actOnBrainForStaff and
   // brainErasureForStaff, through their schemas.
   "apps/core/src/brain/report-routes.ts": "core",
@@ -50,12 +50,12 @@ export const brainModules = {
   // turns (its group) with core's eraseSource, and a disconnected
   // connection's captures (its group) with core's eraseOwnGroup, whose
   // count of them it answers (`eraseCaptures`) for their erasure's audit
-  // event (capture-erasures.ts), and nothing else; names a chat's and its
-  // turns' sources, and a connection's captures' group.
+  // event (connections/captures/erasures.ts), and nothing else; names a chat's
+  // and its turns' sources, and a connection's captures' group.
   "apps/core/src/brain/origins.ts": "core",
   // Asks core's isBrainRestoring whether an erasure of a shared connection's
   // reads only waits, and nothing of the Brain itself.
-  "apps/core/src/shared-reads.ts": "core",
+  "apps/core/src/connections/captures/shared-reads.ts": "core",
   // Adds and erases passages from D1 with core's addSource and eraseSource.
   // Reports only whether the clock has another batch to process.
   "apps/core/src/brain/record-projection.ts": "core",
@@ -65,7 +65,7 @@ export const brainModules = {
   "apps/core/src/brain/source-producers.ts": "core",
   // Erases what an erased person alone may read with core's erasePerson,
   // and answers nothing of it.
-  "apps/core/src/person-erasure.ts": "core",
+  "apps/core/src/organization/erasure/person-erasure.ts": "core",
   // Uploads straight into the Brain, reached only through the Sources
   // page's methods (brain/sources-rpc.ts), whose probes call each of them;
   // and who uploaded what, from core's own records, read only by recall's
@@ -76,7 +76,7 @@ export const brainModules = {
   // record of the forget is written: reached only through the Sources
   // page's methods (brain/sources-rpc.ts), whose probes call each of them,
   // the clock and a person's erasure; it answers nothing of the Brain.
-  "apps/core/src/capture-forgetting.ts": "sources",
+  "apps/core/src/connections/captures/forgetting.ts": "sources",
   // Native sync's run (GRA-1758): adds what a connected system holds with
   // core's addSource, changes its readers with changeSourceReaders and
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
@@ -93,37 +93,37 @@ export const brainModules = {
   // kept with core's ownSyncedReaderAs, whose probe holds what it
   // returns, and hands it on only to the model call made for them and the
   // brief kept in their own Workspace object.
-  "apps/core/src/home-brief.ts": "core",
+  "apps/core/src/home/brief.ts": "core",
   // Prepares the mail cards of that brief: reads each card's own message,
   // those before it and mails the person sent with core's
   // ownSyncedReaderAs, as the brief does, and what the company knows of it
-  // through company-evidence.ts, for the same person's model call and
+  // through home/company-evidence.ts, for the same person's model call and
   // Workspace object alone.
-  "apps/core/src/home-drafts.ts": "core",
+  "apps/core/src/home/drafts.ts": "core",
   // Opens the mail one of those cards answers: the version the card cites,
   // read with core's ownSyncedReaderAs and answered to the same person
   // alone, its own words only, with sign-in codes left out.
-  "apps/core/src/home-mail-read.ts": "core",
+  "apps/core/src/home/mail-read.ts": "core",
   // Tries a new teammate on mails its person answered themselves: reads
   // those, and each again as it is written, with core's ownSyncedReaderAs
   // as the brief does, for the same person's model calls and page alone.
-  "apps/core/src/teammate-trial.ts": "core",
+  "apps/core/src/teammates/trial.ts": "core",
   // Meeting cards show a subset of recallAs's company-visible fact
   // statements, verbatim, only to the person whose calendar listed them.
-  "apps/core/src/home-meeting-prep.ts": "core",
+  "apps/core/src/home/meeting-prep.ts": "core",
   // Adds what a chat's agent read through a connection with core's
   // addSource, for the chat's person alone, and hands nothing on.
-  "apps/core/src/connection-capture.ts": "core",
+  "apps/core/src/connections/captures/capture.ts": "core",
   // Writing and sharing skills (GRA-1754): its own surface, each export
   // probed as the signed-in person.
-  "apps/core/src/skill-shares.ts": "shares",
+  "apps/core/src/skills/shares.ts": "shares",
   // Skills proposed from a person's own runs (GRA-1756): asks their own
   // store to draft one with core's proposeOwnSkill, lists theirs with
   // ownSkillProposalsAs and settles one with settleOwnSkillProposal, whose
   // probes hold what they answer; adds one with core's addOwnSkill; hands
   // on beside them only what core's own records say of the person's own
   // runs.
-  "apps/core/src/skill-proposals.ts": "core",
+  "apps/core/src/skills/proposals.ts": "core",
   // Code's recall: an App's action, a workflow's step and a chat's code;
   // and who knows about a topic, for a chat's code.
   "apps/core/src/brain/code-recall.ts": "recall",
@@ -144,9 +144,9 @@ export const brainModules = {
   // that same person's question. Beside them, in the person's own chat
   // alone, the names of the connections their agent may use (GRA-1873):
   // its grants, nothing of the Brain's, probed in turn-recall.test.ts.
-  "apps/core/src/turn-recall.ts": "core",
+  "apps/core/src/chat/assistant/turn-recall.ts": "core",
   // Only profileAs's bounded text in a personal prompt (turn-profile.test.ts).
-  "apps/core/src/chat-turn.ts": "core",
+  "apps/core/src/chat/turn.ts": "core",
   // A chat's one search of the Brain (GRA-2203), which the recall before
   // a question and the model's own search (`searchBrain`) both make: hands
   // the model what core's recallOwnedAs gave the chat's own person, read
@@ -156,25 +156,25 @@ export const brainModules = {
   // Checks what a chat once handed over with core's readableVersionsAs and
   // readableMemoriesAs, and hands on only which of those it may still
   // send, never what they say.
-  "apps/core/src/history-access.ts": "core",
+  "apps/core/src/chat/assistant/history-access.ts": "core",
   // Remembers, forgets and corrects for a person, and reads entities for
   // them: its own surface, each export probed as the person.
   "apps/core/src/brain/memory-actions.ts": "memories",
   // Checks the chats behind a repeated request for the Memories page alone.
-  "apps/core/src/workspace.ts": "memoriesRpc",
+  "apps/core/src/chat/workspace.ts": "memoriesRpc",
   // The chat's undo and the Brain's Memories page, for people: its own
   // surface, each method probed as the signed-in person.
   "apps/core/src/brain/memories-rpc.ts": "memoriesRpc",
   // The chat's tool that saves what a person says: reads core's
   // memoryChoices, and hands on nothing it returns beyond what
   // brain/memory-actions.ts's probes hold.
-  "apps/core/src/agent-remember.ts": "core",
+  "apps/core/src/chat/assistant/remember.ts": "core",
   // Erases what an App's code remembered, with core's eraseWriter, as its
   // store is deleted or its data reset (GRA-1883), and hands on only the
   // count it answers, in that erasure's audit event.
   "apps/core/src/brain/app-erasure.ts": "core",
   // Reads only the App writer's erasure stamp, never exposed to its code.
-  "apps/core/src/app-functions.ts": "core",
+  "apps/core/src/apps/functions/functions.ts": "core",
   // An App's code remembering and forgetting (GRA-1883): its own
   // surface, each export probed through real Apps that remember.
   "apps/core/src/brain/app-write-gate.ts": "appWrites",

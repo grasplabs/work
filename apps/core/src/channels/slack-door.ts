@@ -5,8 +5,7 @@ import { Chat } from "chat";
 import type { StateAdapter } from "chat";
 import { z } from "zod";
 
-import { inJurisdiction } from "../durable-objects.ts";
-import { stephenFor } from "../stephen-reach.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import { offerChannelLink } from "./accounts.ts";
 import { answerInChat } from "./answer.ts";
 import { signInCard } from "./cards.tsx";
@@ -26,6 +25,7 @@ import type { ChannelHandoff, DoorLine } from "./door-steps.ts";
 import { countSignal } from "./signals.ts";
 import { SlackWords } from "./slack-words.ts";
 import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
+import { stephenFor } from "./stephen-reach.ts";
 import { writerOf } from "./who.ts";
 import { say } from "./words.ts";
 

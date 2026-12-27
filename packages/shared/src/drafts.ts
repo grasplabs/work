@@ -5,12 +5,12 @@ import type { PreviewBuilt } from "./previews.ts";
 import type { Subject } from "./subject.ts";
 import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 
-// The draft of an App or a workflow (core's drafts.ts): one per subject,
-// shared by everyone who builds it and by their chats' agents. Every
+// The draft of an App or a workflow (core's apps/drafts/drafts.ts): one per
+// subject, shared by everyone who builds it and by their chats' agents. Every
 // write lands over the revision it read, so a stale one is refused
 // (`draft.conflict`) and rereads; each agent turn and each person's edit
 // keeps a checkpoint to step back to. Only a person publishes a draft as
-// the subject's next version (core's publish.ts); a version is rolled
+// the subject's next version (core's versions/publish.ts); a version is rolled
 // back to the same way. A workflow's draft is its definition alone, as
 // an App's definition is beside its files.
 

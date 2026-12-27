@@ -47,7 +47,7 @@ import type { ThinkingStep } from "./thinking.ts";
 import type { WebSource } from "./web-sources.ts";
 
 // A person's chats with the organization's agent, as the frontend sees them
-// (core's chats-rpc.ts). Each chat belongs to the person who made it: only
+// (core's chat/rpc.ts). Each chat belongs to the person who made it: only
 // they list, rename, delete, ask in or follow it.
 
 /** The longest a chat's title may be. */
@@ -65,7 +65,7 @@ const seedMaxLength = 80;
  * names the chat with as it makes it; of files alone, the first one's name,
  * which core leaves as it is. Core names it anew
  * from that question in the background, only while it is still this
- * (core's chat-titles.ts), so the page and core must make the same seed,
+ * (core's chat/titles.ts), so the page and core must make the same seed,
  * and it must be the title the chat keeps of it:
  * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
  *   the next line, the `\r` of a `\r\n`), without a leading quote mark
@@ -657,7 +657,7 @@ export interface ChatStop {
 
 /**
  * What of a chat waits for its person, by kind. A new kind is one more
- * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
+ * here, a reader in core (chat/session.ts `#waitsRead`) and a card on the
  * page (chat/approvals/waiting-for-you.tsx).
  */
 export interface ChatWaitingKinds {
@@ -814,7 +814,7 @@ export interface ChatUpdate {
   binding?: ChatBinding;
   /**
    * Whether the turn checks the drafts it wrote now, past its answer
-   * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
+   * (core's chat/assistant/builds.ts, `turnCheck`): a question sent meanwhile
    * joins the turn (`ChatsApi.send`).
    */
   checking: boolean;

@@ -4,7 +4,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createFromBlueprint } from "../src/app-blueprints.ts";
+import { createFromBlueprint } from "../src/apps/blueprints.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {
   commitApp,

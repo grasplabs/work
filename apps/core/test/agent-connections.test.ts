@@ -10,11 +10,11 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
-import { withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import { turnRecallMethod } from "../src/brain/search.ts";
-import { codeLimits } from "../src/code-mode.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { codeLimits } from "../src/chat/assistant/code-mode.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askDeclining,
@@ -1052,7 +1052,7 @@ describe("a chat's connections", setUpTime, () => {
 });
 
 // A person's own connections, read with no grant in their own chat
-// (GRA-2203, ungranted-reads.ts). The ways it can fail, first: a
+// (GRA-2203, permissions/ungranted-reads.ts). The ways it can fail, first: a
 // write goes out with no grant; a turn nobody started, or another
 // person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
@@ -1322,8 +1322,8 @@ const readBy = async (personId: string, connectionId: string) => {
 };
 
 // A shared connection, read with no grant in a person's own chat when its
-// audience holds them (GRA-2219, ungranted-reads.ts). The ways it can
-// fail, first: someone outside the audience reads it; a team's connection
+// audience holds them (GRA-2219, permissions/ungranted-reads.ts). The ways it
+// can fail, first: someone outside the audience reads it; a team's connection
 // is read by someone not in the team, or still once they left it; a
 // write goes out with no grant; a read leaves no trace naming the person.
 describe(

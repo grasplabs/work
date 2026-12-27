@@ -178,7 +178,7 @@ export interface CardCall {
    * What to warn of while it waits: the chat read what only its person may
    * read, and this could pass it on (`privateRead`); a write to an App,
    * held as the chat read that or what others wrote (`privateOrOutside`:
-   * core's private-reads.ts `mustConfirmForOthers`); or where it came from
+   * core's chat/private-reads.ts `mustConfirmForOthers`); or where it came from
    * couldn't be checked (`unknown`).
    */
   warning?: "privateRead" | "privateOrOutside" | "unknown";
@@ -276,8 +276,8 @@ export const WarningLine = ({
       ) : null}
       {warning === "privateOrOutside" ? (
         <Trans>
-          This chat read private information or content from others. Check each
-          value.
+          This chat read private information, a file or content from others.
+          Check each value.
         </Trans>
       ) : null}
       {warning === "unknown" ? (

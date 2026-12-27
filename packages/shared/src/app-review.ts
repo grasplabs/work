@@ -6,8 +6,8 @@ import type { PageFrameOpen, PreviewStart } from "./pages.ts";
 import type { Permission } from "./permissions.ts";
 import type { PreviewBundle } from "./previews.ts";
 
-// What is App-only about an App's draft (core's app-preview-rpc.ts and
-// apps-rpc.ts): its review before publishing, and its preview. The draft
+// What is App-only about an App's draft (core's apps/drafts/preview-rpc.ts and
+// apps/rpc.ts): its review before publishing, and its preview. The draft
 // itself, its checkpoints and its publish are every subject's
 // (@grasp-os/shared/drafts).
 

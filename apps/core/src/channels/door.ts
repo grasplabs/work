@@ -58,7 +58,7 @@
  * in it, read from the platform's roster then (teams-door.ts
  * `audienceIn`). It is answered in the person's own chat for the platform,
  * or their one chat for that group or channel thread, whose agent reads
- * only what everyone in it may (answer.ts, chat-audiences.ts).
+ * only what everyone in it may (answer.ts, chat/audiences.ts).
  *
  * Slack (slack.ts) comes in the same way, by its own signature and ids:
  * its people are known only by the Slack account they linked to Grasp, and
@@ -70,7 +70,7 @@
 import { requestErrors } from "@grasp-os/shared/errors";
 import { boundedText } from "@grasp-os/shared/request-body";
 
-import { errorResponse } from "../errors.ts";
+import { errorResponse } from "../http/errors.ts";
 import type { DoorOptions } from "./door-steps.ts";
 import { isSetUp } from "./set-up.ts";
 import { slackResponse } from "./slack-door.ts";

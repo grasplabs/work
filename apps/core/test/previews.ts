@@ -13,17 +13,17 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { sealDraftRelease } from "../src/app-releases.ts";
-import { appKind, draftDefinition } from "../src/apps.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import type { DraftState } from "../src/draft-store.ts";
-import { filesOf } from "../src/drafts.ts";
+import { appKind, draftDefinition } from "../src/apps/apps.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { filesOf } from "../src/apps/drafts/drafts.ts";
+import type { DraftState } from "../src/apps/drafts/store.ts";
+import { sealDraftRelease } from "../src/apps/versions/releases.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import {
   appPreview,
   inJurisdiction,
   workspace,
-} from "../src/durable-objects.ts";
+} from "../src/platform/durable-objects.ts";
 import { sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { agentWriting } from "./draft-writers.ts";
@@ -34,9 +34,9 @@ import type { signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // An App's preview of its one shared draft, as a test drives it
-// (draft-runs.ts, app-preview.ts): the draft written as a chat's agent
-// writes it, and calls of its functions as a frame of the draft sends them,
-// over its socket at the draft's address, by references read from the
+// (apps/drafts/runs.ts, apps/drafts/preview.ts): the draft written as a chat's
+// agent writes it, and calls of its functions as a frame of the draft sends
+// them, over its socket at the draft's address, by references read from the
 // draft sealed as its preview seals it.
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
@@ -45,14 +45,17 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 export const chatsOf = (person: Pick<Person, "userId">) =>
   workspace(env, personalWorkspaceId(person.userId));
 
-/** The object that holds App `app`'s preview of its draft (app-preview.ts). */
+/**
+ * The object that holds App `app`'s preview of its draft
+ * (apps/drafts/preview.ts).
+ */
 export const previewOf = (app: AppId) => appPreview(env, app);
 
 /**
  * `person`'s new chat, whose agent writes `changes` into the draft of
  * `app` over version 1, as it writes one; `write` writes more, over the
  * draft's `revision` (refused with `app.conflict` once it moved). Each
- * write waits for the build of the preview it starts (drafts.ts
+ * write waits for the build of the preview it starts (apps/drafts/drafts.ts
  * `preparePreview`), which the test's next open or update then finds.
  */
 export const chatWithDraft = async (

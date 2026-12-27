@@ -8,22 +8,21 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ActionEvent, StateAdapter } from "chat";
 
-import { heldCallOf } from "../agent-connections.ts";
-import { chatAgentId } from "../agent-scope.ts";
-import { channelThreadFound } from "../channel-threads.ts";
-import type { HeldAppCallEnd } from "../chat-held-calls.ts";
-import { memberOf } from "../connection-person.ts";
+import { heldCallOf } from "../chat/assistant/connections.ts";
+import { chatAgentId } from "../chat/assistant/scope.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
   ownChat,
   shownAppCalls,
-} from "../held-app-calls.ts";
+} from "../chat/held/app-calls.ts";
+import type { HeldAppCallEnd } from "../chat/held/calls.ts";
 import {
   askChatAfter,
   confirmPendingAction,
   declinePendingAction,
-} from "../pending-actions.ts";
+} from "../connections/held-actions/pending-actions.ts";
+import { memberOf } from "../connections/person.ts";
 import { appLocale } from "./answer.ts";
 import {
   cancelAction,
@@ -43,6 +42,7 @@ import type {
 } from "./cards.tsx";
 import { appViewOf, heldAppCallsIn, inertView, viewOf } from "./held.ts";
 import { pressedChanges } from "./stephen-requests.ts";
+import { channelThreadFound } from "./threads.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -100,7 +100,7 @@ import type { ChannelLocale } from "./words.ts";
 //   once; the writes run after, as the request's background work, and the
 //   card is edited in place as each ends.
 //
-// A write to an App held in the chat (held-app-calls.ts, GRA-1929; its
+// A write to an App held in the chat (chat/held/app-calls.ts, GRA-1929; its
 // threat model is on the issue) is on the same card and decided by the
 // same press, through the functions Grasp's own chat decides one by: the
 // press names its chat, which must be the presser's own, come through this
@@ -177,7 +177,7 @@ type StillHeld = { view: HeldWriteView; at: number } & (
 
 /**
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
- * was made in, as the door keeps it (channel-threads.ts): that thread's;
+ * was made in, as the door keeps it (threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
  * direct message's, which is its channel (slack-door.ts `slackThreadOf`).
  */
@@ -440,7 +440,8 @@ const failedAs = (
 /**
  * Confirms, or with `confirm` false declines, one write of the card, as
  * `identity`, `via` `platform`; `unrun`, why one declined was left unrun,
- * which its chat is told (pending-actions.ts `Decided`).
+ * which its chat is told (connections/held-actions/pending-actions.ts
+ * `Decided`).
  */
 const decide = async (
   env: Env,

@@ -14,13 +14,13 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
-import { revokeChatPermissions } from "../src/chat-connections.ts";
-import { askedKeyPrefix, routineKeyPrefix } from "../src/chat-entries.ts";
-import { ChatsRpc } from "../src/chats-rpc.ts";
-import { chatSession } from "../src/durable-objects.ts";
-import { retryDisconnects } from "../src/members.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { revokeChatPermissions } from "../src/chat/connections.ts";
+import { askedKeyPrefix, routineKeyPrefix } from "../src/chat/entries.ts";
+import { ChatsRpc } from "../src/chat/rpc.ts";
+import { retryDisconnects } from "../src/organization/members.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import {
   askHolding,
   chatObjectOf,
@@ -53,7 +53,7 @@ import { outcome, signedInApi, uniqueWord } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A chat's agent asking for a connection, and its person granting their
-// own on a card in the chat (chat-connections.ts). These start from the
+// own on a card in the chat (chat/connections.ts). These start from the
 // ways it can fail: someone grants a connection that isn't theirs; a card
 // replayed or forged; the agent asks for more than it may, or gets more
 // than it asked for; a grant reaching past its chat (another chat, the

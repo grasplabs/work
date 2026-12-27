@@ -94,12 +94,12 @@ export const teams = sqliteTable("teams", {
   mappedDoes: text("mapped_does"),
   off: integer({ mode: "boolean" }).notNull(),
   /**
-   * Whether core made its id for the list (GRA-2055, staff-list-teams.ts
-   * `intoMembersTeams`): only under such an id does a confirm make a
-   * members' team, so a team deleted in Settings never comes back under
-   * its old id, with what was shared with it. Every row this code writes
-   * sets it (true only for an id core made, false for a members' team's).
-   * The default, minted, is for rows written before this column: they
+   * Whether core made its id for the list (GRA-2055,
+   * organization/staff-list-teams.ts `intoMembersTeams`): only under such an id
+   * does a confirm make a members' team, so a team deleted in Settings never
+   * comes back under its old id, with what was shared with it. Every row this
+   * code writes sets it (true only for an id core made, false for a members'
+   * team's). The default, minted, is for rows written before this column: they
    * keep their ids and what hangs on them, and an id the list has made a
    * team of before is still refused, in the statement that makes one
    * (`retired_team_ids`). Such a row holds whatever team id the admin's
@@ -172,9 +172,9 @@ export const links = sqliteTable("links", {
   /** When they deleted their interview: a copy left open can't save it back. */
   deletedAt: text("deleted_at"),
   /**
-   * When core erased them (person-erasure.ts): their link is closed for
-   * good. No code is made for it again, so nothing is saved under the
-   * entry that stays on the list, until an admin takes them off it.
+   * When core erased them (organization/erasure/person-erasure.ts): their link
+   * is closed for good. No code is made for it again, so nothing is saved under
+   * the entry that stays on the list, until an admin takes them off it.
    */
   erasedAt: text("erased_at"),
   /**
@@ -571,15 +571,15 @@ export const referrals = sqliteTable("referrals", {
 });
 
 /**
- * The addresses of someone core erased (person-erasure.ts) that the store
- * still had when the erasure ran (GRA-2194 for one it no longer had), as the keyed
- * hash core keeps of one (erased-people.ts `emailHashOf`), never the
- * address (GRA-2189): what the store's own transactions decide by, which
- * can't wait on core's database. A save writes such an address blank
- * while it isn't released. Who it was kept out for (`userId`) and whether
- * an admin released it since order a release and an erasure of one
- * address: an attempt of that erasure finding it released writes nothing
- * by it.
+ * The addresses of someone core erased (organization/erasure/person-erasure.ts)
+ * that the store still had when the erasure ran (GRA-2194 for one it no longer
+ * had), as the keyed hash core keeps of one (auth/erased-people.ts
+ * `emailHashOf`), never the address (GRA-2189): what the store's own
+ * transactions decide by, which can't wait on core's database. A save writes
+ * such an address blank while it isn't released. Who it was kept out for
+ * (`userId`) and whether an admin released it since order a release and an
+ * erasure of one address: an attempt of that erasure finding it released writes
+ * nothing by it.
  */
 export const erasedAddresses = sqliteTable("erased_addresses", {
   hash: text().primaryKey(),
@@ -595,7 +595,7 @@ export const erasedAddresses = sqliteTable("erased_addresses", {
 
 /**
  * The addresses of an entry that left the list, whose link an account had
- * opened (GRA-2194): as the keyed hash core keeps of one (erased-people.ts
+ * opened (GRA-2194): as the keyed hash core keeps of one (auth/erased-people.ts
  * `emailHashOf`), never the address, under that account. Leaving the list
  * deletes the entry's link, the one tie between the account and the
  * addresses it went to; this keeps that tie for an erasure of the account
@@ -707,12 +707,12 @@ export const voiceConversations = sqliteTable(
 );
 
 /**
- * The voice's lines still to be taken out of the cache (speech-cache.ts),
- * by their stored keys (`storedKeyOf`): hashes, never what was said. Each
- * goes once the cache confirms it; the alarm tries what is left again
- * until none is (GRA-329). `queued` counts each time a key is queued
- * again: a row goes only as it was read before the cache was asked, so a
- * key queued again meanwhile is asked once more (GRA-1897).
+ * The voice's lines still to be taken out of the cache
+ * (models/voice/speech-cache.ts), by their stored keys (`storedKeyOf`): hashes,
+ * never what was said. Each goes once the cache confirms it; the alarm tries
+ * what is left again until none is (GRA-329). `queued` counts each time a key
+ * is queued again: a row goes only as it was read before the cache was asked,
+ * so a key queued again meanwhile is asked once more (GRA-1897).
  */
 export const linesToForget = sqliteTable("forget_lines", {
   key: text().primaryKey(),
@@ -720,9 +720,9 @@ export const linesToForget = sqliteTable("forget_lines", {
 });
 
 /**
- * The voice cache's key (speech-cache.ts `storedKeyOf`: a hash, never the
- * words) of every text the voice was asked to say for someone, as it was
- * asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
+ * The voice cache's key (models/voice/speech-cache.ts `storedKeyOf`: a hash,
+ * never the words) of every text the voice was asked to say for someone, as it
+ * was asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
  * interview, `admin:<user>` for an admin's onboarding). What erasing
  * anything of theirs takes out of the cache, whole: what was said, as
  * said, a sentence or a story at a time.
@@ -737,8 +737,8 @@ export const spokenKeys = sqliteTable(
 );
 
 /**
- * Mail the onboarding sends (mail-outbox.ts), each once, by its key: a mail
- * queued again under a key it holds already is not sent again. A mail with
+ * Mail the onboarding sends (platform/mail-outbox.ts), each once, by its key: a
+ * mail queued again under a key it holds already is not sent again. A mail with
  * someone's link names whose (`fill`) and holds a slot for it, filled in
  * only as it is sent, so no link goes to someone no longer on the list.
  */

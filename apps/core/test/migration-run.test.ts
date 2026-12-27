@@ -3,9 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import type { Release } from "../src/app-releases.ts";
-import { reviewDraft, reviewFiles } from "../src/app-review.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
 import {
   transformBatch,
   failedOutside,
@@ -13,9 +12,10 @@ import {
   outputMismatch,
   threwOnRecord,
   transformBatchMaxRows,
-} from "../src/migration-run.ts";
-import type { TransformRow } from "../src/migration-run.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+} from "../src/apps/versions/migration-run.ts";
+import type { TransformRow } from "../src/apps/versions/migration-run.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { SandboxUnavailableError } from "../src/sandbox/sandboxed.ts";
 import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TableSpec, TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";

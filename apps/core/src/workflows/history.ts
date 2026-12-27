@@ -25,7 +25,7 @@ import { waitKeyOf, waitStepOf, waitStepPrefix } from "./step-waits.ts";
 // sees, and in what words.
 //
 // Who may read it: its caller decides, before anything of it is read
-// (workflow-reference-queries.ts, `history`: a run an App's page started
+// (reference-queries.ts, `history`: a run an App's page started
 // for the person, of the workflow its release binds), checked again on
 // every page; any other run is refused as one that doesn't exist
 // (`workflow.run_unavailable`). A run the engine has no record of has no

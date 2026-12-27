@@ -10,14 +10,14 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../src/db/core/schema.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   readWorkflowState,
   resetWorkflowState,
   writeWorkflowState,
-} from "../src/workflow-state.ts";
+} from "../src/workflows/state.ts";
 import { racingDb } from "./apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -26,7 +26,7 @@ import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { leaveTeam, newTeam } from "./teams.ts";
 
-// What a workflow keeps between its runs (src/workflow-state.ts), from
+// What a workflow keeps between its runs (src/workflows/state.ts), from
 // its threat model: one workflow reading or writing another's state; a
 // value too large, alone or with what other runs kept; a step that wrote
 // writing again when it is replayed or tried again; a write by a run that

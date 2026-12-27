@@ -11,7 +11,7 @@ import { eventTypeSchema } from "./workflows.ts";
 // What a link opens a workflow's Start filled in with (`?start=` on its
 // page), for its builder to check, finish and add themselves: what the
 // chat's agent hands them in place of adding a trigger (core's
-// workflow-start-setup.ts). It is anyone's to write, as any address is, so
+// workflows/start-setup.ts). It is anyone's to write, as any address is, so
 // it decides nothing: the form shows it as if it had been typed, and core
 // checks what the person then adds as ever. It never holds a value a run
 // would start with, nor which mailbox or folder is watched, as an address

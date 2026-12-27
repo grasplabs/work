@@ -3,9 +3,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { resultForBookmark } from "../src/brain/source-producers.ts";
-import { placeMember } from "../src/directory-teams.ts";
-import { entra } from "../src/directory-ties.ts";
-import { directoryGroupsRead } from "../src/source-readers.ts";
+import { directoryGroupsRead } from "../src/brain/source-readers.ts";
+import { placeMember } from "../src/directory/teams.ts";
+import { entra } from "../src/directory/ties.ts";
 import { readAnythingOf } from "../src/workflows/run-evidence.ts";
 import { rowsReadBy } from "./query-plans.ts";
 import { acmeTenant } from "./sign-in-config.ts";

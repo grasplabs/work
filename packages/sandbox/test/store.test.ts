@@ -33,7 +33,7 @@ import {
   sandboxDeadlineHeader,
   sandboxOwnerHeader,
   sandboxWaitHeader,
-} from "../../../apps/core/src/sandbox-headers.ts";
+} from "../../../apps/core/src/sandbox/headers.ts";
 import { serveStandIn } from "../../../scripts/workerd/workerd-stand-in.ts";
 import { cleanUp } from "../../../scripts/workerd/workerd-test-server.ts";
 import { nativeWorkerd } from "../src/host-files.ts";

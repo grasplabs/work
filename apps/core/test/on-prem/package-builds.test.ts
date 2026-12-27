@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildCachePrefix } from "../../src/build-cache.ts";
-import { inspectAppCode, buildPages } from "../../src/builds.ts";
+import { buildCachePrefix } from "../../src/apps/versions/build-cache.ts";
+import { inspectAppCode, buildPages } from "../../src/apps/versions/builds.ts";
 import { builderVersion } from "../../src/packages/builder.ts";
 import { packageFileKey } from "../../src/packages/files.ts";
 import { appFiles, approved, chart, maths } from "../app-packages-harness.ts";

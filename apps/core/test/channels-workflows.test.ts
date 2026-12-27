@@ -8,12 +8,12 @@ import { addSource } from "../src/brain/index.ts";
 import { askableFor } from "../src/channels/askable-workflows.ts";
 import { say } from "../src/channels/words.ts";
 import { pressOffer } from "../src/channels/workflow-offers.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import {
   createWorkflowResource,
   setWorkflowAskable,
   workflowAskable,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { racingDb } from "./apps.ts";

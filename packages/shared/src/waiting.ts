@@ -28,8 +28,8 @@ import type { Card, Decision, Public } from "./teammates.ts";
 import type { UnknownOutcome } from "./unknown-outcomes.ts";
 import { unknownOutcomeKeySchema } from "./unknown-outcomes.ts";
 
-// What waits on a person (core's waiting-rpc.ts): one feed of everything
-// that stops until they decide or do something, each item of a kind,
+// What waits on a person (core's decisions/waiting-rpc.ts): one feed of
+// everything that stops until they decide or do something, each item of a kind,
 // with the verdicts it takes there and then. Core reads every kind
 // through its own API, as the person may read it, so the feed shows
 // nobody anything they couldn't see already, and a verdict acts through

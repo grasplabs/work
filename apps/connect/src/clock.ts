@@ -20,7 +20,7 @@ import { pruneWebSearchUsage } from "./web-search/index.ts";
 // connect's cleanup and rotation tasks, each run once a minute with its own
 // durable state, on the clock's alarm. Connect has no cron: a Workers for
 // Platforms user Worker can't. Core's clock arms this one every minute, if
-// nothing has (core's src/clock.ts).
+// nothing has (core's src/clock/clock.ts).
 
 /** Every task connect's clock runs. */
 export const clockTasks: readonly ClockTask<Env>[] = [
@@ -64,7 +64,7 @@ export class Clock extends ClockObject<Env> {
 
 /**
  * The namespace to get the clock from, in the EU unless turned off: as
- * core's (core's src/durable-objects.ts), workerd and on-prem pass
+ * core's (core's src/platform/durable-objects.ts), workerd and on-prem pass
  * `DURABLE_OBJECT_JURISDICTION=none`, never set in wrangler.jsonc.
  */
 const clockNamespace = (

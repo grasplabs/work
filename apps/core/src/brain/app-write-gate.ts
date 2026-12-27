@@ -8,15 +8,15 @@ import type { AppId, PermissionId } from "@grasp-os/shared/ids";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 
-import { requireAppRole } from "../app-access.ts";
-import { holdingsOf, readerOf, unreadableBy } from "../app-provenance.ts";
-import type { AppSources } from "../app-provenance.ts";
-import { loadRelease } from "../app-releases.ts";
-import { findApp } from "../apps.ts";
-import { appendAuditEvent, auditedIdOf } from "../audit-outbox.ts";
+import { requireAppRole } from "../apps/access.ts";
+import { findApp } from "../apps/apps.ts";
+import { holdingsOf, readerOf, unreadableBy } from "../apps/provenance.ts";
+import type { AppSources } from "../apps/provenance.ts";
+import { loadRelease } from "../apps/versions/releases.ts";
+import { appendAuditEvent, auditedIdOf } from "../audit/outbox.ts";
 import { memberOf } from "../auth/identity.ts";
-import { authorize } from "../permissions.ts";
-import type { InvocationOrigin } from "../resource-adapter.ts";
+import type { InvocationOrigin } from "../bindings/resource-adapter.ts";
+import { authorize } from "../permissions/permissions.ts";
 import { audited, inHostBrainWords, landed } from "./audited.ts";
 import type { MemoryCaller } from "./audited.ts";
 import {
@@ -41,7 +41,7 @@ import type { CodeWriteOperation } from "./index.ts";
 //   workflow's step what its run was started with. Each is refused by
 //   name. A guest's call never reaches the Brain: the Brain reads and
 //   writes for members only, and an App that holds the Brain takes no
-//   guests (app-provenance.ts `heldBy`).
+//   guests (apps/provenance.ts `heldBy`).
 // - The person it is for uses the App now, as `requireAppRole` decides
 //   from their membership read now, never the call's own roles.
 // - Every table of the version the call runs on (never the App's current
@@ -55,7 +55,7 @@ import type { CodeWriteOperation } from "./index.ts";
 //   them: no one else's call could read it.
 // - Everything the App can reach is everyone's in the company: no
 //   personal connection, no team's part of the Brain, no other App
-//   (app-provenance.ts `holdingsOf`, one walk of the graph for all of it
+//   (apps/provenance.ts `holdingsOf`, one walk of the graph for all of it
 //   and the person's role), and nothing anyone outside the company could
 //   write to it (`outside`: an email address's or a webhook's trigger, an
 //   event binding that takes events from outside, a guest it or an App
@@ -254,7 +254,7 @@ const writeRefusal = async (
     return functionErrors.create("permission.brain_write_reach", { reach });
   }
   // `sources.outside` holds an App ever shared with a guest besides what
-  // anyone outside writes to (app-provenance.ts `guestsIn`); `Held.outside`
+  // anyone outside writes to (apps/provenance.ts `guestsIn`); `Held.outside`
   // doesn't, as the guest rule leaves guests out. A move onto `heldBy`
   // must read `held.guest` too (brain-writes-code.test.ts holds it).
   if (sources.outside.length > 0) {

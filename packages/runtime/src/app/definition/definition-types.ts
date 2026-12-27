@@ -38,7 +38,7 @@ import type { AccessMode, RowRule } from "../schema/table-access.ts";
 // code stays found by that path. Each query and mutation the code exports
 // gets an ID as a commit brings it, and loses it once the code no longer
 // exports it (`withExportedFunctions`), so a version's definition names
-// exactly its code's; a seal reads only those (core's app-definition.ts,
+// exactly its code's; a seal reads only those (core's apps/definition.ts,
 // `functionIdsOf`).
 //
 // Its bindings are by kind, then, for the kinds an App holds several of
@@ -102,7 +102,7 @@ type ConfigOf<Binding> = Omit<
 /**
  * A workflow binding: its declaration's config, and the workflow bound
  * under its alias (`bindWorkflow`), absent until a builder binds one: what
- * making the version current binds (core's app-workflow-bindings.ts), at
+ * making the version current binds (core's apps/workflow-bindings.ts), at
  * the workflow's live version, whichever that is. A claim until then: a
  * definition committed by hand may name any, so core checks each again as
  * it binds it. Never part of the code generated from it.

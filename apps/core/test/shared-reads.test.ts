@@ -4,7 +4,6 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   addSource,
   readableConnectionsOf,
@@ -12,16 +11,17 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { ConnectionsRpc } from "../src/connections.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import {
   claimSharedRead,
   completeOwedErasures,
   eraseSharedReadsOfDisconnect,
   keptOf,
   stepErasure,
-} from "../src/shared-reads.ts";
+} from "../src/connections/captures/shared-reads.ts";
+import { ConnectionsRpc } from "../src/connections/connections.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   erasuresCounted,

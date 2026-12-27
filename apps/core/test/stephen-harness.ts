@@ -38,10 +38,10 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { parseBrainPin } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { parseBrainPin } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   activeTurnIn,

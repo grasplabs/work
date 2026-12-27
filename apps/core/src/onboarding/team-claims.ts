@@ -5,15 +5,15 @@ import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
 import type { Verification } from "../db/onboarding/schema.ts";
-import { parseModelRef } from "../model-catalog.ts";
+import { parseModelRef } from "../models/catalog.ts";
 import {
   estimatedTokens,
   modelSettings,
   defaultModelOf,
   models,
   usableAnswerTokens,
-} from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+} from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
 import { tookOf } from "./took.ts";

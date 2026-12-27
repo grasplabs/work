@@ -27,7 +27,7 @@ export interface WorkflowApps {
 /**
  * The approval among `approvals` that serves `binding` of version `version`,
  * by the rule core starts a run by (`approvalServing` in its
- * binding-approvals.ts): of the same declaration, and a connection's only
+ * bindings/approvals.ts): of the same declaration, and a connection's only
  * for the very version it was reviewed for.
  */
 export const servingApproval = <Approval extends BindingApproval>(

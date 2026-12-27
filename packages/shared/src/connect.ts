@@ -541,7 +541,7 @@ export interface ConnectApi
    * Marks a person's erasure begun and deletes their personal AI key.
    * Connect makes nothing of theirs again, a flow under way included
    * (its insert refuses them). For core only, first of all in the erasure
-   * (person-erasure.ts `identity`), before it reads their accounts.
+   * (core's organization/erasure/person-erasure.ts `identity`), before it reads their accounts.
    * `erasePersonal` marks it too. Safe to ask again.
    */
   beginErasure: (request: ErasePersonal) => Promise<void>;
@@ -961,8 +961,8 @@ export const connectErrors = defineErrorFamily({
    * tool, off for everyone, so Grasp asks the suite for none of its
    * rights. An admin turns it on under Connectors, on Microsoft 365 or
    * Google Workspace, under Permissions Grasp asks for (core's
-   * tool-classes.ts tells the agent which). A turn nobody was there for
-   * never sends a message to other people, whatever is on.
+   * connections/tool-classes.ts tells the agent which). A turn nobody was there
+   * for never sends a message to other people, whatever is on.
    */
   "connect.class_off":
     "Your company hasn't turned on the permission this action needs, so it wasn't done. An admin can turn it on under Connectors, on Microsoft 365 or Google Workspace.",

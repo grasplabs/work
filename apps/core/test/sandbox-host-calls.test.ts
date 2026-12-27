@@ -7,7 +7,7 @@ import {
 
 // What the on-prem sandbox host takes of a session's call
 // (src/on-prem/sandbox-session.ts): a parser, so tested on its own. Core
-// sends only well-formed calls (src/sandbox-session.ts), so the shapes a
+// sends only well-formed calls (src/sandbox/session.ts), so the shapes a
 // broken or hostile caller could send are reached here: platform modules
 // past their limits, a module named as one of the call's own, a reader
 // with nothing to read, the one flag with no platform code to need it,

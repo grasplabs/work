@@ -50,12 +50,12 @@ const generated = [
   "apps/core/test/fixtures/blueprints/*/files/server/schema.ts",
   "apps/core/test/fixtures/blueprints/*/files/server/_generated/**",
   // The SDK's connector catalog, from the release's connectors
-  // (apps/core/build-connector-catalog.ts).
+  // (apps/core/typegen/generate-connector-catalog.ts).
   "packages/runtime/src/app/connector-catalog.gen.ts",
   // Each native tool's class, from the same connectors.
-  "apps/core/src/native-tool-classes.gen.ts",
+  "apps/core/src/connections/native-tool-classes.gen.ts",
   // The names core's RPC targets give their parameters, from their source.
-  "apps/core/src/rpc-param-names.gen.ts",
+  "apps/core/src/rpc/param-names.gen.ts",
   // What App pages can import from the kit, as the compiler's build
   // writes it (packages/compiler/build.ts).
   "packages/app-kit/kit.api.md",
@@ -189,12 +189,20 @@ const brainModuleImports = {
 
 const brainCallerImports = [
   ...brainPrivateImports,
-  ...brainHostImports("^\\./"),
+  // Beside it, or one folder up from a folder inside brain/.
+  ...brainHostImports("^\\.\\.?/"),
   brainContractImports,
 ];
 
 const brainIndexImport = {
-  group: ["./index", "./index.ts", "./index.js"],
+  group: [
+    "./index",
+    "./index.ts",
+    "./index.js",
+    "../index",
+    "../index.ts",
+    "../index.js",
+  ],
   message: brainModuleImports.message,
 };
 
@@ -513,7 +521,7 @@ export default defineConfig({
       },
       {
         // A Durable Object of core's uses its own env, which refuses a stub
-        // of the object itself (apps/core/src/durable-objects.ts
+        // of the object itself (apps/core/src/platform/durable-objects.ts
         // `objectEnv`): never its constructor's raw one, nor a copy.
         files: ["apps/core/src/**"],
         rules: { "grasp/object-own-env": "error" },

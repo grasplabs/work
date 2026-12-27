@@ -1,9 +1,10 @@
 /**
  * The onboarding's mail outbox in the stack's local state, for end-to-end
  * tests. A local stack sends no mail anyone receives, so what Grasp meant
- * to send is read where the store queued it (apps/core/src/mail-outbox.ts):
- * once by its key, which starts with its kind (`link/<person>/<sentAt>`).
- * The secret of a link is never there: it is filled in as the mail goes.
+ * to send is read where the store queued it
+ * (apps/core/src/platform/mail-outbox.ts): once by its key, which starts with
+ * its kind (`link/<person>/<sentAt>`). The secret of a link is never there: it
+ * is filled in as the mail goes.
  */
 import { DatabaseSync } from "node:sqlite";
 

@@ -18,7 +18,8 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 // single page app does. Nothing about the address is trusted: what the
 // App reads and writes is still checked on every call, as the person who
 // opened it, and an App's routes change nothing as they load (the agent's
-// rules, agent.ts); a change waits for the person's act on the page.
+// rules, core's chat/assistant/agent.ts); a change waits for the person's
+// act on the page.
 
 /** Where an App's routes sit in the page's address. */
 export interface AppAddress {

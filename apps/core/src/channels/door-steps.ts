@@ -3,7 +3,7 @@ import type { Chat, Message, Root, StateAdapter, Thread } from "chat";
 import { drizzle } from "drizzle-orm/d1";
 
 import { memberMayAct } from "../auth/membership-sql.ts";
-import type { Audience } from "../chat-audiences.ts";
+import type { Audience } from "../chat/audiences.ts";
 import { channelConversations } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import {

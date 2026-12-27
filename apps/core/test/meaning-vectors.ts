@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 
 import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { embedderModel, questionVectorOf } from "../src/embedder.ts";
+import { embedderModel, questionVectorOf } from "../src/models/embedder.ts";
 
 // Vectors a test chooses for passages. Core's tests run the embed
 // package's untrained test model, whose scores mean nothing: which

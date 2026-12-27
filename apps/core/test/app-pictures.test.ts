@@ -5,9 +5,9 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { picturePrompt, validSamples } from "../src/app-picture-samples.ts";
-import { setPicture } from "../src/app-pictures.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { picturePrompt, validSamples } from "../src/apps/picture-samples.ts";
+import { setPicture } from "../src/apps/pictures.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { appVersions, modelUsage } from "../src/db/core/schema.ts";
 import { says } from "./agent-chat.ts";
 import {
@@ -31,10 +31,10 @@ import {
 import { connectDb, connectionOwnerOutage } from "./test-env.ts";
 
 // A picture of each App's published version, for the Apps overview's
-// cards, taken once (app-pictures.ts): a builder's browser draws the
+// cards, taken once (apps/pictures.ts): a builder's browser draws the
 // version's own build over made-up answers of the queries its page read,
 // which core has the small model write from what each declares it
-// returns (app-picture-samples.ts), the model a stand-in here. From its
+// returns (apps/picture-samples.ts), the model a stand-in here. From its
 // threat model: data reaching the prompt; a model's answer that doesn't
 // fit; one picture replacing another, or two at once; cost past the
 // version's bound; someone who may not publish the App asking or setting;
@@ -42,7 +42,7 @@ import { connectDb, connectionOwnerOutage } from "./test-env.ts";
 // run; anyone who may not open the App reading it.
 //
 // What follows is the earlier note on the threat model of serving it:
-// (app-pictures.ts). From its threat model: someone who may not publish
+// (apps/pictures.ts). From its threat model: someone who may not publish
 // the App sets one (a builder of another App, a user of it);
 // one is set for a version not published, or for another App's version; a
 // file a browser would run (HTML or an SVG posing as a PNG), one too

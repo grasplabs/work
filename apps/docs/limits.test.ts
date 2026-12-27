@@ -15,7 +15,7 @@ import {
   callMaxDepth,
   callMaxNested,
   callMaxResourceRequests,
-} from "../core/src/call-limits.ts";
+} from "../core/src/sandbox/call-limits.ts";
 import { guidesDir } from "./agent-guides.ts";
 
 // The limits the guides tell a builder, and the chat's agent that builds

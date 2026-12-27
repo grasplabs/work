@@ -3,8 +3,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { personOf } from "../src/connection-person.ts";
-import { readSyncPlaces } from "../src/sync-picks.ts";
+import { readSyncPlaces } from "../src/brain/sync-picks.ts";
+import { personOf } from "../src/connections/person.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectSharedGoogle } from "./brain-sync-world.ts";
 import { stephenGoogleUrl } from "./connect-providers.ts";
@@ -20,7 +20,7 @@ import { newTeam } from "./teams.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // The places of a shared connection an admin picks to sync into the Brain
-// (sync-picks.ts), through core's RPC and the real connect, with Google
+// (brain/sync-picks.ts), through core's RPC and the real connect, with Google
 // mocked behind it. These start from the ways it can fail: someone other
 // than the company's admins listing or picking places; a page shown only
 // the first read of a long listing, so a save would drop every pick it

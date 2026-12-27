@@ -12,18 +12,18 @@ import type { Subject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { chainHash } from "../src/audit-chain.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import type { AuditLog } from "../src/audit-log.ts";
-import { auditLog } from "../src/audit-log.ts";
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { auditExportResponse } from "../src/audit-rpc.ts";
+import { chainHash } from "../src/audit/chain.ts";
+import type { AuditLog } from "../src/audit/log.ts";
+import { auditLog } from "../src/audit/log.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
+import { auditExportResponse } from "../src/audit/rpc.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   appPreview,
   connectorDraft,
   draftWatch,
-} from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
+} from "../src/platform/durable-objects.ts";
 
 /** The log's events after position `after`, oldest first, with positions. */
 const entriesAfter = async (
@@ -111,7 +111,7 @@ export const eventsAfter = async (after: number): Promise<AuditEvent[]> => {
 /**
  * Every event in the deployment's log, oldest first, outboxes drained:
  * also those of the workflows' draft objects `drafts` names, which each
- * drain their own in the background after a change (draft-store.ts).
+ * drain their own in the background after a change (apps/drafts/store.ts).
  */
 export const allEvents = async (
   ...drafts: readonly Subject[]

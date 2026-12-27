@@ -9,27 +9,27 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
+import { appKind, createApp, findApp } from "../src/apps/apps.ts";
+import { appDraftedAt, draftOf } from "../src/apps/drafts/drafted.ts";
+import { discardInObject } from "../src/apps/drafts/object-drafts.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   loadRelease,
   readBackRelease,
   sealRelease,
-} from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+} from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   applyVersionSchema,
   resetAppData,
   unfinishedPublish,
-} from "../src/app-schema.ts";
-import { appKind, createApp, findApp } from "../src/apps.ts";
+} from "../src/apps/versions/schema.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { deleteStore } from "../src/data-stores.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
-import { discardInObject } from "../src/object-drafts.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import {
   changesOf,
   definedWith,
@@ -833,7 +833,7 @@ export default defineMigration({
 /**
  * App `app`'s store as a minute after its schema was last applied, past
  * the settle window in which a publish over another version waits
- * (store-host.ts, `publishSettleMs`): "Publish again in a moment".
+ * (data-stores/host.ts, `publishSettleMs`): "Publish again in a moment".
  */
 const aMinuteLater = async (app: AppId): Promise<void> => {
   const [own] = await defaultStores(app);

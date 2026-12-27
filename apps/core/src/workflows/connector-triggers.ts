@@ -20,9 +20,9 @@ import {
   drainSoon,
   outboxedIfChanged,
   outboxedWhere,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   connectorTriggerHolds,
   permissions,
@@ -32,34 +32,30 @@ import {
   workflowResourceLifecycles,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { allowingPermissionSql } from "../permissions.ts";
-import {
-  connectorApprovalsReady,
-  startsPublished,
-} from "../trigger-resources.ts";
-import {
-  isStaleRefusal,
-  refusedForNow,
-  startWorkflow,
-} from "../workflow-starts.ts";
-import type { TriggerCause } from "../workflow-starts.ts";
+import { allowingPermissionSql } from "../permissions/permissions.ts";
 import { rowsPerAlarm } from "./clock-batch.ts";
 import type { StampedRun } from "./mail-stamps.ts";
 import { admitInLineage } from "./quotas.ts";
 import { runOf } from "./resource-runs.ts";
 import { triggeredRunsPerHour } from "./runs.ts";
 import type { StartFiles } from "./start-files.ts";
+import { isStaleRefusal, refusedForNow, startWorkflow } from "./starts.ts";
+import type { TriggerCause } from "./starts.ts";
+import {
+  connectorApprovalsReady,
+  startsPublished,
+} from "./trigger-resources.ts";
 
 // Starting independent workflows from the events connections report
-// (platform specification 15.1, "Connect verified event"; trigger-
-// resources.ts), as core takes them from connect (connector-events.ts,
+// (platform specification 15.1, "Connect verified event";
+// trigger-resources.ts), as core takes them from connect (connector-events.ts,
 // `pumpConnectorEvents`). Threat model, and how each is closed:
 //
 // - An event starting a trigger's run twice: a delivery tried again after
 //   another start failed, a lost acknowledgement. Each start is keyed by
 //   the trigger and a hash of the connection and the source's ID of the
 //   event (`startKeyOf`), and a start's receipt is one per trigger, person
-//   and key (workflow-starts.ts): the same event delivered again is the
+//   and key (starts.ts): the same event delivered again is the
 //   same start, its run the same run, a cancelled one too.
 // - An event reaching a trigger that didn't ask for it. Only live,
 //   enabled connector triggers that name the event's
@@ -69,8 +65,8 @@ import type { StartFiles } from "./start-files.ts";
 // - A trigger hearing a connection it may not. It hears only with an
 //   active grant of its own of the event's read action on exactly that
 //   connection and part (`allowingPermissionSql`, as an App's calls are
-//   checked), which only an admin gives (permissions.ts); connect listens
-//   only where such a grant is (`triggerListeners`), for that action,
+//   checked), which only an admin gives (permissions/permissions.ts); connect
+//   listens only where such a grant is (`triggerListeners`), for that action,
 //   and only where it is the type's own (connect's events/event-listening.ts).
 //   The grant is read again in the statement that admits the start, so one
 //   revoked meanwhile starts nothing. A revoked or disconnected connection

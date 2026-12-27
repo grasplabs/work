@@ -22,9 +22,9 @@ import { formatDateTime } from "../../format.ts";
 
 // A change the agent asked for in an outside system (sending, booking,
 // deleting), which connect holds until the person decides it
-// (pending-actions.ts in core), as the Inbox shows it to decide: a write
-// whose tool describes it reads as a title and the parts of its input
-// that matter, each value the input's own, never a summary; any other
+// (connections/held-actions/pending-actions.ts in core), as the Inbox shows it
+// to decide: a write whose tool describes it reads as a title and the parts of
+// its input that matter, each value the input's own, never a summary; any other
 // shows its action and its input. Either way the exact input it runs
 // with, which approving names, is one click away, and open from the start
 // whenever the item doesn't show all of it; Approve waits until

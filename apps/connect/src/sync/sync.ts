@@ -484,7 +484,7 @@ export const pickSyncPlaces = async (
       removed: 0,
       // Who reads everything in the places picked, whatever the source's
       // permissions, as core held it at the save: what a save that picks
-      // a place was confirmed for (core's sync-picks.ts, GRA-2207).
+      // a place was confirmed for (core's brain/sync-picks.ts, GRA-2207).
       who: audience.kind,
       ...(audience.kind === "team" ? { team: audience.teamId } : {}),
     }),

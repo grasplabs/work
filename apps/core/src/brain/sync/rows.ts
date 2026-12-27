@@ -116,9 +116,9 @@ export type Kind = "mail" | "file" | "event";
 /**
  * That a disconnect closed `connectionId` for the sync, as SQL: written by
  * the drain of connect's disconnect event before the connection's captures
- * are erased (capture-erasures.ts), and kept for good, so a write that
- * checks it in its own statement never lands after that drain (also
- * capture-forgetting.ts).
+ * are erased (connections/captures/erasures.ts), and kept for good, so a write
+ * that checks it in its own statement never lands after that drain (also
+ * connections/captures/forgetting.ts).
  */
 export const disconnectedSql = (connectionId: SQL | string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainSyncDisconnects} WHERE ${brainSyncDisconnects.connectionId} = ${connectionId})`;
@@ -126,7 +126,7 @@ export const disconnectedSql = (connectionId: SQL | string): SQL =>
 /**
  * That the shared connection `connectionId` has an audience now,
  * and no erasure of its records under way or closed by a disconnect
- * (connection-audiences.ts, shared-reads.ts), as SQL.
+ * (connections/audiences.ts, connections/captures/shared-reads.ts), as SQL.
  */
 export const audienced = (connectionId: SQL | string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${connectionAudiences} WHERE ${connectionAudiences.connectionId} = ${connectionId})

@@ -24,7 +24,7 @@ import { z } from "zod";
 import { privateBindings } from "../../../apps/deployer/src/hosting/probe.ts";
 import { putTestModel } from "../../../packages/embed/test/test-models.ts";
 import golden from "../../../scripts/release/testdata/golden-manifest.json" with { type: "json" };
-import { clock } from "../src/clock-start.ts";
+import { clock } from "../src/clock/start.ts";
 import worker from "../src/index.ts";
 import { signerFor } from "./admin-signing.ts";
 import { heldClockTasks } from "./brain-held.ts";

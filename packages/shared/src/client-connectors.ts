@@ -15,7 +15,7 @@ import { askLine } from "./visible-text.ts";
 // A client's own connector, built in Grasp by its builders and their
 // agents for a system no catalogue connector covers: seen by that client
 // alone. Its source is a draft in its own object, as an App's and a
-// workflow's are (core's client-connectors.ts), written as files.
+// workflow's are (core's connections/client-connectors.ts), written as files.
 
 /** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connectors). */
 export type ClientConnectorId = z.infer<typeof clientConnectorIdSchema>;
@@ -39,11 +39,11 @@ export const clientConnectorTitleSchema = z
  * runs to a megabyte or more (a 1.06 MB one, with the connector's source
  * beside it, fits). Bounded by what one read of the whole draft carries:
  * `drafts.files` answers it in one message to the browser, of at most
- * 14 MiB in UTF-16 code units (core's rpc-target.ts), and JSON escapes a
+ * 14 MiB in UTF-16 code units (core's rpc/target.ts), and JSON escapes a
  * character to at most 6 of them, so a draft at this limit always fits
  * (measured in core's connector-drafts.test.ts). And by the draft's
  * store, which keeps a content of at most 7 MB of UTF-8 (core's
- * draft-store.ts): a UTF-16 code unit takes at most 3 bytes.
+ * apps/drafts/store.ts): a UTF-16 code unit takes at most 3 bytes.
  */
 export const clientConnectorLimits = {
   files: appLimits.files,

@@ -27,8 +27,8 @@ import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
-import { allInOrder } from "../in-order.ts";
-import { shippedNames } from "../shipped-skills.ts";
+import { shippedNames } from "../builtins/shipped-skills.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
@@ -302,7 +302,7 @@ export const listSkillsAs = async (
     reach: SkillsReach;
     /**
      * `personId` as a member, read a moment ago for the same turn's setup
-     * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
+     * (chat/turn.ts `memberTakingTurn`): taken in place of reading them again.
      */
     member?: Member;
     search?: {

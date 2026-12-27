@@ -3,19 +3,26 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resetAppData } from "../src/app-schema.ts";
-import { findApp } from "../src/apps.ts";
+import { findApp } from "../src/apps/apps.ts";
+import { resetAppData } from "../src/apps/versions/schema.ts";
 import { forget } from "../src/brain/forget.ts";
 import { answerGap, closeGap, redactGapAnswer } from "../src/brain/gaps.ts";
 import { addBrainRecords } from "../src/brain/records.ts";
 import { saveTeamGroups, teamGroupsOf } from "../src/brain/team-groups.ts";
 import {
+  setStephenPlace,
+  setStephenReach,
+} from "../src/channels/stephen-reach.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { eraseBrainReads } from "../src/connections/captures/shared-reads.ts";
+import {
   createClientConnector,
   deleteClientConnector,
   writeConnectorDraft,
-} from "../src/client-connectors.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { ConnectionsRpc } from "../src/connections.ts";
+} from "../src/connections/client-connectors.ts";
+import { ConnectionsRpc } from "../src/connections/connections.ts";
+import { pointSharedMailbox } from "../src/connections/shared-mailboxes.ts";
+import { setToolClass } from "../src/connections/tool-classes.ts";
 import {
   brainGapStates,
   brainRecords,
@@ -34,20 +41,16 @@ import {
   workflowResources,
 } from "../src/db/core/schema.ts";
 import {
+  deleteWorkflowResource,
+  releaseWorkflowName,
+} from "../src/workflows/deletion.ts";
+import {
   createEventSource,
   deleteEventSource,
   revokeSourceSecret,
   rotateSourceSecret,
-} from "../src/event-sources.ts";
-import { pointSharedMailbox } from "../src/shared-mailboxes.ts";
-import { eraseBrainReads } from "../src/shared-reads.ts";
-import { setStephenPlace, setStephenReach } from "../src/stephen-reach.ts";
-import { setToolClass } from "../src/tool-classes.ts";
-import {
-  deleteWorkflowResource,
-  releaseWorkflowName,
-} from "../src/workflow-deletion.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/event-sources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sendTestEvent } from "../src/workflows/source-events.ts";
 import { testApp } from "./app-definitions.ts";
 import { appConnection } from "./mail-connection.ts";

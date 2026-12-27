@@ -2,7 +2,7 @@
 // anyone gives: a PNG, JPEG, WebP or GIF, and its size in pixels, as each
 // format's specification puts them. Anything else (an SVG, HTML with an
 // image's name) is none. Only the header is read: an image is served only
-// as the type found here, with `nosniff` (security-headers.ts), so a
+// as the type found here, with `nosniff` (core's http/security-headers.ts), so a
 // polyglot (an image's header with HTML after it) runs nowhere.
 
 /** What an image's header says it is: its type and size, in pixels. */

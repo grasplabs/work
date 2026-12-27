@@ -12,16 +12,16 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { BuildApi } from "../src/agent-builds.ts";
-import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
-import { admitEffect } from "../src/agent-scope.ts";
-import type { AgentScope } from "../src/agent-scope.ts";
-import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
-import { appDraftedAt } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { writeToObject } from "../src/object-drafts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { appDraftedAt } from "../src/apps/drafts/drafted.ts";
+import { writeToObject } from "../src/apps/drafts/object-drafts.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { BuildApi } from "../src/chat/assistant/builds.ts";
+import { ConnectorBuildApi } from "../src/chat/assistant/connector-build.ts";
+import { admitEffect } from "../src/chat/assistant/scope.ts";
+import type { AgentScope } from "../src/chat/assistant/scope.ts";
+import { WorkflowBuildApi } from "../src/chat/assistant/workflow-build.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -49,7 +49,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // A chat's mode, the plan its person approves and the build of it, kept
-// and checked in the chat's own object (chat-binding.ts). Threat model,
+// and checked in the chat's own object (chat/binding.ts). Threat model,
 // tested first:
 // - Plan mode ends without its person ending it: a reload, another tab, a
 //   restart, a question that says nothing of it; or it holds in another

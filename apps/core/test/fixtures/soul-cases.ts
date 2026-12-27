@@ -1,6 +1,6 @@
 /**
- * The mails a Soul is tried on: a teammate (src/teammate.ts) at Noordkade,
- * the invented mortgage and insurance office of Stephen's eval
+ * The mails a Soul is tried on: a teammate (src/teammates/teammate.ts) at
+ * Noordkade, the invented mortgage and insurance office of Stephen's eval
  * (stephen-world.ts). Each says what must have reached the model for a good
  * reply, and what may not. test/stephen-eval-souls.test.ts asks them.
  *

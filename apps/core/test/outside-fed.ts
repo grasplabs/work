@@ -7,19 +7,19 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { createEventSource } from "../src/event-sources.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   emailReplyContract,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
+} from "../src/builtins/release-contracts.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
+import { createEventSource } from "../src/workflows/event-sources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import {
   definitionOf as messageDefinition,
   mapping as messageMapping,
@@ -35,7 +35,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // events from outside (a webhook source's, replies to its runs' mail).
 // And one whose events only an App's page sends, which nobody outside
 // can write. What an App fed by one holds, as the provenance walk counts
-// it (app-provenance.ts `outsideIn`), is for the tests that hold Apps to
+// it (apps/provenance.ts `outsideIn`), is for the tests that hold Apps to
 // it.
 
 /** A workflow of `admin`'s, published from `definition`: its ID. */

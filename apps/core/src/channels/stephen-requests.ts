@@ -17,7 +17,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberMayAct } from "../auth/membership-sql.ts";
-import type { ToolCall } from "../chat-tool-events.ts";
+import type { ToolCall } from "../chat/assistant/tool-events.ts";
 import {
   stephenRequestCards,
   stephenRequestQuestions,
@@ -27,7 +27,7 @@ import {
   teams,
 } from "../db/core/schema.ts";
 import { statementsWithin } from "../db/d1.ts";
-import { readOrganization } from "../organization.ts";
+import { readOrganization } from "../organization/organization.ts";
 import type { Sorted } from "./request-sorting.ts";
 
 // One record for each message Stephen takes on outside Grasp (GRA-1265):
@@ -49,11 +49,11 @@ import type { Sorted } from "./request-sorting.ts";
 //   company's time zone; never the time.
 // - What they asked, read off its question: a question is Grasp's general
 //   wording (request-sorting.ts), and Stephen's week shows it only once
-//   five or more people asked it (stephen-requests.ts).
+//   five or more people asked it (stephen-report.ts).
 // - A record outliving its use, or its person: kept thirteen months, the
 //   history a report over the past year reads (`keptDays`), then swept;
-//   erasing a person takes theirs (person-erasure.ts), and a question no
-//   record points at any more goes with the sweep.
+//   erasing a person takes theirs (organization/erasure/person-erasure.ts), and
+//   a question no record points at any more goes with the sweep.
 // - Counting a message twice, so billing it twice: a record is kept by
 //   the platform's id for the message, taken once (`takeRequest`): a
 //   resend finds it taken and writes nothing; a press or a thumb updates

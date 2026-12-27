@@ -11,12 +11,12 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { rememberTool, statedByThem } from "../src/agent-remember.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { rememberTool, statedByThem } from "../src/chat/assistant/remember.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   callTool,
   chatOf,
@@ -68,7 +68,7 @@ const idp = mockIdp();
 /** Signing in and a whole turn take a while on CI. */
 const slow = { timeout: 120_000 };
 
-/** How the second check's instructions begin (agent-remember.ts). */
+/** How the second check's instructions begin (chat/assistant/remember.ts). */
 const checkStart = "You check one thing";
 
 /** The second check answers. */

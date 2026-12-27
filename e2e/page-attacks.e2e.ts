@@ -45,7 +45,7 @@ import type { Person } from "./people.ts";
 // the page stopped the page. WebRTC, which no directive closes, is
 // taken from the frame before the page runs, and the page can make
 // no document of its own whose WebRTC or network it could use, though it
-// may write markup (core's page-frame.ts). Its workers and WebAssembly
+// may write markup (core's apps/pages/frame.ts). Its workers and WebAssembly
 // run within the same walls. And what popular packages write, the
 // frame takes.
 
@@ -1112,7 +1112,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
 
   expect({
     // Every refused tag, in every spelling, wrapper and sink, is refused
-    // (core's page-frame.ts, the `default` policy).
+    // (core's apps/pages/frame.ts, the `default` policy).
     through: matrix.through,
     // Of the fuzzed strings the frame let through, the parsers made none
     // of those elements.
@@ -1375,8 +1375,8 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
   };
   const expected = {
     // None from `data:`, whose opaque origin WebKit gives every App's
-    // frame one Cache Storage for (core's security-headers.ts): its
-    // address passes no Trusted Types policy (core's page-frame.ts).
+    // frame one Cache Storage for (core's http/security-headers.ts): its
+    // address passes no Trusted Types policy (core's apps/pages/frame.ts).
     started: {
       classicData: "refused",
       moduleData: "refused",

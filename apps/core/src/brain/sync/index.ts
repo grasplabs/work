@@ -61,9 +61,9 @@ import { applyBrainPages } from "./pages.ts";
 /**
  * Most subrequests one run of the clock spends on Brain sync: half of
  * Cloudflare's default for an invocation, 10,000, which the erasures and
- * the clock's other tasks share (shared-reads.ts `brainCallsPerTick`).
- * A new mail takes about six, so a run keeps some 800 at most. What is
- * left waits for the next run.
+ * the clock's other tasks share (connections/captures/shared-reads.ts
+ * `brainCallsPerTick`). A new mail takes about six, so a run keeps some 800 at
+ * most. What is left waits for the next run.
  */
 const syncCallsPerTick = 5000;
 

@@ -203,7 +203,7 @@ import { isPaidConnectorTool } from "../mcp/server-providers.ts";
 //   (call.ts `requireAllowedEffect`), whether the tool is set to Write or,
 //   a suite's, nobody chose for it (which runs a tool there,
 //   `requireChosen`). Core offers none there either
-//   (`ConnectionOwner.paidTools`, home-calls.ts).
+//   (`ConnectionOwner.paidTools`, home/calls.ts).
 // - An agent's call core signed as a workflow run's, which no person is
 //   there for and so nothing holds: refused (call.ts
 //   `requireAllowedEffect`), as any of an agent's is that isn't held or
@@ -446,7 +446,7 @@ const heldToChoices = (claims: Pick<CapabilityClaims, "authority">): boolean =>
  * one set to Never or that nobody chose. Undefined for a call that isn't
  * held to choices (`heldToChoices`), and for a suite's tool nobody chose,
  * called on its owner's own Home: a choice says what the chat's agent may
- * do, and there the owner presses themself (core's home-calls.ts). Never
+ * do, and there the owner presses themself (core's home/calls.ts). Never
  * holds there too.
  */
 export const requireChosen = async (
@@ -476,7 +476,7 @@ export const requireChosen = async (
 /**
  * Whether a tool of `toolClass` only reads: the one rule for Read, for a
  * connector's tool (its class by the rules) and a suite's (by what it
- * declares) alike, as core's tool-classes.ts reads the class.
+ * declares) alike, as core's connections/tool-classes.ts reads the class.
  */
 export const onlyReads = (toolClass: ToolClass): boolean =>
   toolClass === "read-own" ||
@@ -910,7 +910,7 @@ export const readsAllowedAtFirst = async (
  * connection `connectionId` to a suite with (`readsAllowedAtFirst`) for
  * its tools of `classes` (`ConnectApi.withdrawStartedReads`): core sends the classes it
  * sent with the consent or the key that changed before it read them
- * again, once connect stored the connection (core's tool-classes.ts
+ * again, once connect stored the connection (core's connections/tool-classes.ts
  * `withdrawReadsChangedSince`). Turned off meanwhile, a class's reads
  * would otherwise start allowed though it was off, and run once it is on
  * again; turned on again, they would be allowed by that. Only a Read that
@@ -1344,8 +1344,8 @@ const choiceRefusal = (
     return connectionErrors.create("connection.tool_paid");
   }
   // A person's own connection is used with no grant only to read, signed
-  // read-only (core's ungranted-reads.ts): a read held as a change there
-  // would be refused at every call, so a read of theirs is Read or Never.
+  // read-only (core's permissions/ungranted-reads.ts): a read held as a change
+  // there would be refused at every call, so a read of theirs is Read or Never.
   // A paid one is held as the read it is (`asChosen`), so it can ask first.
   if (
     choice === "write" &&

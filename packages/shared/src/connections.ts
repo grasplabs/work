@@ -87,10 +87,10 @@ export const startConnectionSchema = z.strictObject({
   /** A path on the deployment's origin; core checks it. */
   returnTo: z.string().startsWith("/").max(returnPathMaxLength),
   /**
-   * The classes the company turned on for anyone (core's tool-classes.ts):
-   * a suite asks its provider only for their rights (connect's
-   * credentials/provider-rights.ts). Absent from a core that predates them,
-   * which gets the rights of the classes on by default.
+   * The classes the company turned on for anyone (core's
+   * connections/tool-classes.ts): a suite asks its provider only for their
+   * rights (connect's credentials/provider-rights.ts). Absent from a core that
+   * predates them, which gets the rights of the classes on by default.
    */
   classes: z
     .array(companyToolClassSchema)
@@ -98,8 +98,9 @@ export const startConnectionSchema = z.strictObject({
     .optional(),
   /**
    * Whether the company pointed Stephen at a shared mailbox for anyone
-   * (core's shared-mailboxes.ts): Microsoft 365 is then asked for shared
-   * mailboxes' rights too. Absent from a core that predates it: not asked.
+   * (core's connections/shared-mailboxes.ts): Microsoft 365 is then asked for
+   * shared mailboxes' rights too. Absent from a core that predates it: not
+   * asked.
    */
   sharedMailbox: z.boolean().optional(),
   /**
@@ -119,8 +120,8 @@ export const startConnectionSchema = z.strictObject({
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
 /**
- * What a suite's consent asks for now (core's tool-classes.ts), whose
- * rights its grant must hold (connect's credentials/provider-rights.ts).
+ * What a suite's consent asks for now (core's connections/tool-classes.ts),
+ * whose rights its grant must hold (connect's credentials/provider-rights.ts).
  */
 export const consentAskedSchema = z.strictObject({
   /** The classes the company has on for anyone. */
@@ -330,8 +331,9 @@ export const connectWithKeySchema = z
       .optional(),
     /**
      * The classes the company turned on for anyone (core's
-     * tool-classes.ts), as for a consent (`consentAskedSchema`): which of
-     * a new native connection's tools that only read it starts allowed.
+     * connections/tool-classes.ts), as for a consent (`consentAskedSchema`):
+     * which of a new native connection's tools that only read it starts
+     * allowed.
      */
     classes: consentAskedSchema.shape.classes,
   })
@@ -533,13 +535,13 @@ export interface ListedConnection extends ConnectionSummary {
   connectedByName: string | null;
   /**
    * The Brain may keep some of what agents read for the person through
-   * it (core's connection-capture.ts): it is their own connection of a
-   * kind capture keeps reads from. Disconnecting it erases what was kept.
+   * it (core's connections/captures/capture.ts): it is their own connection of
+   * a kind capture keeps reads from. Disconnecting it erases what was kept.
    */
   keepsReads?: true;
   /**
    * A shared connection whose audience holds this person (core's
-   * connection-audiences.ts `sharedFor`), so their chats may use it.
+   * connections/audiences.ts `sharedFor`), so their chats may use it.
    */
   inAudience?: true;
 }
@@ -705,7 +707,7 @@ export interface ConnectionOwner {
   /**
    * Its tools that cost the company money on each call, by name, as this
    * release's connectors declare (`ConnectionToolChoice.paid`): the
-   * person's Home uses none of them (home-calls.ts). Absent when it has
+   * person's Home uses none of them (home/calls.ts). Absent when it has
    * none, and for one of the organization's own connectors, whose tools
    * Home doesn't know.
    */

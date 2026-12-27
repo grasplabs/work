@@ -5,7 +5,7 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { boundIn, publishApp, writeApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -25,7 +25,7 @@ import { publishAs } from "./workflow-publishing.ts";
 // The data model of a chat's draft of an App, changed by its person from
 // the App's workspace (`chats.dataModel`, `chats.defineDraft`), with the
 // definition's own operations as the chat's agent's tools make them
-// (app-draft-changes.ts, `defineInDraft`). These tests start from the ways it
+// (apps/drafts/changes.ts, `defineInDraft`). These tests start from the ways it
 // can fail: someone who doesn't build the App, or builds it but changes
 // another person's chat, changes its definition; an archived App is
 // changed; a preview saves what it only shows; a change the definition

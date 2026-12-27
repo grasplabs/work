@@ -13,13 +13,13 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { withheldResult } from "../src/agent.ts";
-import type { ShownBody } from "../src/chat-messages.ts";
-import { memberOf } from "../src/connection-person.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import type { ShownBody } from "../src/chat/messages.ts";
 import {
   confirmPendingAction,
   declinePendingAction,
-} from "../src/pending-actions.ts";
+} from "../src/connections/held-actions/pending-actions.ts";
+import { memberOf } from "../src/connections/person.ts";
 import {
   askIn,
   chatObjectOf,
@@ -61,7 +61,7 @@ import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A change a chat's code holds for its person parks the run that held it
-// (src/held-steps.ts `heldWaits`): the round ends on a task of pi's that
+// (src/chat/held/steps.ts `heldWaits`): the round ends on a task of pi's that
 // sleeps on their decision, and the same run goes on once connect says
 // what became of it, the agent reading it first. These tests start from
 // the ways it can fail: the run goes on before the decision, or never;
@@ -223,7 +223,10 @@ const withdrawsQueued = (batches: readonly (readonly StorageWrite[])[]) =>
     )
   );
 
-/** Whether `chatId`'s person's list shows it working (workspace.ts `running:<chat>`). */
+/**
+ * Whether `chatId`'s person's list shows it working (chat/workspace.ts
+ * `running:<chat>`).
+ */
 const listedRunning = async (chat: SetUp["chat"]): Promise<boolean> =>
   (await runInDurableObject(chat.stub, (_instance, state) =>
     state.storage.kv.get(`running:${chat.chat.id}`)
@@ -255,7 +258,7 @@ const waitsOn = (hosted: HostedHarness): string | null =>
 
 /**
  * The task that waits on a held write in the chat `hosted` hosts, as pi
- * keeps it (held-steps.ts `grasp.held-waits`): its state and checkpoint.
+ * keeps it (chat/held/steps.ts `grasp.held-waits`): its state and checkpoint.
  */
 const waitTaskIn = (hosted: HostedHarness) =>
   hosted.sql
@@ -4406,7 +4409,8 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     // A stub of its own each time: one a restart broke answers nothing.
     const object = () => chatObjectOf(chat.stub, chat.chat.id);
     // What six opens a reset cut short leave, then a restart: the alarm
-    // that wakes it gives the turn up (agent-conversation.ts `#giveUp`).
+    // that wakes it gives the turn up (chat/assistant/conversation.ts
+    // `#giveUp`).
     await runInDurableObject(object(), async (_instance, state) => {
       state.storage.kv.put("failedOpens", 6);
       await state.storage.setAlarm(Date.now());

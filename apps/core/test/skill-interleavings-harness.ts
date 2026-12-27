@@ -12,7 +12,7 @@ import {
   skillDeletions,
   skillShares,
 } from "../src/db/core/schema.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
   approveShare,
   declineShare,
@@ -22,7 +22,7 @@ import {
   saveOwnSkill,
   shareOwnSkill,
   waitingShares,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { actingFor } from "./contexts.ts";
 import { createIdp } from "./fake-idp.ts";

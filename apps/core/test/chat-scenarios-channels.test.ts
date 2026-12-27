@@ -2,8 +2,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
 import { say } from "../src/channels/words.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
 import { codeStep, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
@@ -77,7 +77,9 @@ const restarted = async (stub: DurableObjectStub): Promise<void> => {
   });
 };
 
-/** How Teams message `messageId`'s request ended (stephen-requests.ts). */
+/**
+ * How Teams message `messageId`'s request ended (channels/stephen-requests.ts).
+ */
 const requestOutcome = async (messageId: string) =>
   await env.DB.prepare("SELECT outcome FROM stephen_requests WHERE id = ?")
     .bind(`teams:${messageId}`)

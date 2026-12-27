@@ -4,11 +4,11 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createApp } from "../../src/apps.ts";
-import { buildPages } from "../../src/builds.ts";
-import { appPreview } from "../../src/durable-objects.ts";
-import { platformRunner } from "../../src/platform-sandbox.ts";
-import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
+import { createApp } from "../../src/apps/apps.ts";
+import { buildPages } from "../../src/apps/versions/builds.ts";
+import { appPreview } from "../../src/platform/durable-objects.ts";
+import { sandboxCpuHeader } from "../../src/sandbox/headers.ts";
+import { platformRunner } from "../../src/sandbox/platform-sandbox.ts";
 import { setObjectEnv } from "../agent-chat.ts";
 import { savedVerdict } from "../draft-verdicts.ts";
 import { person } from "../sealed-apps.ts";
@@ -25,7 +25,7 @@ import {
 } from "./builds-harness.ts";
 
 // The App compiler on-prem: it runs on the sandbox host this project
-// starts (src/platform-sandbox.ts), never in core's own process, whose
+// starts (src/sandbox/platform-sandbox.ts), never in core's own process, whose
 // Loader here throws if a build reaches for it. A type built to explode
 // stops the check at its memory ceiling, as on Cloudflare; a check that
 // never ends (`endlessCheck`) the supervisor ends at its deadline, and core
@@ -147,8 +147,8 @@ describe("the App compiler on-prem", () => {
 
   it("keeps no build of a page the compiler was stopped on at a limit, so the next view tries again", async () => {
     // Every whole build kept. The compiler's transforms are kept besides
-    // (build-cache.ts): it ends, and the type checker is what the types
-    // stop.
+    // (apps/versions/build-cache.ts): it ends, and the type checker is what the
+    // types stop.
     let kept = 0;
     const counting = {
       ...endlessCheck,
@@ -253,7 +253,7 @@ export default class extends WorkerEntrypoint {
     const app = appIdSchema.parse(id);
     let sessions = 0;
     // The App's object as on-prem, the lint never ending on the sandbox
-    // host: its gate lints its draft there (app-gate.ts).
+    // host: its gate lints its draft there (apps/drafts/gate.ts).
     const restore = await setObjectEnv(appPreview(env, app), {
       LOADER: noLoader,
       SANDBOX_DEADLINE_MS: "1500",
@@ -297,8 +297,8 @@ export default class extends WorkerEntrypoint {
     }
 
     // Tried once more on a fresh process, as a stop of a program kept
-    // loaded is (platform-sandbox.ts `onHost`, as hosted tries a stop in
-    // its warm isolate again), and never split.
+    // loaded is (sandbox/platform-sandbox.ts `onHost`, as hosted tries a stop
+    // in its warm isolate again), and never split.
     expect({
       status: linted.status,
       diagnostics: linted.diagnostics,

@@ -3,26 +3,26 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  createTriggerResource,
-  deleteTriggerResource,
-  setTriggerEnabled,
-  updateTriggerResource,
-} from "../src/trigger-resources.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
+} from "../src/workflows/members.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
 import {
   createWorkflowResource,
   setWorkflowAskable,
   setWorkflowProcess,
   setWorkflowTitle,
-} from "../src/workflow-resources.ts";
-import { resetWorkflowState } from "../src/workflow-state.ts";
+} from "../src/workflows/resources.ts";
+import { resetWorkflowState } from "../src/workflows/state.ts";
+import {
+  createTriggerResource,
+  deleteTriggerResource,
+  setTriggerEnabled,
+  updateTriggerResource,
+} from "../src/workflows/trigger-resources.ts";
 import { setRole } from "./apps.ts";
 import { racingDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";

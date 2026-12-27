@@ -2,9 +2,9 @@ import type { ChatMessage } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { BuildApi, buildApi } from "../src/agent-builds.ts";
-import { runCapability } from "../src/agent-capabilities.ts";
-import type { Capability } from "../src/agent-capabilities.ts";
+import { BuildApi, buildApi } from "../src/chat/assistant/builds.ts";
+import { runCapability } from "../src/chat/assistant/capabilities.ts";
+import type { Capability } from "../src/chat/assistant/capabilities.ts";
 import {
   askIn,
   buildingApisIn,

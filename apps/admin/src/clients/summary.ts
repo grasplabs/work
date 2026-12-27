@@ -1,6 +1,6 @@
 /**
  * Every client's summary, as the admin's sidebar and Inbox show it: what
- * each core answers at `adminSummaryPath` (core's src/admin-summary.ts),
+ * each core answers at `adminSummaryPath` (core's src/staff/summary.ts),
  * counts and dates only, beside what its Stripe customer says is overdue,
  * read from Stripe once for every client (`listBillings`).
  * Asked as the grid asks for the onboarding summary (onboarding.ts):

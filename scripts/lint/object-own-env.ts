@@ -1,9 +1,9 @@
 /**
  * object-own-env (core): a Durable Object's own env is the one its
- * constructor makes with `objectEnv` (apps/core/src/durable-objects.ts),
- * which refuses a stub of the object itself. The runtime hands every
- * object one shared env, so the guard holds only through that one. This
- * rule closes the two ways to lose it:
+ * constructor makes with `objectEnv`
+ * (apps/core/src/platform/durable-objects.ts), which refuses a stub of the
+ * object itself. The runtime hands every object one shared env, so the guard
+ * holds only through that one. This rule closes the two ways to lose it:
  *
  * - The constructor of an object's class (one that extends another and
  *   takes `(ctx: DurableObjectState, env)`) hands `env` only to `super(…)`

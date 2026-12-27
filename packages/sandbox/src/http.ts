@@ -4,7 +4,7 @@ import type { Readable } from "node:stream";
 
 import type { z } from "zod";
 
-import { sandboxUnstartedHeader } from "../../../apps/core/src/sandbox-headers.ts";
+import { sandboxUnstartedHeader } from "../../../apps/core/src/sandbox/headers.ts";
 
 /** For errors already handled where they're awaited. */
 export const ignore = (): undefined => undefined;

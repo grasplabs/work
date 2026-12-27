@@ -17,7 +17,10 @@ import { Webhook } from "standardwebhooks";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { grantPermission, listPermissions } from "../src/permissions.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { sweepSourceDeliveries } from "../src/workflows/source-deliveries.ts";
 import { allEvents } from "./audit-events.ts";
@@ -27,7 +30,7 @@ import { person } from "./sealed-apps.ts";
 import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import { idleStep, publishAs } from "./workflow-publishing.ts";
 
-// Event sources and the webhook triggers on them (event-sources.ts,
+// Event sources and the webhook triggers on them (workflows/event-sources.ts,
 // workflows/source-events.ts), from their threat model: a delivery that
 // isn't signed with the source's secret, one replayed past its window,
 // one too large or not an event, one before an admin granted a trigger
@@ -240,7 +243,7 @@ const racedAt = (at: RegExp, first: () => Promise<unknown>, nth = 1): Env => {
   return { ...env, DB };
 };
 
-/** The statement that admits a trigger's start (workflow-starts.ts). */
+/** The statement that admits a trigger's start (workflows/starts.ts). */
 const admitting = /trigger_resources AS live/u;
 
 /** An event's body: an invoice paid, of `type` unless given. */

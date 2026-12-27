@@ -393,7 +393,7 @@ export const slackPeopleUrl = "https://slack-control.test/people";
 export const slackPostedUrl = "https://slack-control.test/posted";
 
 /**
- * A company's webhook receiver (core's app-webhooks.ts, connect's
+ * A company's webhook receiver (core's apps/webhooks.ts, connect's
  * network/webhooks.ts), on a public-looking host: it answers 200, but a path
  * `/status/<code>` with that status, `/redirect` with a redirect,
  * `/fail-<n>/...` with 503 its first `n` times, and `/after/<ms>` only

@@ -317,8 +317,9 @@ describe(
           const runId = await startedBy(builder, id);
           await waitingFor(builder, id, runId);
           // Past the ten minutes' hold on the run's clock, a moment on the
-          // wall's; within the most a model call's timeout may be (models.ts),
-          // which its attempt's deadline, moved on with it, sets.
+          // wall's; within the most a model call's timeout may be
+          // (models/models.ts), which its attempt's deadline, moved on with it,
+          // sets.
           await movedOn(runId, 12 * 60_000);
           await endedRun(builder, id, runId);
           return await runFor(builder, id, runId);

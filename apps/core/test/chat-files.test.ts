@@ -15,10 +15,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { picturesPerRequestMaxBytes } from "../src/chat-agent.ts";
-import { withFileText } from "../src/chat-files.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { picturesPerRequestMaxBytes } from "../src/chat/assistant/chat-agent.ts";
+import { withFileText } from "../src/chat/files.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeResults,
   codeStep,
@@ -235,7 +235,10 @@ const imagesIn = (body: unknown): [string, string][] => {
   );
 };
 
-/** What the bucket keeps of `person`'s files, of every chat (chat-file-store.ts). */
+/**
+ * What the bucket keeps of `person`'s files, of every chat
+ * (chat/file-store.ts).
+ */
 const keptInBucket = async ({ userId }: Person) => {
   const listed = await env.FILES.list({
     prefix: `chat-files/${personalWorkspaceId(userId)}/`,
@@ -689,7 +692,7 @@ describe("files attached to a question", slow, () => {
     } as const;
 
     // As core hands both over once each found no file for the key and
-    // read its bytes (chats-rpc.ts): the chat's object begins one.
+    // read its bytes (chat/rpc.ts): the chat's object begins one.
     const object = chatSession(env, {
       workspaceId: personalWorkspaceId(ann.userId),
       chatId: chatIdSchema.parse(chat.id),

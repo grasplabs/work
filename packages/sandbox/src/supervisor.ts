@@ -63,22 +63,22 @@
  *   together never pass the pool's places. Between two calls of one key it
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
- *   platform-sandbox.ts, `programKey`).
+ *   sandbox/platform-sandbox.ts, `programKey`).
  * - An App's process carries something of one call into another App's,
  *   another kind's or another release's call. A top-level session may
  *   name the App release whose function it runs (`sandboxReleaseHeader`): core's
  *   key of the isolate Cloudflare would keep warm for it (its App, what it
  *   runs for, its server code's and core's modules' hashes:
- *   apps/core/src/release-runner.ts `releaseKeyOf`). The supervisor keeps
- *   its process for that key bound to the session's owner (`releaseOf`),
- *   so it serves that owner's release's calls alone, as a program's does
- *   (above), never another's, a program's or a child session's, which
- *   always get a fresh process. Between two calls it keeps the App's
+ *   apps/core/src/apps/functions/release-runner.ts `releaseKeyOf`). The
+ *   supervisor keeps its process for that key bound to the session's owner
+ *   (`releaseOf`), so it serves that owner's release's calls alone, as a
+ *   program's does (above), never another's, a program's or a child session's,
+ *   which always get a fresh process. Between two calls it keeps the App's
  *   module state, as the warm isolate does on Cloudflare: what crosses is
- *   what crosses there (apps/core/src/release-runner.ts). It goes, never
- *   to serve again, once a call on it crashed, passed a bound or was given
- *   up on, or core didn't say it was over; after `releaseMaxCalls`, once
- *   a call left it past `releaseMaxRssBytes`, after `releaseIdleMs` idle,
+ *   what crosses there (apps/core/src/apps/functions/release-runner.ts). It
+ *   goes, never to serve again, once a call on it crashed, passed a bound or
+ *   was given up on, or core didn't say it was over; after `releaseMaxCalls`,
+ *   once a call left it past `releaseMaxRssBytes`, after `releaseIdleMs` idle,
  *   and at once should what a call left running use more than
  *   `releaseIdleCpuMs` of CPU time, or more memory than a call may, while
  *   it waits (processes.ts, `#watchIdle`), where no call's bounds watch
@@ -100,7 +100,8 @@
  *
  * Every answer meant for the App's code is a 200 with a well-formed body:
  * any other status (its own refusals, a proxy's 504) is the sandbox being
- * unavailable to core (apps/core/src/sandboxed.ts), never the App's fault.
+ * unavailable to core (apps/core/src/sandbox/sandboxed.ts), never the App's
+ * fault.
  *
  * It serves core's package builder too (packages/builder, core's
  * `PACKAGE_BUILDER`), on a socket of its own in the same directory

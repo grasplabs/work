@@ -8,15 +8,14 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import type { RunEventDelivery } from "../src/workflows/run-events.ts";
 import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
@@ -35,6 +34,7 @@ import type {
   HostedSealedRun,
   SealedRunKind,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { waitStepPrefix } from "../src/workflows/step-waits.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";

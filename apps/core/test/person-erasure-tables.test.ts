@@ -3,20 +3,20 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/membership-sql.ts";
-import { chatsOf } from "../src/chat-source-keys.ts";
-import { erasureInventory } from "../src/person-erasure-inventory.ts";
+import { chatsOf } from "../src/chat/source-keys.ts";
+import { erasureInventory } from "../src/organization/erasure/person-erasure-inventory.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // Every table of core's database that the inventory files as erased
-// (person-erasure-inventory.ts), but for the two whose rows stay
-// (`rowsStay`), holds a row of the person here, and none once they are
-// erased. A table filed there that has no seed below fails.
+// (organization/erasure/person-erasure-inventory.ts), but for the two whose
+// rows stay (`rowsStay`), holds a row of the person here, and none once they
+// are erased. A table filed there that has no seed below fails.
 
 const idp = mockIdp();
 

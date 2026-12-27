@@ -410,7 +410,7 @@ describe("a guest signing in with a code", () => {
     expect({
       signedIn: cookie !== "",
       // Their connection answers who they are and the Apps shared with
-      // them alone (guest-access.ts): anything else, as nobody's.
+      // them alone (organization/guest-access.ts): anything else, as nobody's.
       rpc: await outcome(connection.core.authenticate().apps.list()),
       session: sessionSchema.parse(await sessionOf(cookie)),
       events: events

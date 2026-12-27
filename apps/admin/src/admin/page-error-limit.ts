@@ -11,7 +11,7 @@ export const pageErrorsPerMinute = 10;
 
 /**
  * Reports taken this minute, by staff member. Kept in memory, as a fixed
- * window, as core counts web's (apps/core/src/error-reports.ts): each
+ * window, as core counts web's (apps/core/src/http/error-reports.ts): each
  * isolate counts on its own, so the bound is per isolate. It is there to
  * keep a page in a loop from flooding the logs, not as a security
  * boundary: staff are past the Access check. The whole map goes when the

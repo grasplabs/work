@@ -12,7 +12,7 @@ import {
   queryGuard,
   highestWebSource,
   queryRefusal,
-} from "../src/web-query.ts";
+} from "../src/chat/assistant/web-query.ts";
 
 describe("web searches", () => {
   const read = [

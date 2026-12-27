@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addedIn, unfoundedIn } from "../src/draft-facts.ts";
-import type { Given } from "../src/draft-facts.ts";
+import { addedIn, unfoundedIn } from "../src/teammates/draft-facts.ts";
+import type { Given } from "../src/teammates/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
 const companies = {

@@ -13,10 +13,10 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { banStatements } from "../src/auth/bans.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { model } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import type { Idp } from "./idp.ts";
@@ -110,9 +110,9 @@ export const ask = async (
 };
 
 /**
- * Whether `message` is the recall before a question (turn-recall.ts names
- * its calls `recall_…`): a step every turn shows, which these tests leave
- * to turn-recall.test.ts.
+ * Whether `message` is the recall before a question
+ * (chat/assistant/turn-recall.ts names its calls `recall_…`): a step every turn
+ * shows, which these tests leave to turn-recall.test.ts.
  */
 const ofRecall = (message: ChatMessage): boolean =>
   (message.role === "result" && message.callId.startsWith("recall_")) ||
@@ -212,7 +212,7 @@ export const openTab = async (chats: Chats, chatId: string) => {
       Object.assign(
         // SAFETY: Cap'n Web answers core's call of the page's callback once
         // what it returns settles, and core hands the page its next update
-        // only after that answer (upstream.ts `deliver`): a promise the
+        // only after that answer (rpc/upstream.ts `deliver`): a promise the
         // test settles stands in for a page too busy to answer sooner.
         take as (update: ChatUpdate) => void,
         {

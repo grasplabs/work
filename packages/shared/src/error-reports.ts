@@ -4,7 +4,7 @@ import { defineErrorFamily } from "./errors.ts";
 
 // Errors the frontend hit that core never saw (a component that threw, a
 // promise nobody caught), which the page reports to core (core's
-// error-reports.ts) so they reach the logs beside core's own. A report
+// http/error-reports.ts) so they reach the logs beside core's own. A report
 // holds what finds the fault, never who hit it or what they were looking
 // at: the error's message and stack, the route's pattern (not its URL,
 // whose path and query name records), and the build the page runs.

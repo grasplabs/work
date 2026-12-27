@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { RecentChecks } from "../src/recent-checks.ts";
+import { RecentChecks } from "../src/platform/recent-checks.ts";
 
-// What a module GET's gate keeps of a check that passed (app-hosts.ts
+// What a module GET's gate keeps of a check that passed (apps/pages/hosts.ts
 // `moduleChecks`). The ways it could fail: a check holds past its time, or
 // before it passed; one key's check holds for another; a check that
 // failed is kept; it grows without end.

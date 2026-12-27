@@ -13,14 +13,13 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   auditedBatch,
   coreOutbox,
   drainLogged,
   drainMaxBatches,
   outboxedEvent,
-} from "../src/audit-outbox.ts";
+} from "../src/audit/outbox.ts";
 import {
   handOverNotes,
   loneNotesPerDrain,
@@ -40,15 +39,16 @@ import type {
   SourceRef,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   brainHandOvers,
   personErasures,
   runBrainVersions,
 } from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { brainDefaultId } from "../src/workflows/resource-authority.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import {

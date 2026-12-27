@@ -6,10 +6,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { soulsIn } from "../src/chat-teammate.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { soulsIn } from "../src/chat/teammate.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   codeStep,
@@ -39,8 +39,8 @@ import { guardNetwork } from "./network-guard.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
-// A Soul made by asking for one in a chat (src/agent-propose-soul.ts, whose
-// threats these hold), from what the model calls to what its person has.
+// A Soul made by asking for one in a chat (src/chat/assistant/propose-soul.ts,
+// whose threats these hold), from what the model calls to what its person has.
 
 const idp = mockIdp();
 guardNetwork();

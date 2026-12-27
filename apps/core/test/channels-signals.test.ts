@@ -26,7 +26,7 @@ import {
 } from "./teams-door.ts";
 
 // How Stephen fares in the chat apps, as Grasp's admin reads it in the
-// admin snapshot (src/channels/signals.ts, src/admin-snapshot.ts): each
+// admin snapshot (src/channels/signals.ts, src/staff/snapshot.ts): each
 // count moved by what really happened at the door and in a turn, and
 // nothing anyone wrote, nor who, in what the admin reads.
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { entriesSince } from "../src/kit-changes.ts";
+import { entriesSince } from "../src/apps/versions/kit-changes.ts";
 
 // The kit's changelog as the agent fixing a refused draft reads it
-// (src/kit-changes.ts): the entries added since its App last built,
-// newest first, bounded.
+// (src/apps/versions/kit-changes.ts): the entries added since its App last
+// built, newest first, bounded.
 
 /** A changelog of `headings`' entries, newest first, each `body` long. */
 const changelogOf = (headings: readonly string[], body = "Nothing.") =>

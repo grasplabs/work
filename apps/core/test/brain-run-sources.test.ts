@@ -18,8 +18,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   readableWorkflows,
   runsWithReadableSources,
-} from "../src/app-provenance.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+} from "../src/apps/provenance.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import {
@@ -42,22 +42,22 @@ import { runRemovalsMax, runSource } from "../src/brain/origins.ts";
 import { withheldRunsOf } from "../src/brain/run-access.ts";
 import { removeLostRunSources } from "../src/brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import {
   auditOutboxRejected,
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { revokePermission } from "../src/permissions.ts";
-import { revokeRelease } from "../src/release-retention.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
+} from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { appWorkflowStarts } from "../src/workflows/start-intents.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

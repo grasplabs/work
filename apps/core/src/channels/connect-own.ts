@@ -9,10 +9,10 @@ import { z } from "zod";
 
 import { signInConfig } from "../auth/config.ts";
 import { memberMayAct, organizationId } from "../auth/membership-sql.ts";
-import { personOf } from "../connection-person.ts";
+import { personOf } from "../connections/person.ts";
+import { tenantOf } from "../connections/provider-tenant.ts";
 import { members, users } from "../db/core/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
-import { tenantOf } from "../provider-tenant.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import { connectOwnCard } from "./cards.tsx";
 import type { Conversation } from "./poster.ts";
 import { channelLocales } from "./words.ts";

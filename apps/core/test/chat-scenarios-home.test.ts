@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
 import { connectionRequestsOf, routineAskedIn } from "./chat-follow.ts";
 import {
@@ -29,7 +29,7 @@ import { outcome } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
 // What a person's Home says of a chat they asked a Soul in and left
-// (src/workspace.ts `teammateChatNews`), from the page's calls to core's
+// (src/chat/workspace.ts `teammateChatNews`), from the page's calls to core's
 // feed. The ways it can fail: nobody is told that it ended, stopped short
 // or waits on them; it is told twice, beside the change it waits on or the
 // routine that asked; it is told of a chat they looked at, or to someone

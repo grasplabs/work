@@ -4,8 +4,8 @@ import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { openStore } from "../src/data-stores.ts";
+import type { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { signedInGuest } from "./guests.ts";
@@ -127,7 +127,7 @@ const connectionOf = async (
 
 /**
  * Core's database for a connection of its own, counting its batches: a
- * look at someone's access to an App is one (call-admission.ts).
+ * look at someone's access to an App is one (apps/functions/call-admission.ts).
  */
 const countedBatches = () => {
   const seen = { batches: 0 };
@@ -148,7 +148,10 @@ const countedBatches = () => {
   return { db, seen };
 };
 
-/** Whether `statements` are a look at someone's access (call-admission.ts `readCall`). */
+/**
+ * Whether `statements` are a look at someone's access
+ * (apps/functions/call-admission.ts `readCall`).
+ */
 const isLook = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) =>
     String(Reflect.get(statement, "statement")).includes('"app_webhooks"')
@@ -156,9 +159,10 @@ const isLook = (statements: readonly D1PreparedStatement[]): boolean =>
 
 /**
  * Core's database for a connection of its own, on which the look at
- * someone's access to an App after `afterNextLook` (call-admission.ts
- * `readCall`, the batch that reads who hears the App's forms) runs `then`
- * once D1 answered it, before its caller hears the answer.
+ * someone's access to an App after `afterNextLook`
+ * (apps/functions/call-admission.ts `readCall`, the batch that reads who hears
+ * the App's forms) runs `then` once D1 answered it, before its caller hears the
+ * answer.
  */
 const lookingDb = () => {
   let next: (() => Promise<unknown>) | undefined;

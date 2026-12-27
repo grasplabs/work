@@ -4,8 +4,8 @@ import type { SpeechSynthesis } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { models } from "../src/models.ts";
-import { platformSpeech } from "../src/speech.ts";
+import { models } from "../src/models/models.ts";
+import { platformSpeech } from "../src/models/voice/speech.ts";
 import {
   secondsPerCharacter,
   speechBytesPerChar,
@@ -19,7 +19,7 @@ import { carrying, keyPlaces, plan } from "./platform-providers.ts";
 import { outcome, uniqueLetters } from "./sign-in.ts";
 
 // Speech through the model gateway: one of its speech models
-// (src/voice-models.ts), ElevenLabs's Eleven v4, says a line, judged by
+// (src/models/voice/models.ts), ElevenLabs's Eleven v4, says a line, judged by
 // the deployment's rules, charged per character to Grasp's own key (never
 // the organization's spend) and audited
 // like any model call, through connect with Grasp's own key.

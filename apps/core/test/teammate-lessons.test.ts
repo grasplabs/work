@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import {
   correctionOf,
   foreignTo,
@@ -16,7 +16,7 @@ import {
   namesOf,
   toldTo,
   unlearned,
-} from "../src/teammate-lessons.ts";
+} from "../src/teammates/lessons.ts";
 import { pausedReply, says } from "./agent-chat.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { mockIdp } from "./idp.ts";

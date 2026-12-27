@@ -13,8 +13,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { loadRelease } from "../app-releases.ts";
-import { appFor } from "../apps.ts";
+import { appFor } from "../apps/apps.ts";
+import { loadRelease } from "../apps/versions/releases.ts";
 import {
   appWorkflowBindings,
   workflowDecisions,
@@ -51,7 +51,7 @@ export interface PageOf {
 /**
  * Whether App `app` may answer, through its release version `release`, a
  * decision of a run of workflow `workflowId`, whichever version runs: as the
- * reference's inbox lists it (workflow-reference-queries.ts), the workflow
+ * reference's inbox lists it (reference-queries.ts), the workflow
  * the release's seal binds for one of its aliases, while the App's binding
  * of that alias still names it.
  */

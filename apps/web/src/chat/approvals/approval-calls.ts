@@ -261,7 +261,7 @@ export const appCall = (
     what: words.app(seen.kept, shown.where.name),
     appWrite: true,
     // Held because the chat read what only its person may read, or what
-    // others wrote (core's private-reads.ts).
+    // others wrote (core's chat/private-reads.ts).
     warning: "privateOrOutside",
     ...shown,
     state,

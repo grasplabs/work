@@ -26,9 +26,10 @@ import { mayHoldIndex } from "../events/event-sources.ts";
 import { eraseIndexOf } from "../sync/declared-syncs.ts";
 
 // Erasing a person (GRA-903, GRA-1183), connect's part, for core only, for
-// someone an admin removed and then erased (core's person-erasure.ts).
-// Nothing of theirs is emptied while a grant of theirs may still be live
-// at its provider: core's clock asks again until it isn't.
+// someone an admin removed and then erased (core's
+// organization/erasure/person-erasure.ts). Nothing of theirs is emptied while a
+// grant of theirs may still be live at its provider: core's clock asks again
+// until it isn't.
 //
 // - A connection of theirs still live (one being made with a key
 //   when they were removed, say) is stopped as any removal stops it

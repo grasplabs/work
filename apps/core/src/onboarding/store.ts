@@ -150,8 +150,14 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { ObjectOutbox } from "../audit/object-outbox.ts";
+import {
+  emailHashOf,
+  erasedEmailsAmong,
+  isErasedEmail,
+  normalizedEmail,
+} from "../auth/erased-people.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { organizationName } from "../company-name.ts";
 import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { migrateOnWake } from "../db/migrate.ts";
@@ -189,23 +195,17 @@ import {
   teams,
   works,
 } from "../db/onboarding/schema.ts";
-import { CoreObject, withOwnObject } from "../durable-objects.ts";
-import {
-  emailHashOf,
-  erasedEmailsAmong,
-  isErasedEmail,
-  normalizedEmail,
-} from "../erased-people.ts";
+import { forgetStored } from "../models/voice/speech-cache.ts";
+import { organizationName } from "../organization/company-name.ts";
+import { CoreObject, withOwnObject } from "../platform/durable-objects.ts";
 import {
   dropMailAbout,
   mailAbout,
   queueAgain,
   queueMail,
-} from "../mail-outbox.ts";
-import type { MailState } from "../mail-outbox.ts";
-import { mailDomain, mailSends } from "../mail.ts";
-import { ObjectOutbox } from "../object-outbox.ts";
-import { forgetStored } from "../speech-cache.ts";
+} from "../platform/mail-outbox.ts";
+import type { MailState } from "../platform/mail-outbox.ts";
+import { mailDomain, mailSends } from "../platform/mail.ts";
 import {
   checkedOwnCounts,
   intakeIds,
@@ -315,8 +315,8 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   kept from it (shared/interview-speech.ts). A drawing or an intake under way when
 //   it goes is thrown away, or what it noted forgotten, as it ends.
 // - A mail going twice, or a link to someone gone from the list: mail goes
-//   through the outbox (mail-outbox.ts), once by its key, the link filled
-//   in only as the mail is sent. Each link goes by email on its day, and
+//   through the outbox (platform/mail-outbox.ts), once by its key, the link
+//   filled in only as the mail is sent. Each link goes by email on its day, and
 //   one reminder after `remindAfterWorkingDays`; the admin's update twice
 //   a week holds the admin's own numbers, never a name (mail-text.ts).
 // - A removed document's reading living on (GRA-970): removing a shared
@@ -381,8 +381,9 @@ export interface OnboardingHooks {
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
  * name, with a version one more at each confirm: what core makes in
- * Settings › Members when it doesn't have them yet (staff-list-teams.ts
- * `syncTeams`), never an older version after a newer.
+ * Settings › Members when it doesn't have them yet
+ * (organization/staff-list-teams.ts `syncTeams`), never an older version after
+ * a newer.
  */
 const confirmedTeamsKey = "confirmed_teams";
 
@@ -2729,13 +2730,17 @@ export class Onboarding extends CoreObject {
           keeping.person === "completed" &&
           this.#openWithoutMap(person.id, keeping, roster, now);
         const forgetting = this.#keepErased(person.id, erasing, now);
-        return { work, next, forgetting, lost, changed, opened };
+        // A line removed took its review (`#keepErased`), owed again while
+        // anything still counts (`agreedAt`, `#admissionChanged`).
+        const reviewOwed = erasing.lines > 0 && after.length > 0;
+        return { work, next, forgetting, lost, changed, opened, reviewOwed };
       })
     );
     if ("ok" in result) {
       return result;
     }
-    const { work, next, forgetting, lost, changed, opened } = result;
+    const { work, next, forgetting, lost, changed, opened, reviewOwed } =
+      result;
     // The lines it queued go from the cache before it answers, so the
     // voice serves none of what they erased once they see it gone; what
     // the cache doesn't take waits for the alarm. Only its own: after a
@@ -2747,9 +2752,10 @@ export class Onboarding extends CoreObject {
       // now, or from the alarm until it does.
       this.ctx.waitUntil(this.#afterForget([]));
     }
-    // One alarm, as an approval sets it: what they agreed to is drawn, and
-    // a team their save opened gets its links, from it.
-    if (opened || (!lost && changed)) {
+    // One alarm, as an approval sets it: what they agreed to is drawn, a
+    // team their save opened gets its links, and a review a line removed
+    // took is written again, from it.
+    if (opened || reviewOwed || (!lost && changed)) {
       await this.#alarmBy(Date.parse(now) + drawAfterMs);
     }
     return acted(work, answered({ saved: true, version: next }));
@@ -4636,7 +4642,7 @@ export class Onboarding extends CoreObject {
         const roster = this.#roster();
         if (out !== undefined && roster !== null && plan !== null) {
           // Queued now, marked as the link it carries: a mail waits a day
-          // at most from when it is queued (mail-outbox.ts).
+          // at most from when it is queued (platform/mail-outbox.ts).
           this.#mail.queuePerson(
             { roster, plan, said, person, sentAt: out.sentAt },
             "link",
@@ -5074,8 +5080,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * Notes that the voice was asked to say, for `who`, the text whose cache
-   * key is `stored` (speech-cache.ts `storedKeyOf`: a hash, never the
-   * words): what erasing anything of theirs takes out of the cache, as
+   * key is `stored` (models/voice/speech-cache.ts `storedKeyOf`: a hash, never
+   * the words): what erasing anything of theirs takes out of the cache, as
    * said, a sentence or a story at a time (GRA-1897). Only for a line
    * that may be said (`sayable`): one past the day's budget is said only
    * from the cache, where a line said before, and noted then, is kept.
@@ -5107,9 +5113,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * Takes everything the voice said for the admin `user` out of the cache,
-   * as erasing them as a person does (person-erasure.ts). Otherwise their
-   * notes are bounded by their voice budget (an hour of new speech a
-   * day) and go with the kickoff's deletion.
+   * as erasing them as a person does (organization/erasure/person-erasure.ts).
+   * Otherwise their notes are bounded by their voice budget (an hour of new
+   * speech a day) and go with the kickoff's deletion.
    */
   async forgetSpokenForAdmin(user: string): Promise<void> {
     const forgetting = this.ctx.storage.transactionSync(() =>
@@ -5197,8 +5203,8 @@ export class Onboarding extends CoreObject {
    * charged given back to `who`'s budget on the day it was held
    * (`transcriptionOpened`). Charged is what it heard in whole seconds,
    * rounded up, as the model gateway charges and audits each socket
-   * (model-voice.ts `chargedSeconds`), and a second at least: every socket
-   * opened may be an upstream session and a model call in the audit log
+   * (models/voice/gateway.ts `chargedSeconds`), and a second at least: every
+   * socket opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
    * day's budget too, after as many sockets as it has seconds.
    */
@@ -5984,7 +5990,7 @@ export class Onboarding extends CoreObject {
   /**
    * The roster as Grasp's staff read it: what each team does as its lead's
    * map drew it, where it did (`mappedDoes`), else as the admin described
-   * it. Staff's alone (admin-snapshot.ts); never a member's, never the
+   * it. Staff's alone (staff/snapshot.ts); never a member's, never the
    * Brain's (GRA-1748).
    */
   rosterAsMapped(): Roster | null {
@@ -6305,7 +6311,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * When the kickoff came in and how much of it is known, for Grasp's
-   * admin (admin-snapshot.ts): null before it is in. No word of it, nor its
+   * admin (staff/snapshot.ts): null before it is in. No word of it, nor its
    * file's name, leaves the store.
    */
   kickoffFacts(): { at: string; known: number } | null {
@@ -6539,7 +6545,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What Grasp's admin reads of the links and interviews (admin-snapshot.ts),
+   * What Grasp's admin reads of the links and interviews (staff/snapshot.ts),
    * by person: each link's times, and each interview as numbers. What was
    * said is read here, inside the store, and only its counts leave it.
    */
@@ -8628,8 +8634,8 @@ export class Onboarding extends CoreObject {
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
    * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
-   * over everyone who gave one (opportunities.ts), never as anyone's. A count someone gave as the
-   * whole team's is not one of these.
+   * over everyone who gave one (opportunities/opportunities.ts), never as
+   * anyone's. A count someone gave as the whole team's is not one of these.
    */
   async ownCountsOfWorkflows(): Promise<Record<string, OwnCount[]>> {
     const rows = this.#db
@@ -9646,7 +9652,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Whether core erased `person`: it recorded the erasure of the address
-   * their entry has (erased-people.ts), or of the account their link
+   * their entry has (auth/erased-people.ts), or of the account their link
    * belongs to, whatever address the entry has (`#linkedToErased`), or its
    * interview area took the address off and closed their link already
    * (`eraseEntries`), read last, after the wait.
@@ -9725,7 +9731,7 @@ export class Onboarding extends CoreObject {
     const teamNames = new Map(roster.teams.map(({ id, name }) => [id, name]));
     // Someone erased stays on the list, the company's entry (D5), but is
     // never named again: found by the address that was theirs, as their
-    // erasure keeps it (erased-people.ts), until an admin releases it, and
+    // erasure keeps it (auth/erased-people.ts), until an admin releases it, and
     // by the account their link belongs to, whatever address the entry has
     // (`#linkedToErased`); and, once their erasure took the address off
     // their entry, by its link, closed for good (`eraseEntries`). Core's
@@ -11071,8 +11077,8 @@ export class Onboarding extends CoreObject {
    * Whether any of the voice's lines waits to go from its cache
    * (`linesToForget`), whoever it was said for: a line queued to go names
    * no one. A person's formal erasure is done only once none does
-   * (person-erasure.ts). While one does, the alarm is set for it: one
-   * lost with an object that went mid-erasure is set again.
+   * (organization/erasure/person-erasure.ts). While one does, the alarm is set
+   * for it: one lost with an object that went mid-erasure is set again.
    */
   async linesWaiting(): Promise<boolean> {
     const waiting =
@@ -11089,7 +11095,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Most stored lines one try takes out of the cache: each is a line's
-   * folder, listed before its objects go (speech-cache.ts).
+   * folder, listed before its objects go (models/voice/speech-cache.ts).
    */
   static readonly #linesPerTry = 100;
 

@@ -6,7 +6,7 @@ import { identifierMaxLength, identifierSchema } from "./ids.ts";
 
 // Reading the audit log: search, export and chain verification, for admins.
 // Only what the log holds now is searched: events past the deployment's
-// retention are archived out of it (see core's src/audit-log.ts).
+// retention are archived out of it (see core's src/audit/log.ts).
 
 /**
  * What kind of thing an event records, for filtering: a read of data, an
@@ -104,27 +104,27 @@ const typeRules: readonly {
   { action: "teammate.drafts.erased", type: "action" },
   // An admin making or changing one of the company's agents, pausing it
   // or turning it back on, and saying whom it reaches and for whom it has
-  // a class of tools (core's src/agent-builder.ts).
+  // a class of tools (core's src/agents/builder.ts).
   { action: "agent.made", type: "config" },
   { action: "agent.changed", type: "config" },
   { action: "agent.paused", type: "config" },
   { action: "agent.deleted", type: "config" },
   // A person offering one of their own agents to the company, and its
-  // admins taking it on or declining it (core's src/agent-builder.ts).
+  // admins taking it on or declining it (core's src/agents/builder.ts).
   { action: "agent.offered", type: "config" },
   { action: "agent.adopted", type: "config" },
   { action: "agent.declined", type: "config" },
   // An agent's apps: one added or taken off by hand (core's
-  // src/agent-apps.ts).
+  // src/chat/assistant/apps.ts).
   { action: "agent.app.changed", type: "config" },
   { action: "agent.reach.changed", type: "config" },
   { action: "agent.class.changed", type: "config" },
   // An admin giving an agent a document to answer from, or taking one
-  // away (core's src/agent-documents.ts).
+  // away (core's src/agents/documents.ts).
   { action: "agent.document.added", type: "config" },
   { action: "agent.document.removed", type: "config" },
   // An admin making, pausing or deleting one of an agent's wake-ups
-  // (core's src/agent-wakes.ts).
+  // (core's src/agents/wakes.ts).
   { action: "agent.wake.made", type: "config" },
   { action: "agent.wake.paused", type: "config" },
   { action: "agent.wake.deleted", type: "config" },
@@ -139,7 +139,7 @@ const typeRules: readonly {
   // was disconnected (`disconnected`, with their `count`); and one event
   // core refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
-  // Event sources (core's src/event-sources.ts): an admin reading the
+  // Event sources (core's src/workflows/event-sources.ts): an admin reading the
   // payload of a delivery one kept and sending one a test event (core's
   // src/workflows/source-deliveries.ts), then creating one, rotating or
   // revoking its secret, and deleting it.
@@ -166,20 +166,20 @@ const typeRules: readonly {
   // rewriting a record's words.
   { action: "brain.records", type: "action" },
   // A chat's agent's read through a connection kept as a source in the
-  // new Brain, skipped, or failed (core's connection-capture.ts): IDs and
-  // counts, never what was read; and every such source of a connection
+  // new Brain, skipped, or failed (core's connections/captures/capture.ts): IDs
+  // and counts, never what was read; and every such source of a connection
   // erased once it was disconnected (`brain.capture.erased`, core's
-  // capture-erasures.ts).
+  // connections/captures/erasures.ts).
   { action: "brain.capture", type: "action" },
   // An admin choosing who may read in the Brain what agents read through
-  // a shared connection (core's connection-audiences.ts, GRA-1831): the
+  // a shared connection (core's connections/audiences.ts, GRA-1831): the
   // connection and the audience, by IDs alone.
   { action: "brain.connection_audience", type: "config" },
   // A person changing which of their connections Home may read for them:
   // how many were added and removed, never which topics they chose.
   { action: "home.connections.changed", type: "config" },
   // A person's own routine made, changed, switched on or off, or removed,
-  // and each time it asked its Soul (core's routines.ts): IDs alone,
+  // and each time it asked its Soul (core's chat/routines.ts): IDs alone,
   // never its name or its words.
   { action: "routine.made", type: "config" },
   { action: "routine.changed", type: "config" },
@@ -187,8 +187,9 @@ const typeRules: readonly {
   { action: "routine.removed", type: "config" },
   { action: "routine.asked", type: "action" },
   // An admin asking to erase what the Brain kept from a shared connection,
-  // and that erasure, or a disconnect's, ended (core's shared-reads.ts,
-  // GRA-1831): the connection and how many records, by IDs and a count.
+  // and that erasure, or a disconnect's, ended (core's
+  // connections/captures/shared-reads.ts, GRA-1831): the connection and how
+  // many records, by IDs and a count.
   { action: "brain.shared_reads", type: "action" },
   // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
@@ -229,7 +230,7 @@ const typeRules: readonly {
   { action: "brain.team_groups", type: "config" },
   { action: "brain.work.more_voices_asked", type: "action" },
   // A Grasp staff member reaching a namespace, method or route of the
-  // client's deployment (core's staff-audit.ts): what they looked at or
+  // client's deployment (core's audit/staff-audit.ts): what they looked at or
   // did there, by its surface and identifiers, never its content.
   { action: "staff.accessed", type: "read" },
   // A Grasp staff member asking whether a source or a person was erased
@@ -264,12 +265,12 @@ const typeRules: readonly {
   { action: "admin.brain.read", type: "read" },
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it
-  // (core's admin-command.ts), and Grasp staff reading the deployment's
-  // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
-  // admin-kickoff.ts, admin-deck.ts).
+  // (core's staff/command.ts), and Grasp staff reading the deployment's
+  // snapshot, its kickoff and its opportunity map (core's
+  // staff/snapshot.ts, staff/kickoff.ts, staff/deck.ts).
   { action: "admin.command", type: "action" },
   // Grasp's staff setting, from Grasp's admin, the model Grasp's AI runs
-  // on for the client and its monthly limit (core's grasp-ai.ts): from
+  // on for the client and its monthly limit (core's models/grasp-ai.ts): from
   // what, to what.
   { action: "grasp_ai", type: "config" },
   { action: "admin.snapshot.read", type: "read" },
@@ -297,11 +298,11 @@ const typeRules: readonly {
   // (`brain.source.*`).
   // A chat that handed its model or code something only its person may
   // read, so what it writes for others waits for them (core's
-  // private-reads.ts); and a write to an App held for them since (held
+  // chat/private-reads.ts); and a write to an App held for them since (held
   // by the agent's own `agent.call`, which names the hold), confirmed or
   // declined by them, how a confirmed one ended, that it waited past its
   // day unconfirmed, or that it was withdrawn unconfirmed as something
-  // the chat read was erased (core's held-app-calls.ts).
+  // the chat read was erased (core's chat/held/app-calls.ts).
   { action: "chat.private_read", type: "permission" },
   { action: "chat.app_call.ended", type: "action" },
   { action: "chat.app_call.lapsed", type: "action" },
@@ -312,8 +313,9 @@ const typeRules: readonly {
   // a catalog or a run's status, or a call refused before it did anything.
   // Its calls that can change something (a connector call, an App's
   // export) record themselves under their own actions. The recall before a
-  // chat's question (method `brain.recall`, core's turn-recall.ts) says
-  // what it read as (`reads`, `TurnRecallReads` in audit.ts).
+  // chat's question (method `brain.recall`, core's
+  // chat/assistant/turn-recall.ts) says what it read as (`reads`,
+  // `TurnRecallReads` in audit.ts).
   { action: "agent.call", type: "read" },
   { action: "web.search", type: "read" },
   { action: "web.search_failed", type: "read" },
@@ -326,42 +328,42 @@ const typeRules: readonly {
   // A person signing out one of their devices: who can get in.
   { action: "session", type: "permission" },
   // An App's server code refused a use its sealed manifest doesn't allow
-  // (core's src/function-host.ts): a function, resource or workflow it
+  // (core's src/apps/functions/host.ts): a function, resource or workflow it
   // doesn't list, or a request its declaration doesn't allow.
   { action: "app.use.refused", type: "permission" },
   // An App reading the organization's people for the person using it
-  // (core's src/app-people.ts): which read, and how many people it
+  // (core's src/apps/people.ts): which read, and how many people it
   // answered, never whom; and a read refused to an App that doesn't
   // declare it reads them.
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
-  // Code refused an App's data (core's src/page-delivery.ts): a page
+  // Code refused an App's data (core's src/apps/pages/delivery.ts): a page
   // of a revoked release, or a call with no build mark.
   { action: "app.artifact.refused", type: "action" },
-  // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
+  // An App's webhooks (core's src/apps/webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
   // (`webhook.call`); adding and removing one are the App's configuration.
-  // An App's data read and changed from its page (core's src/app-data.ts):
+  // An App's data read and changed from its page (core's src/apps/data.ts):
   // a builder or admin exporting a table, and importing rows into one.
   { action: "app.data.exported", type: "read" },
   // A table its schema declares sensitive read (core's
-  // src/sensitive-reads.ts): by an App's function, once a call for each
-  // function and table, or by the data browser or an export; who read,
+  // src/data-stores/sensitive-reads.ts): by an App's function, once a call for
+  // each function and table, or by the data browser or an export; who read,
   // which table and how many of its records, never what they hold.
   { action: "app.data.read", type: "read" },
   { action: "app.data.imported", type: "action" },
   // A defaulted field, or one the App answered for, filled in on the records
-  // that lacked it as a version was published (core's store-host.ts): one
+  // that lacked it as a version was published (core's data-stores/host.ts): one
   // entry a field, saying how many records took its value.
   { action: "app.data.filled", type: "action" },
   // What else a version's schema did to an App's records as it was
-  // published (core's store-host.ts): a table or field renamed, left out
+  // published (core's data-stores/host.ts): a table or field renamed, left out
   // and kept with its values, or rewritten by the version's migration
   // (with how many records). Names and counts only.
   { action: "app.data.renamed", type: "action" },
   { action: "app.data.kept", type: "action" },
   { action: "app.data.migrated", type: "action" },
-  // An App's data reset (core's store-host.ts): by an admin of the
+  // An App's data reset (core's data-stores/host.ts): by an admin of the
   // organization, or by a builder for data stored before stable IDs. Every
   // record gone, its current version applied to the empty store; one entry
   // more a table, with how many records it held.
@@ -369,11 +371,11 @@ const typeRules: readonly {
   { action: "app.data.erased", type: "action" },
   // A publish whose version's schema reached the App's store but that
   // core couldn't make current, the current version's schema not taken
-  // back (core's app-schema.ts): only that version runs until it is
+  // back (core's apps/versions/schema.ts): only that version runs until it is
   // published again.
   { action: "app.version.unfinished", type: "action" },
   // The schema an App's first publish applied to its store, cleared as
-  // core couldn't make that version current (core's store-host.ts): the
+  // core couldn't make that version current (core's data-stores/host.ts): the
   // store, empty, as before the publish; how many tables went.
   { action: "app.schema.cleared", type: "action" },
   { action: "app.webhook.approved", type: "decision" },
@@ -426,20 +428,22 @@ const typeRules: readonly {
   { action: "member", type: "config" },
   { action: "team", type: "config" },
   // An admin changing the organization's name, time zone or logo
-  // (organization.ts, organization-logo.ts).
+  // (core's organization/organization.ts, organization/logo.ts).
   { action: "organization", type: "config" },
-  // An admin changing an organization setting (core's org-settings.ts):
-  // billing, members' own agents, Grasp staff's access.
+  // An admin changing an organization setting (core's
+  // organization/settings.ts): billing, members' own agents, Grasp staff's
+  // access.
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
-  // key (core's ai-providers.ts, connect's credentials/ai-provider-keys.ts).
+  // key (core's models/ai-providers.ts, connect's
+  // credentials/ai-provider-keys.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
   // A directory's groups matched to teams, and its departments linked
-  // (core's directory-groups.ts, directory-teams.ts); and the directory's
-  // people read (directory-people.ts).
+  // (core's directory/groups.ts, directory/teams.ts); and the directory's
+  // people read (directory/people.ts).
   { action: "directory.people_read", type: "read" },
   { action: "directory", type: "config" },
   // A builder's or admin's instruction files, saved.
@@ -473,7 +477,7 @@ const typeRules: readonly {
   { action: "dependency.revoked", type: "decision" },
   // Someone with a role in a workflow reading the organization's people
   // and teams, to name one in its start form (core's
-  // src/workflow-start-form.ts): how many it answered, never whom.
+  // src/workflows/start-form.ts): how many it answered, never whom.
   { action: "workflow.people.read", type: "read" },
   // An attachment of a message an independent workflow's email trigger
   // received, copied into the run it started as a file of the run.
@@ -491,10 +495,10 @@ const typeRules: readonly {
   { action: "workflow.wake.repaired", type: "action" },
   { action: "workflow.step", type: "action" },
   // What a workflow keeps between its runs: a step writing it, a builder
-  // resetting it (core's src/workflow-state.ts).
+  // resetting it (core's src/workflows/state.ts).
   { action: "workflow.state", type: "action" },
-  // An independent workflow's own settings (core's workflow-resources.ts,
-  // workflow-deletion.ts, workflow-params.ts, workflow-pause.ts): made,
+  // An independent workflow's own settings (core's workflows/resources.ts,
+  // workflows/deletion.ts, workflows/params.ts, workflows/pause.ts): made,
   // named, described, who may ask for it, its parameters, paused or resumed,
   // its name released, its contract published, and deleted, or refused one
   // of those.
@@ -511,16 +515,16 @@ const typeRules: readonly {
   { action: "workflow.contract", type: "config" },
   { action: "workflow.deleted", type: "config" },
   // What a workflow may reach: an admin approving or revoking its binding
-  // of a resource (core's workflow-bindings.ts), and an App's workflow
-  // bound to it or taken off (app-blueprints.ts, app-workflow-bindings.ts).
+  // of a resource (core's bindings/approvals.ts), and an App's workflow
+  // bound to it or taken off (apps/blueprints.ts, apps/workflow-bindings.ts).
   { action: "workflow.binding", type: "permission" },
   { action: "workflow.app_binding", type: "config" },
   // A sealed run's call checked against its version's review before it
   // ran (core's workflows/sealed-run.ts).
   { action: "workflow.call.checked", type: "permission" },
   // A run's start held for a person's word, admitted, refused or withdrawn,
-  // and that person confirming or declining it (core's workflow-starts.ts,
-  // held-starts.ts).
+  // and that person confirming or declining it (core's workflows/starts.ts,
+  // chat/held/starts.ts).
   { action: "workflow.start.confirmed", type: "decision" },
   { action: "workflow.start.declined", type: "decision" },
   { action: "workflow.start", type: "action" },
@@ -536,21 +540,22 @@ const typeRules: readonly {
   { action: "workflow.email.dropped", type: "action" },
   // A schedule trigger's start refused for good, and its schedule stopped
   // after its starts kept failing (core's workflows/schedule-triggers.ts);
-  // and a person starting a stopped schedule again (trigger-resources.ts).
+  // and a person starting a stopped schedule again
+  // (workflows/trigger-resources.ts).
   { action: "trigger.schedule.refused", type: "action" },
   { action: "trigger.schedule.stopped", type: "action" },
   { action: "trigger.schedule.restarted", type: "config" },
   // The draft of an App or a workflow saved, restored or discarded, and a
-  // version of one published (core's drafts.ts and
-  // publish.ts), each naming its App or workflow as the target.
+  // version of one published (core's apps/drafts/drafts.ts and
+  // versions/publish.ts), each naming its App or workflow as the target.
   { action: "draft", type: "config" },
   { action: "version", type: "config" },
   // A client's own connector created or deleted by its builders (core's
-  // client-connectors.ts).
+  // connections/client-connectors.ts).
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
   // A store's cascade job deleting, after their commit, the records a
-  // deletion reached past one commit's bound (core's src/store-host.ts):
+  // deletion reached past one commit's bound (core's src/data-stores/host.ts):
   // started with the commit, each batch, its end, and a job set aside
   // after its batches kept failing.
   { action: "store.cascade_started", type: "action" },
@@ -558,13 +563,13 @@ const typeRules: readonly {
   { action: "store.cascade_finished", type: "action" },
   { action: "store.cascade_failed", type: "action" },
   // A data store made or deleted by a builder, or its deletion refused
-  // (core's data-stores.ts, store-deletion.ts).
+  // (core's data-stores/data-stores.ts, data-stores/deletion.ts).
   { action: "store.created", type: "config" },
   { action: "store.deleted", type: "config" },
   { action: "store.delete_refused", type: "config" },
   // An App's file downloaded or previewed from its page, handed to a run,
-  // published or deleted (core's app-file-route.ts, app-start-files.ts,
-  // file-host.ts).
+  // published or deleted (core's apps/pages/file-route.ts,
+  // apps/functions/start-files.ts, data-stores/file-host.ts).
   { action: "file.downloaded", type: "read" },
   { action: "file.previewed", type: "read" },
   { action: "file", type: "action" },
@@ -694,7 +699,7 @@ export interface AuditPage {
 export const auditExportFormatSchema = z.enum(["json", "csv"]);
 export type AuditExportFormat = z.infer<typeof auditExportFormatSchema>;
 
-/** Why the chain breaks at a position: see core's src/audit-chain.ts. */
+/** Why the chain breaks at a position: see core's src/audit/chain.ts. */
 export type ChainBreak = "missing" | "unlinked" | "altered";
 
 /**
@@ -766,7 +771,7 @@ export interface AuditApi {
 
 /**
  * Days the audit log keeps an event where admins search it, before it is
- * archived (core's src/audit-log.ts), and connect the values a call changed
+ * archived (core's src/audit/log.ts), and connect the values a call changed
  * (connect's src/calls/recorded-changes.ts).
  */
 export const auditRetentionDays = 180;
@@ -815,7 +820,7 @@ export interface AuditRetention {
  *
  * Either way each record carries `eventJson`, its event byte for byte as
  * stored and hashed, so anyone can recompute its hash (see core's
- * src/audit-chain.ts) and compare it with the live chain. An export stops
+ * src/audit/chain.ts) and compare it with the live chain. An export stops
  * with `audit.export_too_large` past {@link auditExportMaxRecords}, and
  * with `audit.export_interrupted` if retention archives events it hasn't
  * read yet.

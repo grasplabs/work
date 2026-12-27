@@ -19,7 +19,7 @@ import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
 
 // The kickoff as Grasp's staff bring it in from the admin
-// (src/admin-kickoff.ts): signed with this company's key for the kickoff,
+// (src/staff/kickoff.ts): signed with this company's key for the kickoff,
 // posted through the router, as the staff member Access let in. The admin
 // sees only what it brought; the tests read the kickoff as core keeps it,
 // from the store, to look at what the reading kept.

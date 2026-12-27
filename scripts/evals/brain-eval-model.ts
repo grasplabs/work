@@ -29,7 +29,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { parseModelRef } from "../../apps/core/src/model-catalog.ts";
+import { parseModelRef } from "../../apps/core/src/models/catalog.ts";
 import {
   answeringPassageOf,
   costOf,
@@ -163,7 +163,7 @@ const run = spawnSync(
     "apps/core",
     "test",
     "-c",
-    "vite.brain-eval-model.config.ts",
+    "evals/vite.brain-eval-model.config.ts",
     "--maxWorkers=1",
   ],
   {

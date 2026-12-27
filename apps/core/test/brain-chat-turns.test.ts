@@ -25,8 +25,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   handOverNotes,
@@ -51,11 +50,12 @@ import {
   producersOf,
   relayHandOvers,
 } from "../src/brain/source-producers.ts";
-import { chatTurnOf } from "../src/chat-source-keys.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatTurnOf } from "../src/chat/source-keys.ts";
+import { Workspace } from "../src/chat/workspace.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { Workspace } from "../src/workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   codeStep,

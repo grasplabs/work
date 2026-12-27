@@ -9,16 +9,16 @@ import {
   skillsFor,
 } from "../src/brain/skill-selection.ts";
 import type { HeldNow } from "../src/brain/skill-selection.ts";
+import releaseSkills from "../src/builtins/release-skills.ts";
 import {
   readRoutedSpokes,
   resolveHomeSkillsForPerson,
-} from "../src/home-skills-resolve.ts";
-import releaseSkills from "../src/release-skills.ts";
+} from "../src/home/skills-resolve.ts";
 import {
   approveShare,
   saveOwnSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import { actingFor } from "./contexts.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";

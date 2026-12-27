@@ -63,7 +63,7 @@ import { dayText, nextDayText, whenText } from "./routine-when.ts";
 import { tellDesks, useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
-// What the person asks this teammate at set times (core's routines.ts):
+// What the person asks this teammate at set times (core's chat/routines.ts):
 // theirs alone, for whoever may chat with it, behind its name in that chat.
 // Each asks in a new chat, which Home tells of.
 

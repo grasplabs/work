@@ -49,7 +49,7 @@ import { addTeamMember, removeTeamMember } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
 // What the directory leaves for an admin to place, and what admins placed
-// by hand (GRA-2056, slice 4; core's directory-placement.ts), under the
+// by hand (GRA-2056, slice 4; core's directory/placement.ts), under the
 // teams in Settings › Members › Teams: members in no team, members still
 // in a team the directory's read put them in that their department no
 // longer fills (GRA-2135), and every hand pin. Placing and taking off go

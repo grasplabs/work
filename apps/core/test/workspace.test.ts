@@ -3,12 +3,12 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ChatSearchIndex } from "../src/chat-search-index.ts";
+import { ChatSearchIndex } from "../src/chat/search-index.ts";
 import { migrateOnWake } from "../src/db/migrate.ts";
 import type { Migrations } from "../src/db/migrate.ts";
 import migrations from "../src/db/workspace/migrations/migrations.js";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { chatIn } from "./contexts.ts";
 
 /** A new person's own workspace, as `stub`, its chats to be theirs. */

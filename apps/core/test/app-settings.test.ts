@@ -3,7 +3,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { updateApp } from "../src/app-settings.ts";
+import { updateApp } from "../src/apps/settings.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, release, requestGranted } from "./apps.ts";
 import { racingDb } from "./d1-faults.ts";
@@ -51,7 +51,7 @@ const share = async (
 
 /**
  * A shared connection to `provider`, `status` at connect, which an admin
- * opened to everyone in the company (connection-audiences.ts).
+ * opened to everyone in the company (connections/audiences.ts).
  */
 const connection = async (
   provider: string,

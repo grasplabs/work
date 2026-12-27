@@ -249,7 +249,8 @@ export const signedAs = async (
     key,
     authority,
     // Core signs an agent's pointed mailboxes into every capability of it,
-    // none when nothing is pointed (core's bindings.ts `capabilityFor`).
+    // none when nothing is pointed (core's bindings/bindings.ts
+    // `capabilityFor`).
     {
       ...(authority.subject.type === "agent" ? { mailboxes: [] } : {}),
       ...scope,

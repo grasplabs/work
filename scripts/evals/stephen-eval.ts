@@ -5,7 +5,7 @@
  *   node scripts/evals/stephen-eval.ts report <log>     the run's report in <log> as Markdown, to $GITHUB_STEP_SUMMARY when set and to stdout; exits 1 when a hard rule broke or the log holds no report
  *
  * The run itself is the eval's real-model opt-in
- * (apps/core/vite.stephen-model.config.ts), which prints its report as a
+ * (apps/core/evals/vite.stephen-model.config.ts), which prints its report as a
  * JSON line, `STEPHEN_MODEL_REPORT {...}`, after that of the Souls it had
  * answer their mails, `SOUL_MODEL_REPORT {...}`.
  */

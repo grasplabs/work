@@ -10,7 +10,7 @@
  * its answer streamed back in that API's own shape; anything else (speech,
  * an agent's token, a recording to write down) goes on to the provider it
  * was meant for, unchanged. Structured answers need nothing of their own:
- * core asks for JSON in the prompt and reads it from the text (models.ts).
+ * core asks for JSON in the prompt and reads it from the text (models/models.ts).
  *
  * Run beside the stack, and start the stack with the relay named:
  *

@@ -700,9 +700,9 @@ describe("a native connector", () => {
   });
 
   // Each tool's class, from whom its manifest says it reaches, is the
-  // table core reads (apps/core/src/native-tool-classes.gen.ts, made from
-  // these manifests and reviewed as it changes); core refuses a call of a
-  // class that is off for its person (tool-classes.ts).
+  // table core reads (apps/core/src/connections/native-tool-classes.gen.ts,
+  // made from these manifests and reviewed as it changes); core refuses a call
+  // of a class that is off for its person (tool-classes.ts).
   it("of each suite asks its provider for rights of its own once a tool's class is on", () => {
     const suiteTools = suiteConfigs.flatMap((config) =>
       Object.entries(
