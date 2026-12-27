@@ -56,12 +56,9 @@ import { dropHeldFor } from "./permissions.ts";
 import { reachWidened } from "./reach-widened.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
-import {
-  versionBindingsOf,
-  nextGeneration,
-  requireWorkflowRole,
-} from "./workflow-resources.ts";
-import type { PinnedBinding } from "./workflow-resources.ts";
+import type { PinnedBinding } from "./workflow-definition-checks.ts";
+import { nextGeneration, requireWorkflowRole } from "./workflow-resources.ts";
+import { versionBindingsOf } from "./workflow-versions.ts";
 import { eventListenSchema } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import {

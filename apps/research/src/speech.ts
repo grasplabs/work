@@ -79,24 +79,22 @@ export const speechLineOf = (body: string) => {
     : undefined;
 };
 
+/** A line of Stephen's, checked. */
+type SpeechLine = NonNullable<ReturnType<typeof speechLineOf>>;
+
 /**
  * Says one of Stephen's lines (`speechLineOf`) as the interview's NDJSON
  * player takes it, cancelled with `signal`. The agent hears the live
  * conversation directly, never through here.
  */
 export const labSpeech = async (
-  body: string,
+  { text, language }: SpeechLine,
   key: string | undefined,
   signal: AbortSignal
 ): Promise<Response> => {
-  const line = speechLineOf(body);
-  if (!line) {
-    return failure(400);
-  }
   if (key === undefined || key.trim() === "") {
     return failure(503);
   }
-  const { text, language } = line;
   let response: Response;
   try {
     response = await fetch(stephenUrl, {

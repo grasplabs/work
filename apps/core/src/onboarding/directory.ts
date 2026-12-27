@@ -21,8 +21,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { tenantOf } from "../connections.ts";
-import { startOnboardingConnection } from "./connections.ts";
+import { tenantOf } from "../provider-tenant.ts";
+import { startOnboardingConnection, workingFirst } from "./connections.ts";
 
 // Who works where, from the organization's directory (GRA-369): the admin
 // connects their Microsoft or Google sign-in in the onboarding's company
@@ -54,11 +54,7 @@ export const connectionOf = async (
         connection.tenant.toLowerCase() ===
           tenantOf(config, directorySuiteOf(connection.provider))?.toLowerCase()
     )
-    .toSorted(
-      (one, other) =>
-        Number(one.status !== "active") - Number(other.status !== "active") ||
-        other.connectedAt.localeCompare(one.connectedAt)
-    )[0];
+    .toSorted(workingFirst)[0];
 };
 
 /**
@@ -188,11 +184,7 @@ export const onboardingDirectoryAccounts = async (
     return [];
   }
   const connections = await env.CONNECT.directoryConnections();
-  const listed = connections.toSorted(
-    (one, other) =>
-      Number(one.status !== "active") - Number(other.status !== "active") ||
-      other.connectedAt.localeCompare(one.connectedAt)
-  );
+  const listed = connections.toSorted(workingFirst);
   const seen = new Set<string>();
   const accounts: OnboardingDirectoryAccount[] = [];
   for (const connection of listed) {
@@ -264,7 +256,7 @@ export const connectOtherDirectory = async (
   let tenant = tenantId;
   if (!byId && parsedDomain.success) {
     // At Microsoft, the tenant Microsoft's discovery names for the domain,
-    // asked through connect (its src/tenant-discovery.ts), as every call to
+    // asked through connect (its src/directory/tenant-discovery.ts), as every call to
     // the outside is.
     tenant =
       parsedSuite.data === "microsoft"

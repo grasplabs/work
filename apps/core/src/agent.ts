@@ -13,7 +13,7 @@ import {
   chatAskLimits,
   chatAskSchema,
   chatMakeLimits,
-  chatProposedPlanSchema,
+  chatPlanSchema,
   fileReference,
   isChatPictureType,
 } from "@grasp-os/shared/chat";
@@ -21,6 +21,7 @@ import type {
   ChatAppPlan,
   ChatAsk,
   ChatMake,
+  KeptChatMake,
   ChatPlan,
 } from "@grasp-os/shared/chat";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
@@ -44,11 +45,11 @@ import type { CodeRunOpening } from "./chat-code-runs.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { Question } from "./chat-turn.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { scriptCall } from "./codemode/sandbox-host.ts";
 import { viewingNoteStart } from "./prompt-cache.ts";
 import { quotedPromptText } from "./prompt-text.ts";
+import type { OutsideRead } from "./run-result.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,
@@ -257,7 +258,7 @@ export const refusedCallOf = (message: Message): string | undefined =>
  */
 export const questionsLeft = (
   history: readonly Message[],
-  make: ChatMake | undefined
+  make: KeptChatMake | undefined
 ): number => {
   if (make === undefined || make.kind === "agent") {
     return chatAskLimits.questions;
@@ -288,9 +289,9 @@ export const questionsLeft = (
   return Math.max(0, most - asked);
 };
 
-/** `chatProposedPlanSchema` as JSON Schema: what the model is told is what core checks. */
+/** `chatPlanSchema` as JSON Schema: what the model is told is what core checks. */
 const planParameters = lazy(() =>
-  unsafe<ChatPlan>(jsonSchemaOf(chatProposedPlanSchema))
+  unsafe<ChatPlan>(jsonSchemaOf(chatPlanSchema))
 );
 
 /**
@@ -307,8 +308,7 @@ export const proposePlan = defineTool({
   outputLimits: resultLimits,
   description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one short sentence of 5–7 words saying what it \`does\` (no extra clauses or trigger instructions), every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`tools.connectionsAvailable\` lists them, \`native\` for a native provider, \`connector\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; \`who\` gets it, as the person would say it ("Finance team"); and, whenever it makes an App, the whole plan in Markdown (\`markdown\`, at most ${chatAppPlanLimits.markdownLength} characters), which the person reads full size and comments on; never for a workflow alone. Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
   parameters: planParameters(),
-  prepareArguments: (args) =>
-    taken("proposePlan", chatProposedPlanSchema, args),
+  prepareArguments: (args) => taken("proposePlan", chatPlanSchema, args),
   execute: async () =>
     await Promise.resolve({
       output: [
@@ -511,7 +511,7 @@ export interface QuestionAbout {
   subject?: QuestionSubject | undefined;
   mentions?: readonly QuestionMention[] | undefined;
   /** What the chat was started to make, if it was, and still makes. */
-  make?: ChatMake | undefined;
+  make?: KeptChatMake | undefined;
   /** Build it, said to the chat's plan: what Grasp made of it. */
   built?: QuestionBuilt | undefined;
   /** Asked in Plan mode (`ChatQuestion.planMode`). */
@@ -806,7 +806,7 @@ export interface TurnContext {
    * a Soul, its questions before a plan or proposal are counted
    * (`questionsLeft`).
    */
-  make?: ChatMake;
+  make?: KeptChatMake;
   /** Whether the person may be proposed a new Soul here (chat-teammate.ts `soulsIn`): only then is `proposeSoul` offered. */
   souls?: true;
 }
@@ -1162,7 +1162,7 @@ export const resultRunId = (message: Message): string | undefined => {
  * dropped, each call kept with its ID and name (so every call still has
  * its result) and a note for its code. Only ever a response of an earlier
  * turn, which the provider takes without its thinking: one of the turn
- * under way stops the turn instead (`readsUnderWay`).
+ * under way stops the turn instead.
  */
 export const withheldAssistant = (
   message: AssistantMessage

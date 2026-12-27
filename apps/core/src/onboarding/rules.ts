@@ -3,6 +3,7 @@ import {
   addWorkingDays,
   dayOf,
 } from "@grasp-os/shared/admin/org-record";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import { leadsOfTeam, leadWaitWorkingDays } from "@grasp-os/shared/onboarding";
 import type {
   Agreements,
@@ -244,7 +245,7 @@ export interface TeamCount {
  * nothing about their interview. Only interviews finished before today, as
  * `progressOf` tells the admin (`leadTalked`), which moves once a day; the
  * first to finish when a team had two. The brain shows each as that team's
- * stakeholder interview (brain/rpc.ts), never what was said in it.
+ * stakeholder interview (brain/onboarding-facts.ts), never what was said in it.
  */
 export const leadsTalked = (
   roster: Roster,
@@ -324,4 +325,16 @@ export const progressOf = (
     leads: taking.length,
     asOf,
   };
+};
+
+/** A person's first name, as Stephen calls them. */
+export const firstName = (name: string): string =>
+  name.trim().split(/\s+/u)[0] ?? "";
+
+/** Who did something, as the onboarding's log names them: never by name. */
+export const whoIs = (by: AuditActor): string => {
+  if (by.type === "person" || by.type === "staff") {
+    return `${by.type}:${by.userId}`;
+  }
+  return by.type === "system" ? "grasp" : by.type;
 };

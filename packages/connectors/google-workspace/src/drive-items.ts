@@ -1,6 +1,8 @@
 import {
   brainItem,
+  codeOf,
   fromBase64,
+  restart,
   sync,
   toBase64,
   ToolError,
@@ -19,10 +21,8 @@ import { exportRoute, fileRoute, scopeContent } from "./drive-content.ts";
 import type { FoundFile } from "./drive-content.ts";
 import {
   changesRoute,
-  codeOf,
   drivePage,
   folderType,
-  restart,
   startRoute,
 } from "./drive-feed.ts";
 import type { DriveFeed, FileEntry } from "./drive-feed.ts";

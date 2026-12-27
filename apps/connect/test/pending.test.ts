@@ -14,12 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  connections,
-  idempotentCalls,
-  pendingActions,
-} from "../src/db/schema.ts";
-import { hashCall } from "../src/idempotency.ts";
+import { hashCall } from "../src/calls/idempotency.ts";
 import {
   declineChatActions,
   declineUnwaited,
@@ -27,7 +22,12 @@ import {
   heldFor as heldRowFor,
   take,
   takeToSend,
-} from "../src/pending.ts";
+} from "../src/calls/pending.ts";
+import {
+  connections,
+  idempotentCalls,
+  pendingActions,
+} from "../src/db/schema.ts";
 import {
   addConnection,
   agentFor,
@@ -452,7 +452,7 @@ describe("a side effect from chat", () => {
   it("isn't held for someone whose erasure began as it was asked, on a shared connection too", async () => {
     const anna = someone();
     const connectionId = await addConnection();
-    // Their erasure began (connect's person-erasure.ts marks it first)
+    // Their erasure began (connect's erasure/person-erasure.ts marks it first)
     // while the call was on its way: nothing is held for them.
     await env.DB.prepare(
       "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
@@ -471,6 +471,25 @@ describe("a side effect from chat", () => {
       ran: [],
       held: [],
     });
+  });
+
+  it("says nothing of what the action holds when the database refuses to keep it", async () => {
+    const person = someone();
+    const connectionId = await addConnection();
+    await env.DB.exec(
+      "CREATE TRIGGER no_held_actions BEFORE INSERT ON pending_actions BEGIN SELECT RAISE(ABORT, 'full'); END"
+    );
+    let failed: unknown;
+    try {
+      await hold(inChat(person), mail(connectionId));
+    } catch (error) {
+      failed = error;
+    } finally {
+      await env.DB.exec("DROP TRIGGER no_held_actions");
+    }
+
+    expect(String(failed)).toContain("Failed query: insert into");
+    expect(String(failed)).not.toMatch(/ben@acme|Invoice/u);
   });
 
   it("is held, not run, and its person sees the exact call", async () => {
@@ -1591,7 +1610,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("with files attached is refused for a connector's tool, held or not: only a native write takes files (GRA-887)", async () => {
+  it("with files attached is refused for a connector's tool, held or not: only a native write takes files", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const bytes = Uint8Array.from(new TextEncoder().encode("alpha"));

@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import {
@@ -27,6 +27,7 @@ import {
   start,
   ended,
   runColumn,
+  running,
   engineStatus,
   settledInEngine,
   waitingWorkflow,
@@ -58,17 +59,6 @@ const beforeEachBatch = (before: () => Promise<void>): Env => ({
     withSession: (constraint) => env.DB.withSession(constraint),
   },
 });
-
-/** Once run `runId`'s row says it is running, as the engine has it. */
-const running = async (runId: string): Promise<void> => {
-  await settledInEngine(runId);
-  await vi.waitFor(
-    async () => {
-      await expect(runColumn(runId, "status")).resolves.toBe("running");
-    },
-    { timeout: 10_000, interval: 50 }
-  );
-};
 
 /** Who the audit log has for each `action` of run `runId`. */
 const actorsOf = async (runId: string, action: string) => {

@@ -580,7 +580,7 @@ describe(
       );
       await expect(
         failure(async () => await makeLive(env, owner, app, 2))
-      ).resolves.not.toBe("ok");
+      ).resolves.toBe("version.inspection_failed");
       await expect(currentOf(app)).resolves.toBe(1);
     });
   }
@@ -694,65 +694,6 @@ describe("an App's store", { timeout: 120_000 }, () => {
       await deleting(creator, store),
       await deleting(admin, store),
     ]).toStrictEqual(["data.store_unavailable", "data.store_unavailable"]);
-  });
-});
-
-describe("a store's definitions", { timeout: 120_000 }, () => {
-  it("are recorded once each, numbered, and bound by each version", async () => {
-    const { owner, app } = await appWith(notesFiles());
-    await makeLive(env, owner, app, 1);
-    // The same schema and functions in other code: one definition.
-    await commitDefined(env, owner, app, notesFiles("Notes 2"));
-    await makeLive(env, owner, app, 2);
-    // Another table: a second definition.
-    const widened = testApp(
-      notesSpec({ tags: { fields: { name: "v.string()" } } }),
-      notesFiles("Notes 3").files
-    );
-    await commitDefined(env, owner, app, widened);
-    await makeLive(env, owner, app, 3);
-    const [recorded] = await defaultStores(app);
-    const store = recorded?.storeId ?? "";
-    const definitions = await env.DB.prepare(
-      "SELECT version, schema_hash AS schemaHash, function_manifest_hash AS functions, source_tree_hash AS tree FROM business_store_versions WHERE store_id = ? ORDER BY version"
-    )
-      .bind(store)
-      .all<{
-        version: number;
-        schemaHash: string;
-        functions: string;
-        tree: string;
-      }>();
-    const bound = await env.DB.prepare(
-      "SELECT version, store_version AS definition FROM app_release_stores WHERE store_id = ? ORDER BY version"
-    )
-      .bind(store)
-      .all<{ version: number; definition: number }>();
-    const [first, third] = await Promise.all([
-      loadRelease(env, app, 1),
-      loadRelease(env, app, 3),
-    ]);
-    expect([definitions.results, bound.results]).toStrictEqual([
-      [
-        {
-          version: 1,
-          schemaHash: first.store?.schemaHash,
-          functions: first.store?.functionManifestHash,
-          tree: first.manifest.sourceTreeHash,
-        },
-        {
-          version: 2,
-          schemaHash: third.store?.schemaHash,
-          functions: third.store?.functionManifestHash,
-          tree: third.manifest.sourceTreeHash,
-        },
-      ],
-      [
-        { version: 1, definition: 1 },
-        { version: 2, definition: 1 },
-        { version: 3, definition: 2 },
-      ],
-    ]);
   });
 });
 

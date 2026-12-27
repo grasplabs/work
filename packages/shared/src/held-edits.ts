@@ -4,7 +4,7 @@ import { isRecord } from "./json.ts";
 
 // What a person may change on a held call's card before they approve it.
 // The call waits as it was asked for; what they changed goes with their
-// approval and runs in its place (connect's pending.ts `editedBy`).
+// approval and runs in its place (connect's calls/pending.ts `editedBy`).
 
 /** Most property names in one path into a call's input. */
 const maxInputPath = 16;

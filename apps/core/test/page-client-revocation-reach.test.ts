@@ -1,16 +1,16 @@
 import type { AppVersionPush } from "@grasp-os/shared/pages";
-import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp, withFiles, withoutDefinition } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, outlook, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectMicrosoft, signInShared } from "./brain-sync-world.ts";
+import { signedInGuest } from "./guests.ts";
 import { heldClock } from "./held-clock.ts";
 import { appConnection } from "./mail-connection.ts";
 import { notesFiles, notesSpec, referenceTo } from "./notes-client-app.ts";
@@ -211,18 +211,10 @@ const memberFollows = async (opened: Opened) => {
   return await followedList(opened, frame);
 };
 
-/** Someone made a guest, the opened App shared with them, following its notes. */
+/** A guest the opened App is shared with, following its notes. */
 const guestFollows = async (opened: Opened) => {
-  const guest = await personApi("user");
-  await env.DB.batch([
-    env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?").bind(
-      guestRole,
-      guest.userId
-    ),
-    env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(
-      guest.userId
-    ),
-  ]);
+  const guest = await signedInGuest(idp);
+  const { core } = await openRpc(guest.session);
   await opened.builder.api.apps.members.add(opened.app, {
     type: "person",
     id: guest.userId,
@@ -230,7 +222,7 @@ const guestFollows = async (opened: Opened) => {
   });
   return await followedList(
     opened,
-    await enteredFrame(await guest.api.pages.open(opened.app))
+    await enteredFrame(await core.authenticate().pages.open(opened.app))
   );
 };
 

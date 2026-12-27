@@ -1,6 +1,4 @@
 import type { PartialOptions, VoiceConversation } from "@elevenlabs/client";
-import { checkInParts } from "@grasp-os/shared/interview-check-in";
-import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import type {
@@ -8,6 +6,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { lazyPromise } from "@grasp-os/shared/lazy";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -15,18 +14,15 @@ import {
   discardVoice,
   farewell,
   isRefused,
+  interviewRecorder,
   openVoice,
 } from "./api.ts";
 import type { Refused } from "./api.ts";
+import { checkInParts } from "./check-in.ts";
+import type { CheckInPart } from "./check-in.ts";
 import { beforeLeave } from "./kept.ts";
 import { micMuted } from "./mic.ts";
-import {
-  readyToRecord,
-  recordable,
-  recordingRequired,
-  recordVoice,
-  requiredCapture,
-} from "./research-audio.ts";
+import type { Capture } from "./recorder.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
@@ -53,7 +49,7 @@ import { leadsIn, summaryChars } from "./summary-words.ts";
 // (`noteFunction`): the page checks each fact against what it heard
 // (loop.ts) and keeps it.
 //
-// Consented Research audio goes to its own private service (research-audio.ts). The SDK and the
+// Consented Research audio goes to its own private service (recorder.ts). The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
 // with the page: they are large, and only a talk needs them. Where the
 // recording is required, none is opened where it can't run, and a spoken
@@ -112,6 +108,11 @@ export interface LiveHandlers {
    * said is theirs and kept; the interview waits, paused.
    */
   stopped: () => void;
+  /**
+   * Whether his summary is up for them to read and answer: saying nothing
+   * then, their microphone muted, is no sign that nobody is there.
+   */
+  reading: () => boolean;
   /**
    * They asked to type from now on, and Stephen said he'd go on in writing (`typeFunction`): the
    * page goes on typed, once his line is said.
@@ -318,7 +319,7 @@ const euResidency = {
  * page's policy lets scripts come from nowhere else, and refuses them
  * inline.
  */
-const loadSdkOnce = async (): Promise<StartAgent> => {
+const loadSdk = async (): Promise<StartAgent> => {
   const [{ Conversation }, raw, concat] = await Promise.all([
     import("@elevenlabs/client"),
     import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
@@ -334,11 +335,8 @@ const loadSdkOnce = async (): Promise<StartAgent> => {
     });
 };
 
-let sdkLoading: Promise<StartAgent> | null = null;
-const loadAgentSdk = async (): Promise<StartAgent> => {
-  sdkLoading ??= loadSdkOnce();
-  return await sdkLoading;
-};
+/** Loaded once; a load that failed is tried again by whoever asks next. */
+const loadAgentSdk = lazyPromise(loadSdk);
 
 /** Fetches the SDK ahead, while the guide plays: the conversation then opens without waiting for its code. */
 export const warmAgent = (): void => {
@@ -347,7 +345,6 @@ export const warmAgent = (): void => {
       await loadAgentSdk();
     } catch {
       // Fetched again when the conversation opens.
-      sdkLoading = null;
     }
   })();
 };
@@ -400,7 +397,8 @@ export const joinAgent = async (
   start?: StartAgent,
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
-  const capture = textOnly ? null : requiredCapture();
+  const recorder = interviewRecorder();
+  const capture = textOnly ? null : recorder.requiredCapture();
   const recorded = capture !== null;
   /** What the page is told while the recording it needs doesn't run yet: told once it does, never if it doesn't. */
   let unrecorded: (() => void)[] | null = recorded ? [] : null;
@@ -433,11 +431,12 @@ export const joinAgent = async (
     notThem: later(page.notThem),
     discard: later(page.discard),
     stopped: later(page.stopped),
+    reading: page.reading,
     typeInstead: later(page.typeInstead),
     failed: later(page.failed),
   };
   let closed = false;
-  let recording: ReturnType<typeof recordVoice> = null;
+  let recording: Capture | null = null;
   /** The conversation as heard here: what his notes are checked against. */
   const said: VoiceLine[] = [];
   /** Their stretch being heard now, and how many came before. */
@@ -530,6 +529,8 @@ export const joinAgent = async (
   /** Their turns without words in a row, and when they last said or typed anything. */
   let quietTurns = 0;
   let heardAt = performance.now();
+  /** When his summary was last up for them to read: their quiet counts from there. */
+  let readAt = heardAt;
   let quietWatch: number | undefined;
   let firstLineTimer: number | undefined;
   const listenForAgent = () => {
@@ -549,6 +550,13 @@ export const joinAgent = async (
     }
     ending ??= "stopped";
     endNotThem?.();
+  };
+  /** A turn of theirs without words: after a few, it stops for now, but never over his summary. */
+  const heardNothing = (): void => {
+    quietTurns = on.reading() ? 1 : quietTurns + 1;
+    if (quietTurns >= quietTurnsMost) {
+      stopQuiet();
+    }
   };
   const endAs = (how: "notThem" | "stopped"): void => {
     if (how === "stopped") {
@@ -738,11 +746,8 @@ export const joinAgent = async (
         }
         if (role === "user") {
           if (isQuiet(message)) {
-            // Nothing said: no line of theirs, and after a few, it stops for now.
-            quietTurns += 1;
-            if (quietTurns >= quietTurnsMost) {
-              stopQuiet();
-            }
+            // Nothing said: no line of theirs.
+            heardNothing();
             return;
           }
           heardThem();
@@ -845,12 +850,17 @@ export const joinAgent = async (
             return;
           }
           if (begun() && details.reason === "agent") {
-            if (summaryAt !== null && turns > summaryAt) {
+            if (
+              summaryAt !== null &&
+              turns > summaryAt &&
+              performance.now() - heardAt <= quietMostMs
+            ) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
             } else {
-              // He hung up before any summary (a timeout of the agent's, or it broke off): never
-              // the end of the interview, nor anything agreed to. It waits for them, paused.
+              // He hung up before any summary (a timeout of the agent's, or it broke off), or long
+              // after their last word: never the end of the interview, nor anything agreed to.
+              // It waits for them, paused.
               endAs("stopped");
             }
             return;
@@ -888,8 +898,8 @@ export const joinAgent = async (
       // Nothing is heard, either way, until recording starts.
       conversation.setMicMuted(true);
       conversation.setVolume({ volume: 0 });
-      recording = recordVoice(conversation, join.pass, micMuted(), () => {
-        if (recordingRequired()) {
+      recording = recorder.record(conversation, join.pass, micMuted(), () => {
+        if (recorder.required()) {
           void close();
         }
       });
@@ -908,8 +918,14 @@ export const joinAgent = async (
       }
     }
     // Long without a word or a key from them, however the turns went: it stops for now too.
+    // Counted from when they were done with his summary, not while they read it.
     quietWatch = window.setInterval(() => {
-      if (!closed && performance.now() - heardAt > quietMostMs) {
+      if (on.reading()) {
+        readAt = performance.now();
+      } else if (
+        !closed &&
+        performance.now() - Math.max(heardAt, readAt) > quietMostMs
+      ) {
         stopQuiet();
       }
     }, 5000);
@@ -985,7 +1001,7 @@ export const joinAgent = async (
           if (recording) {
             recording.mute(muted);
           } else {
-            recording = recordVoice(conversation, join.pass, muted);
+            recording = recorder.record(conversation, join.pass, muted);
           }
         }
       },
@@ -1129,7 +1145,8 @@ const leaveWarmLive = (): void => {
 export const warmLive = (request: OpenRequest, textOnly = false): void => {
   if (
     !textOnly &&
-    (typeof RTCPeerConnection === "undefined" || !recordable())
+    (typeof RTCPeerConnection === "undefined" ||
+      !interviewRecorder().recordable())
   ) {
     return;
   }
@@ -1236,7 +1253,7 @@ export const joinLive = async (
     return null;
   }
   // Spoken where its recording can't start, none is opened: the recording fails, and the page pauses.
-  if (!textOnly && !readyToRecord()) {
+  if (!textOnly && !interviewRecorder().ready()) {
     forgetWarmLive();
     return null;
   }

@@ -17,9 +17,9 @@ import { appPreview } from "../src/durable-objects.ts";
 import { requestPermission } from "../src/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import { published, settlingStop } from "./apps.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { steppedDb } from "./racing-db.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 
@@ -87,7 +87,7 @@ const ownedStore = async (app: string): Promise<string> => {
   const store = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO business_stores (id, owner_id, physical_namespace_role, created_at) VALUES (?, 'someone', 'data_store', ?)"
+      "INSERT INTO business_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
     ).bind(store, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_default_stores (app_id, store_id, created_at) VALUES (?, ?, ?)"

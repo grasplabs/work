@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import {
   fact,
@@ -14,6 +13,7 @@ import {
   fetchClientAdmins,
 } from "../src/clients/org-functions.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 // What the admin's pages of interviews read: never what anyone said. What
@@ -28,13 +28,7 @@ describe("an organization's interviews", () => {
   useStoreSecrets({ deployer: token });
 
   it("never gives the browser what anyone said, the facts' words or a link's code, though a core sends them", async () => {
-    const release = await placedRelease("feat(core): interviews");
-    const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-    const { core } = await livePlacedClient(cloudflare, release, {
-      id: clientId,
-      name: `Acme ${clientId}`,
-      signIn: null,
-    });
+    const { clientId, core } = await liveClient(cloudflare);
     core.admin = interviewingSnapshot();
     const caller = { email: "staff@grasp.test" };
 

@@ -14,8 +14,8 @@ import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
-import type { FileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
+import { fileChannel } from "../../../packages/runtime/src/app/page/file-channel.ts";
+import type { FileChannel } from "../../../packages/runtime/src/app/page/file-channel.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { StoreHost } from "../src/store-host.ts";

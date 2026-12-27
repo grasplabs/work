@@ -799,7 +799,7 @@ const warning = async (
   await api.setSource(from);
   await shown(api);
   await press(
-    button(from === "own" ? "Switch to Grasp AI" : "Switch to Organization AI")
+    button(from === "own" ? "Switch to Grasp AI" : "Switch to Company AI")
   );
   const { says } = question();
   act(() => {
@@ -1026,9 +1026,9 @@ describe("Settings › AI providers", () => {
       ],
     });
     expect(text()).toContain(
-      "To continue, select “Use Workspace AI” or delete your keys."
+      "To continue, select “Use your company’s AI” or delete your keys."
     );
-    await press(button("Use Workspace AI"));
+    await press(button("Use your company’s AI"));
     await manage("Gemini");
     await press(dialogButton("Remove key"));
     await press(await confirmation());
@@ -1399,7 +1399,7 @@ describe("Settings › AI providers", () => {
 
     expect({
       said: text().includes(
-        "The organization's own admins connect its AI provider here."
+        "The company's own admins connect its AI provider here."
       ),
       buttons: document.querySelectorAll("button").length,
     }).toStrictEqual({ said: true, buttons: 0 });
@@ -2010,15 +2010,15 @@ describe("Settings › AI providers", () => {
     });
     expect({
       asked: [...asked],
-      still: text().includes("Your organization pays its provider directly."),
+      still: text().includes("Your company pays its provider directly."),
     }).toStrictEqual({ asked: [], still: true });
 
     await switchTo("Switch to Grasp AI");
     const onGrasp = text();
-    await press(button("Switch to Organization AI"));
+    await press(button("Switch to Company AI"));
     const toOwn = question().says;
     expect(asked).toStrictEqual([["source", "grasp"]]);
-    await press(question().answer("Switch to Organization AI"));
+    await press(question().answer("Switch to Company AI"));
 
     expect({
       asked,
@@ -2033,9 +2033,9 @@ describe("Settings › AI providers", () => {
         onGrasp.includes("GPT-6 Luna"),
       ],
       toOwn: toOwn.includes(
-        "Your organization pays its provider directly for requests using GPT-5.4."
+        "Your company pays its provider directly for requests using GPT-5.4."
       ),
-      back: text().includes("Your organization pays its provider directly."),
+      back: text().includes("Your company pays its provider directly."),
     }).toStrictEqual({
       asked: [
         ["source", "grasp"],
@@ -2115,7 +2115,7 @@ describe("Settings › AI providers", () => {
       asked,
       cancels,
       refused: refused.includes("The switch failed."),
-      still: text().includes("Your organization pays its provider directly."),
+      still: text().includes("Your company pays its provider directly."),
       again: question().says,
     }).toStrictEqual({
       asked: [["source", "grasp"]],
@@ -2215,7 +2215,7 @@ describe("Settings › AI providers", () => {
   it("says nothing of Grasp's AI where the deployment doesn't offer it", async () => {
     const { api } = fakeAiProviders();
     await shown(api);
-    expect(text()).not.toContain("Your AI runs on");
+    expect(text()).not.toContain("Grasp AI");
     expect(document.querySelector('[aria-label="AI source"]')).toBeNull();
   });
 
@@ -2226,12 +2226,12 @@ describe("Settings › AI providers", () => {
     });
     await shown(api);
     expect(text()).toContain(
-      "Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
+      "Company AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
     );
     await switchTo("Switch to Grasp AI");
     expect(asked).toStrictEqual([["source", "grasp"]]);
     expect(text()).toContain("Managed by Grasp.");
-    expect(text()).not.toContain("Switch to Organization AI");
+    expect(text()).not.toContain("Switch to Company AI");
     expect(text()).not.toContain("Add a provider");
   });
 
@@ -2276,7 +2276,7 @@ describe("Settings › AI providers", () => {
   });
 });
 
-/** Settings › Organization AI through its route, for an admin, core answering from `api`. */
+/** Settings › AI & spend through its route, for an admin, core answering from `api`. */
 const pageShown = async (
   api: ReturnType<typeof fakeAiProviders>["api"]
 ): Promise<void> => {
@@ -2342,7 +2342,7 @@ const pageShown = async (
   });
 };
 
-describe("Settings › Organization AI, as its route puts it together", () => {
+describe("Settings › AI & spend, as its route puts it together", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();

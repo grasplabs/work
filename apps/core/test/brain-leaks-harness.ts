@@ -3,9 +3,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { vi } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   listVersionsAs,
@@ -17,13 +16,12 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import {
-  automaticRecallProbe,
-  brainSurfaces,
-  textOf,
-} from "./brain-surfaces.ts";
-import type { Answer, Probe, Probing } from "./brain-surfaces.ts";
+import { brainSurfaces } from "./brain-surfaces/index.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Answer, Probe, Probing } from "./brain-surfaces/probe.ts";
+import { automaticRecallProbe } from "./brain-surfaces/recall.ts";
 import { ownStoreSettled } from "./brain-worked.ts";
+import { logsOf } from "./console-lines.ts";
 import { noProducers } from "./no-producers.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 
@@ -38,7 +36,8 @@ import { stopIfEnded } from "./test-attempts.ts";
 /**
  * A word nothing else holds: 48 random bits. Short, as a pass asks every
  * marker it may not read at once, in a question and in a name of the
- * memory probes' fixture (brain-surfaces.ts), each with its limit.
+ * memory probes' fixture (brain-surfaces/memory-fixture.ts), each with its
+ * limit.
  */
 export const markerWord = (): string =>
   `m${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -62,33 +61,6 @@ export const markersIn = (
   return Object.entries(forbidden)
     .filter(([, marker]) => text.includes(marker))
     .map(([name]) => name);
-};
-
-/** Whether `name` is a method of the console. */
-export const isConsoleMethod = (name: string): name is keyof Console =>
-  /^[a-z]/u.test(name) && typeof Reflect.get(console, name) === "function";
-
-/** Every console line written while `run` runs, and what it returned. */
-export const logsOf = async <T>(
-  run: () => Promise<T>
-): Promise<{ value: T; lines: unknown[] }> => {
-  const lines: unknown[] = [];
-  // Every method the console has, so a way of writing added later is read
-  // too.
-  const spies = Object.getOwnPropertyNames(console)
-    .filter(isConsoleMethod)
-    .map((name) =>
-      vi.spyOn(console, name).mockImplementation((...args: unknown[]) => {
-        lines.push(args);
-      })
-    );
-  try {
-    return { value: await run(), lines };
-  } finally {
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-  }
 };
 
 /** Every member of every surface, by name, with its probe. */
@@ -381,13 +353,11 @@ export const readingSurfaces = new Set([
   "store repeatedSources",
   "store listAbout",
   "store listVersions",
-  "store recall",
   "store find",
   "store counterparts",
   "store readVersion",
   "store readCurrent",
   "store currentVersionRefs",
-  "store searchVectors",
   "store readMemories",
   "store readableMemories",
   "store findEntities",
@@ -418,7 +388,6 @@ export const recallSurfaces = new Set([
   "core recallConversationAs",
   "core recallOwnedAs",
   "core recallPassagesAs",
-  "store recall",
   "store find",
   "recall recallFor",
   "recall whoKnowsFor",

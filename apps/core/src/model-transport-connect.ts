@@ -22,10 +22,10 @@ import type { ModelRef } from "./model-catalog.ts";
 import type { TransportRoute } from "./model-transport.ts";
 
 // The provider's own API, reached through connect, which holds every key
-// (connect's ai-providers.ts): a person's, the organization's, or Grasp's for
-// platform features. Core runs pi's adapter for the provider's API as for
-// any route, with a fetch that hands each request, as the adapter made it,
-// to connect over the `CONNECT` service binding (`modelFetch`), with a
+// (connect's credentials/ai-provider-keys.ts): a person's, the organization's,
+// or Grasp's for platform features. Core runs pi's adapter for the provider's
+// API as for any route, with a fetch that hands each request, as the adapter
+// made it, to connect over the `CONNECT` service binding (`modelFetch`), with a
 // grant core signs for exactly that request as it is sent
 // (@grasp-os/shared/capability, `signModelGrant`): the credential, the
 // provider, the host, the request's ID and its body's hash. Core never sees a key:

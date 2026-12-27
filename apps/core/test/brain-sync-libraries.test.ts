@@ -16,9 +16,8 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {
   appliedOf,
-  asNativeKeptIt,
   connectWith,
-  cutOver,
+  connectStartsOver,
   feed,
   fileIn,
   foundBy,
@@ -51,7 +50,7 @@ import {
   signInShared,
   syncEvents,
 } from "./brain-sync-world.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdpWith } from "./idp.ts";
 import { rowsReadBy } from "./query-plans.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -68,10 +67,9 @@ mockIdpWith(idp);
 // connection's audience or anyone once the library deletes it; and under
 // the keys a library's files have always had (a connection, a generation
 // and a hash of the sync and the file's ID), so moving how libraries are
-// read adds nothing again and leaves nothing behind. Libraries a
-// deployment synced before connect's declared sync took them over
-// (`*_libraries_cut_over.sql`) are as they were after it: nothing added again,
-// nothing erased, and only what the library lost meanwhile taken out.
+// read adds nothing again and leaves nothing behind. A library connect
+// reads again from nothing is as it was: nothing added again, nothing
+// erased, and only what it lost meanwhile taken out.
 
 describe("a shared connection's picked SharePoint libraries in the Brain", () => {
   beforeEach(ownSourcesOnly);
@@ -352,7 +350,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   );
 
   it(
-    "keeps a library the native sync kept as it was through the cut-over to connect's sync: nothing added again or erased, and what the library lost meanwhile taken out",
+    "keeps a library as it was when connect reads it again from nothing: nothing added again or erased, and what the library lost meanwhile taken out",
     setUpTime,
     async () => {
       const [admin, seller, outsider] = await Promise.all([
@@ -408,16 +406,15 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       };
       const told = await syncEvents(connectionId);
 
-      // The deployment before the cut-over, the old file deleted from the
-      // library after the native sync last read it. Connect's first
-      // listing ends on a page of nothing, which it still tells.
-      await asNativeKeptIt();
-      const cutWorld = worldOf({ [docs]: files }, contents);
-      const docsFeed = cutWorld.feeds[docs] ?? {};
+      // The old file is deleted from the library after it was last read.
+      // Connect's new first listing ends on a page of nothing, which it
+      // still tells.
+      const worldNow = worldOf({ [docs]: files }, contents);
+      const docsFeed = worldNow.feeds[docs] ?? {};
       docsFeed[""] = { entries: [rootOf(docs), ...files], next: "rest" };
       docsFeed.rest = { entries: [], end: "t1" };
-      await sharePointHolds(subject, cutWorld);
-      await cutOver();
+      await sharePointHolds(subject, worldNow);
+      await connectStartsOver();
       await settle(connectionId);
       const toldAfter = await syncEvents(connectionId);
       const after = {
@@ -430,7 +427,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           .bind(connectionId)
           .first("listing_open"),
       };
-      // The daily relist after the cut-over's listing: nothing changed.
+      // The daily relist after that listing: nothing changed.
       await sharePointHolds(subject, relisted(docs, files, contents));
       await settle(connectionId);
       const toldAtRelist = await syncEvents(connectionId);
@@ -822,6 +819,41 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
           { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
         ],
       });
+    }
+  );
+
+  it(
+    "brings a file back from another library by itself, however much that library holds",
+    setUpTime,
+    async () => {
+      const library = await pickedLibrary();
+      const { connectionId, notesId } = library;
+      await settle(connectionId);
+      const others = 2000;
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE brain_sync_items SET place = 'another library' WHERE connection_id = ?"
+        ).bind(connectionId),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing) SELECT ?1, ?2, 'a' || value, 'another library', 'a' || value, 1, 'shared', 1 FROM json_each(?3)"
+        ).bind(
+          connectionId,
+          feed,
+          JSON.stringify(Array.from({ length: others }, (_, at) => at))
+        ),
+      ]);
+      await notesChanged(library);
+      const read = await rowsReadBy(async () => {
+        await settle(connectionId);
+      }, /^update "brain_sync_items" set "place" = \?, "listing" = \? where/u);
+      const back = await env.DB.prepare(
+        "SELECT place FROM brain_sync_items WHERE connection_id = ? AND item_id = ?"
+      )
+        .bind(connectionId, notesId)
+        .first();
+
+      expect(back).toStrictEqual({ place: library.docs });
+      expect(read).toBeLessThan(others / 4);
     }
   );
 

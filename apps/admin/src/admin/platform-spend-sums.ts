@@ -120,12 +120,14 @@ export const organizationSpendOf = ({
   ]),
 });
 
-/** Its own AI on Grasp's key at or past `nearShare` of its limit. */
-export const nearLimit = (spend: OrganizationSpend | undefined): boolean =>
-  spend !== undefined &&
-  spend.graspAi !== null &&
-  spend.graspAi.limit > 0 &&
-  spend.graspAi.spent >= spend.graspAi.limit * nearShare;
+/** AI on Grasp's key at or past `nearShare` of its limit; never when none is read, or none is allowed. */
+export const nearLimit = (
+  graspAi: OrganizationSpend["graspAi"] | undefined
+): boolean =>
+  graspAi !== null &&
+  graspAi !== undefined &&
+  graspAi.limit > 0 &&
+  graspAi.spent >= graspAi.limit * nearShare;
 
 /**
  * What `month` comes to by its end at the pace it went so far, in micros,

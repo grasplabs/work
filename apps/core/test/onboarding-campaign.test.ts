@@ -24,6 +24,7 @@ import {
 } from "./interview-link.ts";
 import { captureMail, setStoreEnv } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
+import { interviewed } from "./onboarding-state.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // The campaign the company's admin watches while the interviews run, and
@@ -115,24 +116,14 @@ const seeded = async ({ noAddress }: { noAddress?: string } = {}) => {
   vi.setSystemTime(Date.parse(day(0)));
   await store.releaseDue(day(0));
   await store.deliverMail();
-  await store.noteInterview({
-    person: `lea-${id}`,
-    kind: "lead",
-    startedAt: day(1),
-    completedAt: day(1),
-  });
+  await interviewed(store, `lea-${id}`, day(1));
   // Nobody drew Sales' map: its links go once the wait for its lead is over.
   vi.setSystemTime(Date.parse(day(6)));
   await store.releaseDue(day(6));
   await store.deliverMail();
   vi.setSystemTime(testDayStartsAt);
   const talked = async (key: string, on: number, finished = true) => {
-    await store.noteInterview({
-      person: `${key}-${id}`,
-      kind: "own",
-      startedAt: day(on),
-      completedAt: finished ? day(on) : null,
-    });
+    await interviewed(store, `${key}-${id}`, day(on), { finished });
   };
   await talked("s1", 7);
   await talked("s2", 7);
@@ -473,12 +464,7 @@ describe("the campaign the admin watches", () => {
     // A team new once the team is told starts now, its leads first.
     await store.releaseDue();
     const before = await api.onboarding.view();
-    await store.noteInterview({
-      person: `second-${id}`,
-      kind: "lead",
-      startedAt: day(9),
-      completedAt: day(9),
-    });
+    await interviewed(store, `second-${id}`, day(9));
     const { progress } = await api.onboarding.view();
     expect({
       leadsBefore: before.progress?.leadsTalked,
@@ -524,12 +510,7 @@ describe("a reminder someone asks for on their own link", () => {
     const own = await store.remindDue(
       morning(addDays(plan?.start ?? "", (plan?.days ?? 0) - 1))
     );
-    await store.noteInterview({
-      person,
-      kind: "own",
-      startedAt: at,
-      completedAt: at,
-    });
+    await interviewed(store, person, at);
     const after = await outcome(interviewOf(link).remindLater(at));
     expect({
       answer,

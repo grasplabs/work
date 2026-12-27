@@ -10,13 +10,12 @@ import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { roleSchema } from "@grasp-os/shared/roles";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { organizationId } from "./auth/auth.ts";
 import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -34,7 +33,7 @@ import { brainAdapter } from "./resource-brain.ts";
 import { connectorAdapter } from "./resource-connector.ts";
 import { modelAdapter, modelAnswers } from "./resource-model.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
-import type { PinnedBinding } from "./workflow-resources.ts";
+import type { PinnedBinding } from "./workflow-definition-checks.ts";
 import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
 import { outsideTypesOf } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
@@ -189,9 +188,7 @@ const requireDeciders = async (
   const teamsFound = new Set(found.map(({ id }) => id));
   for (const { type, id } of named) {
     if (type === "role") {
-      if (!roleSchema.safeParse(id).success) {
-        throw invalid("deciders: There's no such role.");
-      }
+      // One of the roles there are, as `decidersSchema` holds it.
       continue;
     }
     if (type === "team") {

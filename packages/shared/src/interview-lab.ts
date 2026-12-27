@@ -329,7 +329,7 @@ export interface InterviewerVersion extends InterviewerVersionInput {
 }
 
 /**
- * The recorder's one format (apps/web's research-wav.ts writes it, the
+ * The recorder's one format (apps/research's stereo-clips.ts writes it, the
  * lab's audio.ts accepts nothing else): 16-bit PCM WAV at 16 kHz, in two
  * channels (the participant left, the interviewer right), in clips of at
  * most ten seconds behind the canonical 44-byte header.
@@ -391,17 +391,15 @@ export type LabInvite = z.infer<typeof labInviteSchema>;
 
 export const labCommandSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("research") }),
-  z
-    .strictObject({
-      action: z.literal("savePersona"),
-      id: id.optional(),
-      version: version.optional(),
-      persona: personaInputSchema,
-    })
-    .refine(
-      (command) =>
-        (command.id === undefined) === (command.version === undefined)
-    ),
+  z.strictObject({
+    action: z.literal("savePersona"),
+    // The page chooses a new persona's, so saving again after a lost
+    // answer can't create it twice.
+    id,
+    /** The revision edited; none creates the persona. */
+    version: version.optional(),
+    persona: personaInputSchema,
+  }),
   z.strictObject({ action: z.literal("archivePersona"), id, version }),
   z.strictObject({
     action: z.literal("settings"),

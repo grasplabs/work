@@ -12,6 +12,7 @@ import {
   homePreferencesVersionSchema,
   followUpSchema,
   muteSimilarSchema,
+  removeMuteRuleSchema,
   homeSignatureSchema,
   noHomePreferences,
   originalEmailSchema,
@@ -41,12 +42,14 @@ import { waitingErrors } from "@grasp-os/shared/waiting";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
-import { activeMember as activeMemberCondition } from "./auth/auth.ts";
-import { syncPersonalHomeDelta } from "./brain/sync.ts";
+import {
+  activeMember as activeMemberCondition,
+  standing,
+} from "./auth/membership-sql.ts";
+import { syncPersonalHomeDelta } from "./brain/sync/home-delta.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
-import { standing } from "./home-brief.ts";
 import {
   homeChoicesOf,
   homeConnectionsOf,
@@ -309,11 +312,22 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       });
       return {
         rule,
-        preferences: muted.preferences,
-        version: muted.version,
         added: muted.added,
         updatedAt: now.toISOString(),
       };
+    });
+  }
+
+  async removeMuteRule(
+    input: z.input<typeof removeMuteRuleSchema>
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const { data } = removeMuteRuleSchema.safeParse(input);
+      if (data === undefined) {
+        throw homePreferencesErrors.create("home.invalid_preferences");
+      }
+      await this.#requireStanding(person);
+      await this.#own(person).removeHomeMuteRule(person.userId, data.rule);
     });
   }
 

@@ -68,7 +68,7 @@ const keptOfDisconnectsDeleted = async (
  * Shared disconnects already recheck open Apps when the audience goes
  * (shared-reads.ts). A personal disconnect or a shared sign-in expiring
  * changes no audience. A connector move can expire many sign-ins in one
- * event (connect's connector-providers.ts).
+ * event (connect's mcp/server-providers.ts).
  */
 const recheckApps = async (
   env: Env,

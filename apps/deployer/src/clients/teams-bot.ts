@@ -9,7 +9,7 @@
  * Kept on the client's record (`clients.teams_bot`, JSON), as its
  * sign-in is. Every deploy gives its connect `TEAMS_BOT_ID` and
  * `TEAMS_BOT_TENANT_ID`, which it sends as the bot with (connect's
- * src/channels.ts), and its core `TEAMS_BOT_ID`, the audience of every
+ * src/network/channels.ts), and its core `TEAMS_BOT_ID`, the audience of every
  * request Teams sends it (core's src/channels/teams.ts). A client without
  * a bot gets neither, and deploys as before.
  */

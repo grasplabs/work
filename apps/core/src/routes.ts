@@ -55,13 +55,12 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
+import { catalogLogoResponse, isCatalogLogoPath } from "./catalog-logos.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
-  catalogLogoResponse,
   clientMetadataResponse,
   handleConnectionCallback,
-  isCatalogLogoPath,
-} from "./connections.ts";
+} from "./connection-callback.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendResponse } from "./frontend.ts";
@@ -127,10 +126,9 @@ const authResponse = async (
  * An interview's plain routes, beside its calls over core's connection
  * (src/onboarding/interview-rpc.ts), each reading the session of the
  * account it belongs to (interview-caller.ts): its lines are said at the
- * speech endpoint, also for an admin signed in (src/onboarding/speech.ts);
- * what they say is written down over a WebSocket, which also takes a
- * member's dictation (src/onboarding/transcription.ts); and the page's
- * farewell (src/onboarding/leave.ts).
+ * speech endpoint, also for an admin signed in (src/onboarding/speech.ts),
+ * and the page's farewell (src/onboarding/leave.ts). And a member's
+ * dictation, written down over a WebSocket (src/onboarding/transcription.ts).
  */
 const voiceResponse = async (
   pathname: string,

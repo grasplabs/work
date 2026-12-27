@@ -45,6 +45,7 @@ import {
 import { namespaceFailing } from "./brain-erasures-failing.ts";
 import { newSource, sharedStore } from "./brain-leaks-harness.ts";
 import { countingQueries } from "./counting-queries.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { ownGmail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -55,7 +56,6 @@ import {
   fakeProviderFor,
 } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -1291,7 +1291,7 @@ describe("Teammates", () => {
     ]);
   });
 
-  it("rehearses in memory, copies under live authority and erases an outside contact", async () => {
+  it("rehearses without keeping anything, drafts for review, copies the draft and takes no more work for an outside contact it erased", async () => {
     await expect(reviewAssignment(idp)).resolves.toBe("teammate.excluded");
   });
 });

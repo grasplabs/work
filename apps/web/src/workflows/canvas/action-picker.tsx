@@ -55,7 +55,9 @@ import { integrationKey } from "../../connections/integrations.ts";
 import { ErrorText } from "../../error-text.tsx";
 import { failureText } from "../../error-words.ts";
 import { belowPhone } from "../../use-narrow.ts";
+import type { CallableMember } from "../insert-action.ts";
 import type { Soul } from "../souls.ts";
+import type { ActionChoice, FileAction } from "../step-bindings.ts";
 import {
   actionName,
   fileActions,
@@ -65,11 +67,6 @@ import {
   useActions,
 } from "../workflow-actions.ts";
 import type { ActionList, CallableApp, Searched } from "../workflow-actions.ts";
-import type {
-  ActionChoice,
-  CallableMember,
-  FileAction,
-} from "../workflow-edit.ts";
 import { stepAppOf } from "./step-app.tsx";
 import type { StepApp, StepCatalog } from "./step-app.tsx";
 import { groupOf, kindIconOf, Mark, toneOf } from "./step-mark.tsx";
@@ -637,14 +634,15 @@ const useActionRows = (onPick: OnPick): ((app: ListedApp) => Row[]) => {
   const actions = useActions();
   const intentsOf = useIntentWords();
   return (app) => {
+    const { name } = app;
     const connect: Row = {
       value: `connect:${app.key}`,
-      label: t`Connect ${app.name}`,
+      label: t`Connect ${name}`,
       description: t`Then its actions are ready to add here.`,
       icon: CableIcon,
       opens: "away",
       words: [],
-      group: app.name,
+      group: name,
       go: () => {
         window.open(
           `/connectors/${encodeURIComponent(app.key)}`,
@@ -676,7 +674,7 @@ const useActionRows = (onPick: OnPick): ((app: ListedApp) => Row[]) => {
             said,
             ...intentsOf(`${humanized(action.action)} ${said}`),
           ],
-          group: app.name,
+          group: name,
           add: async () => {
             if (actions === undefined) {
               return;

@@ -209,7 +209,7 @@ const unreadAnswer = (
     return { answer: declined(id, action, told) };
   }
   // Dropped before it went out (its connection disconnected, its tool
-  // taken away), as connect says why (pending.ts `declinedAs`): only one
+  // taken away), as connect says why (calls/pending.ts `declinedAs`): only one
   // that ran failed as `connect.action_failed`.
   if (
     state === "failed" &&

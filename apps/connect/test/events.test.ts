@@ -12,13 +12,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  failedLimit,
-  maxDeliveryAttempts,
-  outboxMax,
-  pollIntervalMs,
-} from "../src/events.ts";
-import { accessTokenFor } from "../src/tokens.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
+import { maxDeliveryAttempts, outboxMax } from "../src/events/event-outbox.ts";
+import { pollIntervalMs } from "../src/events/event-polling.ts";
+import { failedLimit } from "../src/events/event-sources.ts";
 import {
   addConnection,
   auditEvents,
@@ -383,10 +380,8 @@ describe("connector events", () => {
     ]);
   });
 
-  it("start listening nowhere for someone whose erasure began after the sync read where to listen", async () => {
+  it("start listening nowhere for someone whose erasure began", async () => {
     const outlook = await connected();
-    // Their erasure began (person-erasure.ts marks it first) as the sync
-    // went from reading where connect listens to listening there.
     await env.DB.prepare(
       "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
     )
@@ -408,7 +403,7 @@ describe("connector events", () => {
     const mail = invoiceMail(outlook.oid, 1, now());
     graph.receive(outlook.oid, mail);
     later();
-    // Their erasure begins (person-erasure.ts marks it first) while the
+    // Their erasure begins (erasure/person-erasure.ts marks it first) while the
     // read is out at Graph: what it brings back is theirs.
     instead = async (request, url) => {
       await env.DB.prepare(

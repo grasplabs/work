@@ -6,12 +6,13 @@ import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { CoreTimeoutError } from "../core.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { readable } from "./document-files.ts";
@@ -26,7 +27,7 @@ import { useLeaving } from "./step-voice.tsx";
 
 // Documents that explain how they work, on Damsko's File upload, the kinds
 // of file Grasp reads lying over its drop zone as pages (document-pages.tsx):
-// each is sent to core the moment it is added and read there for real.
+// they are sent to core one at a time as they are added, and read there for real.
 // Over the zone, from its start edge, one shelf of what was shared, on this
 // visit or an earlier one (document-shelf.tsx): a small chip each, its own
 // pixel page filling in as it is sent, then ticked, with Remove; a refusal
@@ -78,11 +79,6 @@ const documentsLeft = {
   some: msg`Thanks for the documents. I’ll review them before talking to anyone.`,
 };
 
-/**
- * What Stephen answers as files are dropped in. One he couldn't read shows in the bar at the top,
- * and he answers that as he does every error (step-voice.tsx).
- */
-
 export const DocumentsStep = ({ data, onward }: StepProps) => {
   const { t, i18n } = useLingui();
   const core = useCore();
@@ -92,8 +88,14 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   const kinds = kindsOf(useContextWords(data));
   const locale: InterviewLocale = isLocale(i18n.locale) ? i18n.locale : "en";
   const kept = data.documents;
-  // The files on their way: each sent the moment it is added, and once read, one of the documents shared.
+  // The files on their way: sent in turn, and once read, one of the documents shared.
   const [coming, setComing] = useState<Sending[]>([]);
+  // The way on waits for them: a refusal shows on this step alone.
+  const sending = coming.some(({ problem }) => problem === null);
+  // The last file's turn: they go one at a time, so a ping waits behind one at most.
+  const turn = useRef<Promise<void>>(Promise.resolve());
+  const holdAlive = useHoldAlive();
+  const holdHeartbeat = useHoldHeartbeat();
   const [removeProblem, setRemoveProblem] = useState<string>();
   let left = documentsLeft.some;
   if (kept.length === 0) {
@@ -110,6 +112,10 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     );
   };
   const upload = async (file: File): Promise<void> => {
+    // A connection that dies meanwhile is noticed, so the file says it wasn't
+    // read; a ping that waits behind a large file going out is no dead one.
+    const letHeartbeatGo = holdHeartbeat();
+    const letAliveGo = holdAlive();
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       await core.withSession(
@@ -129,6 +135,15 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     } catch (error) {
       change(file, { problem: problemOf(error) });
     }
+    letAliveGo();
+    letHeartbeatGo();
+  };
+  const inTurn = (file: File): void => {
+    const before = turn.current;
+    turn.current = (async () => {
+      await before;
+      await upload(file);
+    })();
   };
   const send = (files: File[]) => {
     setComing((now) => [
@@ -136,12 +151,12 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
       ...files.map((file) => ({ file, done: false, problem: null })),
     ]);
     for (const file of files) {
-      void upload(file);
+      inTurn(file);
     }
   };
   const retry = (file: File) => {
     change(file, { problem: null });
-    void upload(file);
+    inTurn(file);
   };
   const remove = async (id: string): Promise<void> => {
     setRemoveProblem(undefined);
@@ -166,6 +181,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
             void onward();
           }}
           size="lg"
+          status={sending ? "loading" : "idle"}
         >
           {t`Continue`}
         </Button>

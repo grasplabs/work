@@ -397,7 +397,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       await revokeBinding(env, sealed.owner, subjectOf(sealed), binding.id);
     });
     // An admin demoted since their session was checked changes nothing.
-    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
     const byDemoted = await failure(async () => {
@@ -486,7 +486,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
   it("refuse an approval by an admin demoted since their session was checked", async () => {
     const sealed = await sealedApp(modelFiles());
     const admin = await person("admin");
-    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
     const refused = await failure(
@@ -653,8 +653,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sealed.app,
       requestFor(sealed.release, "assist.twice", {}),
       "workflow",
-      Date.now() + 60_000,
-      stillAllowed
+      { deadline: Date.now() + 60_000, stillAllowed }
     );
     expect({
       outcome: outcomeOf(answered.result),

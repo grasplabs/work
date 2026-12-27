@@ -26,10 +26,11 @@ import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
+import { readCapped } from "../apps/connect/src/credentials/oauth-client.ts";
 import {
   maxListedTools,
   readableTools,
-} from "../apps/connect/src/listed-tools.ts";
+} from "../apps/connect/src/mcp/listed-tools.ts";
 import {
   bearerChallenge,
   clientFor,
@@ -37,23 +38,25 @@ import {
   dnsResolver,
   enteredClient,
   isPublicName,
-} from "../apps/connect/src/mcp-discovery.ts";
-import type { SignIn } from "../apps/connect/src/mcp-discovery.ts";
-import { McpError, modernMcpServer } from "../apps/connect/src/mcp.ts";
-import type { ListedServerTool } from "../apps/connect/src/mcp.ts";
-import { readCapped } from "../apps/connect/src/oauth-client.ts";
+} from "../apps/connect/src/mcp/mcp-discovery.ts";
+import type { SignIn } from "../apps/connect/src/mcp/mcp-discovery.ts";
+import { McpError, modernMcpServer } from "../apps/connect/src/mcp/mcp.ts";
+import type { ListedServerTool } from "../apps/connect/src/mcp/mcp.ts";
+import {
+  offeredValues,
+  topProperties,
+} from "../packages/runtime/src/connector/input-schema.ts";
 import {
   classByRules,
   isDispatchKey,
-  offeredValues,
-  topProperties,
 } from "../packages/runtime/src/connector/tool-rules.ts";
 
-// Connect's own code decides: its discovery (mcp-discovery.ts) whether the
-// sign-in can be used, its client (mcp.ts) whether the tools can be read,
-// its list (listed-tools.ts) which of them it keeps, the manifest whether Grasp's app can be pinned there, and the runtime's
-// rules which class a tool has. What is here sends their requests, keeps
-// the answers, and says in words what they came to.
+// Connect's own code decides: its discovery (mcp/mcp-discovery.ts) whether the
+// sign-in can be used, its client (mcp/mcp.ts) whether the tools can be read,
+// its list (mcp/listed-tools.ts) which of them it keeps, the manifest whether
+// Grasp's app can be pinned there, and the runtime's rules which class a tool
+// has. What is here sends their requests, keeps the answers, and says in words
+// what they came to.
 //
 // Everything a server answers is untrusted, and so is what it makes this
 // script do. `guardedFetch` is the one way out, and holds for each request,

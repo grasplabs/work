@@ -1,15 +1,16 @@
 import { isRecord } from "@grasp-os/shared/json";
 
 import { calculationIn } from "./calculations.ts";
+import {
+  documentOf,
+  expressionOf,
+  sourceOf,
+  stepRecordsOf,
+} from "./draft-document.ts";
+import { templateReads } from "./expression-reads.ts";
 import { dataOf, stepDataAt } from "./step-data.ts";
 import type { StepData } from "./step-data.ts";
 import type { Called } from "./test-calls.ts";
-import {
-  documentOf,
-  sourceOf,
-  stepRecordsOf,
-  templateReads,
-} from "./workflow-edit.ts";
 
 // The steps that finish a run early give back what its End does: the same
 // details (the workflow's `returns`), each with a value of its own, as what
@@ -20,9 +21,6 @@ import {
 // is a value someone chose. Pure.
 
 type JsonRecord = Record<string, unknown>;
-
-const expressionOf = (value: unknown): string | undefined =>
-  isRecord(value) && typeof value.$expr === "string" ? value.$expr : undefined;
 
 /** The details `returns` names, each as it says it; none where it is one value. */
 export const givenFields = (returns: unknown): JsonRecord | undefined =>

@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import {
@@ -21,8 +20,7 @@ import { anatomy as anatomyStyles, styles } from "./styles.ts";
 
 // A source on the Sources page's shelf (sources-page.tsx), as a piece of
 // paper, in the skill card's craft: one white card holding a pocket in a thin
-// matte, its ground a calm wash of its own (an amber one when it needs
-// attention, with how it stands in the corner), and in it a miniature sheet
+// matte, its ground a calm wash of its own, and in it a miniature sheet
 // of the source, cropped by the pocket's foot, that glides up out of it under
 // the pointer. The sheet opens on its format's mark (source-mark.tsx) beside
 // its title, a lock at its end when only the person may read it, and says what
@@ -149,10 +147,8 @@ export const SourceCard = ({
   lines,
   meta,
   personal = false,
-  attention,
   open,
   actions,
-  onPreload,
 }: {
   /** The source's stable id: picks its pocket's wash. */
   id: string;
@@ -166,13 +162,9 @@ export const SourceCard = ({
   meta: string;
   /** Whether only the person may read it: a lock at the end of the sheet's heading. */
   personal?: boolean;
-  /** How it stands when it needs attention, in the pocket's corner on an amber ground. */
-  attention?: string | undefined;
   open: SourceCardOpen;
   /** The actions in the "…" menu. */
   actions: readonly SourceCardAction[];
-  /** Starts loading what opens it, as the pointer or focus comes to the card (its opener covers it). */
-  onPreload?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const described = `${useId()}-sheet`;
@@ -181,8 +173,6 @@ export const SourceCard = ({
       <Link
         aria-describedby={described}
         data-card-open=""
-        onFocus={onPreload}
-        onMouseEnter={onPreload}
         params={{ noteId: open.noteId }}
         to="/brain/$noteId"
         {...stylex.props(styles.open)}
@@ -196,8 +186,6 @@ export const SourceCard = ({
         onClick={() => {
           open.onOpen();
         }}
-        onFocus={onPreload}
-        onMouseEnter={onPreload}
         type="button"
         {...stylex.props(styles.open)}
       >
@@ -207,10 +195,7 @@ export const SourceCard = ({
   return (
     <article {...stylex.props(styles.card, sourceCardMarker)}>
       <div {...stylex.props(styles.pocket)}>
-        <CardBackdrop
-          seed={id}
-          tone={attention === undefined ? "evergreen" : "draft"}
-        />
+        <CardBackdrop seed={id} tone="evergreen" />
         <div aria-hidden="true" {...stylex.props(styles.sheet)}>
           <div id={described} {...stylex.props(styles.sheetContent)}>
             <span {...stylex.props(styles.head)}>
@@ -235,13 +220,6 @@ export const SourceCard = ({
             <Anatomy anatomy={format.anatomy} />
           </div>
         </div>
-        {attention === undefined ? null : (
-          <span {...stylex.props(styles.status)}>
-            <Badge size="sm" variant="warning">
-              {attention}
-            </Badge>
-          </span>
-        )}
       </div>
       <div {...stylex.props(styles.words)}>
         <div {...stylex.props(styles.titleRow)}>

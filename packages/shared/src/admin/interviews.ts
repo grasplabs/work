@@ -43,53 +43,6 @@ export const PHASES = [
 ] as const;
 export type Phase = (typeof PHASES)[number];
 
-/** What Stephen marks in what someone says: each mark becomes one fact. */
-export const TAGS = [
-  "step",
-  "system",
-  "handoff",
-  "wait",
-  "exception",
-  "rule",
-  "judgment",
-  "workaround",
-  "ai",
-  "wish",
-  "number",
-  "done",
-  "stop",
-  "case",
-  "term",
-  "next",
-  "work",
-  "task",
-] as const;
-export type Tag = (typeof TAGS)[number];
-
-/**
- * How Stephen may sound, in the voice's own directions: these and no others. His feelings stay
- * small, so a line led by anything else is said without it.
- */
-export const VOICE_TAGS = [
-  "warm, relaxed",
-  "sincere, steady",
-  "curious, gently",
-  "softly",
-  "interested, a little lighter",
-  "patient",
-  "neutral, light",
-  "upbeat, understanding",
-  "upbeat, reassuring",
-  "sincere, steady, reassuring",
-  "amused, soft chuckle",
-  "warm",
-  "easy, light",
-  "clear, measured pace",
-  "warm, grateful",
-  "warm, kind",
-] as const;
-export type VoiceTag = (typeof VOICE_TAGS)[number];
-
 /**
  * Where someone invited stands. Everyone has exactly one of these. Nobody has to say no: whoever
  * does not want to talk closes the link, and stays at opened.
@@ -130,7 +83,7 @@ export interface WorkflowEvidence {
   unexplained: number;
 }
 
-export type WorkflowState =
+export type KnownState =
   | "mapping"
   | "saturating"
   | "complete"
@@ -164,7 +117,7 @@ export const STARTING_RULES: WorkflowRules = {
 export const workflowState = (
   workflow: WorkflowEvidence,
   rules: WorkflowRules = STARTING_RULES
-): WorkflowState => {
+): KnownState => {
   if (workflow.approved < rules.minInterviews) {
     return "mapping";
   }
@@ -191,21 +144,6 @@ export const needsSplit = (
     (state === "saturating" || state === "blocked")
   );
 };
-
-/** What the first conversation with the sponsor has to bring, field by field. */
-export const VISION_FIELDS = [
-  "business",
-  "teams",
-  "goals",
-  "success",
-  "stakeholders",
-  "pain",
-  "limits",
-  "sensitivities",
-  "systems",
-  "languages",
-] as const;
-export type VisionField = (typeof VISION_FIELDS)[number];
 
 /** Stephen may talk at most this share of an interview. */
 export const TALK_SHARE = 0.2;

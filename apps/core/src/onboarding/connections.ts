@@ -4,8 +4,10 @@ import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signInConfig } from "../auth/config.ts";
-import { onOrigin, personOf, tenantOf } from "../connections.ts";
+import { onOrigin } from "../connection-callback.ts";
+import { personOf } from "../connection-person.ts";
 import { startOAuthConnection } from "../oauth-relay.ts";
+import { tenantOf } from "../provider-tenant.ts";
 import {
   classesOnIn,
   consentAsked,
@@ -21,6 +23,17 @@ import {
 // directory alone (directory.ts). The HR platform (hr.ts) signs in with
 // API credentials the admin made there instead: no flow, the same rules
 // (`connectOnboardingWithKey`).
+
+/**
+ * The order the onboarding takes its connections in: a working one before
+ * one that needs connecting again, the newest first.
+ */
+export const workingFirst = (
+  one: { status: string; connectedAt: string },
+  other: { status: string; connectedAt: string }
+): number =>
+  Number(one.status !== "active") - Number(other.status !== "active") ||
+  other.connectedAt.localeCompare(one.connectedAt);
 
 /**
  * Starts connecting `provider` for the onboarding: where to send the

@@ -204,8 +204,7 @@ describe("a setup without a staff list", () => {
       said: leads.includes("Nobody on the list yet"),
       add: leads.includes("Add people"),
       skip: leads.includes("Skip for now"),
-      hr: leads.includes("HR platform"),
-    }).toStrictEqual({ said: true, add: true, skip: true, hr: false });
+    }).toStrictEqual({ said: true, add: true, skip: true });
   });
 
   it("never holds the admin at the company step: they share a list, or skip it for Grasp's staff to sort out", () => {
@@ -263,7 +262,7 @@ describe("the AI step", () => {
       },
     });
     expect(shown).toContain(
-      "Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
+      "Company AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
     );
     // The button's own words, apart from the sentence's.
     expect(shown).toMatch(/Switch to Grasp AI(?!,)/u);
@@ -283,7 +282,7 @@ describe("the AI step", () => {
     expect({
       offered: [
         shown.includes("Grasp AI"),
-        shown.includes("Organization AI"),
+        shown.includes("Company AI"),
         shown.includes("Continue"),
       ],
       notOffered: notOffered.includes("Grasp AI"),

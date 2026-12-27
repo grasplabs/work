@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import {
+  errorCodeOf,
   internalErrors,
   requestIdOf,
   withReference,
@@ -229,7 +230,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.output_invalid": msg`This run failed because the workflow gave a result in the wrong form. Ask Grasp in the chat to fix the workflow.`,
   "workflow.task_data_invalid": msg`This run failed because a step got or gave data in the wrong form. Ask Grasp in the chat to fix the workflow.`,
   "workflow.arguments_too_deep": msg`This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.`,
-  "workflow.branch_cancelled": msg`Skipped: another path of the workflow finished first.`,
   "workflow.collection_invalid": msg`This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow.`,
   "workflow.loop_limit": msg`This run visited too many items across its loops. Ask Grasp in the chat to split the work into smaller runs.`,
   "workflow.decision_unavailable": msg`This decision no longer exists, or you can't see it.`,
@@ -350,16 +350,16 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.send_unknown": msg`Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there.`,
   "home.follow_up_failed": msg`That may not have worked. Check in the app itself, and do it there if it's missing.`,
   "model.no_provider": msg`AI isn't set up for your company yet. An admin can set it up in Settings › AI & spend.`,
-  "model.personal_unavailable": msg`My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI.`,
-  "model.personal_key_failed": msg`Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used.`,
-  "model.personal_out_of_credit": msg`Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used.`,
+  "model.personal_unavailable": msg`My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use your company’s AI.`,
+  "model.personal_key_failed": msg`Your provider refused your My AI key. Replace it in Settings › My AI. Your company’s key was not used.`,
+  "model.personal_out_of_credit": msg`Your My AI account is out of credit. Add credit with your provider. Your company’s key was not used.`,
   "model.provider_key_failed": msg`Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI & spend.`,
   "model.provider_unavailable": msg`The AI model isn't responding, probably because of an outage. Try again later.`,
   "model.not_allowed": msg`This AI model isn't allowed for your company. Choose another one.`,
   "model.rate_limited": msg`The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening.`,
   "model.provider_out_of_credit": msg`Your company's AI account has reached its limit. An admin can add credit or raise the limit at your AI provider.`,
   "model.answer_too_long": msg`This AI model can't write an answer that long. Ask for a shorter answer, or choose another model.`,
-  "model.grasp_limit_reached": msg`This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend.`,
+  "model.grasp_limit_reached": msg`This request could exceed your company’s monthly Grasp AI limit. Try again later or check Settings › AI & spend.`,
   "model.failed": msg`Grasp couldn't get an answer from the AI model. Try again.`,
   "model.request_refused": msg`The AI model refused this request. Change what's asked, or tell an admin if it keeps happening.`,
   "model.invalid_output": msg`The AI model gave an answer Grasp couldn't use. Try again.`,
@@ -585,7 +585,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "webhook.delivery_unavailable": msg`This delivery is no longer kept.`,
   "webhook.test_invalid": msg`A test event has a "type" and "data", of at most 64 KiB together.`,
   "document.old_format": msg`This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.`,
-  "document.slides": msg`Grasp can't read slides yet. Save them as a PDF and add that instead.`,
+  "document.slides": msg`Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead.`,
   "document.unsupported": msg`Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.`,
   "document.too_large": msg`This file is larger than 10 MB. Choose a smaller file.`,
   "document.empty": msg`This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.`,
@@ -601,7 +601,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "onboarding.nudged_today": msg`This team got your reminder today already. You can remind it again tomorrow.`,
   "onboarding.nobody_to_nudge": msg`Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished.`,
   "onboarding.no_mail": msg`Grasp sends no email here, so it can't send this reminder.`,
-  "onboarding.no_difference": msg`Nothing about this task needs settling.`,
   "speech.limited": msg`Spoken answers are used up for today. Keep reading; the voice is back tomorrow.`,
   "speech.busy": msg`The voice is busy. Try again in a moment.`,
   "speech.unavailable": msg`Spoken answers aren't set up for your company yet.`,
@@ -634,7 +633,7 @@ const ownWords: Readonly<Record<string, MessageDescriptor>> = {
   "model.rate_limited": msg`The AI model is busy. Try again in a few minutes.`,
   "model.provider_out_of_credit": msg`Your company's AI account is at its limit. Ask your IT team to raise it.`,
   "model.answer_too_long": msg`That answer is too long for this AI model. Ask for a shorter one.`,
-  "model.grasp_limit_reached": msg`This request could exceed your organization’s monthly Grasp AI limit. Try again later.`,
+  "model.grasp_limit_reached": msg`This request could exceed your company’s monthly Grasp AI limit. Try again later.`,
   "model.declined": msg`The AI model won't answer this. Try asking it differently.`,
   "model.context_too_long": msg`This chat is full. Start a new one to continue.`,
   "connect.invalid": msg`Grasp couldn't use that input. Check your changes and try again.`,
@@ -647,12 +646,6 @@ const fieldOf = (error: unknown, key: string): unknown =>
   typeof error === "object" && error !== null
     ? Reflect.get(error, key)
     : undefined;
-
-/** The code a refusal carries, if it has one. */
-export const codeOf = (error: unknown): string | undefined => {
-  const code = fieldOf(error, "code");
-  return typeof code === "string" ? code : undefined;
-};
 
 /**
  * What the page says for a refusal of code `code`, in the reader's
@@ -694,7 +687,7 @@ export const isUnplannedText = (sentence: string): boolean =>
  * already; a longer one is read no further than that.
  */
 const serviceWordsIn = (error: unknown): string | undefined => {
-  if (codeOf(error) !== "connect.action_failed") {
+  if (errorCodeOf(error) !== "connect.action_failed") {
     return undefined;
   }
   const output = fieldOf(fieldOf(error, "details"), "output");
@@ -713,7 +706,7 @@ export const errorMessage = (
   error: unknown,
   reader: Reader = "any"
 ): string => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   if (code === "teammate.file_limit") {
     const name = fieldOf(fieldOf(error, "details"), "name");
     if (typeof name === "string") {
@@ -792,32 +785,4 @@ export const inWords = <T>(refusal: T): T => {
     return { ...refusal, message: errorMessage(refusal) };
   }
   return refusal;
-};
-
-/**
- * An answer core sent a frame, its failure in the page's words for its
- * code, its shape and code as they were: a call's or a live query's
- * `{ result: { ok: false, error } }`, or a stream's `refused` frame's
- * `error`. Anything else as it is.
- */
-export const answerInWords = (answer: unknown): unknown => {
-  if (typeof answer !== "object" || answer === null) {
-    return answer;
-  }
-  const error = fieldOf(answer, "error");
-  if (fieldOf(answer, "type") === "refused" && error !== undefined) {
-    return { ...answer, error: inWords(error) };
-  }
-  const result = fieldOf(answer, "result");
-  if (
-    typeof result !== "object" ||
-    result === null ||
-    fieldOf(result, "ok") !== false
-  ) {
-    return answer;
-  }
-  return {
-    ...answer,
-    result: { ...result, error: inWords(fieldOf(result, "error")) },
-  };
 };

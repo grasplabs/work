@@ -16,15 +16,15 @@ import {
 import { promptJsonOf } from "../prompt-text.ts";
 import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
-import type { Took } from "./store.ts";
 import { tookOf } from "./took.ts";
+import type { Took } from "./usage.ts";
 
 // What a team says of how its work runs, put together (GRA-1084,
 // GRA-1987): the brain's statements of a team are claims made from the
 // lines its people chose to share as how their team works, from
 // the first person who told one: never one person's fact as it was said,
 // never their name, never what anyone thinks of the work. Members and
-// admins read only these (brain/rpc.ts).
+// admins read only these (brain/onboarding-facts.ts).
 //
 // The model puts the facts together, because nobody waits for it.
 // It sees each fact under a neutral label (`F3`) grouped by a neutral
@@ -431,12 +431,6 @@ const limitsOf = (
   };
 };
 
-/**
- * `items` in as few runs as fit one request each: a run's request (the
- * system text and `dataOf` it) and answer (`answerOf` each item) within
- * `limits`. An item that doesn't fit a request on its own is left out:
- * the only thing withheld.
- */
 /** Whether a run of items fits one request (`runsOf`). */
 const fitsOf =
   <T>(
@@ -451,6 +445,12 @@ const fitsOf =
     (limits.answer === undefined ||
       run.reduce((sum, item) => sum + answerOf(item), 0) <= limits.answer);
 
+/**
+ * `items` in as few runs as fit one request each: a run's request (the
+ * system text and `dataOf` it) and answer (`answerOf` each item) within
+ * `limits`. An item that doesn't fit a request on its own is left out:
+ * the only thing withheld.
+ */
 const runsOf = <T>(
   items: readonly T[],
   system: string,

@@ -19,13 +19,10 @@ import {
 import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
-import { pollTimeoutMs } from "../src/declared-events.ts";
-import {
-  failedLimit,
-  outboxMax,
-  pollIntervalMs,
-  primeMaxWaitMs,
-} from "../src/events.ts";
+import { pollTimeoutMs } from "../src/events/declared-events.ts";
+import { outboxMax } from "../src/events/event-outbox.ts";
+import { pollIntervalMs, primeMaxWaitMs } from "../src/events/event-polling.ts";
+import { failedLimit } from "../src/events/event-sources.ts";
 import {
   auditEvents,
   classesNow,

@@ -6,7 +6,7 @@
  * lists things: every team a row of a table (a card on a phone) with who
  * leads it, where it stands, what needs a look and who talked; a row
  * opens the team, with everyone in it, the work it does and where that
- * work goes. Every figure is the shared model's (`organizationOf`).
+ * work goes. Every figure is `orgChartOf`'s (admin-organization.ts).
  *
  * Read only but for asking a team in, as the admin is: the prototype puts
  * the list right here (a team or a person added, a lead named, a team
@@ -15,11 +15,7 @@
  * admin never shows. Nor is where a piece of work goes said in the words
  * of whoever said it, when it isn't one of the company's own teams.
  */
-import type {
-  ChartTeam,
-  Organization,
-  TeamFlag,
-} from "@grasp-os/shared/admin/admin-organization";
+
 import { dateOn } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgView,
@@ -45,7 +41,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemDetail,
-  ItemGrid,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -72,12 +67,20 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { ChartTeam, OrgChart, TeamFlag } from "./admin-organization.ts";
 import { CommandButton } from "./commands.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { Dot, Initials, markOf, PeopleDots } from "./interview-parts.tsx";
+import { matches } from "./search-words.ts";
 import { sectionTo } from "./sections.ts";
-import { formatDate, linkWords, talkedWords, workflowWords } from "./words.ts";
+import {
+  counted,
+  formatDate,
+  linkWords,
+  talkedWords,
+  workflowWords,
+} from "./words.ts";
 
 const styles = stylex.create({
   // The parts of a page, a step further apart than the lines within each.
@@ -124,10 +127,6 @@ const styles = stylex.create({
   },
   badges: { display: "flex", flexWrap: "wrap", gap: space["2"] },
 });
-
-/** `count` and the thing it counts: one for one, many for the rest. */
-const counted = (count: number, one: string, other: string): string =>
-  `${count} ${count === 1 ? one : other}`;
 
 /** With more teams than this, the list can be searched and narrowed. */
 const SEARCH_FROM = 8;
@@ -198,42 +197,17 @@ const LinkStands = ({ one }: { one: PersonView }) => (
   </span>
 );
 
-/** Before anyone is on the list: the teams the sponsor named, if any, by name and size. */
-export const NoTeams = ({ view }: { view: OrgView }) => {
-  const named = view.vision?.teams ?? [];
-  return (
-    <div {...stylex.props(styles.part)}>
-      <Empty align="start" size="sm">
-        <EmptyHeader>
-          <EmptyDescription>
-            {named.length > 0
-              ? "The teams as the sponsor named them. The real teams, with everyone in them, come with the company’s own list."
-              : "Nobody is on the list yet. The company’s admin shares its staff list in their onboarding."}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-      {named.length > 0 ? (
-        <ItemGrid aria-label="The teams as the sponsor named them">
-          {named.map((each) => {
-            const count = each.people ?? 0;
-            return (
-              <Item key={each.name} variant="outline">
-                <ItemContent>
-                  <ItemTitle>{each.name}</ItemTitle>
-                  <ItemDescription>
-                    {count > 0
-                      ? `About ${counted(count, "person", "people")}, as the sponsor said.`
-                      : "How many people is not known yet."}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-            );
-          })}
-        </ItemGrid>
-      ) : null}
-    </div>
-  );
-};
+/** Before anyone is on the list. */
+export const NoTeams = () => (
+  <Empty align="start" size="sm">
+    <EmptyHeader>
+      <EmptyDescription>
+        Nobody is on the list yet. The company’s admin shares its staff list in
+        their onboarding.
+      </EmptyDescription>
+    </EmptyHeader>
+  </Empty>
+);
 
 /** People whose name has what was searched in it, each opening their team. */
 const Found = ({
@@ -289,7 +263,7 @@ const Between = ({
   clientId,
 }: {
   view: OrgView;
-  chart: Organization;
+  chart: OrgChart;
   clientId: string;
 }) => (
   <Part aria-labelledby="between">
@@ -513,7 +487,7 @@ export const TeamList = ({
   clientId,
 }: {
   view: OrgView;
-  chart: Organization;
+  chart: OrgChart;
   clientId: string;
 }) => {
   const [query, setQuery] = useState("");
@@ -532,15 +506,15 @@ export const TeamList = ({
       ? left > 0 || look > 0
       : counts[each] > 0
   );
-  const wanted = query.trim().toLowerCase();
-  const named = (name: string) => name.toLowerCase().includes(wanted);
-  const found =
-    wanted === "" ? [] : view.people.filter((each) => named(each.person.name));
+  const searched = query.trim() !== "";
+  const named = (name: string) => matches(query, [name]);
+  const found = searched
+    ? view.people.filter((each) => named(each.person.name))
+    : [];
   const shown = chart.teams.filter(
     (each) =>
       kept(each, filter) &&
-      (wanted === "" ||
-        named(each.view.team.name) ||
+      (named(each.view.team.name) ||
         each.view.people.some((one) => named(one.person.name)))
   );
   return (

@@ -2,6 +2,7 @@ import type {
   ConnectionEvent,
   ListedConnection,
 } from "@grasp-os/shared/connect";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { StartPrefill } from "@grasp-os/shared/start-prefill";
@@ -62,7 +63,6 @@ import { z } from "zod";
 
 import { eventNameOf } from "../connections/event-names.ts";
 import { ErrorText } from "../error-text.tsx";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useStartPeople } from "./people-names.ts";
@@ -94,7 +94,7 @@ import type { EventValue, FixedInput, Sources } from "./trigger-inputs.ts";
 // (trigger-input-fields.tsx). The same form changes one there is, but for
 // what its approval was given for: a connection and its event stay.
 
-/** In a step's panel (step-inspector.tsx), whose body scrolls to its very edges. */
+/** In a panel (panel-frame.tsx), whose body scrolls to its very edges. */
 const IN_PANEL = ":is([data-slot='panel-body'] *)";
 
 const styles = stylex.create({
@@ -387,7 +387,7 @@ const useEventPick = (workflow: string): EventPick => {
         now?.read === read ? { connection: id, read, events } : now
       );
     } catch (error) {
-      const code = codeOf(error);
+      const code = errorCodeOf(error);
       const refused = code === undefined ? undefined : refusalWords[code];
       const failed: Offered =
         refused === undefined
@@ -569,7 +569,7 @@ const AddressNotes = ({ inbox }: { inbox: string | null }) => {
   return (
     <Text color="muted" size="sm">
       {inbox === null
-        ? t`Incoming email isn't set up for this organization yet, so no email reaches it.`
+        ? t`Incoming email isn't set up for this company yet, so no email reaches it.`
         : t`Anyone who has the address can send to it. Automatic messages, such as out-of-office replies, start nothing.`}
     </Text>
   );
@@ -952,7 +952,7 @@ const configFor: Record<AddedKind, (given: Given) => Configured> = {
 };
 
 /** What each run of the trigger starts with; nothing for a webhook, whose event is it. */
-const StartFields = ({
+const TriggerInputFields = ({
   kind,
   given: { args, fixed, mapped, values, picked, kept, arrives },
   workflow,
@@ -1318,7 +1318,7 @@ export const TriggerForm = ({
       </div>
       {fields[kind]}
       {form === undefined || takeIn !== undefined ? null : (
-        <StartFields
+        <TriggerInputFields
           about={
             ahead
               ? t`What the published version asks for. Changes in your draft count once you publish them.`

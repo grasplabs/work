@@ -344,6 +344,20 @@
       "when": 1798124080432,
       "tag": "0048_source_title",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798234776713,
+      "tag": "0049_sources_listed_by_reader_set",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798234864013,
+      "tag": "0050_vector_groups_by_reader_set",
+      "breakpoints": true
     }
   ]
 }

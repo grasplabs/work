@@ -177,14 +177,14 @@ const brainContractImports = {
  * Core's module for the Brain (src/brain/index.ts): only the modules the
  * Brain's permission harness lists (apps/core/test/brain-modules.ts)
  * import it, each with the surface that probes it
- * (test/brain-surfaces.ts), so no module reaches the Brain without
+ * (test/brain-surfaces/), so no module reaches the Brain without
  * them.
  */
 const brainModuleImports = {
   // Match paths to the module, not the shared and runtime /brain exports.
   regex: "^(?:[^@].*/)?brain(?:/index)?(?:\\.[jt]s)?$",
   message:
-    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces.ts).",
+    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces/).",
 };
 
 const brainCallerImports = [
@@ -195,6 +195,19 @@ const brainCallerImports = [
 
 const brainIndexImport = {
   group: ["./index", "./index.ts", "./index.js"],
+  message: brainModuleImports.message,
+};
+
+// A folder in the Brain folder (src/brain/sync/) reaches the same modules
+// one level up.
+const brainFolderCallerImports = [
+  ...brainPrivateImports,
+  ...brainHostImports("^\\.\\./"),
+  brainContractImports,
+];
+
+const brainFolderIndexImport = {
+  regex: "^\\.\\./index(?:\\.[jt]s)?$",
   message: brainModuleImports.message,
 };
 
@@ -329,8 +342,8 @@ export default defineConfig({
       {
         // Seen once per person, so they may take longer to delight: the
         // onboarding, the interview and setup. How a Soul first arrives is
-        // seen once per Soul in a window, and how it goes up into its chat
-        // once per Soul.
+        // seen once per Soul in a window, and how it is made and goes up into
+        // its chat once per Soul.
         files: [
           "apps/web/src/onboarding/**",
           "apps/web/src/interview/**",
@@ -338,6 +351,7 @@ export default defineConfig({
           "apps/web/src/routes/interview*",
           "apps/web/src/routes/setup*",
           "apps/web/src/frame/onboarding-frame.tsx",
+          "apps/web/src/teammates/creator.tsx",
           "apps/web/src/teammates/go-up.ts",
           "apps/web/src/teammates/soul-arrival.tsx",
         ],
@@ -371,7 +385,7 @@ export default defineConfig({
         // handlers they control, and add items.
         files: [
           "apps/core/test/brain-work.test.ts",
-          "apps/core/test/brain-surfaces.ts",
+          "apps/core/test/brain-surfaces/ticks.ts",
           "apps/core/test/brain-vectors-clock.test.ts",
           "apps/core/test/brain-erasure.test.ts",
           "apps/core/test/brain-report.test.ts",
@@ -454,8 +468,9 @@ export default defineConfig({
         },
       },
       {
-        // Connect reaches the runtime through its connector entry and that
-        // entry's reader of mail addresses alone, which carry no React,
+        // Connect reaches the runtime through its connector entry, that
+        // entry's reader of mail addresses and, for its build and tests,
+        // its recorded vendor answers alone, which carry no React,
         // TanStack or App code (scripts/check-runtime-boundary.ts), and
         // nothing of the SDK, which is App code's. Its sample connectors
         // are connectors.
@@ -475,12 +490,13 @@ export default defineConfig({
                     "@grasp-os/runtime",
                     "@grasp-os/runtime/**",
                     "!@grasp-os/runtime/connector",
+                    "!@grasp-os/runtime/connector/fixtures",
                     "!@grasp-os/runtime/connector/mail-addresses",
                     "@grasp-os/sdk",
                     "@grasp-os/sdk/**",
                   ],
                   message:
-                    "Connect imports @grasp-os/runtime/connector and @grasp-os/runtime/connector/mail-addresses of the runtime, and nothing of the SDK.",
+                    "Connect imports @grasp-os/runtime/connector and its entries fixtures and mail-addresses of the runtime, and nothing of the SDK.",
                 },
               ],
             },
@@ -670,6 +686,24 @@ export default defineConfig({
         },
       },
       {
+        // The same for a folder in the Brain folder.
+        files: ["apps/core/src/brain/*/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [
+                brainStoreImports,
+                ...brainFolderCallerImports,
+                brainModuleImports,
+                brainFolderIndexImport,
+              ],
+            },
+          ],
+        },
+      },
+      {
         // The public module and its private implementation.
         files: [
           "apps/core/src/brain/index.ts",
@@ -716,7 +750,7 @@ export default defineConfig({
       {
         // A listed caller in the Brain folder must also go through index.ts.
         files: Object.keys(brainModules).filter((path) =>
-          path.startsWith("apps/core/src/brain/")
+          /^apps\/core\/src\/brain\/[^/]+$/u.test(path)
         ),
         rules: {
           "no-restricted-imports": [
@@ -724,6 +758,21 @@ export default defineConfig({
             {
               paths: unboundedTargetPaths,
               patterns: [brainStoreImports, ...brainCallerImports],
+            },
+          ],
+        },
+      },
+      {
+        // A listed caller in a folder of the Brain folder, the same.
+        files: Object.keys(brainModules).filter((path) =>
+          /^apps\/core\/src\/brain\/[^/]+\//u.test(path)
+        ),
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [brainStoreImports, ...brainFolderCallerImports],
             },
           ],
         },
@@ -896,6 +945,7 @@ export default defineConfig({
       "!apps/deployer",
       "!apps/research",
       "apps/research/vite.workerd.config.ts",
+      "apps/research/vite.client.config.ts",
       "apps/admin/vite.test.config.ts",
       "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",

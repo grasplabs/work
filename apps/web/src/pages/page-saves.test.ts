@@ -427,20 +427,29 @@ describe("a file the App's page made itself, as the page saves it", () => {
     ]);
   });
 
-  it("saves no file larger than an App's file, or named longer, spending no click on it, and hands neither to the bridge", () => {
-    const { saved, passed, hand } = savingWith([true]);
+  it("says a file larger than an App's file is too large, once for the person's click, and cuts a long name", () => {
+    const { saved, passed, hand } = savingWith([true, true]);
+    const said = vi.spyOn(toast, "error").mockReturnValue("");
     const large = new Blob([new Uint8Array(fileLimits.bytes + 1)]);
 
     hand({ save: large, name: "large.bin" });
-    hand({
-      save: new Blob(["a"]),
-      name: `${"a".repeat(fileLimits.nameLength)}.csv`,
-    });
-    hand({ save: new Blob(["a"]), name: "small.csv" });
+    const long = "a".repeat(fileLimits.nameLength);
+    hand({ save: new Blob(["a"]), name: `${long}.csv` });
+    // No click of the person's: nothing is said of it either.
+    hand({ save: large, name: "again.bin" });
 
     expect({
       saved: saved.map(({ name }) => name),
       passed,
-    }).toStrictEqual({ saved: ["small.csv"], passed: [] });
+      said: said.mock.calls,
+    }).toStrictEqual({
+      saved: [long],
+      passed: [],
+      said: [
+        [
+          "This file is too large to save. An App can save files of up to 25 MB.",
+        ],
+      ],
+    });
   });
 });

@@ -156,15 +156,23 @@ describe(AnswerLinks, () => {
     );
     await press(button("Ann"));
     const mail = asked();
-    await press(button("Cancel"));
+    await press(button("Open mail app"));
     await press(button("the form"));
 
     expect({
-      mail: mail?.includes("mailto:ann@acme.test"),
+      mail:
+        mail?.includes("mailto:ann@acme.test") === true &&
+        !mail.includes("website"),
       // Named as the browser will go there.
       form: asked()?.includes("https://forms.example/leave"),
       opened,
-    }).toStrictEqual({ mail: true, form: true, opened: [] });
+    }).toStrictEqual({
+      mail: true,
+      form: true,
+      opened: [
+        { url: "mailto:ann@acme.test", features: "noopener,noreferrer" },
+      ],
+    });
   });
 
   it("names where a link leads as the browser will go there, a look-alike host as its punycode, and opens that", async () => {

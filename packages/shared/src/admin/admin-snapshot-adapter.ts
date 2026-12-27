@@ -4,16 +4,13 @@ import type {
   AdminSnapshot,
 } from "../admin-snapshot.ts";
 import { setupSteps } from "../onboarding-flow.ts";
-import type { Role } from "../roles.ts";
 import { stateWith } from "./admin-state.ts";
-import type { Agreed, Member, Org, OrgState } from "./onboarding-admin.ts";
+import type { Agreed, OrgMember, Org, OrgState } from "./onboarding-admin.ts";
 import { orgOfSnapshot } from "./org-adapter.ts";
 import { daysBetween, NEW_CLIENT, NOTHING_SAID } from "./org-record.ts";
 import type {
   HeldInterview,
-  Json,
   OrgContact,
-  Plan,
   StaffLink,
   StaffSnapshot,
 } from "./org-record.ts";
@@ -76,9 +73,6 @@ type CoreDone = Pick<
 
 const nobody: OrgContact = { name: "", title: "", email: "" };
 
-/** Core's role, as the admin names it: core's builders and users are their own. */
-const roleOf = (role: Role): Member["role"] => role;
-
 const council = {
   agreed: "yes",
   none: "none",
@@ -93,7 +87,7 @@ const toldAt = (links: AdminLink[]): string | null =>
     .at(0) ?? null;
 
 /** The plan as the prototype keeps it: once the team was told, and when that was. */
-const planOf = (snapshot: AdminSnapshot): Plan | null => {
+const planOf = (snapshot: AdminSnapshot): StaffSnapshot["plan"] => {
   const { plan } = snapshot;
   if (plan === null || !snapshot.told) {
     return null;
@@ -110,8 +104,6 @@ const planOf = (snapshot: AdminSnapshot): Plan | null => {
 /** One person's link, without its code: core never sends one, for a link is a credential. */
 const linkOf = (link: AdminLink): StaffLink => ({
   person: link.person,
-  secret: "",
-  code: "",
   sent: link.sentAt,
   opened: link.openedAt,
   reminded: link.remindedAt,
@@ -156,14 +148,13 @@ const interviewOf = (
 };
 
 /** The company's members, by the day they joined: core has members once they joined, not before. */
-const membersOf = (snapshot: AdminSnapshot): Member[] =>
+const membersOf = (snapshot: AdminSnapshot): OrgMember[] =>
   snapshot.members.map((member) => ({
     id: member.userId,
     name: member.name,
     email: member.email,
     title: "",
-    role: roleOf(member.role),
-    invited: member.joinedAt.slice(0, 10),
+    role: member.role,
     joined: member.joinedAt.slice(0, 10),
   }));
 
@@ -228,8 +219,8 @@ const doneOf = (snapshot: AdminSnapshot, client: AdminClient): CoreDone => {
   };
 };
 
-/** What the admin keeps by hand, as JSON: how the prototype's Worker kept it (`agreementsIn`). */
-const graspOf = (done: CoreDone): Record<string, Json> => ({
+/** What the admin keeps by hand, as JSON: how the prototype's Worker kept it. */
+const graspOf = (done: CoreDone): StaffSnapshot["grasp"] => ({
   ...(done.agreed === undefined ? {} : { agreed: { ...done.agreed } }),
   papers: { ...done.papers },
   threshold: done.threshold,
@@ -265,7 +256,6 @@ export const staffSnapshotOf = (
       created: createdOf(snapshot, client),
       test: false,
     },
-    clientCode: "",
     client: clientOf(snapshot),
     roster:
       snapshot.roster === null
@@ -299,7 +289,6 @@ export const staffSnapshotOf = (
     ),
     works: snapshot.works.works,
     mapped: [...snapshot.mapped],
-    events: [],
     // Already as the Worker counted it: by day, then purpose, then model.
     usage: snapshot.usage.map((day) => ({ day: day.day, use: { ...day.use } })),
     now: snapshot.now,
@@ -307,11 +296,7 @@ export const staffSnapshotOf = (
     known: snapshot.gate.known,
     paused: snapshot.paused,
     reviews: snapshot.reviews,
-    unknown: {
-      contract: snapshot.contract === null,
-      // Core always sends it: empty before a lead named any.
-      works: false,
-    },
+    failingJobs: snapshot.failingJobs,
   };
 };
 
@@ -327,7 +312,11 @@ export const adminOrgOf = (
 ): { org: Org; state: OrgState } => {
   const read = orgOfSnapshot(staffSnapshotOf(snapshot, client));
   // Core says no language Stephen speaks there: the profile's stand-in is not one.
-  const org: Org = { ...read, stephen: { ...read.stephen, languages: [] } };
+  const org: Org = {
+    ...read,
+    stephen: { ...read.stephen, languages: [] },
+    connections: snapshot.integrations?.connected ?? null,
+  };
   const { works, setup } = snapshot;
   return {
     org,

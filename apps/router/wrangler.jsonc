@@ -66,14 +66,16 @@
   // placeholder only reaches local runs and tests. It holds routing only,
   // no client content, so KV's lack of an EU jurisdiction doesn't matter
   // (threat model R18).
-  "kv_namespaces": [{ "binding": "HOSTS", "id": "router-hosts-namespace" }],
+  "kv_namespaces": [
+    { "binding": "ROUTER_HOSTS", "id": "router-hosts-namespace" },
+  ],
   // Every client's core, as a user Worker in this account's Workers for
   // Platforms namespace (@grasp-os/shared/names, `clientsNamespace`):
   // reached only through this binding, by the script its map entry names
   // (GRA-283). Core, connect and App code bind no namespace, so no client
   // can reach another's.
   "dispatch_namespaces": [
-    { "binding": "DISPATCHER", "namespace": "grasp-clients" },
+    { "binding": "CLIENT_DISPATCHER", "namespace": "grasp-clients" },
   ],
   // ROUTER_KEY: the key every client's router secret is derived from. The
   // rest are the sign-in broker's: Grasp's Google and Entra apps' secrets,
@@ -111,7 +113,7 @@
   // whole office behind one address can work at once, while a flood of
   // sign-in starts or callback guesses is cut to five a second. Counted
   // per Cloudflare location. The namespace id is ours to
-  // pick, unique per account; the period is in src/index.ts too.
+  // pick, unique per account; the period is in src/relay-pages.ts too.
   "ratelimits": [
     {
       "name": "AUTH_RATE_LIMIT",
@@ -270,13 +272,13 @@
       ],
       "kv_namespaces": [
         {
-          "binding": "HOSTS",
+          "binding": "ROUTER_HOSTS",
           "id": "router-hosts-namespace",
         },
       ],
       "dispatch_namespaces": [
         {
-          "binding": "DISPATCHER",
+          "binding": "CLIENT_DISPATCHER",
           "namespace": "grasp-clients-staging",
         },
       ],

@@ -590,6 +590,16 @@ const press = async (name: string): Promise<void> => {
     await Promise.resolve();
   });
 };
+/** Presses Delete in the dialog that asks first. */
+const confirmDelete = async (): Promise<void> => {
+  await act(async () => {
+    [...document.querySelectorAll("[role='alertdialog'] button")]
+      .filter((each) => each instanceof HTMLButtonElement)
+      .find((each) => each.textContent === "Delete")
+      ?.click();
+    await Promise.resolve();
+  });
+};
 /** Presses the page's one switch. */
 const flip = async (): Promise<void> => {
   await act(async () => {
@@ -2521,11 +2531,17 @@ describe("teammates", () => {
     const changed = structuredClone(core.routines);
 
     await press("Morning inbox Weekdays at 17:30 · Line Islands Time");
+    // It asks first, and Cancel leaves it as it was.
     await press("Delete");
+    await press("Cancel");
+    const afterCancel = core.routines.length;
+    await press("Delete");
+    await confirmDelete();
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
     });
-    expect({ made, changed, left: core.routines }).toMatchObject({
+    expect({ made, changed, afterCancel, left: core.routines }).toMatchObject({
+      afterCancel: 1,
       made: [
         {
           teammateId: finn.teammateId,
@@ -3143,6 +3159,23 @@ describe("teammates", () => {
     await press("Try again");
     await until(() => {
       expect(pageText()).toContain("Be kind.");
+    });
+  });
+
+  it("opens the Soul a link names whatever else the link carries", async () => {
+    await open(
+      fakeCore(),
+      `?item=${teammateId}&view=company&draft=gone&utm_source=mail`
+    );
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Ada");
+    });
+  });
+
+  it("shows the overview where a link names a Soul or a page that can't be", async () => {
+    await open(fakeCore(), "?item=gone&view=work&draft=gone&team=Sales");
+    await until(() => {
+      expect(document.querySelector("h1")?.textContent).toBe("Souls");
     });
   });
 
@@ -4256,6 +4289,7 @@ describe("teammates", () => {
       expect(buttonsNamed("Delete")).toHaveLength(1);
     });
     await press("Delete");
+    await confirmDelete();
     await until(() => {
       expect(pageText()).not.toContain("Morning inbox");
     });

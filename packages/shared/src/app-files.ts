@@ -3,6 +3,7 @@ import { z } from "zod";
 import { fileLimits, fileTypes, notInFileName } from "./app-file-limits.ts";
 import type { FileType } from "./app-file-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { sha256Schema } from "./ids.ts";
 import { platformLimits } from "./platform-limits.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5): what a page uploads through
@@ -54,15 +55,12 @@ export const fileResourceSchema = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
 
-/** A SHA-256 digest, as lower-case hex. */
-export const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /** What the page asks core to start an upload with. */
 export const beginUploadSchema = z.strictObject({
   name: fileNameSchema,
   type: fileTypeSchema,
   size: z.int().min(1).max(fileLimits.bytes),
-  sha256: sha256HexSchema,
+  sha256: sha256Schema,
   /**
    * The page's key for this one upload, 128 random bits in hex: a start
    * sent again after a lost answer finds the upload it made.

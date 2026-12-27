@@ -192,7 +192,7 @@ export const companyAddresses = (
  * Every tool `owner`'s connection names, but the paid ones
  * (`ConnectionOwner.paidTools`): Home has no word for what a call costs, so
  * it looks nothing up with one and offers none to press. Connect refuses
- * one called from here all the same (its call.ts `requireAllowedEffect`).
+ * one called from here all the same (its calls/call.ts `requireAllowedEffect`).
  */
 const toolsOf = (owner: ConnectionOwner) =>
   (owner.source === "native"
@@ -356,7 +356,8 @@ export const gmailSignature = async (
   if (html === null || html === "") {
     return null;
   }
-  const { htmlToPlainText } = await import("./home-brief.ts");
+  // Imported here, as it pulls in an HTML parser only a signature needs.
+  const { htmlToPlainText } = await import("./html-text.ts");
   const text = htmlToPlainText(html, true)
     .toWellFormed()
     .split("\n")
@@ -1068,13 +1069,14 @@ export const inputCheckOf = (schema: string): z.ZodType => {
 
 /**
  * The input a lookup of `words` gives a tool whose input is `schema` (JSON
- * Schema, as text), or null when the tool takes no search words, or needs
- * anything the schema doesn't itself say: nothing is guessed, and no model
- * fills it in.
+ * Schema, as text), beside the `fixed` input its skill gives it, or null
+ * when the tool takes no search words, or needs anything neither the skill
+ * nor the schema says: nothing is guessed, and no model fills it in.
  */
 export const lookupInputOf = (
   schema: string,
-  words: string
+  words: string,
+  fixed: Readonly<Record<string, unknown>> = {}
 ): Record<string, unknown> | null => {
   let parsed: z.output<typeof inputSchema>;
   let accepts: z.ZodType;
@@ -1093,9 +1095,9 @@ export const lookupInputOf = (
   if (field === undefined) {
     return null;
   }
-  const input: Record<string, unknown> = { [field]: words };
+  const input: Record<string, unknown> = { ...fixed, [field]: words };
   for (const name of required) {
-    if (name !== field) {
+    if (!Object.hasOwn(input, name)) {
       const {
         default: usual,
         const: only,

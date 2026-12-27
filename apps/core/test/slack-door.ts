@@ -7,8 +7,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { confirmAction } from "../src/channels/cards.tsx";
+import type { ChannelMessage } from "../src/channels/door-steps.ts";
 import { channelResponse } from "../src/channels/door.ts";
-import type { ChannelMessage } from "../src/channels/door.ts";
 import { channelAccounts } from "../src/db/core/schema.ts";
 import {
   slackApp,
@@ -227,9 +227,8 @@ export const pressFrom = (
   };
 };
 
-/** Someone with a Slack account linked to their Grasp person. */
-export const linkedPerson = async (idp: Idp) => {
-  const { userId, api } = await signedInApi(idp, "user");
+/** A Slack account linked to `userId`: its id. */
+export const linkedTo = async (userId: string): Promise<string> => {
   const slackUser = `U${unique()}`;
   await drizzle(env.DB).insert(channelAccounts).values({
     id: crypto.randomUUID(),
@@ -239,7 +238,13 @@ export const linkedPerson = async (idp: Idp) => {
     linkedAt: new Date(),
     linkedHow: "sign_in_link",
   });
-  return { userId, slackUser, api };
+  return slackUser;
+};
+
+/** Someone with a Slack account linked to their Grasp person. */
+export const linkedPerson = async (idp: Idp) => {
+  const { userId, api } = await signedInApi(idp, "user");
+  return { userId, slackUser: await linkedTo(userId), api };
 };
 
 /** A word no other text holds. */

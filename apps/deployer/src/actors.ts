@@ -34,7 +34,7 @@ import {
   offboardPlacedClient,
   takeBackPlacedClient,
 } from "./hosting/offboarding.ts";
-import { ProvisionOperationError } from "./hosting/operation.ts";
+import { ProvisionOperationError } from "./hosting/operation/state.ts";
 import {
   PlacementError,
   placeAndProvision,

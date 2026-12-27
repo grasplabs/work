@@ -27,7 +27,7 @@ import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { forgetChatApps } from "../channel-threads.ts";
 import type { Swept } from "../cleanup.ts";
-import { personOf } from "../connections.ts";
+import { personOf } from "../connection-person.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
 import { derivedHmacKey } from "../derived-keys.ts";

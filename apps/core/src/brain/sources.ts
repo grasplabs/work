@@ -139,7 +139,7 @@ const refuseOtherConnectionReaders = (
   }
   // What Brain sync copies from a place picked on a shared connection
   // (GRA-1719), and only that, is for the place's group: keyed under the
-  // connection (brain/sync.ts `keyOf`).
+  // connection (brain/sync/keys.ts `keyOf`).
   if (
     readers.kind === "place" &&
     (source.producer !== "sync" ||

@@ -22,8 +22,8 @@ import {
   runsWithReadableSources,
 } from "../src/app-provenance.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -53,29 +53,29 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
-import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { sourcesAs } from "./brain-surfaces.ts";
+import { sourcesAs } from "./brain-surfaces/sources.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { seal } from "./sealed-apps.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
+import { person, seal } from "./sealed-apps.ts";
 import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
-import { person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
@@ -928,14 +928,23 @@ describe("a person's run results once they lose the workflow", () => {
       row: await rowOf(user.userId, id),
       removals: await removalsOf(id),
     };
+    const logged = await loggedNowAndLater(
+      "brain.run_sources.removal_owed",
+      { workflowId: id },
+      async () => {
+        await removeLostRunSources({ ...env, BRAIN_STORE: removalsFailing() });
+      }
+    );
     await removeLostRunSources(env);
 
     expect({
       whileOut,
+      logged,
       recalls: await recalls(user.userId, secret, runId),
       row: await rowOf(user.userId, id),
       removals: await removedOf(id),
     }).toStrictEqual({
+      logged: { now: ["warn"], later: ["error"] },
       whileOut: { row: { inUse: 0, owed: 1, runs: 1 }, removals: [] },
       recalls: false,
       row: { inUse: 0, owed: 0, runs: 1 },

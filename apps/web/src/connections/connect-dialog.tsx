@@ -144,6 +144,9 @@ const styles = stylex.create({
   },
 });
 
+/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
+const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
+
 /**
  * Starting the sign-in at core, which answers with the provider's address
  * to send the browser to. "Try again" starts another attempt while one is
@@ -154,9 +157,6 @@ const styles = stylex.create({
  * dialog has its own; otherwise it is said in the page's words for its
  * code.
  */
-/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
-const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
-
 const useSignInStart = () => {
   const core = useCore();
   const leaving = use(Leaving);
@@ -420,6 +420,27 @@ const Parts = ({
     </DialogFooter>
   </>
 );
+
+/** Which accounts it takes, for a server of one of its vendor's regions. */
+const RegionNote = ({
+  integration: { name: app, region },
+}: {
+  integration: Integration;
+}) => {
+  const { t } = useLingui();
+  if (region === undefined) {
+    return null;
+  }
+  const words = {
+    EU: t`This connects only ${app} accounts hosted in the EU. If ${app} has a server for your account's region, an admin can add it by its address.`,
+    US: t`This connects only ${app} accounts hosted in the US. If ${app} has a server for your account's region, an admin can add it by its address.`,
+  };
+  return (
+    <Alert>
+      <AlertTitle>{words[region]}</AlertTitle>
+    </Alert>
+  );
+};
 
 /**
  * The key a connector's server or a native app takes, typed in here and
@@ -956,17 +977,17 @@ const NativeConnect = ({
     }
     if (address !== undefined) {
       return t({
-        message: `Grasp reaches it through your company network at ${address}. It is connected once, for everyone: your organization uses it through the permissions you grant.`,
+        message: `Grasp reaches it through your company network at ${address}. It is connected once, for everyone: your company uses it through the permissions you grant.`,
         comment:
           "{address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.",
       });
     }
     if (login !== undefined) {
-      return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant.`;
+      return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your company uses it through the permissions you grant.`;
     }
     if (withKey && integration.source === "native") {
       return sharedOnly === true
-        ? t`Connect it with a key from ${app}. It is connected once, for everyone: your organization uses it through the permissions you grant.`
+        ? t`Connect it with a key from ${app}. It is connected once, for everyone: your company uses it through the permissions you grant.`
         : t`Connect it with a key from ${app}. Grasp keeps the access in your deployment and uses it only for what you allow.`;
     }
     return withKey
@@ -1027,6 +1048,7 @@ const NativeConnect = ({
           <AlertTitle>{t`Your company added this server itself, and Grasp hasn't reviewed it.`}</AlertTitle>
         </Alert>
       ) : null}
+      {again === undefined ? <RegionNote integration={integration} /> : null}
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeCards
           integration={integration}

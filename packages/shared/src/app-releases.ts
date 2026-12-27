@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
+import { sha256Schema } from "./ids.ts";
 import { releaseArtifacts } from "./packages.ts";
 
 // A sealed release of an App (spec 16): the immutable manifest that pins
@@ -23,8 +24,6 @@ import { releaseArtifacts } from "./packages.ts";
  * stored for good: a new version replaces it, and none is read as this.
  */
 export const releaseFormatVersion = 13;
-
-const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /** One artifact of a release: its path, and its bytes by their hash. */
 export const releaseArtifactSchema = z.strictObject({

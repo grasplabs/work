@@ -1,8 +1,7 @@
 import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
-import { z } from "zod";
+import { vi } from "vite-plus/test";
 
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
@@ -24,7 +23,7 @@ import type {
   SharePointWorld,
 } from "./sharepoint-libraries-fake.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { connectDb, testBinding } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 // The SharePoint libraries an admin picks on a shared Microsoft 365
 // connection, as core's tests of the Brain's declared sync of them set
@@ -53,18 +52,18 @@ export const pick = async (
 /**
  * One run of the sync on `given`, as core's clock runs it a poll after the
  * last, with connect's own sources of `connectionId` due as its minute
- * passes.
+ * passes. Answers how many owed erasures failed.
  */
 export const runOnce = async (
   connectionId: string,
   given: Env = env
-): Promise<void> => {
+): Promise<number> => {
   await connectDb()
     .prepare("UPDATE event_sources SET poll_at = 0 WHERE connection_id = ?")
     .bind(connectionId)
     .run();
   later(pollMs);
-  await syncOn(given);
+  return await syncOn(given);
 };
 
 /** Runs the sync until what the libraries hold now is read. */
@@ -182,58 +181,16 @@ export const versionsOf = async (connectionId: string) => {
 };
 
 /**
- * Puts the picked places of every connection in the worker back as the native
- * sync kept them before the cut-over (the migration reads them all): each
- * place's row a native source of files, with its cursor, no sequence
- * and no picks of the declared sync's, beside the row of its listing of
- * places, which keeps the version of the picks last hidden; its counters
- * those of a read that stopped before its commit. Connect had no source
- * of the declared sync, so none is left.
+ * Connect loses every source it reads for the Brain, with its indexes: the
+ * next run names them to it again, and it reads each from nothing, by a
+ * source of its own, while core still holds what the last one brought.
  */
-export const asNativeKeptIt = async (sync = feed): Promise<void> => {
-  const { results } = await env.DB.prepare(
-    "SELECT name FROM pragma_table_info('brain_sync_sources')"
-  ).all();
-  const columns = results.map((row) => String(row.name));
-  const listingRow: Record<string, string> = {
-    place: "':places'",
-    cursor: "NULL",
-    picks_version: "1",
-  };
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO brain_sync_sources (${columns.join(", ")}) SELECT ${columns.map((column) => listingRow[column] ?? column).join(", ")} FROM brain_sync_sources WHERE feed = ? GROUP BY connection_id`
-    ).bind(sync),
-    env.DB.prepare(
-      "UPDATE brain_sync_sources SET kind = 'file', cursor = 'old-cursor', listing_open = 0, due_at = 0, relist_at = 0, added = 3, changed = 2, removed = 1, throttled = 1 WHERE feed = ? AND place <> ':places'"
-    ).bind(sync),
-    env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(sync),
-    env.DB.prepare("DELETE FROM brain_sync_sequences WHERE feed = ?").bind(
-      sync
-    ),
-  ]);
-  // Connect reads for the Brain only what core names: naming none stops
-  // its sources and erases their indexes, as at the cut-over, where the
-  // declared sync had never read for the Brain.
+export const connectStartsOver = async (): Promise<void> => {
   await env.CONNECT.syncBrainSources({
     connections: [],
     syncs: [],
     dropped: [],
   });
-};
-
-/**
- * Runs the selected data migration on rows kept by the previous sync.
- */
-export const cutOver = async (migration = "libraries"): Promise<void> => {
-  const migrations = z
-    .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
-    .parse(testBinding("CORE_MIGRATIONS"));
-  const moving =
-    migrations.find(({ name }) => name.endsWith(`_${migration}_cut_over.sql`))
-      ?.queries ?? [];
-  expect(moving.length).toBeGreaterThan(0);
-  await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
 
 /** A text file of the library `drive` holding `text`, in its `version`. */

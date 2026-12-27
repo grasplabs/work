@@ -510,41 +510,11 @@ export const drawnWorks = sqliteTable("drawn_works", {
 /**
  * The pieces of work the company asked to hear more people about
  * (GRA-1253, `brain.askMorePeople`): whoever is asked about a piece of
- * work next is asked about these first. Who asked is the audit log's,
- * never kept here.
+ * work next is asked about these first. Who asked is in the logs (the
+ * audit log and `events`), never kept here.
  */
 export const moreVoices = sqliteTable("more_voices", {
   work: text().primaryKey(),
-  at: text().notNull(),
-});
-
-/**
- * How the company's admin settled a piece of work told two ways that
- * nobody could explain: both ways kept, or which way holds, the way most
- * told it (`first`) or the other. Apart from the drawing, so drawing it
- * again keeps it; it goes with the piece of work.
- */
-export const settledWorks = sqliteTable("settled_works", {
-  work: text().primaryKey(),
-  holds: text({ enum: ["both", "first", "other"] }).notNull(),
-  at: text().notNull(),
-});
-
-/**
- * The pieces of work whose step told two ways the brain's intake checked
- * five or more people behind, each way (GRA-1084, drawing-support.ts),
- * and the drawing it checked: the review shows that difference only while
- * that drawing stands, and only as it was checked, the two ways with every
- * name the roster had then taken out (`way`, `other`), so a name changed
- * on the roster since never brings one back. Goes with the piece of work.
- */
-export const checkedDifferences = sqliteTable("checked_differences", {
-  work: text().primaryKey(),
-  drawnAt: text("drawn_at").notNull(),
-  /** The step as one way tells it, names taken out. */
-  way: text().notNull(),
-  /** The other way, names taken out. */
-  other: text().notNull(),
   at: text().notNull(),
 });
 
@@ -590,10 +560,6 @@ export const brainSent = sqliteTable(
   ]
 );
 
-/**
- * Drawings that failed and wait to be tried again: what (`team:<id>` or
- * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
- */
 /**
  * Someone who said the work they were asked about isn't theirs and agreed
  * to it at the read-back (GRA-1285): who does what is put right from what
@@ -659,6 +625,10 @@ export const interviewReviews = sqliteTable("interview_reviews", {
   at: text().notNull(),
 });
 
+/**
+ * Drawings that failed and wait to be tried again: what (`team:<id>` or
+ * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
+ */
 export const drawFailures = sqliteTable("draw_failures", {
   item: text().primaryKey(),
   tries: integer().notNull(),
@@ -687,10 +657,10 @@ export const usage = sqliteTable(
 /**
  * Seconds of voice said today (`/api/speech`, onboarding/speech.ts), by
  * whom they were said for: `link:<person>` for someone's interview link,
- * `admin:<user>` for an admin; and of what was heard
- * (onboarding/transcription.ts), `link:<person>:heard` and, for anyone
- * signed in, `user:<user>:heard`. Only today's are kept: each count
- * deletes the days before it.
+ * `admin:<user>` for an admin; and of what was heard,
+ * `link:<person>:heard` in their interview (onboarding/voice.ts) and
+ * `user:<user>:heard` as they dictate (onboarding/transcription.ts). Only
+ * today's are kept: each count deletes the days before it.
  */
 export const voiceUse = sqliteTable(
   "voice_use",
@@ -961,7 +931,7 @@ export const opinionCandidates = sqliteTable(
  * (`team:<id>`, a team's candidates; `merge`, the company's merge), so an
  * input that didn't change asks no model again. A hash over people's
  * lines and ids: it goes whenever what it was taken over loses one of
- * them (the store's `#forgetOpinionsOf`), and all of it once the company
+ * them (`OnboardingOpinions.forget`), and all of it once the company
  * can have no opinions.
  */
 export const opinionInputs = sqliteTable("opinion_inputs", {

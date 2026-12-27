@@ -1,11 +1,11 @@
-import { readySouls } from "@grasp-os/shared/ready-souls";
-import type { ReadySoul, ReadySoulId } from "@grasp-os/shared/ready-souls";
 import { useLingui } from "@lingui/react/macro";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { keep, keptAs } from "./kept.ts";
 import { shapes } from "./look.ts";
 import type { Colour, Look } from "./look.ts";
+import { readySouls } from "./ready-souls.ts";
+import type { ReadySoul, ReadySoulId } from "./ready-souls.ts";
 import type { Told } from "./told.ts";
 
 // The Souls somebody can take as they are: what New Soul asks was answered for

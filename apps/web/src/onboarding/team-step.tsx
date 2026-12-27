@@ -137,12 +137,12 @@ const useTeamWords = ({
   const { t } = useLingui();
   if (fixed) {
     // As the plan's story says it (plan-story.tsx).
-    const teams = unplanned;
-    const names = formatList(teams);
+    const count = unplanned.length;
+    const names = formatList(unplanned);
     const rest =
-      teams.length === 0
+      count === 0
         ? ""
-        : ` ${plural(teams.length, {
+        : ` ${plural(count, {
             one: `${names} follows later, on a day you plan with Grasp’s team.`,
             other: `${names} follow later, on a day you plan with Grasp’s team.`,
           })}`;
@@ -229,7 +229,7 @@ export const TeamStep = ({
   const refresh = useRefresh();
   const written = [
     t`Hi everyone,`,
-    t`As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
+    t`As you may have heard, we’re working with Grasp to map out where we as a company can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
     t`To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes.`,
     t`That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link.`,
     t`With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together.`,

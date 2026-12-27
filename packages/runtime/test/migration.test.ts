@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import { inspectApp, readAppManifest, registerApp } from "../src/app/host.ts";
 import { defineApp, defineMigration } from "../src/app/index.ts";
-import { runMigration } from "../src/app/runner.ts";
+import { runMigration } from "../src/app/isolate/runner.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import { v } from "../src/common/values.ts";
 
 // How an App declares an explicit migration (spec 17.2), what its manifest
@@ -233,9 +233,9 @@ describe("an App's migrations", () => {
 });
 
 // Ways a transform's module code reaches the platform's clock or
-// randomness past what the runner takes away (src/app/determinism.ts): each
-// answers what it reached, or reads the clock plainly when it reached
-// nothing, which the runner refuses.
+// randomness past what the runner takes away
+// (src/app/isolate/determinism.ts): each answers what it reached, or reads
+// the clock plainly when it reached nothing, which the runner refuses.
 
 /** What calling `method` on `self` answers, if it is a function. */
 const called = (method: unknown, self?: unknown): unknown => {

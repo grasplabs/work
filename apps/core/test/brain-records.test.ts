@@ -274,13 +274,16 @@ describe("the brain's records", { timeout: 120_000 }, () => {
   it("are refused to anyone but an admin, keeping nothing", async () => {
     const member = await signedInApi(idp, "user");
     const builder = await signedInApi(idp, "builder");
+    const admin = await signedInApi(idp, "admin");
+    await admin.api.onboarding.saveRoster(await teamsMade(roster));
     const { ids, records } = interview(unique());
 
     const outcomes = [
       await outcome(member.api.brain.addRecords(records)),
       await outcome(builder.api.brain.addRecords(records)),
     ];
-    const workspace = await member.api.brain.read();
+    // As an admin, who would see its source had it been kept.
+    const workspace = await admin.api.brain.read();
 
     expect({
       outcomes,

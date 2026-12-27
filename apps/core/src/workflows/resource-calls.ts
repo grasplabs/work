@@ -28,7 +28,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requireStepKey, runStubCall } from "../bindings.ts";
-import { captureConsentOf, captureRunRead } from "../connection-capture.ts";
+import { captureRunRead } from "../connection-capture.ts";
 import { permissions } from "../db/core/schema.ts";
 import { models } from "../models.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
@@ -656,14 +656,8 @@ const callConnector = async (
   const connectionId = connectionIdSchema.parse(row.objectId);
   // Whatever it answers is a third party's: the run is marked before it
   // is asked, so it hands the Brain only how it ended (run-evidence.ts),
-  // kept or not, read or write. Beside it, the consent of the connection,
-  // before the call is sent: what a call under way across its item's
-  // choice to keep it again read is never kept (connection-capture.ts
-  // `Read`). That never fails it.
-  const [, seen] = await Promise.all([
-    markOutsideData(env, run.runId),
-    captureConsentOf(env, connectionId, call.operation),
-  ]);
+  // kept or not, read or write.
+  await markOutsideData(env, run.runId);
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.
@@ -753,7 +747,7 @@ const callConnector = async (
     connectionId,
     call.operation,
     input,
-    { result, seen, readAt }
+    { result, readAt }
   );
   if (content === undefined) {
     return { output: answer, detail: {} };

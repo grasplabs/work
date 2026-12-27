@@ -1,5 +1,5 @@
 /**
- * Sending as a client's own Slack app (src/channels.ts): core's Slack
+ * Sending as a client's own Slack app (src/network/channels.ts): core's Slack
  * adapter hands connect each Web API request, built with the placeholder
  * token, and connect sends it on with the app's bot token, or refuses it.
  *
@@ -125,6 +125,22 @@ describe("sending as the client's Slack app", () => {
     ]);
     expect(refused.map(({ status }) => status)).toStrictEqual([403, 403]);
     expect(slack.sent).toStrictEqual([]);
+  });
+
+  it("doesn't follow a redirect, which would take the bot's token along", async () => {
+    slack.fail({
+      status: 307,
+      body: {},
+      headers: { location: "https://attacker.test/" },
+    });
+    const response = await connect().channelFetch(
+      "slack",
+      webApi("https://slack.com/api/chat.postMessage")
+    );
+    expect({
+      kind: response.headers.get(channelHeader),
+      hosts: slack.sent.map(({ host }) => host),
+    }).toStrictEqual({ kind: channelAnswer.failed, hosts: ["slack.com"] });
   });
 
   it("refuses every send while the client's app isn't set up", async () => {

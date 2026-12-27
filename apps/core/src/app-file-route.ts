@@ -35,7 +35,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { functionRoles } from "./app-access.ts";
+import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
 import type { FrameCaller } from "./app-hosts.ts";
 import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
@@ -55,7 +55,11 @@ import type {
   Publishable,
 } from "./file-host.ts";
 import { withDelivery } from "./page-delivery.ts";
-import { requireInForce } from "./release-in-force.ts";
+import {
+  releaseRevocationRead,
+  requireInForce,
+  requireInForceIn,
+} from "./release-in-force.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page moves the
@@ -97,8 +101,8 @@ import { routeMember } from "./staff-audit.ts";
 //   binding's operation (`upload`, `read` or `delete`) in the sealed
 //   release's `binding.files` declaration, never in what the request says.
 // - A flood: each request but a chunk counts against the person's
-//   requests of the App's pages (`AppHost.admitRequest`); each chunk
-//   against a chunk budget of its own (`AppHost.admitChunk`), charged before it is
+//   requests of the App's pages (`App.admitRequest`); each chunk
+//   against a chunk budget of its own (`App.admitChunk`), charged before it is
 //   read or anything is looked up, a refused or repeated one too. What is
 //   kept is bounded by the store's quotas (file-host.ts, `begin`).
 // - A chunk larger than it says, or other bytes than it says: the body is
@@ -436,16 +440,21 @@ const readerOf = (
     if (now?.userId !== person.userId) {
       throw authErrors.create("auth.unauthenticated");
     }
+    const db = drizzle(env.DB);
+    const [standing, ...rows] = await db.batch([
+      releaseRevocationRead(db, app, version),
+      ...functionRoleReads(env, db, now.userId, app),
+    ]);
+    const roles = await decidedFunctionRoles(env, now, app, rows);
     // Pinned to the release it began on: another one current, or this
     // one out of force, delivers no more of it.
-    const found = await usableApp(env, now, app);
-    if (found.currentVersion !== version) {
+    if (rows[0][0]?.currentVersion !== version) {
       throw versionErrors.create("version.mismatch");
     }
-    await requireInForce(env, app, version);
+    requireInForceIn(standing);
     return {
       principal: now.userId,
-      roles: await functionRoles(env, now, app),
+      roles,
       schemaHash: await (hashed ??= schemaHash(release.app.schema)),
     };
   };

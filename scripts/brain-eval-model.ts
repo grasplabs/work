@@ -60,7 +60,7 @@ const root = path.join(import.meta.dirname, "..");
 const git = (...args: string[]): string =>
   execFileSync("git", args, { cwd: root, encoding: "utf-8" }).trim();
 
-/** The model the Brain baseline's run took while none is named. */
+/** The model asked while none is named: Mistral's largest. */
 const named = process.env.BRAIN_MODEL;
 const model =
   named === undefined || named === "" ? "mistral/mistral-large-latest" : named;

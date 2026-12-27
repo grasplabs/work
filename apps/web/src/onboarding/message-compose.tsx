@@ -107,7 +107,6 @@ const styles = stylex.create({
     // Only down: his flag, on one line, reaching past the end edge at a line's end scrolls nothing sideways.
     overflowX: "hidden",
     overscrollBehavior: "contain",
-    scrollbarWidth: "thin",
   },
   words: {
     gridArea: "1 / 1",

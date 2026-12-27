@@ -9,7 +9,7 @@ import {
   connectionErrors,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorName, log } from "@grasp-os/shared/log";
+import { errorName } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -25,6 +25,7 @@ import {
   outboxedEventWithDetailWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
+import { isBrainRestoring } from "./brain/index.ts";
 import { erasingAtOnce, eraseSources } from "./brain/origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
@@ -37,6 +38,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { logErasureOwed } from "./owed-erasures.ts";
 
 // The records the Brain kept from what agents read through a shared
 // connection (GRA-1831; the threat model and the decisions are on the
@@ -67,9 +69,9 @@ import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 // moment it starts, so waiting for the clock shows nobody anything.
 //
 // What Brain sync copied from the places picked on the connection
-// (brain/sync.ts, GRA-1719) is part of what the Brain kept of it, so an
+// (brain/sync/, GRA-1719) is part of what the Brain kept of it, so an
 // erasure erases it too (GRA-2066): while it is under way, the sync run
-// drops every place picked on the connection (brain/sync.ts
+// drops every place picked on the connection (brain/sync/dropped-places.ts
 // `dropErasedPlaces`) and erases what each copied, each copy counted in
 // the erasure; the erasure ends only once none is left (`ended`). The
 // places stay picked, and are read again from nothing once an admin
@@ -91,13 +93,12 @@ const hashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * none): the admin sets 1,000,000 on every client upload (the admin's
  * deploy/upload.ts `workerLimits`), where Cloudflare's default on Workers
  * Paid is 10,000. The shares here stay sized to that default, a tenth for
- * erasures and another for Brain sync (brain/sync.ts), so one run of the
- * clock does as much work as before and the room the raised limit gives
- * is left to the clock's other tasks in the same invocation (the audit
- * drain, the Brain's work queue and hand-overs, the onboarding's and the
- * uploads' owed work), each a few dozen calls a tick today. Every erasure
- * under way shares it (`completeOwedErasures`); what is left is erased by
- * the next run, so any number is erased in the end.
+ * erasures and half for Brain sync (brain/sync/index.ts `syncCallsPerTick`),
+ * and the rest is left to the clock's other tasks in the same invocation (the
+ * audit drain, the Brain's work queue and hand-overs, the onboarding's and the
+ * uploads' owed work), each a few dozen calls a tick today. Every erasure under
+ * way shares it (`completeOwedErasures`); what is left is erased by the next
+ * run, so any number is erased in the end.
  */
 export const brainCallsPerTick = 1000;
 
@@ -328,7 +329,8 @@ interface Budget {
  * all erased, with its one event, in one batch: its count as the row has
  * it now, and only if it is still that erasure, under way, no older
  * record was named since (none can be, while it is under way), and no
- * copy its Brain sync made is left (brain/sync.ts `dropErasedPlaces`).
+ * copy its Brain sync made is left (brain/sync/dropped-places.ts
+ * `dropErasedPlaces`).
  */
 const ended = async (
   env: Env,
@@ -366,7 +368,8 @@ const ended = async (
       ),
     // How many it erased as the row says it now, in the statement that
     // records it: the sync run may have erased a last copy, and counted
-    // it, after the row above was read (brain/sync.ts `eraseDroppedPlace`).
+    // it, after the row above was read (brain/sync/dropped-places.ts
+    // `eraseDroppedPlace`).
     outboxedEventWithDetailWhere(
       db,
       event,
@@ -478,33 +481,40 @@ export const stepErasure = async (
  * all of them out of one `budget` of calls to the Brain's store for this
  * invocation (`brainCallsPerTick`): once it is spent, the rest wait for
  * the next run. One that fails is logged with its connection and its
- * error's name, and tried again at the clock's next run. The clock runs
- * it each minute.
+ * error's name (`logErasureOwed`), and tried again at the clock's next run. The
+ * clock runs it each minute. Answers how many failed.
  */
 export const completeOwedErasures = async (
   env: Env,
   given?: Budget
-): Promise<void> => {
+): Promise<number> => {
   const budget = given ?? { left: brainCallsPerTick };
   const owed = await drizzle(env.DB)
-    .select({ connectionId: connectionBrainErasures.connectionId })
+    .select({
+      connectionId: connectionBrainErasures.connectionId,
+      requestedAt: connectionBrainErasures.requestedAt,
+    })
     .from(connectionBrainErasures)
     .where(eq(connectionBrainErasures.erasing, true))
     .orderBy(asc(connectionBrainErasures.requestedAt));
-  for (const { connectionId } of owed) {
+  let failed = 0;
+  for (const { connectionId, requestedAt } of owed) {
     if (budget.left <= 0) {
-      return;
+      break;
     }
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
       await stepErasure(env, connectionId, budget);
     } catch (error) {
-      log.warn("brain.shared_reads.erasure_owed", {
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
+      logErasureOwed("brain.shared_reads.erasure_owed", requestedAt, {
         connectionId,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

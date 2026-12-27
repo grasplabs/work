@@ -63,7 +63,7 @@ export default coreProject(
   },
   {
     bindings: {
-      // The month `charged` sums (test/brain-harness.ts): Souls spend in it too.
+      // The month `charged` sums (test/model-usage.ts): Souls spend in it too.
       SPEND_MONTH: "2400-01",
       ...(key === "" ? {} : { STEPHEN_MODEL_KEY: key }),
       STEPHEN_MODEL: {

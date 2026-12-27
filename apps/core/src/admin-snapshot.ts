@@ -15,13 +15,16 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import { staffWorksSchema } from "@grasp-os/shared/onboarding-staff";
 import type { StaffWorks } from "@grasp-os/shared/onboarding-staff";
+import { failingTasks } from "@grasp-os/workerflow/clock";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
+import { clock } from "./clock-start.ts";
 import { adminAsked } from "./console-signed.ts";
 import { graspAiForAdmin } from "./grasp-ai.ts";
 import { membersOf } from "./members.ts";
@@ -59,18 +62,15 @@ import { soulSignalsOf } from "./teammate-signals.ts";
 //   comes from connect without tokens or server URLs
 //   (admin-integrations.ts), but for the address and name of each server
 //   an admin chose to suggest to Grasp's catalog, exactly as they were
-//   shown it (connect's connector-suggestions.ts), and of personal
+//   shown it (connect's connectors/connector-suggestions.ts), and of personal
 //   connections and chats' requests only counts by app. How Stephen
 //   fared in the chat apps is counts too (channels/signals.ts): never who
 //   wrote or what. So is how its Souls fare (teammate-signals.ts), all of
 //   them together: never which Soul, or whose.
 
 /**
- * Where someone stands, as the prototype's admin says it
- * (`personStateOf` in @grasp-os/shared/admin/org-record), from core's
- * records: their link, if it went out, and their interview, if any.
- * Not that function itself: it takes the prototype's records, a link with
- * its secret and a plan with its `told`, which core's rows don't carry.
+ * Where someone stands, from core's records: their link, if it went out,
+ * and their interview, if any.
  */
 const linkStateOf = (
   link: { openedAt: string | null } | undefined,
@@ -280,6 +280,37 @@ const graspAiOf = async (env: Env): Promise<AdminSnapshot["graspAi"]> => {
 };
 
 /**
+ * `tasks` of `worker`'s clock that don't do their work at `now`; the clock
+ * itself when it doesn't answer: then none of its tasks is known to.
+ */
+const failingOf = async (
+  worker: "core" | "connect",
+  tasks: () => Promise<ClockTaskState[]>,
+  now: string
+): Promise<AdminSnapshot["failingJobs"]> => {
+  try {
+    return failingTasks(await tasks(), Date.parse(now)).map(
+      ({ name, failures }) => ({ name, failures })
+    );
+  } catch (error) {
+    log.warn("admin.snapshot.clock_unread", { worker, ...errorFields(error) });
+    return [{ name: `${worker}.clock`, failures: 0 }];
+  }
+};
+
+/** The background jobs, core's and connect's, that don't do their work at `now`. */
+const failingJobsOf = async (
+  env: Env,
+  now: string
+): Promise<AdminSnapshot["failingJobs"]> => {
+  const jobs = await Promise.all([
+    failingOf("core", async () => await clock(env).tasks(), now),
+    failingOf("connect", async () => await env.CONNECT.clockTasks(), now),
+  ]);
+  return jobs.flat();
+};
+
+/**
  * Everything the admin reads of this client, from what core holds, at
  * `now`, for the admin's read below. Only what the schema names may
  * leave core.
@@ -314,6 +345,7 @@ export const snapshotOf = async (
     roster,
     graspAi,
     suggested,
+    failingJobs,
   ] = await Promise.all([
     store.adminFacts(),
     store.agreements(),
@@ -335,6 +367,7 @@ export const snapshotOf = async (
     store.rosterAsMapped(),
     graspAiOf(env),
     suggestedOf(env),
+    failingJobsOf(env, now),
   ]);
   const config = signInConfig(env);
   const sent = new Map(facts.links.map((link) => [link.person, link]));
@@ -402,6 +435,7 @@ export const snapshotOf = async (
     stephen,
     reviews: facts.reviews,
     graspAi,
+    failingJobs,
   };
 };
 

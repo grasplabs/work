@@ -547,7 +547,7 @@ export const isStale = (sql: SqlStorage, id: string): boolean =>
  * It doesn't keep an erased store's files from outliving its erasure: the
  * store's bucket refuses every put once it forgot itself, and its erasure
  * isn't done while a put it sent is still on its way (bucket.ts
- * `countingWrites`, store.ts `#eraseWhole`). This stops a run early, and
+ * `countingWrites`, whole-erasure.ts). This stops a run early, and
  * an export's part from being written over what the ledger erased.
  */
 const stillWriting = (sql: SqlStorage, id: string): boolean => {

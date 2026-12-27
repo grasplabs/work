@@ -15,7 +15,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { TodayLanes } from "./today-lanes.tsx";
 import type { LaneNames } from "./today-lanes.tsx";
@@ -177,8 +184,29 @@ const seen = () => {
   };
 };
 
+/** What the page's live regions say: UI SDK's pair, which Damsko's `announce` speaks through. */
+const said = (): string[] =>
+  [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) =>
+    region.textContent.trim()
+  );
+
 describe("a run of Today that waits on the reader", () => {
-  afterEach(() => {
+  beforeEach(() => {
+    // The page's clock: a confirmation's delay, and the time each message is
+    // given to be said.
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "performance",
+      ],
+    });
+  });
+
+  afterEach(async () => {
+    // What is still to be said is, so nothing waits for the next test.
+    await passed(5000);
     act(() => {
       root?.unmount();
     });
@@ -187,20 +215,28 @@ describe("a run of Today that waits on the reader", () => {
     vi.useRealTimers();
   });
 
-  it("names a lane by its workflow's title, as Workflows does, where the page knows it", async () => {
+  it("names a lane, and the run pressed in it, by its workflow's title, as Workflows does, where the page knows it", async () => {
     await opened(
       () => todayWith(),
       {},
       new Map([["wr-1", "Invoice approval"]])
     );
+    await passed(100);
 
-    expect(
-      new Set(
+    expect({
+      lanes: new Set(
         [...document.querySelectorAll('a[href="/workflows/wr-1"]')].map(
           (link) => link.textContent.trim()
         )
-      )
-    ).toStrictEqual(new Set(["Invoice approval"]));
+      ),
+      run: document.querySelector("h3")?.textContent.trim(),
+      // Focus stays on the dot, so what its card holds is said.
+      said: said(),
+    }).toStrictEqual({
+      lanes: new Set(["Invoice approval"]),
+      run: "Invoice approval",
+      said: [`Invoice approval · ${prompt}`, ""],
+    });
   });
 
   it("asks what its decision asks, and takes either answer", async () => {
@@ -237,9 +273,6 @@ describe("a run of Today that waits on the reader", () => {
   });
 
   it("reads Today again when a confirmed approval is refused, and shows what it asks withheld, Decline alone", async () => {
-    // The confirmation's delay and the seconds to undo it, on the test's
-    // own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let today = todayWith();
     const view = {
       id: "decision-1",
@@ -279,9 +312,7 @@ describe("a run of Today that waits on the reader", () => {
     });
   });
 
-  it("takes focus to Undo once an approval is confirmed, where Approve was", async () => {
-    // The confirmation's delay, on the test's own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  it("takes focus to Undo once an approval is confirmed, where Approve was, and says once how long it can be undone", async () => {
     const view = {
       id: "decision-1",
       workflowResource: { id: "wr-1", name: "invoices" },
@@ -301,6 +332,25 @@ describe("a run of Today that waits on the reader", () => {
     await passed(1000);
     await press("Confirm");
 
-    expect(document.activeElement?.textContent.trim()).toBe("Undo");
+    const focused = document.activeElement?.textContent.trim();
+    await passed(1000);
+
+    expect({
+      focused,
+      said: said(),
+      // The seconds pass for the eye alone.
+      counts: [...document.querySelectorAll('[aria-hidden="true"]')].some(
+        (each) => each.textContent === "Approved in 4 s"
+      ),
+    }).toStrictEqual({
+      focused: "Undo",
+      said: ["Approved. You can undo this for 5 seconds.", ""],
+      counts: true,
+    });
+
+    await press("Undo");
+    await passed(1000);
+
+    expect(said()).toStrictEqual(["Undone", ""]);
   });
 });

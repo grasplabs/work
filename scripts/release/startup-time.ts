@@ -21,7 +21,7 @@
  * three, so a machine that slows down slows all, and the median of `runs`
  * stands. A local figure, not Cloudflare's: the admin logs Cloudflare's
  * own for every upload (`deploy.startup_time`,
- * apps/deployer/src/hosting/operation.ts).
+ * apps/deployer/src/hosting/operation/upload.ts).
  *
  * Usage: vp run release:startup <release dir> (the `--out` of release:build)
  */
@@ -33,9 +33,9 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { nativeWorkerd } from "../../packages/sandbox/src/host-files.ts";
 import { freePort } from "../free-port.ts";
 import { median } from "../median.ts";
-import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**

@@ -17,8 +17,8 @@ import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { identify } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { organizations } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import {
@@ -28,7 +28,7 @@ import {
 } from "./organization-admin.ts";
 import { routeMember } from "./staff-audit.ts";
 
-// The organization's logo (Settings › Workspace), shown in its sidebar.
+// The organization's logo (Settings › Company), shown in its sidebar.
 //
 // How it can go wrong, and what stops it:
 // - Someone other than the organization's admins sets or removes it: a

@@ -305,7 +305,7 @@ export const appCodeFiles = (
 
 /**
  * The files a build of an App's tests reads: everything under `tests/`
- * (so it can refuse what isn't a suite, helper or fixture), and the App's
+ * (so it can refuse what isn't a suite or a helper), and the App's
  * own server code, so a test that imports a handler is told it can't,
  * rather than that the file doesn't exist. Only the tests become modules.
  */
@@ -577,18 +577,11 @@ const serverPath = (
   importer: string,
   specifier: string
 ): string | undefined => {
-  const parts = importer.split("/").slice(0, -1);
-  for (const part of specifier.split("/")) {
-    if (part === "..") {
-      parts.pop();
-    } else if (part !== ".") {
-      parts.push(part);
-    }
-  }
-  const path = parts.join("/").replace(/\.tsx?$/u, "");
-  return ["values", "grasp.config"].includes(path) ||
-    path.startsWith("server/") ||
-    path.startsWith(".grasp/")
+  const path = joinRelative(importer, specifier)?.replace(/\.tsx?$/u, "");
+  return path !== undefined &&
+    (["values", "grasp.config"].includes(path) ||
+      path.startsWith("server/") ||
+      path.startsWith(".grasp/"))
     ? path
     : undefined;
 };

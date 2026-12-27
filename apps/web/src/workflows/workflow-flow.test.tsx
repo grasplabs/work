@@ -29,17 +29,17 @@ import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { catalogOf } from "./canvas/step-app.tsx";
-import type { CanvasAsk } from "./page-search.ts";
-import type { DraftStore } from "./use-workflow-editing.ts";
-import type { ActionSource } from "./workflow-actions.ts";
 import {
   documentOf,
-  loadExpressionParser,
   stepIdsOf,
   stepRecordAt,
   stepRecordsOf,
-  updateStep,
-} from "./workflow-edit.ts";
+} from "./draft-document.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
+import type { CanvasAsk } from "./page-search.ts";
+import type { DraftStore } from "./use-workflow-editing.ts";
+import type { ActionSource } from "./workflow-actions.ts";
+import { updateStep } from "./workflow-edit.ts";
 import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
 // A workflow's Flow: its builders' draft drawn on its canvas under what
@@ -1691,7 +1691,7 @@ describe("a workflow's Flow", () => {
   it("keeps the first key typed in a field just emptied, though the editor and its page hear of it only then", async () => {
     const listened = vi.spyOn(HTMLInputElement.prototype, "addEventListener");
     const start = draftOf(3, ["hold"]);
-    const { store } = storeOf(start);
+    const { saved, store } = storeOf(start);
     await shown(<PageOf draft={start} store={store} />);
     await openStep("Hold");
     const count = document.querySelector<HTMLInputElement>(
@@ -1730,8 +1730,18 @@ describe("a workflow's Flow", () => {
     await key("3");
     const typed = count?.value;
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    // Left, it is saved: the editor heard the key too.
+    await act$(() => {
+      count?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
 
-    expect(typed).toBe("3");
+    expect({
+      typed,
+      saved: saved.map(({ source }) => documentOf(source).steps),
+    }).toStrictEqual({
+      typed: "3",
+      saved: [[{ id: "hold", type: "wait", for: "3 minutes" }]],
+    });
   });
 
   it("moves, adds and copies nothing that would leave a step behind a Stop, says why, and lets one there already out", async () => {

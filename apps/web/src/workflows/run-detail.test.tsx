@@ -103,7 +103,7 @@ describe("an opened run's result", () => {
       sees: textOf(run(), true),
     }).toStrictEqual({
       keptFrom:
-        "Only the person it ran for and the organization's admins see what it returned or why it failed.",
+        "Only the person it ran for and the company's admins see what it returned or why it failed.",
       sees: "",
     });
   });

@@ -61,7 +61,7 @@
  * - Anyone but staff: the server functions are behind Access.
  */
 import type { Staff } from "@grasp-os/shared/access-token";
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type {
   Deletion,
@@ -118,13 +118,9 @@ import {
 import type { HeldClient } from "../runners.ts";
 import { clientInventory, destinationOf, placementOf } from "./inventory.ts";
 import type { ClientPlacement, ClientResource } from "./inventory.ts";
-import {
-  assertReleaseCanGo,
-  hasBeenLive,
-  provisionOf,
-  sendsSettled,
-  startClientProvision,
-} from "./operation.ts";
+import { sendsSettled } from "./operation/sends.ts";
+import { assertReleaseCanGo, startClientProvision } from "./operation/start.ts";
+import { hasBeenLive, provisionOf } from "./operation/state.ts";
 import { stoppedUpload } from "./stopped.ts";
 import { startAttempt } from "./workflow.ts";
 
@@ -429,7 +425,7 @@ export const offboardPlacedClient = async (
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
   const client = await placedClientOf(db, clientId);
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   if (domain === null) {
     throw new OffboardingError(
       "routing_unconfigured",

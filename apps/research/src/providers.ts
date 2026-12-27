@@ -172,7 +172,7 @@ const tokenSchema = z.object({
 const requestJson = async (
   provider: "elevenlabs" | "mistral",
   url: URL,
-  { signal, ...init }: RequestInit,
+  init: Omit<RequestInit, "signal">,
   {
     maxBytes = 65_536,
     timeoutMs = 10_000,
@@ -189,10 +189,7 @@ const requestJson = async (
     response = await fetch(url, {
       ...init,
       redirect: "manual",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(timeoutMs),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     throw new ProviderError(
@@ -667,8 +664,7 @@ export const evaluateInterview = async (
   progress: InterviewProgress,
   corrected: readonly string[],
   persona?: PersonaVersion,
-  variant?: PersonaVariant,
-  signal?: AbortSignal
+  variant?: PersonaVariant
 ): Promise<{
   discovered?: number[];
   roleReview?: RoleReview;
@@ -709,7 +705,6 @@ export const evaluateInterview = async (
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
       },
-      signal: signal ?? null,
       body: JSON.stringify({
         model: grader,
         max_tokens: rubric.tokens,

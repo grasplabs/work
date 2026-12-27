@@ -62,6 +62,9 @@ const Estimate = ({
   const title = linked
     ? t`Interview estimate when linked`
     : t`What it takes now`;
+  const range = casesRange ?? null;
+  const least = range === null ? "" : figure(range.low);
+  const most = range === null ? "" : figure(range.high);
   return (
     <SidePanelSection card={false} title={title}>
       <StatGroup
@@ -72,13 +75,13 @@ const Estimate = ({
           {
             label: t`Cases a week`,
             value: figure(casesPerWeek),
-            ...(casesRange === null || casesRange === undefined
+            ...(range === null
               ? {}
               : {
                   change:
-                    casesRange.between === "people"
-                      ? t`${figure(casesRange.low)}–${figure(casesRange.high)}, going by the quietest to the busiest person`
-                      : t`${figure(casesRange.low)}–${figure(casesRange.high)}, quiet to busy week`,
+                    range.between === "people"
+                      ? t`${least}–${most}, going by the quietest to the busiest person`
+                      : t`${least}–${most}, quiet to busy week`,
                 }),
           },
         ]}

@@ -36,6 +36,7 @@ import { z } from "zod";
 import { wakeFor } from "./alarms.ts";
 import { mayReadWorkflowData } from "./app-provenance.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
+import { memberOf } from "./connection-person.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { addedIn } from "./draft-facts.ts";
@@ -54,20 +55,20 @@ import {
   asksOf,
   copyOf,
   edgesOf,
-  eligible,
-  digest,
+  mayActSql,
+  requestDigest,
   eraseProfile,
   erasing,
   eventFor,
-  live,
+  requireTeammate,
   lookupGone,
   permitted,
   personEdges,
   personIn,
   refuse,
   reviewsTeammate,
-  standing,
-  touch,
+  draftVisibility,
+  touchEdges,
   visibleAsks,
   workflowSeenBy,
   workflowsShown,
@@ -287,7 +288,7 @@ const withheld = (draft: Draft, ...why: Reason[]): Draft => ({
     ...stored<Reason[]>(draft.reasons, "array"),
   ]),
 });
-/** Those whose work a draft holds who were erased, also before the clean-up ran (`live`). */
+/** Those whose work a draft holds who were erased, also before the clean-up ran (`requireTeammate`). */
 type Gone = ReadonlySet<string | null>;
 /** What `#look` returns: whose work in a draft is erased, and whether its lookup may still be read. */
 interface Look {
@@ -366,7 +367,7 @@ const askersOf = (draft: Draft) =>
   (proofOf(draft)?.asked ?? []).flatMap(({ by, text }) =>
     text === "" ? [] : [by]
   );
-/** Whose work is in `draft`, for `live` to say who of them is erased. */
+/** Whose work is in `draft`, for `requireTeammate` to say who of them is erased. */
 const wroteOf = (draft: Draft) => [
   ...writtenBy(draft),
   ...askersOf(draft),
@@ -768,6 +769,23 @@ export class Teammate extends CoreObject {
       )
       .one().n;
   }
+  /**
+   * What every step of a draft writes besides, in the step's own
+   * transaction: a revision, so whoever acts on the one before finds it
+   * changed, and its place in the lists of drafts, told anew (`#project`).
+   * A step that tells them itself once it is kept leaves the alarm to do
+   * it a moment later (`projectGraceMs`), for when it couldn't; one that
+   * doesn't passes `now` as `due`, and the alarm does.
+   */
+  #moved(id: string, now = Date.now(), due = now + projectGraceMs) {
+    this.#sql.exec(
+      "update drafts set revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+      this.#version(),
+      due,
+      now,
+      id
+    );
+  }
   #book() {
     return this.#sql
       .exec<Book>(
@@ -853,7 +871,7 @@ export class Teammate extends CoreObject {
       })),
       (item) => [item.version, ""]
     );
-    await live(this.env, user, key, "playbook");
+    await requireTeammate(this.env, user, key, "playbook");
     return result;
   }
   /**
@@ -865,12 +883,12 @@ export class Teammate extends CoreObject {
     user: string,
     key: Pick<Key, "teammateId">
   ): Promise<string> {
-    await live(this.env, user, key, "playbook");
+    await requireTeammate(this.env, user, key, "playbook");
     return this.#book().body;
   }
   async savePlaybook(by: Identity, key: Input<"savePlaybook">) {
     return await this.#serial(async () => {
-      await live(this.env, by.userId, key, "owner");
+      await requireTeammate(this.env, by.userId, key, "owner");
       if (this.#book().version !== key.version) {
         return refuse("conflict");
       }
@@ -897,8 +915,8 @@ export class Teammate extends CoreObject {
    * was erased. `acting`: whoever takes part in it may still act too.
    * Workflows take several questions, so they go first: who may is the last
    * thing asked, and in one. This is asked right before what it allows.
-   * Whoever doesn't check its replies was refused before (`live`), and heard
-   * nothing of the draft. Answers whose work in it is gone, and whether
+   * Whoever doesn't check its replies was refused before (`requireTeammate`),
+   * and heard nothing of the draft. Answers whose work in it is gone, and whether
    * `user` may still read what was looked up for it.
    */
   async #look(
@@ -910,11 +928,18 @@ export class Teammate extends CoreObject {
   ): Promise<Look> {
     await this.#workflowShown(draft, user);
     const found = await this.#mayReadFound(user, draft);
-    const { gone } = await live(this.env, user, key, "review", active, {
-      parties: draft,
-      acting,
-      wrote: wroteOf(draft),
-    });
+    const { gone } = await requireTeammate(
+      this.env,
+      user,
+      key,
+      "review",
+      active ? "working" : "any",
+      {
+        parties: draft,
+        acting,
+        wrote: wroteOf(draft),
+      }
+    );
     return { gone, found };
   }
   /** Takes back what it asks its owner now. */
@@ -988,7 +1013,7 @@ export class Teammate extends CoreObject {
   ) {
     const { toldTo } = await import("./teammate-lessons.ts");
     await this.#serial(async () => {
-      const { generation } = await live(
+      const { generation } = await requireTeammate(
         this.env,
         by.userId,
         { teammateId },
@@ -1029,7 +1054,13 @@ export class Teammate extends CoreObject {
   ) {
     const key = { teammateId };
     const check = async () =>
-      await live(this.env, by.userId, key, "review", says !== null);
+      await requireTeammate(
+        this.env,
+        by.userId,
+        key,
+        "review",
+        says === null ? "any" : "working"
+      );
     const row = await check();
     const target =
       says === null ? null : await targetOf(this.env, about, row.outside_mail);
@@ -1095,12 +1126,12 @@ export class Teammate extends CoreObject {
   ): Promise<Fact[]> {
     const hash = await emailHashOf(this.env, about);
     const kept = this.#facts("contact_hash", hash);
-    const { gone } = await live(
+    const { gone } = await requireTeammate(
       this.env,
       user,
       { teammateId },
       "review",
-      false,
+      "any",
       {
         parties: { author: null, participant: null, contact_hash: hash },
         acting: false,
@@ -1249,18 +1280,25 @@ export class Teammate extends CoreObject {
     if (state === "erased") {
       refuse("not_found");
     }
-    const row = await live(this.env, owner, key, "owner", active, {
-      wrote: replies.flatMap((each) => {
-        const proof = proofOf(each);
-        return [
-          each.copied_by,
-          each.decided_by,
-          ...editorsOf(each),
-          ...writtenBy(each),
-          ...(proof?.asked ?? []).map((wish) => wish.by),
-        ];
-      }),
-    });
+    const row = await requireTeammate(
+      this.env,
+      owner,
+      key,
+      "owner",
+      active ? "working" : "any",
+      {
+        wrote: replies.flatMap((each) => {
+          const proof = proofOf(each);
+          return [
+            each.copied_by,
+            each.decided_by,
+            ...editorsOf(each),
+            ...writtenBy(each),
+            ...(proof?.asked ?? []).map((wish) => wish.by),
+          ];
+        }),
+      }
+    );
     return row.gone.size > 0 ||
       replies.some(({ id }) => this.#corrected(this.#draft(id)) === undefined)
       ? refuse("not_found")
@@ -1331,7 +1369,13 @@ export class Teammate extends CoreObject {
       return;
     }
     const key = { teammateId: this.#id() };
-    const { owner_id: owner } = await live(this.env, by, key, "review", true);
+    const { owner_id: owner } = await requireTeammate(
+      this.env,
+      by,
+      key,
+      "review",
+      "working"
+    );
     if (owner === null) {
       return;
     }
@@ -1430,7 +1474,7 @@ export class Teammate extends CoreObject {
           by.userId
         );
       } else {
-        await live(this.env, by.userId, key, "owner");
+        await requireTeammate(this.env, by.userId, key, "owner");
       }
       const { lesson } = this.#draft(draftId);
       const {
@@ -1554,15 +1598,15 @@ export class Teammate extends CoreObject {
     const { teammateId, subject, task, suggestTimes } = input;
     const seen = { teammateId, generation: input.generation };
     const check = async () =>
-      await live(this.env, by.userId, seen, "public", true);
-    const request = await digest(this.env, [
+      await requireTeammate(this.env, by.userId, seen, "public", "working");
+    const request = await requestDigest(this.env, [
       "assign",
       by.userId,
       teammateId,
       input.key,
     ]);
     const hashOf = async (files: readonly Reference[]) =>
-      await digest(this.env, [
+      await requestDigest(this.env, [
         input.to === null ? null : normalizedEmail(input.to),
         subject,
         task,
@@ -1572,7 +1616,7 @@ export class Teammate extends CoreObject {
       ]);
     if (run !== undefined) {
       // What its step made already stands, whatever the teammate takes now.
-      await live(this.env, by.userId, seen);
+      await requireTeammate(this.env, by.userId, seen);
       const made = await this.#madeFor(
         teammateId,
         request,
@@ -1616,12 +1660,12 @@ export class Teammate extends CoreObject {
         generation,
         owner_id: owner,
         backup_id: backup,
-      } = await live(
+      } = await requireTeammate(
         this.env,
         by.userId,
         { teammateId, generation: row.generation },
         "public",
-        true
+        "working"
       );
       await checkAddresses(this.env, teammateId, edges);
       const made = await this.#madeFor(
@@ -1716,7 +1760,7 @@ export class Teammate extends CoreObject {
       await this.#project(job.draftId);
     }
     if (run === undefined) {
-      await live(this.env, by.userId, seen);
+      await requireTeammate(this.env, by.userId, seen);
     }
     return {
       id: job.id,
@@ -1815,12 +1859,12 @@ export class Teammate extends CoreObject {
     ];
     const authority = async () => {
       // It holds that the owner, whom this is written for, may act too.
-      const row = await live(
+      const row = await requireTeammate(
         this.env,
         by ?? refuse("changed"),
         { teammateId },
         redraft ? "review" : "public",
-        true,
+        "working",
         { parties: draft, acting: true, wrote }
       );
       if (draft.audience === "outside" && row.outside_mail !== "review") {
@@ -1988,7 +2032,6 @@ export class Teammate extends CoreObject {
     written: { proof: Proof; reasons: Reason[]; goesOn: boolean } | null,
     failureCode: string | null = null
   ) {
-    const now = Date.now();
     this.#commit(
       eventFor(trigger, key, "draft.written", {
         draftId: id,
@@ -2036,18 +2079,16 @@ export class Teammate extends CoreObject {
           );
         }
         const { rowsWritten } = this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure=?,failure_code=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='writing'",
+          "update drafts set state='review',job=null,lease_until=null,failure=?,failure_code=? where id=? and revision=? and state='writing'",
           failure,
           failureCode,
-          this.#version(),
-          now + projectGraceMs,
-          now,
           id,
           revision
         );
         if (rowsWritten === 0) {
           refuse("conflict");
         }
+        this.#moved(id);
       }
     );
   }
@@ -2107,7 +2148,7 @@ export class Teammate extends CoreObject {
       return new Map();
     }
     const found = await drizzle(this.env.DB).all<{ id: string; name: string }>(
-      sql`select id,name from users where id in (select value from json_each(${JSON.stringify(asked)})) and ${eligible(sql`users.id`)}`
+      sql`select id,name from users where id in (select value from json_each(${JSON.stringify(asked)})) and ${mayActSql(sql`users.id`)}`
     );
     return new Map(found.map(({ id, name }) => [id, name]));
   }
@@ -2120,7 +2161,7 @@ export class Teammate extends CoreObject {
   #waiting({ state, queued }: Pick<SummaryRow, "state" | "queued">) {
     return state === "writing" && queued === 1 && this.#waitsFor() !== null;
   }
-  /** Those of `ids` that are still there. Whoever asks says who may see them (`standing`). */
+  /** Those of `ids` that are still there. Whoever asks says who may see them (`draftVisibility`). */
   summaries(ids: string[]): Summary[] {
     return this.#sql
       .exec<SummaryRow>(
@@ -2140,7 +2181,7 @@ export class Teammate extends CoreObject {
     days?: number,
     about = ""
   ) {
-    await live(this.env, user, key, "review");
+    await requireTeammate(this.env, user, key, "review");
     const page = pageOf(key);
     const settled = Number(key.state === "closed");
     // First which of them `user` may see, so that a page is full of those.
@@ -2184,7 +2225,7 @@ export class Teammate extends CoreObject {
         ? tallyOf(this.#sql, shown, days)
         : undefined;
     const [{ hidden, people }, gone] = await allInOrder([
-      standing(
+      draftVisibility(
         this.env,
         user,
         items.map((row) => ({ ...row, teammateId: key.teammateId })),
@@ -2193,7 +2234,7 @@ export class Teammate extends CoreObject {
       key.state === "closed"
         ? this.#gone(...items.flatMap((row) => [row.reader, row.copied_by]))
         : new Set<string | null>(),
-      live(this.env, user, key, "review"),
+      requireTeammate(this.env, user, key, "review"),
     ]);
     const visible = items.filter((row) => !hidden.has(row.id));
     const asks = await visibleAsks(
@@ -2309,7 +2350,7 @@ export class Teammate extends CoreObject {
     return proof.slots.length ? null : { ...proof, timesUntil: null };
   }
   async draft(user: string, key: Input<"draft">): Promise<Card> {
-    await live(this.env, user, key, "review");
+    await requireTeammate(this.env, user, key, "review");
     // Before the card, whose read says last whether they may see it at all.
     const reading = await this.#readingOf(user, key.draftId);
     const { card } = await this.#read(user, key, true);
@@ -2371,35 +2412,30 @@ export class Teammate extends CoreObject {
     keepWriting = false
   ) {
     this.#forget(draft.id);
-    const now = Date.now();
     const reasons = JSON.stringify([
       why,
       draft.audience === "outside" ? "outside" : "internal",
     ]);
     if (keepWriting) {
       this.#sql.exec(
-        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
-        this.#version(),
-        now,
-        now,
+        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),lease_until=null,job=json_set(iif(json_extract(job,'$.redraft') is null,job,json_set(job,'$.redraft.keeps',json('false'))),'$.tries',max(0,coalesce(json_extract(job,'$.tries'),0)-iif(lease_until is not null,1,0))),reasons=? where id=?",
         reasons,
         draft.id
       );
-      return;
+    } else {
+      this.#sql.exec(
+        "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,reasons=? where id=?",
+        reasons,
+        draft.id
+      );
     }
-    this.#sql.exec(
-      "update drafts set body=null,proof=null,lesson=null,failure=null,failure_code=null,mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
-      this.#version(),
-      now,
-      now,
-      reasons,
-      draft.id
-    );
+    const now = Date.now();
+    this.#moved(draft.id, now, now);
   }
   /** Removes what was written from evidence that is erased for good. */
   async #erased(user: string, key: Key, draft: Draft) {
     await this.#serial(async () => {
-      await live(this.env, user, key, "review");
+      await requireTeammate(this.env, user, key, "review");
       if (this.#draft(draft.id).revision !== draft.revision) {
         return;
       }
@@ -2481,10 +2517,10 @@ export class Teammate extends CoreObject {
       .exec<Draft>(`${fields} where d.id=?`, key.draftId)
       .toArray();
     if (draft === undefined) {
-      await live(this.env, user, key, "review");
+      await requireTeammate(this.env, user, key, "review");
       return refuse("not_found");
     }
-    const row = await live(this.env, user, key, "review", false, {
+    const row = await requireTeammate(this.env, user, key, "review", "any", {
       parties: draft,
       acting: false,
     });
@@ -2814,7 +2850,7 @@ export class Teammate extends CoreObject {
       return refuse("conflict");
     }
     const check = async () =>
-      await live(this.env, by.userId, key, "review", true);
+      await requireTeammate(this.env, by.userId, key, "review", "working");
     await this.#requireFound(await check(), this.#draft(key.draftId));
     if (card.slots.length > 0) {
       const row = await check();
@@ -2872,7 +2908,7 @@ export class Teammate extends CoreObject {
    */
   async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
     return await this.#serial(async () => {
-      const row = await live(this.env, by.userId, key, "review");
+      const row = await requireTeammate(this.env, by.userId, key, "review");
       const draft = this.#draft(key.draftId);
       // Somebody never shown this revision has their evidence checked as
       // `copyDraft` does; one that can't be checked now is still noted, as
@@ -3052,7 +3088,7 @@ export class Teammate extends CoreObject {
     // dismissed or brought back also while the Brain can't answer.
     const previous = redraft ? await this.#read(by.userId, key) : undefined;
     const check = async () => {
-      await live(this.env, by.userId, key, "review", true);
+      await requireTeammate(this.env, by.userId, key, "review", "working");
     };
     const { keptWith, linesOf, references, validateReferences } =
       await import("./teammate-writing.ts");
@@ -3063,7 +3099,13 @@ export class Teammate extends CoreObject {
       check
     );
     const { card, stopped } = await this.#serial(async () => {
-      const profile = await live(this.env, by.userId, key, "review", redraft);
+      const profile = await requireTeammate(
+        this.env,
+        by.userId,
+        key,
+        "review",
+        redraft ? "working" : "any"
+      );
       const draft = this.#draft(key.draftId);
       // Read before it is done: after that, nothing may fail and say it wasn't.
       // One brought back is in review again, its times checked as there.
@@ -3178,21 +3220,19 @@ export class Teammate extends CoreObject {
               ? (redraft ? editorsIn : copyIn)(before)
               : rewrittenBy(before, by.userId);
           const { rowsWritten } = this.#sql.exec(
-            "update drafts set mail=?,lease_until=null,state=?,revision=revision+1,job=?,decided_by=?,settled_at=?,sync_version=?,sync_due=?,updated_at=? where id=? and revision=?",
+            "update drafts set mail=?,lease_until=null,state=?,job=?,decided_by=?,settled_at=? where id=? and revision=?",
             mail && JSON.stringify(mail),
             state,
             nextJob,
             decider,
             settledAt,
-            this.#version(),
-            now + projectGraceMs,
-            now,
             draft.id,
             key.revision
           );
           if (rowsWritten === 0) {
             refuse("conflict");
           }
+          this.#moved(draft.id, now);
         }
       );
       return {
@@ -3253,15 +3293,12 @@ export class Teammate extends CoreObject {
     const sent = mail.state === "sent";
     this.#commit(event, () => {
       const { rowsWritten } = this.#sql.exec(
-        "update drafts set mail=?,mail_due=?,decided_by=?,state=?,settled_at=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=? and revision=? and state='review'",
+        "update drafts set mail=?,mail_due=?,decided_by=?,state=?,settled_at=? where id=? and revision=? and state='review'",
         JSON.stringify(mail),
         due[mail.state] ?? null,
         decidedBy,
         sent ? "done" : "review",
         sent ? now : null,
-        this.#version(),
-        now + projectGraceMs,
-        now,
         draft.id,
         draft.revision
       );
@@ -3287,6 +3324,7 @@ export class Teammate extends CoreObject {
           refuse("conflict");
         }
       }
+      this.#moved(draft.id, now);
     });
   }
   /** The mailbox `by` chose and whom the reply goes to (`to` where its request didn't say), where it may still go there and the times `text` names are free. */
@@ -3299,7 +3337,7 @@ export class Teammate extends CoreObject {
     to?: string
   ): Promise<{ mailbox: Mailbox; target: Target }> {
     const check = async () =>
-      await live(this.env, by.userId, key, "review", true);
+      await requireTeammate(this.env, by.userId, key, "review", "working");
     const row = await check();
     const { mailboxOf, slotsKept } = await import("./teammate-mail.ts");
     const mailbox = await mailboxOf(this.env, by, chosen);
@@ -3343,7 +3381,7 @@ export class Teammate extends CoreObject {
     }
     const db = drizzle(this.env.DB);
     const guard = permitted(teammateId, edges);
-    const [first, ...rest] = touch(this.env, teammateId, edges, guard);
+    const [first, ...rest] = touchEdges(this.env, teammateId, edges, guard);
     await db.batch([first ?? refuse("invalid"), ...rest]);
     if (
       (await db.get<{ ok: number }>(
@@ -3382,9 +3420,11 @@ export class Teammate extends CoreObject {
     const approved = this.#draft(key.draftId);
     const [{ mailbox, target }] = await allInOrder([
       this.#mailable(by, key, approved, key, text, key.to),
-      live(this.env, userId, key, "review", true).then(async (row) => {
-        await this.#requireFound(row, approved);
-      }),
+      requireTeammate(this.env, userId, key, "review", "working").then(
+        async (row) => {
+          await this.#requireFound(row, approved);
+        }
+      ),
     ]);
     // A signature counts as no edit, so nothing else may stand in its place.
     const { signatureStands } = await import("./teammate-mail.ts");
@@ -3399,7 +3439,13 @@ export class Teammate extends CoreObject {
         await checkAddresses(this.env, key.teammateId, edges);
         await this.#reach(key, to, edges);
       }
-      const row = await live(this.env, userId, key, "review", true);
+      const row = await requireTeammate(
+        this.env,
+        userId,
+        key,
+        "review",
+        "working"
+      );
       const draft = this.#draft(key.draftId);
       const around = await this.#around(key, row, draft, userId);
       const look = await this.#look(userId, key, draft, true);
@@ -3452,7 +3498,7 @@ export class Teammate extends CoreObject {
     const undo = outcome === "undone";
     const need = undo ? "review" : "owner";
     const card = await this.#serial(async () => {
-      const row = await live(this.env, by.userId, key, need);
+      const row = await requireTeammate(this.env, by.userId, key, need);
       const draft = this.#draft(key.draftId);
       let readable = true;
       try {
@@ -3495,11 +3541,18 @@ export class Teammate extends CoreObject {
       const found = readable
         ? await this.#mayReadFound(by.userId, draft)
         : "unavailable";
-      const { gone } = await live(this.env, by.userId, key, need, false, {
-        parties: draft,
-        acting: false,
-        wrote: wroteOf(draft),
-      });
+      const { gone } = await requireTeammate(
+        this.env,
+        by.userId,
+        key,
+        need,
+        "any",
+        {
+          parties: draft,
+          acting: false,
+          wrote: wroteOf(draft),
+        }
+      );
       const next = {
         undone: { state: "draft" },
         sent: { state: "sent" },
@@ -3559,7 +3612,6 @@ export class Teammate extends CoreObject {
     if (user === null || chosen === null) {
       return refuse("forbidden");
     }
-    const { memberOf } = await import("./connections.ts");
     const member = await memberOf(this.env, user);
     if (!member || member.identity.staff || member.identity.guest) {
       return refuse("forbidden");
@@ -3577,7 +3629,7 @@ export class Teammate extends CoreObject {
       text
     );
     // However long ago it was approved, it goes out on what an app says now.
-    const row = await live(this.env, user, key, "review", true);
+    const row = await requireTeammate(this.env, user, key, "review", "working");
     await this.#requireFound(row, draft);
     // Last of all that takes time, so that nothing it rests on is older.
     const { card, fresh } = await this.#read(user, key);
@@ -3790,7 +3842,7 @@ export class Teammate extends CoreObject {
           d.updated_at,
           d.requester === null
             ? null
-            : await digest(this.env, ["requests", d.requester]),
+            : await requestDigest(this.env, ["requests", d.requester]),
           d.workflow,
           d.created_at,
           d.teammate_id,
@@ -3820,9 +3872,12 @@ export class Teammate extends CoreObject {
         id,
         d.sync_version
       );
-    } catch {
+    } catch (error) {
       if (d.sync_attempts >= 4) {
-        log.error("teammate.projection_failed", { draftId: id });
+        log.error("teammate.projection_failed", {
+          draftId: id,
+          ...errorFields(error),
+        });
       }
       this.#sql.exec(
         "update drafts set sync_attempts=sync_attempts+1,sync_due=? where id=? and sync_version=?",
@@ -3862,14 +3917,12 @@ export class Teammate extends CoreObject {
           continue;
         }
         this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,job=null,lease_until=null,failure='writing',failure_code=?,sync_due=?,sync_version=?,updated_at=? where id=?",
+          "update drafts set state='review',job=null,lease_until=null,failure='writing',failure_code=? where id=?",
           (draft.lease_until === null ? hold?.code : null) ??
             "teammate.unavailable",
-          now,
-          this.#version(),
-          now,
           draft.id
         );
+        this.#moved(draft.id, now, now);
         this.#outbox.add(
           eventFor(
             { type: "system" },
@@ -4164,16 +4217,14 @@ export class Teammate extends CoreObject {
               lookup
             );
             this.#sql.exec(
-              "update drafts set mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set mail=json_remove(mail,'$.edit','$.signature'),state=case when state='writing' then 'review' else state end,job=null,lease_until=null,body=null,proof=null,lesson=null,failure=null,failure_code=null,copied_by=null,copied_at=null,copied_edited=null,reasons=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",
               ]),
-              this.#version(),
-              now,
-              now,
               item.id
             );
+            this.#moved(item.id, now, now);
           }
           if (person) {
             const n = this.#sql
@@ -4209,7 +4260,7 @@ export class Teammate extends CoreObject {
                 .prepare(
                   "update teammate_drafts set requester_key=null where teammate_id=? and requester_key=?"
                 )
-                .bind(id, await digest(this.env, ["requests", lookup])),
+                .bind(id, await requestDigest(this.env, ["requests", lookup])),
             ]
           : []),
         db

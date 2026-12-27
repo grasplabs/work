@@ -1,10 +1,10 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { staffListTeamRefusals } from "@grasp-os/shared/onboarding";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
-import { codeOf } from "../error-words.ts";
 import { TeamChangeError } from "./team-changes.ts";
 
 /**
@@ -21,7 +21,8 @@ export const useTeamChange = (refresh: () => Promise<void>) => {
     if (!(error instanceof TeamChangeError)) {
       // Core's own answer (a directory pin), with its reference, or a
       // dropped connection: never the sign-in service's.
-      return error instanceof CoreDroppedError || codeOf(error) !== undefined
+      return error instanceof CoreDroppedError ||
+        errorCodeOf(error) !== undefined
         ? changeFailureText(error)
         : undefined;
     }

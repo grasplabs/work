@@ -36,7 +36,7 @@ import { gathered } from "./gathered.ts";
 // the person's words, where the page's address is, its theme, its
 // heartbeat while the frame's own call waits), never its App's data.
 // Its calls, live queries, streams, files and problems go to its App's own
-// address (runtime/src/app/frame-link.ts). Everything the frame sends is
+// address (runtime/src/app/page/frame-link.ts). Everything the frame sends is
 // untrusted.
 //
 // The frame's traffic is bounded: each message in size and nodes
@@ -51,7 +51,7 @@ import { gathered } from "./gathered.ts";
 
 /**
  * What a frame's bridge reaches, checked by the bridge first: a running
- * App's page, or a draft's preview (page-host.ts).
+ * App's page, or a draft's preview (page-host.ts, preview-host.ts).
  */
 export interface FrameTarget {
   /** Answers a decision of one of the App's runs, once the person confirmed it. */

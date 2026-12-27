@@ -15,7 +15,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `apps/web` | The frontend: a React SPA, served as static files by core |
 | `apps/docs` | SDK docs, for people and the agent; every deployment serves them at `/docs` |
 | `apps/admin` | Grasp's admin (TanStack Start): the staff pages, chat and MCP that provision clients, roll out releases and manage every client, through the deployer |
-| `apps/research` | Recorded research interviews with personal links and isolated storage. Only the admin binds its staff entrypoint, which verifies the Access token again. |
+| `apps/research` | Recorded research interviews with personal links and isolated storage. Its pages use the web app's own interview, by the `exports` of `apps/web/package.json` alone. Only the admin binds its staff entrypoint, which verifies the Access token again. |
 | `apps/deployer` | The deployer: the deploy pipeline (release imports, provisioning, rollouts, alerts), a Worker with no address that only the admin reaches, through its binding |
 | `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
 | `apps/gateway` | The gateway, holding no secret of a client's: how its core reaches its own connect inside the namespace, sends its mail (`Mail`, with each organization's quota, which the deployer sets through `MailControl`) and builds its packages (`Builder`, a container per build, with npm tarballs from the package store) |
@@ -24,6 +24,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
 | `packages/builder` | `@grasp-os/builder`: the package builder, which bundles an App's approved npm packages, one process per build, in a container on Cloudflare and as a process on-prem |
+| `packages/sandbox` | `@grasp-os/sandbox`: the on-prem sandbox's supervisor, a Node program beside core that runs untrusted isolates in workerd processes of their own and kills the one whose call passes its bounds |
 | `packages/workerflow` | `@grasp-os/workerflow`: durable workflow runs, one SQLite Durable Object per run, nothing of Grasp's domain |
 | `packages/workflow-schema` | `@grasp-os/workflow-schema`: a workflow's JSON form, its schema, checks and translation to TypeScript |
 | `packages/brain` | `@grasp-os/brain`: the Brain, the company's memory, a Durable Object store reached only through its contract |
@@ -32,7 +33,6 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
 | `packages/souls` | `@grasp-os/souls`: how a Soul is drawn, its head and its whole figure, live on one WebGL2 context, by an engine copied as it is (`src/engine`); which one a stored look is |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
-| `packages/builder` | `@grasp-os/builder`: bundles an App's approved npm packages, one process per build, in a container on Cloudflare and as a process on-prem |
 | `packages/connectors/*` | One folder per built-in SDK connector. Vendor MCP entries export `defineConnector` from `index.ts` and ship only a manifest. Packages with their own tools export their entry through `package.json`. |
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
@@ -67,7 +67,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 - **No dev docs in the repo**: plans, ADRs and design notes live outside it. Markdown is allowed only where `scripts/check-docs.ts` lists it: above all this file, skills and the SDK docs in `apps/docs/content/` (`check:docs`). SDK docs change in the pull request that changes what they describe; their code examples are type-checked. Put the why in code comments and PR descriptions.
 - **Secrets**: never commit secrets, client names or client configuration; secretlint runs on every commit and in CI. Local secrets go in each app's `.dev.vars` (see its `.dev.vars.example`). Deploy secrets live in 1Password Environments; authenticate Wrangler through the 1Password shell plugin.
 - **Hard cuts in code**: no backwards compatibility, legacy fallbacks, backfills, shims, feature flags, kill switches or dead code. Refuse an old stored format clearly (bump the format, "publish again"). Anything kept for a while names the release that removes it.
-- **Stored data**: pre-launch, a change and its migration ship together as a hard cut. A deploy may fail requests in flight, and a release that changes a database cannot be rolled back or restored automatically: the way back is a fix that rolls forward. Once Grasp has clients, this is replaced by expand-then-contract again, with its check (removed in #2984: restore it from history then). A migration on `main` never changes, and one a branch adds must apply to rows already written and lose none it does not delete, update or drop itself (`vp run check:migrations`).
+- **Stored data**: pre-launch, a change and its migration ship together as a hard cut. A deploy may fail requests in flight, and a release that changes a database cannot be rolled back or restored automatically: the way back is a fix that rolls forward. Once Grasp has clients, this is replaced by expand-then-contract again, with its check (removed in #2984: restore it from history then). A migration on `main` never changes, and one a branch adds must apply to rows already written and lose none it does not delete, update or drop itself (`vp run check:migrations`). A test of a migration alone goes once the migration is on `main`; what the schema holds is tested on today's schema.
 
 ## Architecture
 
@@ -104,7 +104,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 - Simplest design that is secure. No features, settings or toggles nobody asked for; validate input at the boundary only; a fixed choice is a constant in code.
 - Make a change only when it is clearly better overall and makes nothing worse. When reworking code, drop what has little value and say so in the pull request.
 - One system per job: use or extend the mechanism that exists before adding one. Prefer a proven package over own code. Use a library's defaults and documented surface, and change our design so it works as designed.
-- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml`, the WebAssembly builds in `packages/compiler/oxc-wasm` and `packages/compiler/tsrs-wasm`, `packages/runtime/src/app/hardening.ts`, `packages/compiler/src/esbuild-node.ts`, and core's `test/module-loads.ts` and `test/reset-storage.ts`.
+- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml`, the WebAssembly builds in `packages/compiler/oxc-wasm` and `packages/compiler/tsrs-wasm`, `packages/runtime/src/app/isolate/hardening.ts`, `packages/compiler/src/esbuild-node.ts`, and core's `test/module-loads.ts` and `test/reset-storage.ts`.
 - Code that reads a standard format (Markdown, URLs, MIME, email headers) uses a conformant parser or follows the specification's grammar exactly.
 - Allow and audit over blocking: block only where the risk is severe and obvious. No arbitrary caps on how much someone may store or list; paging covers size. Limits that protect the platform (request bodies, model tokens, uploads) stay.
 - All React is compiled by the React Compiler and the build fails on what it can't compile. Don't write `useMemo`, `useCallback` or `memo`; fix the component. A kit component that uses a library the compiler lists as incompatible may opt out alone with `"use no memo"`, a comment and an entry in the compiler's `kitOptOuts`. App code never opts out.
@@ -128,6 +128,7 @@ Two design systems, one on each side of an App page's frame.
 - Alerts never name "the admin" as the actor.
 - The frontend speaks English, German, Dutch, Spanish and French through Lingui. Every new message needs all four translations in the same pull request; `apps/web/src/locales/locales.test.ts` fails on a missing message or a dropped placeholder.
 - Dutch and Spanish use the informal form ("je", "tú") in a businesslike tone. A few older strings still use "u" or "usted": fix them when you touch them.
+- German says "Sie" and French "vous". In the interviews, and in words the app offers a person to say to Grasp, German says "du".
 - JSX text in `<Trans>`; attributes and strings with `t` from `useLingui()`; outside components `msg`, read with `i18n._()` when rendering, never at module load.
 - Whole sentences only, never glued fragments. Counts go through `plural`; lists through `formatList` (`apps/web/src/format.ts`). Name placeholders after what they hold (`{date}`, not `{0}`).
 - Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded.
@@ -144,7 +145,7 @@ Test what the code does, at real boundaries, never how it does it.
 - **Playwright for critical user journeys only**, with a trace as the artifact. **Unit tests only for pure logic**, in Node: in a package whose tests run in workerd (all but connect, for now), a file that needs nothing of workerd is named `*.node.test.ts` and runs in the root's `scripts` project; a new such package is added to that project's include in the root `vite.config.ts`. One whose subject is how the runtime behaves (streams, `fetch` and `Response`, cancellation) stays in workerd.
 - **Security-critical code starts from its threat model**: write the ways it can fail, attacks included, first.
 - **Durability is tested by breaking things**: kill a run mid-step, restart, replay, retry with the same idempotency key. Concurrency and recovery claims need a deterministic race or integration test through the real path.
-- **Tests are deterministic.** A test settles what it starts. No wall-clock assertions (pass a clock in) and no `Math.random`. A test that reaches a real network fails: core's chat scenario tests (`chat-scenarios-*.test.ts`) run behind `apps/core/test/network-guard.ts` and a scripted model (`test/model-provider.ts`).
+- **Tests are deterministic.** A test settles what it starts. No wall-clock assertions (pass a clock in) and no `Math.random`. A test that reaches a real network fails: core's chat scenario tests (`chat-scenarios-*.test.ts`) run behind `apps/core/test/network-guard.ts` and a scripted model (`test/model-provider.ts`), and connect's tests in workerd, but for the live ones, behind `apps/connect/test/network-guard.ts`.
 - **A retry is never the fix.** CI retries a failed test once (most Playwright projects twice) and `scripts/flaky-reporter.ts` names it: fix the flake.
 - No tautological, change-detector or absence tests. A bug fix extends the behaviour test that should have caught it; never a test named after a bug.
 - Keep suites flat, use async/await, never commit `.only` or `.skip`.

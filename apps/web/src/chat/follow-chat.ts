@@ -301,6 +301,12 @@ const retryingUntilSignedOut = async <T>(
  */
 const followAgainMs = [0, 1000, 2000, 4000, 8000, 15_000] as const;
 
+/** Waits out the pause before trying again, after `times` ends or failures in a row. */
+export const pauseAfter = async (times: number): Promise<void> => {
+  const pause = followAgainMs[Math.min(times, followAgainMs.length - 1)] ?? 0;
+  await wait(Math.random() * pause);
+};
+
 /** How long a follow must have lasted for its next end to start the pauses over. */
 const steadyMs = 30_000;
 
@@ -372,9 +378,7 @@ export const follow = (
   let told = false;
   /** Follows again after a pause, longer each time in a row (`endedSoon`). */
   const startAgain = async (): Promise<void> => {
-    const pause =
-      followAgainMs[Math.min(endedSoon, followAgainMs.length - 1)] ?? 0;
-    await wait(Math.random() * pause);
+    await pauseAfter(endedSoon);
     if (!closed) {
       // oxlint-disable-next-line no-use-before-define -- each starts the other
       void start(true);

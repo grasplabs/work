@@ -461,7 +461,7 @@ export { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuGr
 ## `@grasp-os/app-kit/components/data-table` (`@grasp-os/app-kit/src/components/data-table.d.ts`)
 
 ```ts
-import { a as FunctionReference } from "../../../runtime/src/app/query-reads.shared.js";
+import { a as FunctionReference } from "../../../runtime/src/app/queries/query-reads.shared.js";
 import { n as PaginatedArgsOf, t as PageItemOf } from "../../../runtime/src/app/react/queries.shared.js";
 import { ReactNode } from "react";
 
@@ -1324,9 +1324,9 @@ export { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigg
 
 ```ts
 import { Button } from "./components/button.js";
-import { a as FunctionReference, h as FilesReference, i as FunctionArgs, s as FunctionReturn } from "../../runtime/src/app/query-reads.shared.js";
-import { t as Declaring } from "../../runtime/src/app/file-references.shared.js";
-import { l as TextFieldName, o as GraspForm } from "../../runtime/src/app/form-types.shared.js";
+import { a as FunctionReference, h as FilesReference, i as FunctionArgs, s as FunctionReturn } from "../../runtime/src/app/queries/query-reads.shared.js";
+import { t as Declaring } from "../../runtime/src/app/client/file-references.shared.js";
+import { l as TextFieldName, o as GraspForm } from "../../runtime/src/app/forms/form-types.shared.js";
 import * as React from "react";
 import { DeepKeys, DeepValue } from "@tanstack/react-form";
 
@@ -1509,10 +1509,10 @@ import { cn } from "cn";
 export { cn };
 ```
 
-## Shared: `@grasp-os/runtime/src/app/file-references.shared.d.ts`
+## Shared: `@grasp-os/runtime/src/app/client/file-references.shared.d.ts`
 
 ```ts
-import { h as FilesReference, m as FilesOperation, n as ErrorCategory, v as FileValue } from "./query-reads.shared.js";
+import { h as FilesReference, m as FilesOperation, n as ErrorCategory, v as FileValue } from "../queries/query-reads.shared.js";
 import { StandardSchemaV1 } from "@standard-schema/spec";
 
 type Json = string | number | boolean | null | readonly Json[] | {
@@ -1546,12 +1546,12 @@ type Declaring<Reference extends FilesReference, Operation extends FilesOperatio
 export { FileRef as n, GraspError as r, Declaring as t };
 ```
 
-## Shared: `@grasp-os/runtime/src/app/form-types.shared.d.ts`
+## Shared: `@grasp-os/runtime/src/app/forms/form-types.shared.d.ts`
 
 ```ts
-import { r as GraspError } from "./file-references.shared.js";
-import { i as FunctionArgs, s as FunctionReturn } from "./query-reads.shared.js";
-import { i as DecisionValueOf, r as DecisionOutputOf } from "./workflow-decisions.shared.js";
+import { r as GraspError } from "../client/file-references.shared.js";
+import { i as FunctionArgs, s as FunctionReturn } from "../queries/query-reads.shared.js";
+import { i as DecisionValueOf, r as DecisionOutputOf } from "../workflows/workflow-decisions.shared.js";
 import { StandardSchemaV1 } from "@standard-schema/spec";
 import { DeepKeys, DeepValue, FormValidateFn, ReactFormExtendedApi } from "@tanstack/react-form";
 
@@ -1635,8 +1635,8 @@ export { FunctionFormOptions as a, SubmitPhase as c, FormStatus as i, TextFieldN
 ## Shared: `@grasp-os/runtime/src/app/people.shared.d.ts`
 
 ```ts
-import { E as ObjectSchema, _ as ArraySchema, b as Infer, f as argsType, k as StringSchema, p as returnType, r as AnyFunctionReference } from "./query-reads.shared.js";
-import { a as WorkflowDecisionReference, g as WorkflowEventReference, m as WorkflowWait } from "./workflow-decisions.shared.js";
+import { E as ObjectSchema, _ as ArraySchema, b as Infer, f as argsType, k as StringSchema, p as returnType, r as AnyFunctionReference } from "./queries/query-reads.shared.js";
+import { a as WorkflowDecisionReference, g as WorkflowEventReference, m as WorkflowWait } from "./workflows/workflow-decisions.shared.js";
 declare const waitType: unique symbol;
 
 interface WorkflowReference<Alias extends string = string, Args = unknown, Returns = unknown, Wait = WorkflowWait, Events = Readonly<Record<string, WorkflowEventReference>>, Decisions = Readonly<Record<string, WorkflowDecisionReference>>, Queries = Readonly<Record<string, AnyFunctionReference>>, Mutations = Readonly<Record<string, AnyFunctionReference>>> {
@@ -1795,7 +1795,7 @@ interface PeopleDirectory {
 export { TeamRef as a, WorkflowArgsOf as c, WorkflowReference as d, WorkflowReturnOf as f, Person as i, WorkflowDecisionsOf as l, PeopleDirectory as n, User as o, WorkflowWaitOf as p, PeoplePage as r, AnyWorkflowReference as s, PageOptions as t, WorkflowEventsOf as u };
 ```
 
-## Shared: `@grasp-os/runtime/src/app/query-reads.shared.d.ts`
+## Shared: `@grasp-os/runtime/src/app/queries/query-reads.shared.d.ts`
 
 ```ts
 import { StandardSchemaV1 } from "@standard-schema/spec";
@@ -2102,8 +2102,8 @@ export { ValueShape as A, NumberSchema as C, ScheduleValue as D, ObjectSchema as
 ## Shared: `@grasp-os/runtime/src/app/react/queries.shared.d.ts`
 
 ```ts
-import { n as FileRef, r as GraspError, t as Declaring } from "../file-references.shared.js";
-import { a as FunctionReference, c as ProgressOf, d as Streaming, g as LinksReference, h as FilesReference, i as FunctionArgs, s as FunctionReturn, t as PaginationResult } from "../query-reads.shared.js";
+import { a as FunctionReference, c as ProgressOf, d as Streaming, g as LinksReference, h as FilesReference, i as FunctionArgs, s as FunctionReturn, t as PaginationResult } from "../queries/query-reads.shared.js";
+import { n as FileRef, r as GraspError, t as Declaring } from "../client/file-references.shared.js";
 
 declare const fileTypes: {
   readonly "image/png": {
@@ -2358,10 +2358,10 @@ declare const useRetryFailed: () => (() => void);
 export { UploadOptions as C, FileView as S, OpenLinkOptions as _, useQuery as a, DeleteOptions as b, CallArguments as c, MutationReference as d, QueryOptions as f, PaginatedQueryView as g, SubmitOptions as h, usePaginatedQuery as i, GraspClient as l, StreamReference as m, PaginatedArgsOf as n, useRetryFailed as o, StreamOptions as p, QueryArgsOrSkip as r, ActionReference as s, PageItemOf as t, MutationOptions as u, OptimisticLocalStore as v, DownloadOptions as x, OptimisticUpdate as y };
 ```
 
-## Shared: `@grasp-os/runtime/src/app/workflow-decisions.shared.d.ts`
+## Shared: `@grasp-os/runtime/src/app/workflows/workflow-decisions.shared.d.ts`
 
 ```ts
-import { N as JsonValue, f as argsType, n as ErrorCategory, p as returnType, t as PaginationResult } from "./query-reads.shared.js";
+import { N as JsonValue, f as argsType, n as ErrorCategory, p as returnType, t as PaginationResult } from "../queries/query-reads.shared.js";
 
 interface WorkflowEventReference<Workflow extends string = string, Alias extends string = string, Data = unknown> {
 
@@ -2473,9 +2473,9 @@ export { WorkflowDecisionReference as a, WorkflowDecisionDetail as c, WorkflowEn
 ## `@grasp-os/sdk/app` (`@grasp-os/sdk/src/app.d.ts`)
 
 ```ts
-import { A as ValueShape, C as NumberSchema, D as ScheduleValue, E as ObjectSchema, F as ValueDescriptor, I as ValueIssue, L as ValueIssueCode, M as FrozenJson, N as JsonValue, O as SimpleSchema, P as ValueDefinitionCode, R as ValueResult, S as MoneyValue, T as ObjectOutput, _ as ArraySchema, a as FunctionReference, b as Infer, c as ProgressOf, g as LinksReference, h as FilesReference, i as FunctionArgs, j as AnySchema, k as StringSchema, l as ReferenceKind, m as FilesOperation, n as ErrorCategory, o as FunctionReferenceFromExport, r as AnyFunctionReference, s as FunctionReturn, u as ReferenceVisibility, v as FileValue, w as ObjectInput, x as InferInput, y as Id, z as ValueSchema } from "../../runtime/src/app/query-reads.shared.js";
+import { A as ValueShape, C as NumberSchema, D as ScheduleValue, E as ObjectSchema, F as ValueDescriptor, I as ValueIssue, L as ValueIssueCode, M as FrozenJson, N as JsonValue, O as SimpleSchema, P as ValueDefinitionCode, R as ValueResult, S as MoneyValue, T as ObjectOutput, _ as ArraySchema, a as FunctionReference, b as Infer, c as ProgressOf, g as LinksReference, h as FilesReference, i as FunctionArgs, j as AnySchema, k as StringSchema, l as ReferenceKind, m as FilesOperation, n as ErrorCategory, o as FunctionReferenceFromExport, r as AnyFunctionReference, s as FunctionReturn, u as ReferenceVisibility, v as FileValue, w as ObjectInput, x as InferInput, y as Id, z as ValueSchema } from "../../runtime/src/app/queries/query-reads.shared.js";
 import { a as TeamRef, c as WorkflowArgsOf, d as WorkflowReference, f as WorkflowReturnOf, i as Person, l as WorkflowDecisionsOf, n as PeopleDirectory, o as User, p as WorkflowWaitOf, r as PeoplePage, s as AnyWorkflowReference, t as PageOptions, u as WorkflowEventsOf } from "../../runtime/src/app/people.shared.js";
-import { a as WorkflowDecisionReference, c as WorkflowDecisionDetail, d as WorkflowEngineWait, f as WorkflowEventWait, g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, l as WorkflowDecisionInboxItem, m as WorkflowWait, n as DecisionContextOf, o as AppErrorPayload, p as WorkflowQueryPage, r as DecisionOutputOf, s as RunHandle, t as AnyWorkflowDecisionReference, u as WorkflowDecisionWait } from "../../runtime/src/app/workflow-decisions.shared.js";
+import { a as WorkflowDecisionReference, c as WorkflowDecisionDetail, d as WorkflowEngineWait, f as WorkflowEventWait, g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, l as WorkflowDecisionInboxItem, m as WorkflowWait, n as DecisionContextOf, o as AppErrorPayload, p as WorkflowQueryPage, r as DecisionOutputOf, s as RunHandle, t as AnyWorkflowDecisionReference, u as WorkflowDecisionWait } from "../../runtime/src/app/workflows/workflow-decisions.shared.js";
 
 export declare const v: Readonly<{
   array: <Item extends AnySchema>(item: Item) => ArraySchema<InferInput<Item>[], Infer<Item>[]>;
@@ -2960,10 +2960,6 @@ type AnyBinding = ModelBinding | ConnectorBinding | BrainBinding;
 
 type AppBinding = AnyBinding | BrowserBinding | WorkflowBinding | PeopleBinding;
 
-type Binding = AnyBinding | AnyWorkflow;
-
-type AnyWorkflow = WorkflowBinding<string, any>;
-
 interface MigrationContext {
 
   readonly migration: string;
@@ -3037,6 +3033,10 @@ interface SchemaAnswer {
   readonly field: string;
   readonly value: FrozenJson;
 }
+
+type Binding = AnyBinding | AnyWorkflow;
+
+type AnyWorkflow = WorkflowBinding<string, any>;
 
 interface AppConfig<Declared extends AppBindings = AppBindings> {
 
@@ -3120,11 +3120,11 @@ export type { AccessMode, ActionBindingKind, AiClient, AnyBinding, AnyFunctionRe
 ## `@grasp-os/sdk/app/react` (`@grasp-os/sdk/src/react.d.ts`)
 
 ```ts
-import { n as FileRef, r as GraspError, t as Declaring } from "../../runtime/src/app/file-references.shared.js";
+import { n as FileRef, r as GraspError, t as Declaring } from "../../runtime/src/app/client/file-references.shared.js";
 import { C as UploadOptions, S as FileView, _ as OpenLinkOptions, a as useQuery, b as DeleteOptions, c as CallArguments, d as MutationReference, f as QueryOptions, g as PaginatedQueryView, h as SubmitOptions, i as usePaginatedQuery, l as GraspClient, m as StreamReference, n as PaginatedArgsOf, o as useRetryFailed, p as StreamOptions, r as QueryArgsOrSkip, s as ActionReference, t as PageItemOf, u as MutationOptions, v as OptimisticLocalStore, x as DownloadOptions, y as OptimisticUpdate } from "../../runtime/src/app/react/queries.shared.js";
-import { c as ProgressOf, d as Streaming, h as FilesReference, i as FunctionArgs, n as ErrorCategory, s as FunctionReturn } from "../../runtime/src/app/query-reads.shared.js";
-import { a as FunctionFormOptions, c as SubmitPhase, i as FormStatus, l as TextFieldName, n as DecisionFormOptions, o as GraspForm, r as FormFailure, s as SchemaFormOptions, t as DecisionAnswer } from "../../runtime/src/app/form-types.shared.js";
-import { g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, m as WorkflowWait, o as AppErrorPayload, s as RunHandle, t as AnyWorkflowDecisionReference } from "../../runtime/src/app/workflow-decisions.shared.js";
+import { c as ProgressOf, d as Streaming, h as FilesReference, i as FunctionArgs, n as ErrorCategory, s as FunctionReturn } from "../../runtime/src/app/queries/query-reads.shared.js";
+import { a as FunctionFormOptions, c as SubmitPhase, i as FormStatus, l as TextFieldName, n as DecisionFormOptions, o as GraspForm, r as FormFailure, s as SchemaFormOptions, t as DecisionAnswer } from "../../runtime/src/app/forms/form-types.shared.js";
+import { g as WorkflowEventReference, h as EventDataOf, i as DecisionValueOf, m as WorkflowWait, o as AppErrorPayload, s as RunHandle, t as AnyWorkflowDecisionReference } from "../../runtime/src/app/workflows/workflow-decisions.shared.js";
 import { a as TeamRef, c as WorkflowArgsOf, d as WorkflowReference, f as WorkflowReturnOf, i as Person, n as PeopleDirectory, o as User, p as WorkflowWaitOf, r as PeoplePage, s as AnyWorkflowReference, t as PageOptions, u as WorkflowEventsOf } from "../../runtime/src/app/people.shared.js";
 import { ReactNode } from "react";
 import { StandardSchemaV1 } from "@standard-schema/spec";

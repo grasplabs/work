@@ -4,10 +4,10 @@ import path from "node:path";
 
 import {
   droppedEventsMetaKey,
-  fixturesSchema,
   mcpProtocolVersion,
 } from "@grasp-os/runtime/connector";
-import type { Fixtures } from "@grasp-os/runtime/connector";
+import { fixturesSchema } from "@grasp-os/runtime/connector/fixtures";
+import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
@@ -115,7 +115,7 @@ const editableBundle = (file: string) => {
 const withProbes = async (file: string): Promise<void> => {
   const { isolateEntry } = await import("@grasp-os/compiler/connector");
   const { readBundle, bundleIsolate } = await import("../build.ts");
-  const { callTimeoutMs } = await import("../src/mcp.ts");
+  const { callTimeoutMs } = await import("../src/mcp/mcp.ts");
   const { built, save } = editableBundle(file);
   const probe = async (name: string) => {
     const entry = path.join(

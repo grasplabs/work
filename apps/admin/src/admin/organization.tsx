@@ -62,14 +62,7 @@ import {
   useChildMatches,
   useRouter,
 } from "@tanstack/react-router";
-import {
-  createContext,
-  Fragment,
-  Suspense,
-  use,
-  useEffect,
-  useState,
-} from "react";
+import { createContext, Fragment, Suspense, use, useState } from "react";
 import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
@@ -85,12 +78,16 @@ import {
   sourceNames,
 } from "./sections.ts";
 import type { OrgSection, Origin } from "./sections.ts";
-import { Ago, useSettled } from "./settled.tsx";
+import { Ago, useSettled, useSettledNow } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
-import { standingOfView, standingTones, standingWords } from "./standing.ts";
-import type { Standing } from "./standing.ts";
+import {
+  orgStandingOfView,
+  orgStandingTones,
+  orgStandingWords,
+} from "./standing.ts";
+import type { OrgStanding } from "./standing.ts";
 import { organizationOf, unreadWhy, whyUnread } from "./views.ts";
-import { plural } from "./words.ts";
+import { capitalized, plural } from "./words.ts";
 
 const styles = stylex.create({
   // Where the organization stands, over every section: its Badge, then its facts.
@@ -154,24 +151,6 @@ export const useOrgRead = (): OrgRead => {
   return useSettled(read);
 };
 
-/** Whether `read` is still a read, rather than its answer. */
-const isUnderWay = (read: Deferred<OrgRead>): read is PromiseLike<OrgRead> =>
-  typeof Reflect.get(read, "then") === "function";
-
-/** Whether React marked `read` settled, as it does a thenable it read (`use`). */
-const isMarkedIn = (
-  read: PromiseLike<OrgRead>
-): read is PromiseLike<OrgRead> & { status: "fulfilled"; value: OrgRead } =>
-  Reflect.get(read, "status") === "fulfilled";
-
-/** `read` when it is in already: its answer, or a read React marked settled; else null. */
-const inAlready = (read: Deferred<OrgRead>): OrgRead | null => {
-  if (!isUnderWay(read)) {
-    return read;
-  }
-  return isMarkedIn(read) ? read.value : null;
-};
-
 /**
  * What the page read of its organization's core as it stands now: null
  * until it is in, never waiting for it, so a part that shows at once (a
@@ -186,25 +165,7 @@ export const useOrgReadNow = (): OrgRead | null => {
       "What its core answers shows only on its organization's page."
     );
   }
-  const [now, setNow] = useState(() => inAlready(read));
-  useEffect(() => {
-    let current = true;
-    const answered = async () => {
-      try {
-        const answer = await read;
-        if (current) {
-          setNow(answer);
-        }
-      } catch {
-        // A read that fails is told by the page itself (`ReadNotes`).
-      }
-    };
-    void answered();
-    return () => {
-      current = false;
-    };
-  }, [read]);
-  return now;
+  return useSettledNow(read);
 };
 
 /** The organization a section is of: only ever rendered under its page. */
@@ -372,10 +333,6 @@ const SectionLoading = () => (
   </div>
 );
 
-/** `text` with its first letter a capital, as a sentence starts. */
-const capitalized = (text: string): string =>
-  `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
-
 /**
  * When what the page shows was read, and a way to read it again: a line
  * under the page's title, in its description.
@@ -465,7 +422,7 @@ const StatusLine = ({
     client.release === null
       ? null
       : `${client.release} on ${channelWords[client.channel]}`;
-  let standing: Standing = "unreachable";
+  let standing: OrgStanding = "unreachable";
   let facts: ReactNode[] = [];
   // Taken back, its page says so, where the lists of every organization
   // count it with those being set up.
@@ -474,7 +431,7 @@ const StatusLine = ({
     if (view === null) {
       return null;
     }
-    standing = standingOfView(view, admin.snapshot.gate.open);
+    standing = orgStandingOfView(view, admin.snapshot.gate.open);
     const members = admin.snapshot.members.length;
     facts = [
       standingTime(standing, view, admin.snapshot),
@@ -497,10 +454,10 @@ const StatusLine = ({
   const shown = facts.filter((fact) => fact !== null);
   return (
     <span {...stylex.props(styles.status)}>
-      <Badge variant={standingTones[standing]}>
+      <Badge variant={orgStandingTones[standing]}>
         {standing === "not_deployed" && returning
           ? "Being taken back"
-          : standingWords[standing]}
+          : orgStandingWords[standing]}
       </Badge>
       <Text as="span" color="muted" size="sm">
         {shown.map((fact, index) => (

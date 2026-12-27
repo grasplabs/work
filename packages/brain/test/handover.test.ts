@@ -3,35 +3,16 @@
 // queue, and a tick asks the host to hand it over. Each test's storage is
 // its own; the host here is the test's.
 import { handOversMax, handOversPerPage } from "@grasp-os/brain/contract";
-import type {
-  AskModel,
-  Embedders,
-  HandOverAnswer,
-  HandOvers,
-} from "@grasp-os/brain/contract";
+import type { HandOverAnswer, HandOvers } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { workAttemptsMax } from "../src/work.ts";
+import { workRequest } from "./quiet-host.ts";
 
 /** The shared store, where hand-overs are queued. */
 const store = () => env.BRAIN_STORE.getByName("brain");
-
-/** The host's model: never asked here. */
-const quietAsk: AskModel = async () => {
-  await Promise.resolve();
-  return { kind: "answer", text: "", model: "test/model" };
-};
-
-/** No model ships: nothing is embedded. */
-const noEmbedders: Embedders = {
-  model: null,
-  embed: async () => {
-    await Promise.resolve();
-    return { kind: "unavailable" };
-  },
-};
 
 /**
  * A host keeping each source it is asked to hand over, and each page it
@@ -65,13 +46,7 @@ const clock = { at: Date.now() };
 
 const tickRequest = (host: HandOvers, aheadMs = 0) => {
   clock.at = Math.max(clock.at, Date.now()) + aheadMs;
-  return {
-    ask: quietAsk,
-    at: new Date(clock.at),
-    embedders: noEmbedders,
-    handOvers: host,
-    contextTokens: null,
-  };
+  return workRequest({ at: new Date(clock.at), handOvers: host });
 };
 
 /** One tick with `host`, `aheadMs` past the last. */

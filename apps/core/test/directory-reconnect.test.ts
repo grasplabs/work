@@ -194,7 +194,8 @@ describe("connecting the directory again from Settings", () => {
     await directoryHolds([user(), user()]);
     await readAt(nextDay());
     const { id } = await connectionOf(subject);
-    // As connect marks a connection whose grant ran out (tokens.ts `markDead`).
+    // As connect marks a connection whose grant ran out (credentials/tokens.ts
+    // `markDead`).
     await connectDb().batch([
       connectDb()
         .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")

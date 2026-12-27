@@ -23,7 +23,6 @@ import { afterAi } from "./setup.ts";
 import type { SetupStep } from "./setup.ts";
 import { smoothly } from "./smoothly.ts";
 import { SourcesStep } from "./sources-step.tsx";
-import { useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
 import { TeamStep } from "./team-step.tsx";
@@ -38,8 +37,8 @@ export { directoryProblemOf } from "./company-step.tsx";
 // its own button. What a step keeps goes to core: who works where, who
 // leads which team and which teams take part, the documents and the
 // answers to their questions, what the admin chose about what Grasp may
-// connect, and when the interviews run. What needs the admin,
-// letting Grasp's mail through, this browser keeps.
+// connect, and when the interviews run. That the admin let Grasp's mail
+// through, this browser keeps.
 
 const styles = stylex.create({
   stack: { display: "grid", gap: space[4] },
@@ -75,7 +74,6 @@ const ownKey = msg`Sure—paste your key and I’ll check that it works.`;
  */
 const Welcome = ({ data, onward }: StepProps) => {
   const { t, i18n } = useLingui();
-  const refresh = useRefresh();
   const [picked, setPicked] = useState(languagePicked);
   const { admin } = data;
   useLeaving(talkingIn);
@@ -105,8 +103,8 @@ const Welcome = ({ data, onward }: StepProps) => {
             });
           }}
         />
-        <ForgetKickoff kickoff={data.view.kickoff} onForgotten={refresh} />
-        <ForgetTeams onErased={refresh} teamsInBrain={data.view.teamsInBrain} />
+        <ForgetKickoff kickoff={data.view.kickoff} />
+        <ForgetTeams teamsInBrain={data.view.teamsInBrain} />
       </div>
     </CalmStep>
   );
@@ -139,14 +137,14 @@ const useAiWords = (
     if (source === "own") {
       body = disabled;
     } else if (grasp.available) {
-      body = t`Your organization uses Grasp AI.`;
+      body = t`Your company uses Grasp AI.`;
     }
     return { body, spoken: body };
   }
   if (grasp.available) {
     return {
-      body: t`Choose who provides AI for your organization.`,
-      spoken: `${because} ${t`Grasp AI is ready right away. For Organization AI, enter your company’s provider key.`}`,
+      body: t`Choose who provides AI for your company.`,
+      spoken: `${because} ${t`Grasp AI is ready right away. For Company AI, enter your company’s provider key.`}`,
     };
   }
   if (ai.ready) {

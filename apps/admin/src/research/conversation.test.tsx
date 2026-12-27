@@ -6,7 +6,7 @@ import type {
   RoleReview,
 } from "@grasp-os/shared/interview-lab";
 import { act } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,13 +20,24 @@ import {
 import type { Filters } from "./comparison.ts";
 import {
   ConversationComparison,
-  ConversationDetails,
+  ConversationMeasures,
+  InterviewRecording,
 } from "./conversation.tsx";
 import { Overview } from "./results.tsx";
 import { RoleReviewPart } from "./role-review.tsx";
 import { archivedOutcome } from "./summary.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** One interview's recording and measures, as its page shows both. */
+const ConversationDetails = (
+  props: ComponentProps<typeof InterviewRecording>
+) => (
+  <>
+    <InterviewRecording {...props} />
+    <ConversationMeasures interview={props.interview} />
+  </>
+);
 
 const persona = { id: "8d5c2c7e-1a51-4c43-9d43-2d1f1c0b6a11", version: 2 };
 const metrics = (change: Partial<ResearchMetrics> = {}): ResearchMetrics => ({
@@ -533,10 +544,7 @@ describe("what each group of figures rests on", () => {
     expect({
       inTitle: mark?.closest("th")?.textContent,
       expanded: mark?.getAttribute("aria-expanded"),
-      repeated: document.body.textContent.includes(
-        "How these figures are measured"
-      ),
-    }).toStrictEqual({ inTitle: "Sample", expanded: "false", repeated: false });
+    }).toStrictEqual({ inTitle: "Sample", expanded: "false" });
     // Reached by Tab, then pressed: its words hold no control, so focus stays.
     mark?.focus();
     await press(mark);
@@ -1070,13 +1078,11 @@ describe("one interview's measurements", () => {
       privacy: allowedPanel.includes(
         "Only Grasp staff can stream clips for research and quality review. The player has no download option. Grasp may also train Stephen on this audio."
       ),
-      contradicts: allowedPanel.includes("quality review only"),
     }).toStrictEqual({
       summary: true,
       caveat: true,
       expanded: "false",
       privacy: true,
-      contradicts: false,
     });
     await press(trigger);
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");

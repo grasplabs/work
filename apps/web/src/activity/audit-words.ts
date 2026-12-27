@@ -275,18 +275,18 @@ export const actionWordList: readonly ActionWords[] = [
   },
   { action: "app", text: msg`Changed an App` },
   { action: "session.ended", text: msg`Signed out a device` },
-  { action: "organization.renamed", text: msg`Renamed the organization` },
+  { action: "organization.renamed", text: msg`Renamed the company` },
   {
     action: "organization.logo.updated",
-    text: msg`Changed the organization's logo`,
+    text: msg`Changed the company's logo`,
   },
   {
     action: "organization.logo.removed",
-    text: msg`Removed the organization's logo`,
+    text: msg`Removed the company's logo`,
   },
   {
     action: "organization.time_zone.updated",
-    text: msg`Changed the organization's time zone`,
+    text: msg`Changed the company's time zone`,
   },
   { action: "member.removed", text: msg`Removed a member` },
   {
@@ -454,7 +454,7 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "ai_provider.source_set",
-    text: msg`Chose between Grasp AI and Organization AI`,
+    text: msg`Chose between Grasp AI and Company AI`,
   },
   { action: "ai_provider", text: msg`Changed the AI providers` },
   {
@@ -529,7 +529,7 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "admin.snapshot.read",
-    text: msg`Read a snapshot of the workspace`,
+    text: msg`Read a snapshot of the company`,
   },
   {
     action: "agent.adopted",
@@ -822,6 +822,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Declined sharing a skill with the company`,
   },
   {
+    action: "skill.share.withdrawn",
+    text: msg`Withdrew a skill's share by deleting the skill`,
+  },
+  {
     action: "skill.share.added",
     text: msg`Added a shared skill to the company's skills`,
   },
@@ -1000,11 +1004,11 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "app.people.read",
-    text: msg`An App read the organization's people`,
+    text: msg`An App read the company's people`,
   },
   {
     action: "app.people.refused",
-    text: msg`Refused an App reading the organization's people`,
+    text: msg`Refused an App reading the company's people`,
   },
   {
     action: "app.notification.sent",
@@ -1161,7 +1165,7 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "workflow.people.read",
-    text: msg`Read the organization's people for a workflow's start form`,
+    text: msg`Read the company's people for a workflow's start form`,
   },
   {
     action: "workflow.state.written",
@@ -1175,14 +1179,14 @@ export const actionWordList: readonly ActionWords[] = [
   // packages.
   {
     action: "org_settings.billing",
-    text: msg`Changed the organization's billing settings`,
+    text: msg`Changed the company's billing settings`,
   },
   {
     action: "org_settings.own_agents",
     text: msg`Changed whether members may make their own agents`,
   },
-  { action: "org_settings", text: msg`Changed an organization setting` },
-  { action: "organization", text: msg`Changed the organization` },
+  { action: "org_settings", text: msg`Changed a company setting` },
+  { action: "organization", text: msg`Changed the company` },
   { action: "onboarding", text: msg`Changed the onboarding` },
   { action: "event_source", text: msg`Changed a webhook source` },
   { action: "file.published", text: msg`Published a file` },
@@ -1216,8 +1220,8 @@ const countIn = (
 /**
  * What an entry whose words depend on its detail did, in words, read as
  * it is shown: connect's events left out of a poll, or dropped, by why
- * and how many (connect's events.ts). Undefined for any other: its
- * action's words say it (`actionWords`).
+ * and how many (connect's events/event-polling.ts). Undefined for any other:
+ * its action's words say it (`actionWords`).
  */
 export const detailWords = ({
   action,

@@ -44,10 +44,10 @@ import { eraseBrainReads } from "../src/shared-reads.ts";
 import { setStephenPlace, setStephenReach } from "../src/stephen-reach.ts";
 import { setToolClass } from "../src/tool-classes.ts";
 import {
-  createWorkflowResource,
   deleteWorkflowResource,
   releaseWorkflowName,
-} from "../src/workflow-resources.ts";
+} from "../src/workflow-deletion.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { sendTestEvent } from "../src/workflows/source-events.ts";
 import { testApp } from "./app-definitions.ts";
 import { appConnection } from "./mail-connection.ts";

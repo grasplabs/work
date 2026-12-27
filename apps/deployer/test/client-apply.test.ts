@@ -15,10 +15,8 @@ import {
 } from "../src/db/schema.ts";
 import { deployContext, deploySecrets } from "../src/deploy/context.ts";
 import { rotateClientSecrets } from "../src/deploy/rotation.ts";
-import {
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
 import { driftOf } from "../src/rollout/drift.ts";
 import { isConfigPending } from "../src/rollout/targets.ts";
 import { claimRun, releaseRun } from "../src/runners.ts";
@@ -434,7 +432,7 @@ describe("applying a client's settings", () => {
     const client = await live(before);
     // As the admin reads it: through core's health, which names each version.
     const health = {
-      dispatcher: env.DISPATCHER,
+      dispatcher: env.CLIENT_DISPATCHER,
       secrets: await deploySecrets(env),
     };
     const synced = await driftOf(db, client.clientId, health);

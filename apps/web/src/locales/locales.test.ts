@@ -23,6 +23,8 @@ const files = import.meta.glob<string>("./*/messages.po", {
 
 const fieldLine = /^(?<field>msgctxt|msgid|msgstr) (?<value>".*")$/u;
 const blankLine = /\n\s*\n/u;
+/** A placeholder Lingui had no name for, as `{0}`. */
+const numbered = /\{\d+[,}]/u;
 const numberedTag = /<\/?\d+\/?>/gu;
 /** A language code used as a key, as in `{'de': '…', 'nl': '…'}`. */
 const languageKey = /["'](?:en|de|nl|es|fr)["']\s*:/u;
@@ -31,6 +33,26 @@ const wholeWords = (text: string): RegExp =>
     `(?<!\\p{L})${text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?!\\p{L})`,
     "u"
   );
+
+/**
+ * Where German says "du": the interviews, a talk between two; and what the
+ * person says to Grasp, in words the app offers them.
+ */
+const saysDu = [
+  "/interview/",
+  "../research/",
+  "/apps/fix-with-grasp.ts",
+  "/brain/opportunity-drafts.ts",
+  "/chat/home-starters.ts",
+  "/connections/connector-prompts.ts",
+  "/routes/_shell.settings.instructions.tsx",
+];
+
+/** The same, offered in a file that also speaks to the person. */
+const saidToSoul = new Set([
+  "Show me what you’d write to my last three mails that are for you",
+  "What can you do for me?",
+]);
 
 const unquote = (quoted: string): string => {
   const value: unknown = JSON.parse(quoted);
@@ -151,6 +173,23 @@ describe("translations", () => {
     }
   );
 
+  it("names every placeholder, so a translator knows what it holds", () => {
+    expect(
+      english.map(({ key }) => key).filter((key) => numbered.test(key))
+    ).toStrictEqual([]);
+  });
+
+  it.each([
+    ["nl", /(?<!\p{L})(?:u(?!\/)|uw)(?!\p{L})/iu],
+    ["es", /(?<!\p{L})(?:[Uu]sted(?:es)?|Elija|Use)(?!\p{L})/u],
+  ] as const)("%s speaks to a person informally", (locale, formal) => {
+    expect(
+      catalog(locale)
+        .map(({ str }) => str)
+        .filter((str) => formal.test(str))
+    ).toStrictEqual([]);
+  });
+
   it.each(translated)(
     "%s holds its own sentence, not every language's at once",
     (locale) => {
@@ -179,4 +218,22 @@ describe("translations", () => {
       expect(mixed).toStrictEqual([]);
     }
   );
+
+  it("calls nobody du in German, outside the interviews", () => {
+    const du = /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu;
+    const spoken = (files["./de/messages.po"] ?? "")
+      .split(blankLine)
+      .filter((block) => {
+        const from = [...block.matchAll(/^#: (?<file>.+)$/gmu)].map(
+          ({ groups }) => groups?.file ?? ""
+        );
+        return (
+          !saidToSoul.has(fieldsOf(block).msgid ?? "") &&
+          !from.every((file) => saysDu.some((each) => file.includes(each)))
+        );
+      })
+      .map((block) => fieldsOf(block).msgstr ?? "");
+    expect(spoken.length).toBeGreaterThan(1000);
+    expect(spoken.filter((text) => du.test(text))).toStrictEqual([]);
+  });
 });

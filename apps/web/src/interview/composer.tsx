@@ -22,7 +22,7 @@ import type { ReactNode } from "react";
 import { TopError } from "../frame/top-error.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { Heard } from "./heard.tsx";
-import { useProgress, useSaveState } from "./kept.ts";
+import { draftNow, holdDraft, useProgress, useSaveState } from "./kept.ts";
 import type { LoopState, Said } from "./loop.ts";
 import { Marked } from "./marked.tsx";
 import { micLevel, muteMic, useMicMuted } from "./mic.ts";
@@ -163,7 +163,7 @@ export const Composer = ({
 }) => {
   const { t } = useLingui();
   // Whether something is typed: the card is spoken only while the box is empty.
-  const [typed, setTyped] = useState(false);
+  const [typed, setTyped] = useState(() => holdsWords(draftNow()));
   // The line during which they asked to type instead: the box stays until his next, or "Talk".
   const [typing, setTyping] = useState<number | null>(null);
   // While they are in the box it stays theirs, his next line or not: it never goes from under
@@ -214,7 +214,10 @@ export const Composer = ({
             onSend(trimmed);
           }
         }}
+        // What they were typing when the box last went: it is drawn anew after a pause.
+        defaultValue={draftNow()}
         onValueChange={(value) => {
+          holdDraft(value);
           const holds = holdsWords(value);
           setTyped(holds);
           if (holds) {

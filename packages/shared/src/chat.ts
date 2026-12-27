@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { WebSearchRequest } from "./capability.ts";
-import { companyToolClassSchema } from "./company-tool-classes.ts";
 import type {
   ChatConnectionProposal,
   HeldCall,
@@ -12,6 +11,7 @@ import type {
 import type { DependencyRequest } from "./dependencies.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { sha256Schema } from "./ids.ts";
 import { lazy } from "./lazy.ts";
 import type {
   ChatQuestionCredential,
@@ -89,17 +89,20 @@ export type ChatChannel = z.infer<typeof chatChannelSchema>;
 
 /**
  * The kinds of thing a question may mention: what the person picks with
- * `/` (skills) or `@` (context) in the composer. Agents appear only in history.
+ * `/` (skills) or `@` (context) in the composer.
  */
 export const chatMentionKinds = [
   "skill",
   "connector",
   "app",
   "workflow",
-  "agent",
   "person",
 ] as const;
 export type ChatMentionKind = (typeof chatMentionKinds)[number];
+
+/** The kinds a question already asked may show: the agents once made by hand too. */
+const shownMentionKinds = [...chatMentionKinds, "agent"] as const;
+export type ShownMentionKind = (typeof shownMentionKinds)[number];
 
 /** One thing a question mentions: of a kind, by its ID (a person's user ID). */
 export const chatMentionSchema = z.strictObject({
@@ -121,6 +124,7 @@ export interface MentionablePerson {
 
 /** Only the fields a question needs to draw its tokens, as resolved when sent. */
 export const shownMentionSchema = chatMentionSchema.extend({
+  kind: z.enum(shownMentionKinds),
   label: z.string(),
   provider: z.string().optional(),
   hasLogo: z.boolean().optional(),
@@ -214,7 +218,7 @@ export interface ChatSummary {
    */
   unread: boolean;
   /** What it was started to make, for good; null for any other chat. */
-  make: ChatMake | null;
+  make: KeptChatMake | null;
   /** The agent ID recorded by a past setup chat, if any. */
   madeAgentId: string | null;
   /**
@@ -752,6 +756,45 @@ export const definitionToolNames = [
 ] as const;
 
 /**
+ * The agent's tools for what it does most and its docs tools (core's
+ * agent-tools.ts and agent-docs.ts), as their stored calls name them: the
+ * chat shows each call as one line.
+ */
+export const dedicatedToolNames = [
+  "readFile",
+  "writeFile",
+  "editFile",
+  ...definitionToolNames,
+  "searchFiles",
+  "searchBrain",
+  "webSearch",
+  "openPage",
+  "connectionsList",
+  "connectionsSearch",
+  "connectionsDescribe",
+  "skillsSelect",
+  "skillsRead",
+  "requestConnection",
+  "editWorkflow",
+  "searchDocs",
+  "readDocs",
+  "readAlone",
+  "teammateDesk",
+  "teammateDraft",
+  "teammateWrite",
+  "listRoutines",
+  "proposeRoutine",
+  "answerBefore",
+  "askSoul",
+  "proposeNote",
+  "remember",
+  "proposeAddMcp",
+  "proposeConnectApp",
+] as const;
+
+export type DedicatedToolName = (typeof dedicatedToolNames)[number];
+
+/**
  * A call of one of the agent's tools made for what it does most (core's
  * agent-tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
  * one line saying what it did, where a code step shows its code. Its
@@ -1172,19 +1215,15 @@ export type ChatPlanKind = (typeof chatPlanKinds)[number];
 /** What a chat can be started to make: what a plan makes, or a Soul. */
 export const chatMakeKinds = [...chatPlanKinds, "soul"] as const;
 
-/** What a chat was started to make. Agent setup survives only in history. */
-export const chatMakeSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(chatMakeKinds) }),
-  z.strictObject({
-    kind: z.literal("agent"),
-    toolClasses: z
-      .array(companyToolClassSchema)
-      .refine((classes) => new Set(classes).size === classes.length, {
-        message: "Each class of tools is named once",
-      }),
-  }),
-]);
+/** What a new chat is started to make. */
+export const chatMakeSchema = z.strictObject({ kind: z.enum(chatMakeKinds) });
 export type ChatMake = z.infer<typeof chatMakeSchema>;
+
+/**
+ * What a chat was started to make, as kept with it: also the agents once
+ * set up in a chat, which is only read since.
+ */
+export type KeptChatMake = ChatMake | { kind: "agent" };
 
 /**
  * A chat the page starts (`ChatQuestion.start`): the page names it, by a
@@ -1200,20 +1239,14 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * the chat is out of the person's ordinary list (`ChatsApi.list`) from the
  * start, also one a file starts: only its first question
  * (`ChatQuestion.about`) settles whom the chat is with. Like all a start
- * says, kept as the chat is made: a repeat changes none of it. Legacy
- * browser records and in-flight tabs from PR #4081 may still carry
- * `companyBrain`; accept and strip it on parse while keeping `ChatStart`
- * free of the retired field.
+ * says, kept as the chat is made: a repeat changes none of it.
  */
-export const chatStartSchema = z
-  .strictObject({
-    key: z.uuid(),
-    title: chatTitleSchema,
-    make: chatMakeSchema.optional(),
-    about: chatTeammateSchema.optional(),
-    companyBrain: z.boolean().optional(),
-  })
-  .transform(({ companyBrain: _legacy, ...start }) => start);
+export const chatStartSchema = z.strictObject({
+  key: z.uuid(),
+  title: chatTitleSchema,
+  make: chatMakeSchema.optional(),
+  about: chatTeammateSchema.optional(),
+});
 export type ChatStart = z.infer<typeof chatStartSchema>;
 
 /**
@@ -1286,23 +1319,17 @@ export const chatPlanSchema = z
         { message: "A plan makes at most one App and one workflow" }
       ),
     who: askLine(chatMakeLimits.whoLength),
-    // An App's plan may lack it only because transcripts from before plans had it are never rewritten.
     markdown: planMarkdownSchema.optional(),
   })
   .refine(({ parts, markdown }) => markdown === undefined || makesApp(parts), {
     message: "A plan of a workflow alone has no `markdown`",
     path: ["markdown"],
-  });
-export type ChatPlan = z.infer<typeof chatPlanSchema>;
-
-/** A plan as `proposePlan` takes it now: one that makes an App has its `markdown`. */
-export const chatProposedPlanSchema = chatPlanSchema.refine(
-  ({ parts, markdown }) => markdown !== undefined || !makesApp(parts),
-  {
+  })
+  .refine(({ parts, markdown }) => markdown !== undefined || !makesApp(parts), {
     message: "A plan with an App has the whole plan in `markdown`",
     path: ["markdown"],
-  }
-);
+  });
+export type ChatPlan = z.infer<typeof chatPlanSchema>;
 
 /** A plan the agent proposed: data, never commands, made only on Build it. */
 export interface ChatPlanned extends ChatPlan {
@@ -1418,7 +1445,7 @@ export interface ChatBuild {
   /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
-  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
+  /** Explicit payer when switching between Personal AI and the company's AI in chat. */
   credential?: ChatQuestionCredential;
 }
 
@@ -1433,7 +1460,7 @@ export interface ChatPlanApproval {
   /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
-  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
+  /** Explicit payer when switching between Personal AI and the company's AI in chat. */
   credential?: ChatQuestionCredential;
 }
 
@@ -2057,9 +2084,9 @@ export interface ChatQuestion {
   /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
-   * Explicit payer when a person with Personal AI enabled picks a Personal
-   * or Organization model directly in chat. Omitted defaults to Personal AI
-   * when active, otherwise Organization AI. Never falls back across payers.
+   * Explicit payer when a person with Personal AI enabled picks a model
+   * of their own or the company's in chat. Omitted defaults to Personal AI
+   * when active, otherwise the company's AI. Never falls back across payers.
    */
   credential?: ChatQuestionCredential;
   /**
@@ -2235,7 +2262,7 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
     id: z.uuid(),
     decision: z.literal("approve"),
     /** The input they were shown, as connect hashed it. */
-    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    inputHash: sha256Schema,
     /** The fields they changed on its card, which run in its place. */
     edits: heldEditsSchema.optional(),
   }),

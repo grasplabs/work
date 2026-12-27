@@ -45,7 +45,7 @@ import {
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
-import { listOpportunities } from "./opportunities.ts";
+import { opportunityToActOn } from "./opportunities.ts";
 import { tracked, finished } from "./opportunity-feedback.ts";
 import { companyAdmin } from "./organization-admin.ts";
 
@@ -104,14 +104,8 @@ export const linkWorkflow = async (
 ): Promise<void> => {
   const allowed = companyAdmin(by);
   const { routine, drawingSource, evidence, workflowId, version } = link;
-  const listed = await listOpportunities(env, by);
-  const card = listed.find(
-    (each) =>
-      each.routine === routine &&
-      each.drawingSource === drawingSource &&
-      each.evidence === evidence
-  );
-  if (card === undefined) {
+  const card = await opportunityToActOn(env, by, { routine, evidence });
+  if (card.drawingSource !== drawingSource) {
     throw brainErrors.create("brain.opportunity_changed");
   }
   const db = drizzle(env.DB);
@@ -496,7 +490,6 @@ export const assessRun = async (
     useful,
     manualMinutes: minutes?.manual ?? null,
     actualMinutes: minutes?.actual ?? null,
-    assessedAt: now,
     revision: crypto.randomUUID(),
   };
   const key = and(eq(assessments.linkId, linkId), eq(assessments.runId, runId));

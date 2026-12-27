@@ -29,7 +29,7 @@ import { tookOf } from "./took.ts";
 //
 // Put together in two steps, because one prompt over a whole company's
 // lines does not fit, once five people's lines changed since the last
-// time (the store's `#opinionsRun`), so whatever tips an opinion to
+// time (`OnboardingOpinions.next`), so whatever tips an opinion to
 // standing hides among five people's changes:
 //
 // 1. `teamCandidates`: a team's lines, put together by the

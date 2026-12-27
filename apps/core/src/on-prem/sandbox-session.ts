@@ -4,7 +4,7 @@
  * an App function's function channel or a workflow run's host.
  *
  * Core opens a WebSocket per call through the supervisor
- * (scripts/workerd-sandbox.ts) and speaks capnweb over it
+ * (packages/sandbox) and speaks capnweb over it
  * (apps/core/src/sandboxed.ts). workerd can't send a stub to another
  * process, so the capabilities arrive here as capnweb stubs, and this
  * module hands the isolate a workerd RpcTarget for each, with only the
@@ -25,7 +25,7 @@
  * hand over only so many, and only so much. A call of a platform
  * program names it (`program`, its key): the process keeps that program
  * loaded, under that name, for the program's next call, which the
- * supervisor sends only here (scripts/workerd-sandbox.ts), and which then
+ * supervisor sends only here (packages/sandbox), and which then
  * reads none of its modules, as the Loader asks for a named isolate's
  * code only to start it. A call of an App's function names its release
  * (`release`, its key) the same way, App code alone, and its process keeps

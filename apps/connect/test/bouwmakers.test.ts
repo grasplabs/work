@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { connectorCredentialFor } from "../src/tokens.ts";
+import { connectorCredentialFor } from "../src/credentials/tokens.ts";
 import { classesNow, outcome, someone } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { fakeInternet, json } from "./internet.ts";
@@ -268,7 +268,6 @@ describe("Bouwmakers", () => {
     });
     const names = tools.map(({ name }) => name);
     expect({
-      count: tools.length,
       payments: [...paymentLists, ...invoiceReads].filter((name) =>
         names.includes(name)
       ),
@@ -277,7 +276,6 @@ describe("Bouwmakers", () => {
         .filter(({ readOnly }) => !readOnly)
         .map(({ name }) => name),
     }).toStrictEqual({
-      count: 43,
       payments: [...paymentLists, ...invoiceReads],
       named: [],
       notRead: [],

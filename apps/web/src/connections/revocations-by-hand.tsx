@@ -11,7 +11,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Await } from "@tanstack/react-router";
 import { Fragment } from "react";
 
@@ -24,8 +24,8 @@ import { SectionCard } from "./section-card.tsx";
 // Access at an app Grasp couldn't remove itself (GRA-1197): when a
 // connection was disconnected, or asked to connect again, connect revokes
 // its grant at the provider, trying again until the provider takes it
-// (connect's src/revocations.ts). One still refused after about a day, or
-// given up, is shown here to the company's admins, with what to do:
+// (connect's src/credentials/revocations.ts). One still refused after about a
+// day, or given up, is shown here to the company's admins, with what to do:
 // remove Grasp's access at the app by hand.
 // A personal connection is named by its owner, never its account.
 
@@ -92,7 +92,9 @@ const Standing = ({ toDo }: { toDo: RevocationToDo }) => {
     const tries = toDo.attempts;
     return (
       <Badge variant="warning">
-        <Trans>Still trying · {tries} tries</Trans>
+        <Trans>
+          Still trying · <Plural one="# try" other="# tries" value={tries} />
+        </Trans>
       </Badge>
     );
   }

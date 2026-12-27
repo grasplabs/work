@@ -66,12 +66,10 @@ import type { SessionCheck } from "./session-check.ts";
 import { readAppVersion, readStored } from "./versions.ts";
 import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
+import { deleteWorkflowResource } from "./workflow-deletion.ts";
 import { workflowSteps } from "./workflow-publish.ts";
-import {
-  createWorkflowResource,
-  definitionProblems,
-  deleteWorkflowResource,
-} from "./workflow-resources.ts";
+import { createWorkflowResource } from "./workflow-resources.ts";
+import { definitionProblems } from "./workflow-versions.ts";
 
 // Blueprints: code to create Apps from, each its own record. A builder of
 // an App marks one of its versions as a blueprint, which whoever has a
@@ -193,8 +191,9 @@ interface ShippedWorkflow {
 /**
  * Deletes the workflows made for a copy that was refused, before or at
  * its batch, which nothing binds and nothing may start: best-effort, as
- * the creator may delete one left behind themselves. Each still counts toward their quota,
- * as any deleted workflow does.
+ * its creator, or an admin where they no longer build it, may delete one
+ * left behind. Each still counts toward their quota, as any deleted
+ * workflow does.
  */
 const discardShipped = async (
   env: Env,
@@ -255,7 +254,7 @@ const createShippedWorkflows = async (
   }
   const created: ShippedWorkflow[] = [];
   // Every workflow made so far, published or not: deleted if a later one
-  // fails, so a refused copy leaves none behind.
+  // fails (`discardShipped`).
   const made: { workflowId: string }[] = [];
   try {
     for (const { alias, binding, name, definition } of named) {

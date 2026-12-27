@@ -49,6 +49,25 @@ describe("racing work against a deadline", () => {
     });
   });
 
+  it("tells the work to stop once the time is up, and leaves it alone when it ended in time", async () => {
+    const signals: AbortSignal[] = [];
+    const slow = outcomeOf(
+      withinTime(async (signal) => {
+        signals.push(signal);
+        return await Promise.withResolvers<number>().promise;
+      }, 1000)
+    );
+    await withinTime(async (signal) => {
+      signals.push(signal);
+      return await Promise.resolve(7);
+    }, 1000);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await slow;
+
+    expect(signals.map(({ aborted }) => aborted)).toStrictEqual([true, false]);
+  });
+
   it("rejects with the caller's reason when the caller aborts first", async () => {
     const caller = new AbortController();
     const work = Promise.withResolvers<number>();

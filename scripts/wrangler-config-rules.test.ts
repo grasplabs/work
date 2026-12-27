@@ -246,7 +246,7 @@ const router = (overrides: { production?: object; staging?: object } = {}) =>
     routes: productionRoutes,
     ratelimits: [{ name: "A", namespace_id: "1001" }],
     dispatch_namespaces: [
-      { binding: "DISPATCHER", namespace: "grasp-clients" },
+      { binding: "CLIENT_DISPATCHER", namespace: "grasp-clients" },
     ],
     ...overrides.production,
     env: {
@@ -257,7 +257,7 @@ const router = (overrides: { production?: object; staging?: object } = {}) =>
         routes: stagingRoutes,
         ratelimits: [{ name: "A", namespace_id: "2001" }],
         dispatch_namespaces: [
-          { binding: "DISPATCHER", namespace: "grasp-clients-staging" },
+          { binding: "CLIENT_DISPATCHER", namespace: "grasp-clients-staging" },
         ],
         ...overrides.staging,
       },
@@ -394,7 +394,7 @@ describe("platform names", () => {
     const placedInProduction = router({
       staging: {
         dispatch_namespaces: [
-          { binding: "DISPATCHER", namespace: "grasp-clients" },
+          { binding: "CLIENT_DISPATCHER", namespace: "grasp-clients" },
         ],
       },
     });
@@ -964,7 +964,7 @@ describe("the admin's bindings", () => {
       adminBindingErrors(
         adminFile,
         adminWith({
-          dispatch_namespaces: [{ binding: "DISPATCHER" }],
+          dispatch_namespaces: [{ binding: "CLIENT_DISPATCHER" }],
           kv_namespaces: [{ binding: "ROUTER_HOSTS" }],
           r2_buckets: [{ binding: "RELEASES" }],
           durable_objects: { bindings: [{ name: "ADMIN_RUNS" }] },
@@ -1012,7 +1012,7 @@ describe("the admin's bindings", () => {
     expect(
       adminBindingErrors(
         deployerFile,
-        adminWith({ dispatch_namespaces: [{ binding: "DISPATCHER" }] })
+        adminWith({ dispatch_namespaces: [{ binding: "CLIENT_DISPATCHER" }] })
       )
     ).toStrictEqual([]);
   });

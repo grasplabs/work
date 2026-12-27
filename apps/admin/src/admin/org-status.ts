@@ -10,7 +10,7 @@ import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 
 import { dayCount, daysBetween, interviewDay } from "./standing.ts";
-import type { Standing } from "./standing.ts";
+import type { OrgStanding } from "./standing.ts";
 
 /** The day its interviews closed, or will: the plan's start and its days. */
 const interviewsEnd = (snapshot: AdminSnapshot): string | null => {
@@ -29,7 +29,7 @@ const interviewsEnd = (snapshot: AdminSnapshot): string | null => {
  * kept, and the interviews count their own days instead.
  */
 const standingSince = (
-  standing: Standing,
+  standing: OrgStanding,
   snapshot: AdminSnapshot
 ): string | null => {
   switch (standing) {
@@ -56,7 +56,7 @@ const standingSince = (
 
 /** How long it has been in its standing, in a few words: "For 21 days", "Day 8 of 14". */
 export const standingTime = (
-  standing: Standing,
+  standing: OrgStanding,
   view: AdminView,
   snapshot: AdminSnapshot
 ): string | null => {
@@ -86,38 +86,27 @@ export type Party = "grasp" | "company";
 
 /**
  * Who each kind of need waits on. Grasp: its go or its call on opening
- * short, the first conversation, what that left open and what sources
- * disagree on, interviews to read, work heard from too few, resuming
- * paused interviews, and what AI use above the contract means; a contract
- * still being written is Grasp's to send. The company: its agreements, a
- * sent contract to sign, its leads and quiet teams, a sign-in to redo,
- * work its people describe in two ways or that is two workflows, an
- * invoice to pay, and what follows a contract that ends.
+ * short, the first conversation, work heard from too few, resuming paused
+ * interviews, and background jobs that fail. The company: its agreements,
+ * its leads and quiet teams, work its people describe in two ways or that
+ * is two workflows, and an invoice to pay.
  */
 export const partyOf = (need: Need): Party => {
   switch (need.kind) {
     case "go":
     case "short":
     case "transcript":
-    case "ask":
-    case "conflict":
-    case "read":
     case "few":
     case "paused":
-    case "budget": {
+    case "jobs": {
       return "grasp";
-    }
-    case "contract": {
-      return need.sent === null ? "grasp" : "company";
     }
     case "agreement":
     case "lead":
     case "quiet":
-    case "signin":
     case "blocked":
     case "split":
-    case "overdue":
-    case "ending": {
+    case "overdue": {
       return "company";
     }
     default: {
@@ -133,12 +122,12 @@ export const partyWords: Readonly<Record<Party, string>> = {
 
 /**
  * Since when a need has waited, where that is known: the go since the
- * organization was ready, a short close since the interviews closed, a
- * sent contract since it went out. Null where nothing tells it.
+ * organization was ready, a short close since the interviews closed.
+ * Null where nothing tells it.
  */
 export const needSince = (
   need: Need,
-  standing: Standing,
+  standing: OrgStanding,
   snapshot: AdminSnapshot
 ): string | null => {
   if (need.kind === "go") {
@@ -146,9 +135,6 @@ export const needSince = (
   }
   if (need.kind === "short") {
     return interviewsEnd(snapshot);
-  }
-  if (need.kind === "contract" && need.sent !== null) {
-    return need.sent;
   }
   return null;
 };
@@ -165,10 +151,6 @@ export const needAction = (need: Need): string => {
     case "transcript": {
       return "Upload transcript";
     }
-    case "ask":
-    case "conflict": {
-      return "See what is open";
-    }
     case "paused": {
       return "Resume the interviews";
     }
@@ -179,19 +161,11 @@ export const needAction = (need: Need): string => {
     case "quiet": {
       return "Check participation";
     }
-    case "read": {
-      return "Read the interviews";
-    }
-    case "contract":
-    case "ending":
     case "overdue": {
       return "Open the contract";
     }
-    case "signin": {
-      return "Review connectors";
-    }
-    case "budget": {
-      return "Review AI use";
+    case "jobs": {
+      return "Open Setup";
     }
     case "blocked":
     case "split":

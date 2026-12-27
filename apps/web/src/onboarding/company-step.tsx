@@ -37,6 +37,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useHoldHeartbeat, useKeepAlive } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { prepare, say } from "../voice/voice.ts";
 import { CalmStep } from "./calm-frame.tsx";
@@ -147,7 +148,7 @@ const readDirectoryRoster = async (
         : await session.onboarding.readDirectoryAccount(connectionId)
     );
     return {
-      roster: addedTo(directoryListOf(people, noTeam).roster, saved),
+      roster: addedTo(directoryListOf(people, noTeam), saved),
       suite,
     };
   } catch (error) {
@@ -158,12 +159,6 @@ const readDirectoryRoster = async (
   }
 };
 
-/**
- * Starts connecting the directory of `suite`, the company's own or, named
- * by its `domain`, another of its accounts: the browser goes to its
- * sign-in and comes back here. Why it could not start, if it couldn't:
- * a domain no account answers for, or a failure of the moment.
- */
 /**
  * Where this tab keeps which suite's directory sign-in it went away to:
  * one that comes back refused names that suite, and Try again starts that
@@ -203,11 +198,16 @@ const forgetTried = (): void => {
   }
 };
 
+/**
+ * Starts connecting the directory of `suite`, the company's own or, as
+ * `way` says, another of its accounts: the address of its sign-in, which
+ * comes back here. Null when it could not start.
+ */
 const startDirectory = async (
   core: ReturnType<typeof useCore>,
   suite: DirectorySuite,
   way: SignInWay
-): Promise<boolean> => {
+): Promise<string | null> => {
   keepTried(suite);
   try {
     const { url } = await core.withSession(async (session) =>
@@ -219,11 +219,10 @@ const startDirectory = async (
             companyStep
           )
     );
-    window.location.assign(url);
-    return true;
+    return url;
   } catch {
     forgetTried();
-    return false;
+    return null;
   }
 };
 
@@ -251,19 +250,16 @@ const useWords = (
   const { t } = useLingui();
   // Just the ask, no line under it (Ruben: what matters is that they connect their account).
   // Both sign-ins are always on the screen, so the title names neither.
-  if (suites.length > 1) {
+  const [suite] = suites;
+  if (suite !== undefined) {
+    const signIn = suiteNames[suite];
     return {
       title: t`Import your staff`,
       body: t`Connect your work account, or upload a staff list.`,
-      spoken: t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`,
-    };
-  }
-  if (suites[0] !== undefined) {
-    const signIn = suiteNames[suites[0]];
-    return {
-      title: t`Import your staff`,
-      body: t`Connect your work account, or upload a staff list.`,
-      spoken: t`Next, let’s bring in your company directory. Connect your ${signIn} account so I can see who works where—that way I’ll know who to reach out to later.`,
+      spoken:
+        suites.length > 1
+          ? t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`
+          : t`Next, let’s bring in your company directory. Connect your ${signIn} account so I can see who works where—that way I’ll know who to reach out to later.`,
     };
   }
   return {
@@ -427,6 +423,7 @@ const SignIns = ({
     <div {...stylex.props(styles.signIns)}>
       {kinds.map((suite) => {
         const connected = accounts.filter((each) => each.suite === suite);
+        const signIn = suiteNames[suite];
         return (
           <div key={suite} {...stylex.props(styles.kind)}>
             {connected.map((account) => (
@@ -450,8 +447,8 @@ const SignIns = ({
                   done={false}
                   label={
                     reading === suite
-                      ? t`Waiting for ${suiteNames[suite]}`
-                      : t`Continue with ${suiteNames[suite]}`
+                      ? t`Waiting for ${signIn}`
+                      : t`Continue with ${signIn}`
                   }
                   onConnect={() => {
                     onConnect(suite, suites.includes(suite) ? "own" : "any");
@@ -572,10 +569,11 @@ const CompanyError = ({
   const suite = notConnected?.suite ?? null;
   let title: string | undefined;
   if (notConnected !== null) {
+    const signIn = suite === null ? null : suiteNames[suite];
     title =
-      suite === null
+      signIn === null
         ? t`The sign-in didn’t connect`
-        : t`${suiteNames[suite]} didn't connect`;
+        : t`${signIn} didn't connect`;
   }
   return (
     <TopError
@@ -622,6 +620,7 @@ const ReadRow = ({ kept }: { kept: Kept }) => {
   const { from } = kept;
   const people = peopleWords(kept.people);
   const teams = teamWords(kept.teams);
+  const signIn = from === "list" ? null : suiteNames[from];
   return (
     <ItemGroup aria-label={t`What came in`}>
       <Item variant="outline">
@@ -639,9 +638,9 @@ const ReadRow = ({ kept }: { kept: Kept }) => {
         </ItemMedia>
         <ItemContent>
           <ItemTitle>
-            {from === "list"
+            {signIn === null
               ? t`Your staff list is in`
-              : t`${suiteNames[from]} is connected`}
+              : t`${signIn} is connected`}
           </ItemTitle>
           <ItemDescription>{t`${people} in ${teams}`}</ItemDescription>
         </ItemContent>
@@ -717,10 +716,21 @@ export const CompanyStep = (props: StepProps) => {
   const [problem, setProblem] = useState<string | null>(null);
   // Kept on this visit, from where and how many: shown as read while Stephen says so, then the step moves on.
   const [kept, setKept] = useState<Kept | null>(null);
-  // A list being kept, or kept: from the moment it is read; over only if core refused it.
-  const [keeping, setKeeping] = useState(false);
+  // A list on its way in, or in: from the moment it is read; over only if it can't be read or kept.
+  const [comingIn, setComingIn] = useState(false);
   // Kept, and the step didn't move on: going on from the last screen didn't go through.
   const [stayed, setStayed] = useState(false);
+  // A connection that dies while the list comes in is noticed, so the way on comes back.
+  useKeepAlive(comingIn);
+  const holdHeartbeat = useHoldHeartbeat();
+  // Whether the step still shows: a list or a sign-in ready after the admin left it moves them nowhere.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const { roster } = props.data.view;
   const { directory, suites } = props.data;
   const accounts = devAccounts() ?? props.data.directoryAccounts ?? [];
@@ -744,20 +754,28 @@ export const CompanyStep = (props: StepProps) => {
     found: RosterInput,
     from: DirectorySuite | "list"
   ): Promise<boolean> => {
-    setKeeping(true);
+    // A ping waits behind a long list going out: that is no dead connection.
+    const letGo = holdHeartbeat();
     const saved = await run(
       async (session) => await session.onboarding.saveRoster(found),
       () => {
         setProblem(t`I could not keep it. Try again in a moment.`);
       }
     );
+    letGo();
     if (saved === undefined) {
-      setKeeping(false);
+      setComingIn(false);
       return false;
     }
     setKept({ from, people: found.people.length, teams: found.teams.length });
     await refresh();
+    if (!here.current) {
+      return true;
+    }
     await say(gotIt);
+    if (!here.current) {
+      return true;
+    }
     await props.onward();
     // Still here: the last screen, whose finish didn't go through. The way
     // on comes back, to try again; the list stays kept, and he silent.
@@ -767,6 +785,7 @@ export const CompanyStep = (props: StepProps) => {
   // A staff list, read here and kept in core; a refusal says why across the top.
   const upload = async (file: File): Promise<void> => {
     setReading("list");
+    setComingIn(true);
     setProblem(null);
     const found = await readStaffList(file, noTeam, (read) =>
       addedTo(read, roster)
@@ -778,6 +797,7 @@ export const CompanyStep = (props: StepProps) => {
       }
       throw new Error(t`I could not keep it. Try again in a moment.`);
     }
+    setComingIn(false);
     const why = {
       headings: t`I could not find the columns. The first row should name them: name, email, team and job.`,
       empty: t`There is nobody in this list.`,
@@ -791,18 +811,26 @@ export const CompanyStep = (props: StepProps) => {
     setReading(suite);
     setProblem(null);
     const signIn = suiteNames[suite];
-    if (!(await startDirectory(core, suite, way))) {
+    const address = await startDirectory(core, suite, way);
+    // Gone on meanwhile: no sign-in takes them away.
+    if (!here.current) {
+      return;
+    }
+    if (address === null) {
       setNotConnected({
         suite,
         why: t`I could not reach ${signIn} just now. Try again in a moment, or use a staff list.`,
       });
       setReading(null);
+      return;
     }
+    window.location.assign(address);
   };
   // Back from the sign-in: the directory is read once, made a roster and kept, and the step moves on;
   // when it can't be, the step stays, says why, and the address forgets the connection.
   const readOnReturn = async () => {
     setCameBack(true);
+    setComingIn(true);
     forgetTried();
     // The account whose sign-in came back: the connection in the address, one of several.
     const connectionId =
@@ -837,6 +865,10 @@ export const CompanyStep = (props: StepProps) => {
       );
     }
     setReading(null);
+    setComingIn(false);
+    if (!here.current) {
+      return;
+    }
     void navigate({ to: "/setup", search: { step: "company" }, replace: true });
   };
   const readOnce = useRef(false);
@@ -852,7 +884,7 @@ export const CompanyStep = (props: StepProps) => {
       body={body}
       end={
         // While the list comes in, nothing to press: the step moves on as Stephen finishes.
-        kept === null || stayed ? (
+        !comingIn || stayed ? (
           <CompanyWay
             known={roster !== null || kept !== null}
             onward={props.onward}
@@ -861,7 +893,7 @@ export const CompanyStep = (props: StepProps) => {
       }
       // Back from a sign-in, or a list on its way in: he says he has it or what went wrong, not what
       // the step asks.
-      silent={returned || cameBack || reading !== null || keeping}
+      silent={returned || cameBack || reading !== null || comingIn}
       spoken={spoken}
       title={title}
     >

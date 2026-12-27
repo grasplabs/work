@@ -5,25 +5,18 @@
  * alone. Core answers what the report's schema says.
  */
 import "@tanstack/react-start/server-only";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import { within } from "@grasp-os/shared/deployer/live-reads";
-import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import type { z } from "zod";
 
-import type { AdminCaller } from "./admin-call.ts";
+import { signedCoreFetch } from "./admin-call.ts";
+import type { AdminCaller, ClientCore } from "./admin-call.ts";
 import { healthTimeoutMs } from "./org-live.ts";
-
-const encoder = new TextEncoder();
 
 /** What asking a client's core takes. */
 export interface CoreReportRequest {
-  core: CoreAddress;
-  /** The client's admin call secret, the signing key's source. */
-  callSecret: string;
+  core: ClientCore;
   signal: AbortSignal;
 }
 
@@ -34,7 +27,7 @@ export interface CoreReportRequest {
  * Throws when the request fails without an answer.
  */
 export const signedCoreReport = async <T>(
-  { core, callSecret, signal }: CoreReportRequest,
+  { core, signal }: CoreReportRequest,
   report: {
     path: string;
     purpose: string;
@@ -43,25 +36,11 @@ export const signedCoreReport = async <T>(
     fields?: Record<string, unknown>;
   }
 ): Promise<T | null> => {
-  const body = JSON.stringify({
-    ...report.fields,
-    sentAt: new Date().toISOString(),
-  });
-  const key = await hkdfHmacKey(callSecret, report.purpose, ["sign"]);
-  const signature = toHex(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
-  );
-  const response = await core.fetch(`${core.origin}${report.path}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [platformUpdateSignatureHeader]: signature,
-    },
-    body,
+  const response = await signedCoreFetch(core, {
+    path: report.path,
+    purpose: report.purpose,
+    request: { ...report.fields, sentAt: new Date().toISOString() },
     signal,
-    // A redirect is no answer from core: it's never followed, and reads as
-    // unknown, so a signed request never goes anywhere else.
-    redirect: "manual",
   });
   if (!response.ok) {
     await response.body?.cancel();
@@ -96,11 +75,7 @@ export const askClientCore = async <T>(
         return null;
       }
       try {
-        return await ask({
-          core: call.address,
-          callSecret: call.callSecret,
-          signal,
-        });
+        return await ask({ core: call, signal });
       } catch (error) {
         log.warn(`${what}.unread`, { clientId, error: failureCode(error) });
         return null;
