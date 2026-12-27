@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { exactsOf, foundIn } from "../src/exact.ts";
+import { exactsOf, foundIn } from "../src/exact-match.ts";
 
 // What a question asks for as written: its quoted phrases, dates and IDs,
 // read by fixed rules from the question alone. Finding them in the store,

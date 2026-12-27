@@ -30,7 +30,7 @@ export const rankedSubjectsMax = 3 * recallLimit;
 /**
  * Most chunks the exact way checks in code for each exact part: of those
  * the reader may read that hold all its words, the likeliest to hold it in
- * a row first (exact.ts `near`), then the newest, then the shortest. A
+ * a row first (exact-match.ts `near`), then the newest, then the shortest. A
  * part with more such chunks is capped: what lies past them is unknown,
  * so that part, and only that one, is never reported not found. A capped
  * part can still be missed in a long chunk where its words first appear
@@ -307,8 +307,8 @@ export interface OrderedPassage extends FoundPassage {
  * What one store found for a recall, before any pack is made of it
  * (`Brain.find`): each way's passages with what they are ordered by, so
  * the lists of several stores merge into the lists one store holding all
- * of them would have found (across.ts `packAcross`). Only what the reader
- * may read.
+ * of them would have found (recall-across-stores.ts `packAcross`). Only what
+ * the reader may read.
  */
 export interface Finding {
   /** A local epoch alone cannot validate candidates checked upstream. */

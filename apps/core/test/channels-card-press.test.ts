@@ -42,14 +42,6 @@ import { objectIn } from "./loaded-object.ts";
 import { appConnection } from "./mail-connection.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
-  failsOnce,
-  member,
-  messageFrom,
-  post,
-  reached,
-  watched,
-} from "./teams-door.ts";
-import {
   carriedOn,
   carriedOnWith,
   editsOf,
@@ -60,9 +52,17 @@ import {
   waitingOf,
 } from "./teams-press.ts";
 import type { Turn } from "./teams-press.ts";
+import {
+  failsOnce,
+  member,
+  messageFrom,
+  post,
+  reached,
+  watched,
+} from "./teams-webhook.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
-// A press on a Teams card of a held write (src/channels/press.ts), D2: "a
+// A press on a Teams card of a held write (src/channels/card-press.ts), D2: "a
 // verified Teams press confirms exactly the held write on its card,
 // once". A turn holds one change at most, so its card carries one. The
 // ways it can fail come first, each named by what it defends against:

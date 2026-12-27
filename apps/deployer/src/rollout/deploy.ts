@@ -34,7 +34,7 @@ export const codeOf = (reason: string): string =>
 /**
  * The stops whose words need one name beside the code: a secret missing
  * from Secrets Store, and the step a lost attempt reached
- * (@grasp-os/shared/deployer/stop-words).
+ * (@grasp-os/shared/deployer/stop-reasons).
  */
 const namedStop = /^(?:store_secret_missing|attempt_lost): \w+/u;
 

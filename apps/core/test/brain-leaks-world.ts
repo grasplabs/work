@@ -76,7 +76,7 @@ import { acmeTenant, otherTenant } from "./sign-in-config.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { holdsNothing } from "./stored-skills.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
@@ -1068,7 +1068,7 @@ const plantWorld = async () => {
   // the reader asks for is still not found, as its twin is. They hold
   // an ID the outsider's own longer chunk holds too: ranked past the
   // hidden ones, it would be missed if the cap counted them.
-  // An ID by the exact way's rule (exact.ts: a letter and two digits
+  // An ID by the exact way's rule (exact-match.ts: a letter and two digits
   // or more), whatever the random part draws: eight hex characters
   // hold fewer than two digits about once in 180 draws, and then the
   // ID was a word, found "words" instead of "exact".

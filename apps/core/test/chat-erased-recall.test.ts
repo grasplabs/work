@@ -90,7 +90,7 @@ import {
   writesNote,
 } from "./notes-app.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat keeps showing of what it read from the Brain (GRA-1807),

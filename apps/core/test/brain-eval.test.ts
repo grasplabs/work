@@ -3,7 +3,7 @@ import {
   recallLimit,
   vectorModelNameOf,
 } from "@grasp-os/brain/contract";
-import { exactsOf } from "@grasp-os/brain/exact";
+import { exactsOf } from "@grasp-os/brain/exact-match";
 import { termsOf } from "@grasp-os/brain/words";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";

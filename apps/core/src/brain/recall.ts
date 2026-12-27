@@ -5,9 +5,9 @@ import type {
   ConversationalRecallRequest,
   RecallPass,
 } from "@grasp-os/brain";
-import { canUseMeaning } from "@grasp-os/brain/across";
 import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
 import type { Pack, Reader, RecallRequest } from "@grasp-os/brain/contract";
+import { canUseMeaning } from "@grasp-os/brain/recall-across-stores";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { log } from "@grasp-os/shared/log";
 

@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { undoAction } from "../src/channels/cards.tsx";
 import { ChannelConversation } from "../src/channels/conversation.ts";
-import { inertOn } from "../src/channels/inert.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import {
   decideDependency,
@@ -55,7 +55,7 @@ import {
   teamsConversationOf,
   turnOverIn,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A conversation with the agent in a chat app is never a chat in Grasp
 // (GRA-1919): it has its own object (src/channels/conversation.ts), and

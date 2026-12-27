@@ -77,7 +77,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { newTeam } from "./teams.ts";
 import { testBinding } from "./test-env.ts";
 

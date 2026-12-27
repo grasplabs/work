@@ -19,7 +19,7 @@ import {
   skillsReachOf,
 } from "../src/brain/skill-selection.ts";
 import type { SkillAt, SkillsReach } from "../src/brain/skill-selection.ts";
-import type { ChannelPlace } from "../src/channels/door-steps.ts";
+import type { ChannelPlace } from "../src/channels/webhook-steps.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   personErasures,
@@ -51,7 +51,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import {
   joinTeam,
   leaveTeam,

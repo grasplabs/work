@@ -53,7 +53,7 @@ import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { resumed, statusOnce, stopped, whileEngineRefuses } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { reached } from "./teams-door.ts";
+import { reached } from "./teams-webhook.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
 import { granted } from "./workflow-calls.ts";
@@ -501,7 +501,7 @@ const seededDecisions = async (
 
 /**
  * A private Teams chat `who` wrote to Stephen in, with their app set to
- * `locale`, kept as the door keeps it (channels/door.ts): its Teams
+ * `locale`, kept as the door keeps it (channels/webhook.ts): its Teams
  * conversation id.
  */
 const teamsChatOf = async (who: Identity, locale: string): Promise<string> => {

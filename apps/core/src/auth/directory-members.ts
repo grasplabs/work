@@ -28,7 +28,7 @@ import { mayAct, organizationId } from "./membership-sql.ts";
 // - A guest, a disabled account, or someone the directory no longer holds:
 //   connect answers nobody for them (connect's directory/directory.ts), and a
 //   member made from the directory is checked against it again before they are
-//   answered (channels/door.ts).
+//   answered (channels/webhook.ts).
 // - Someone an admin removed comes back from the directory: a removal is
 //   a ban, kept after the membership goes; it keeps their accounts, so no
 //   member is made again for them, and the database refuses a banned

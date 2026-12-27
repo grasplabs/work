@@ -79,7 +79,7 @@ import type { ListeningRefusal } from "./usage.ts";
 //   interview, never something core relies on. So it holds only what is
 //   theirs to read: who they are and their team as the admin set them, a
 //   lead's own team, and what the team told of their work once two
-//   others did (told-work.ts), which every member reads in the Brain.
+//   others did (known-work.ts), which every member reads in the Brain.
 //   What the kickoff brought, what staff said to leave alone and the
 //   documents (the store's `known`) never go this way.
 //

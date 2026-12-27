@@ -9,6 +9,10 @@ import { inJurisdiction } from "../platform/durable-objects.ts";
 import { offerChannelLink } from "./accounts.ts";
 import { answerInChat } from "./answer.ts";
 import { signInCard } from "./cards.tsx";
+import { countSignal } from "./signals.ts";
+import { SlackWords } from "./slack-words.ts";
+import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
+import { stephenFor } from "./stephen-reach.ts";
 import {
   direct,
   keepConversation,
@@ -20,16 +24,12 @@ import {
   seenTtlMs,
   takenOnce,
   told,
-} from "./door-steps.ts";
-import type { ChannelHandoff, DoorLine } from "./door-steps.ts";
-import { countSignal } from "./signals.ts";
-import { SlackWords } from "./slack-words.ts";
-import { slackAdapter, slackSenderOf, verifiedSlackRequest } from "./slack.ts";
-import { stephenFor } from "./stephen-reach.ts";
-import { writerOf } from "./who.ts";
+} from "./webhook-steps.ts";
+import type { ChannelHandoff, DoorLine } from "./webhook-steps.ts";
 import { say } from "./words.ts";
+import { writerOf } from "./writer.ts";
 
-// Slack's side of the door (door.ts, which says what comes in through it
+// Slack's side of the door (webhook.ts, which says what comes in through it
 // and what stops each): events and presses, signed by Slack, from people
 // known only by the Slack account they linked to Grasp.
 
@@ -51,7 +51,7 @@ const directMessagePattern = /^D[A-Z0-9]+$/u;
 
 /**
  * The Chat SDK for one Slack request: each message handled by its own
- * request, as Teams' are (teams-door.ts `teamsResponse`).
+ * request, as Teams' are (teams-webhook.ts `teamsResponse`).
  */
 const slackChat = (env: Env, state: StateAdapter) =>
   new Chat({

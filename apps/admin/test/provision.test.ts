@@ -1,6 +1,6 @@
 import { provisionInputSchema } from "@grasp-os/shared/deployer/organizations";
 import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";
-import { notStartedWords } from "@grasp-os/shared/deployer/stop-words";
+import { notStartedWords } from "@grasp-os/shared/deployer/stop-reasons";
 import { env } from "cloudflare:workers";
 import { asc, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";

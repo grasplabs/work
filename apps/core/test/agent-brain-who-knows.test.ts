@@ -26,7 +26,7 @@ import { meantAs } from "./meaning-vectors.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { newTeam } from "./teams.ts";
 
 // Who knows about a topic, for a chat's code (GRA-1744; the design note

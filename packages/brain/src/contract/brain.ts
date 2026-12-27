@@ -169,16 +169,16 @@ export interface Brain {
    * What the reader may read for the question, for the host to pack: the
    * requested lists (`only`) with what they are ordered by (`Finding`). A host
    * recalls through the client (client.ts), which asks each store the same and
-   * packs what they found together, within the request's budget (across.ts
-   * `packAcross`). Two ways search at once, each among the passages of the
-   * versions the reader may read: words (those holding the question's telling
-   * words in any of their forms, best first: more of them, then more of its
-   * commonest words, the stop words of English, Dutch, German, French and
-   * Spanish, then more of them as asked, then newer, then shorter; passages
-   * holding only its commonest words after them, and only when the others are
-   * fewer than the limit), and exact (for each of its IDs and quoted phrases,
-   * the passages holding it as written, in the words way's order, then newer,
-   * then shorter). Given the question's vector (`meaning`), a third: the
+   * packs what they found together, within the request's budget
+   * (recall-across-stores.ts `packAcross`). Two ways search at once, each among
+   * the passages of the versions the reader may read: words (those holding the
+   * question's telling words in any of their forms, best first: more of them,
+   * then more of its commonest words, the stop words of English, Dutch, German,
+   * French and Spanish, then more of them as asked, then newer, then shorter;
+   * passages holding only its commonest words after them, and only when the
+   * others are fewer than the limit), and exact (for each of its IDs and quoted
+   * phrases, the passages holding it as written, in the words way's order, then
+   * newer, then shorter). Given the question's vector (`meaning`), a third: the
    * passages whose vectors of that model and build are nearest it (an exact
    * scan of 1-bit codes, the nearest re-scored by cosine, vectors.ts; at
    * most `recallLimit`), of those at least its `floor`

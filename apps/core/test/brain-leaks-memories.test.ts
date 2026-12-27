@@ -94,7 +94,7 @@ import {
   messageFrom,
   post,
   watched as teamsWatched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), for memories: what a model
 // draws from what a reader may not read, a memory restated for a team they

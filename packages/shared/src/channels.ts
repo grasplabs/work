@@ -1,6 +1,6 @@
 import { chatPlatformSchema } from "./chat-platforms.ts";
 
-// The door chat platforms post to (core's src/channels/door.ts): one path
+// The door chat platforms post to (core's src/channels/webhook.ts): one path
 // per platform, `/api/channels/<platform>`, reached without a session, as
 // each platform's webhook. Each request is checked as sent by its platform
 // for the client's own bot before anything of it is read; the router limits

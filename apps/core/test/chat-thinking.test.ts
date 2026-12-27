@@ -33,7 +33,7 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // Grasp's thinking, shown in a card in its answer (`show_thinking`,
 // src/chat/assistant/thinking.ts): the chat's agent names teams, what they said

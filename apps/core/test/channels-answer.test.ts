@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { refusalOf } from "../src/channels/answer.ts";
-import { inTeams } from "../src/channels/inert.ts";
+import { inTeams } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
 import { ChatTranscript } from "../src/chat/transcript.ts";
 import { DeliveryMarks } from "../src/platform/delivery-marks.ts";
@@ -31,14 +31,14 @@ import {
   throttles,
   turnOverIn,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A member's Teams message answered by the organization's agent in their
 // own Teams chat in Grasp (src/channels/answer.ts): the turn runs in their
 // own Workspace object, with the model provider faked behind connect, and the
 // answer goes back through connect to the fake Bot Connector
 // (test/bot-connector-fake.ts) on one card, the model's words as written,
-// with every link form Teams reads broken (src/channels/inert.ts).
+// with every link form Teams reads broken (src/channels/inert-text.ts).
 
 const idp = mockIdp();
 

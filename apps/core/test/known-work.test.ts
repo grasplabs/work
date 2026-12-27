@@ -2,13 +2,13 @@ import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { describe, expect, it } from "vite-plus/test";
 
 import { withoutNames } from "../src/onboarding/brain-intake.ts";
+import { tellsHowItGoes, toldAbout } from "../src/onboarding/known-work.ts";
+import type { ToldParts } from "../src/onboarding/known-work.ts";
 import { namedIn } from "../src/onboarding/names.ts";
-import { tellsHowItGoes, toldAbout } from "../src/onboarding/told-work.ts";
-import type { ToldParts } from "../src/onboarding/told-work.ts";
 import { compilations } from "./regexp-compilations.ts";
 
 // What the team already told about a piece of work
-// (src/onboarding/told-work.ts): pure logic, so tested on its own. What an
+// (src/onboarding/known-work.ts): pure logic, so tested on its own. What an
 // interview still misses is tested with the check-in that tells it
 // (apps/web/src/interview/check-in.node.test.ts). The ways they can
 // fail, tried here:

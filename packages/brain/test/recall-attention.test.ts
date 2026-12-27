@@ -2,8 +2,8 @@ import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { packAcross } from "../src/across.ts";
 import { recallLimit } from "../src/contract.ts";
+import { packAcross } from "../src/recall-across-stores.ts";
 import { shared } from "./entity-helpers.ts";
 import { recallFrom } from "./recalls.ts";
 

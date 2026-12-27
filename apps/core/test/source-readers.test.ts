@@ -67,7 +67,7 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model is

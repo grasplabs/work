@@ -1,6 +1,6 @@
 // Orders that must agree wherever passages and memories are ranked: in
 // one store's statements or its own cut of their lists, and in a merge of
-// several stores' lists (across.ts).
+// several stores' lists (recall-across-stores.ts).
 
 import type { FoundMemory } from "./contract.ts";
 

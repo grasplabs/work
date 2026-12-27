@@ -24,6 +24,7 @@ import { appConnection } from "./mail-connection.ts";
 import { fakeProvider, stephenRequestCalls } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { carriedOn, pressOn } from "./teams-press.ts";
 import {
   failsOnce,
   handOver,
@@ -39,9 +40,8 @@ import {
   teamsHeldTillRestart,
   throttles,
   watched,
-} from "./teams-door.ts";
-import type { TeamsPerson } from "./teams-door.ts";
-import { carriedOn, pressOn } from "./teams-press.ts";
+} from "./teams-webhook.ts";
+import type { TeamsPerson } from "./teams-webhook.ts";
 
 // A Teams turn's held write on its card (src/channels/held.ts, answer.ts,
 // cards.tsx `heldWritesCard`): what the person sees before anything

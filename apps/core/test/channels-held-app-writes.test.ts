@@ -6,7 +6,7 @@ import { z } from "zod";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
-import { inTeams } from "../src/channels/inert.ts";
+import { inTeams } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { piTablePrefix } from "../src/chat/entries.ts";
@@ -59,7 +59,7 @@ import {
   teamsConversationOf,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A write to an App held in a Teams direct message (GRA-1929): once the
 // chat recalled something only its person may read, its write to an App

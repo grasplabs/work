@@ -47,7 +47,7 @@ import {
   reached,
   teamsPerson,
   watched as teamsWatched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), for what conversations and
 // a person's own store keep: no chat-app conversation, shared chat or
@@ -138,7 +138,7 @@ describe(
     });
 
     it("puts a person's own content in no chat-app conversation others read, and in their direct message, their own chat, answers it to them alone", async () => {
-      // Through Teams' door as Teams posts (channels/door.ts), each turn
+      // Through Teams' door as Teams posts (channels/webhook.ts), each turn
       // answered by the fake provider behind connect, which keeps what
       // reached it. A person's own source, memory, skill or instruction
       // file reaches a model only in their own chat: in Grasp, or their
@@ -313,7 +313,7 @@ describe(
     });
 
     it("recalls only what the whole company may read in every conversation but a person's own chat, in Grasp or their direct message, and nothing while anyone unnamed is in it", async () => {
-      // Through Teams' door as Teams posts (channels/door.ts): who is in a
+      // Through Teams' door as Teams posts (channels/webhook.ts): who is in a
       // group chat or channel comes from its roster, read for each
       // message. Ann asks in each; what reached the model tells what was
       // recalled. A team she and Ben are both in, and one of hers alone,
@@ -481,7 +481,7 @@ describe(
     });
 
     it("hands no memory of a person's own or of a team to a shared chat, on the first turn or when history is read again, and checks a company memory again as the company reads it; their Teams direct message gets what their own chat in Grasp does", async () => {
-      // Through Teams' door as Teams posts (channels/door.ts), as the test
+      // Through Teams' door as Teams posts (channels/webhook.ts), as the test
       // above does for sources (GRA-1820), with memories (GRA-1864): her
       // own, her team's, and one the whole company may read, resting on a
       // company source whose own words no question here holds, so only the

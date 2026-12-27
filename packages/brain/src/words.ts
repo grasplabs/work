@@ -370,7 +370,7 @@ export interface Term extends Word {
  * budget and mark the chat for what it read. A follow-up such as "and
  * him?" is searched in the words the chat's analysis gives it (core's
  * chat/assistant/turn-recall.ts), and a phrase of common words is found when
- * quoted, as an exact part (exact.ts).
+ * quoted, as an exact part (exact-match.ts).
  */
 export interface Terms {
   telling: Term[];
@@ -423,7 +423,7 @@ export const holdsTerm = (words: readonly Word[], term: Word): boolean =>
 /**
  * `text`'s words in order, folded, repeats kept: the words `wordsOf` holds,
  * cut the same way, without their stems. What an exact match compares, a
- * question's phrase against a chunk's text (exact.ts).
+ * question's phrase against a chunk's text (exact-match.ts).
  */
 export const sequenceOf = (text: string): string[] =>
   writtenOf(text).flatMap(foldedOf);

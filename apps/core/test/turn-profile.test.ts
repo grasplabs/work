@@ -30,7 +30,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, recallDecision } from "./model-provider.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // A profile is private context for one personal turn. It must not reach
 // shared chats, become instructions, survive retirement in history, or

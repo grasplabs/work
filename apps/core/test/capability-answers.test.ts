@@ -32,7 +32,7 @@ import { fakeProvider } from "./model-provider.ts";
 import { liveNotes } from "./notes-app.ts";
 import { named, plain, publish } from "./npm.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import {
   idleStep,
   publishAs,

@@ -9,7 +9,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // The chat's agent asking the person questions with options (its threat
 // model): the questions end the agent's turn and are kept with

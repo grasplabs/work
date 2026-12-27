@@ -471,10 +471,10 @@ export const channelThreads = sqliteTable(
 
 /**
  * The chat conversations people write to the agent in, each the person's
- * own private chat with the client's bot on its platform (`channels/door.ts`),
- * so a later message, or the agent's answer, finds it again. `threadId` is
- * the Chat SDK's thread id, which names the conversation and where the
- * platform takes its replies.
+ * own private chat with the client's bot on its platform
+ * (`channels/webhook.ts`), so a later message, or the agent's answer, finds it
+ * again. `threadId` is the Chat SDK's thread id, which names the conversation
+ * and where the platform takes its replies.
  */
 export const channelConversations = sqliteTable(
   "channel_conversations",

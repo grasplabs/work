@@ -51,7 +51,7 @@ import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { signedInWithRole, unique } from "./sign-in.ts";
-import { watched as teamsWatched } from "./teams-door.ts";
+import { watched as teamsWatched } from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), by meaning: answers that
 // depend on a question's meaning, held to the same answers before anything

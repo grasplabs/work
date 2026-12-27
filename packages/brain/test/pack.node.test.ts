@@ -6,7 +6,7 @@ import {
   recallLimit,
   tokensOf,
 } from "../src/contract.ts";
-import { exactsOf } from "../src/exact.ts";
+import { exactsOf } from "../src/exact-match.ts";
 import { fuse, packOf, quoteMaxLength, quoteOf } from "../src/pack.ts";
 import type { Entry, Found } from "../src/pack.ts";
 import { termsOf } from "../src/words.ts";

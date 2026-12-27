@@ -11,7 +11,7 @@ import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { ownChat, waitingAppCalls } from "../chat/held/app-calls.ts";
 import { memberOf } from "../connections/person.ts";
 import type { HeldWriteView } from "./cards.tsx";
-import { inertOn } from "./inert.ts";
+import { inertOn } from "./inert-text.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 

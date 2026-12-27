@@ -2,17 +2,17 @@ import { parseMarkdown } from "chat";
 import type { Link, Nodes } from "chat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { inertInMessage, inertOn } from "../src/channels/inert.ts";
+import { inertInMessage, inertOn } from "../src/channels/inert-text.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 
-// What the model wrote, made inert for each surface (src/channels/inert.ts),
-// over answers made at random of the pieces Teams and Slack read links,
-// mentions and HTML from, and of ordinary words. The doors post what these
-// make (channels-answer, channels-slack, channels-stream): here, that it
-// holds for any answer, and for every prefix of one, as a card being
-// written shows. Teams' text is read back by a real Markdown parser, the
-// one the Chat SDK renders with; Slack's by its own escapes, which Slack
-// documents as all it decodes.
+// What the model wrote, made inert for each surface
+// (src/channels/inert-text.ts), over answers made at random of the pieces Teams
+// and Slack read links, mentions and HTML from, and of ordinary words. The
+// doors post what these make (channels-answer, channels-slack,
+// channels-stream): here, that it holds for any answer, and for every prefix of
+// one, as a card being written shows. Teams' text is read back by a real
+// Markdown parser, the one the Chat SDK renders with; Slack's by its own
+// escapes, which Slack documents as all it decodes.
 
 /** The pieces a random answer is made of. */
 const pieces = [

@@ -17,7 +17,6 @@ import {
   ownMicrosoftNeed,
   takeKeptAsk,
 } from "./connect-own.ts";
-import type { ChannelMessage } from "./door-steps.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { channelPoster, postLine } from "./poster.ts";
 import type { Conversation } from "./poster.ts";
@@ -34,11 +33,12 @@ import {
 } from "./stephen-requests.ts";
 import type { Heard } from "./stephen-requests.ts";
 import { channelThreadOf } from "./threads.ts";
+import type { ChannelMessage } from "./webhook-steps.ts";
 import { channelLocaleOf, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 import { postOffers } from "./workflow-offers.ts";
 
-// A member's message, handed by the door (door.ts) to their own
+// A member's message, handed by the door (webhook.ts) to their own
 // conversation with the organization's agent for that thread
 // (conversation.ts), which answers it there: the door has already
 // checked who wrote, where, and that they may, so the conversation takes

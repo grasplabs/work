@@ -15,7 +15,7 @@ import {
 import type { CardElement, PostableCard } from "chat";
 import { z } from "zod";
 
-import { inertOn } from "./inert.ts";
+import { inertOn } from "./inert-text.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale, LineName } from "./words.ts";
 
@@ -197,7 +197,7 @@ const RateButtons = ({
 
 /**
  * What a piece of an answer is on `platform`, as its card carries it: made
- * inert (inert.ts), which can make it longer (Slack's `&` is `&amp;`), and
+ * inert (inert-text.ts), which can make it longer (Slack's `&` is `&amp;`), and
  * that again as the adapter names its emoji in it. A piece is cut from the
  * answer as the model wrote it and measured as these, never cut from the
  * inert text, where a cut could part an escape such as `&lt;`.
@@ -383,8 +383,8 @@ export const piecesOf = (
  * (Teams), whole and inert on `platform`: as many cards as it takes, each
  * within what the platform takes in one message, its text cut as the model
  * wrote it, only where a paragraph or a sentence ends (`piecesOf`), each
- * piece made inert after the cut (inert.ts), in order, and the thumbs under
- * the last.
+ * piece made inert after the cut (inert-text.ts), in order, and the thumbs
+ * under the last.
  */
 export const answerCards = ({
   locale,
@@ -538,7 +538,7 @@ export interface HeldWritesCard {
   check?: Press["check"];
   /**
    * Set once the press has ended; the card is edited in place. None on a
-   * card whose writes ended in more than one way (press.ts `goneAs`): each
+   * card whose writes ended in more than one way (card-press.ts `goneAs`): each
    * then says how it ended.
    */
   outcome?: PressOutcome;
@@ -559,9 +559,9 @@ export const cancelAction = "held-writes.cancel";
  * What a press on the card's buttons carries: exactly the writes it
  * showed, a write to an App with the chat it is held in, and what it warned
  * of (`check`: mail, the only warning a read gives until GRA-719), for a
- * card posted again for some of them (press.ts). It comes from the card itself, and runs only the presser's own
- * writes, so a press that drops or changes either changes only what they
- * are told.
+ * card posted again for some of them (card-press.ts). It comes from the card
+ * itself, and runs only the presser's own writes, so a press that drops or
+ * changes either changes only what they are told.
  */
 const pressSchema = z.strictObject({
   writes: z
@@ -1130,7 +1130,7 @@ const rememberedKind = {
  * A memory the agent saved of what the person said in their direct
  * message (undo.ts), as the notice in Grasp's own chat shows it:
  * what the Brain kept, whole, in as many sections as it takes, cut as
- * written and each piece made inert after the cut (`piecesOf`, inert.ts),
+ * written and each piece made inert after the cut (`piecesOf`, inert-text.ts),
  * as the model wrote some of it; whether it says how he should act for
  * them; and Undo, whose press names only the memory. Undo is always on
  * the card: it only ever retires the presser's own memory.

@@ -6,6 +6,7 @@ import { memberMayAct } from "../auth/membership-sql.ts";
 import type { Audience } from "../chat/audiences.ts";
 import { channelConversations } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
+import { pressCard } from "./card-press.ts";
 import {
   cancelAction,
   confirmAction,
@@ -13,8 +14,7 @@ import {
   startAction,
   undoAction,
 } from "./cards.tsx";
-import { inertInMessage } from "./inert.ts";
-import { pressCard } from "./press.ts";
+import { inertInMessage } from "./inert-text.ts";
 import { wordsWithQuotes } from "./quoted-reply.ts";
 import type { TeamsKeys } from "./teams.ts";
 import { pressUndo } from "./undo.ts";
@@ -23,11 +23,11 @@ import type { ChannelLocale } from "./words.ts";
 import { pressOffer } from "./workflow-offers.ts";
 import type { PressLine } from "./workflow-offers.ts";
 
-// What the door does alike for every platform (door.ts says what comes in
+// What the door does alike for every platform (webhook.ts says what comes in
 // and what stops it): a message taken once and within its sender's rate, a
 // newcomer's first question kept, a member's conversation kept, and a press
 // on a card handled. Each platform's own gate is in its own file
-// (teams-door.ts, slack-door.ts).
+// (teams-webhook.ts, slack-webhook.ts).
 
 /** A platform the door has an adapter for. */
 export type Platform = "teams" | "slack";
@@ -269,7 +269,7 @@ const pressSaid = (
 /**
  * What a press on a card's button does, on any platform, by the member
  * the door let in, in their own private chat: Confirm or Cancel on a card
- * of held writes (press.ts), Start on a card offering a workflow
+ * of held writes (card-press.ts), Start on a card offering a workflow
  * (workflow-offers.ts), which starts it if it is theirs, or Undo on the
  * notice of a memory of theirs, taken only from their direct message
  * (`inDirect`, undo.ts).
@@ -309,7 +309,7 @@ export const onPresses = (
       locale,
     });
     // The workflow's name, which the model may have written, inert
-    // (inert.ts).
+    // (inert-text.ts).
     const line = pressSaid(
       pressed.line,
       locale,

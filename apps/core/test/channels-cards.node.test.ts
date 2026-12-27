@@ -24,7 +24,7 @@ import type {
   PressOutcome,
   WriteState,
 } from "../src/channels/cards.tsx";
-import { inertOn } from "../src/channels/inert.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
 import {
   channelLocales,
   fill,

@@ -261,7 +261,7 @@ const adminSignedHandlers: ReadonlyMap<
 
 /**
  * The answer to a webhook core takes, if `pathname` is one's: a chat
- * platform's (src/channels/door.ts), which only the platform's own signed
+ * platform's (src/channels/webhook.ts), which only the platform's own signed
  * requests get through, or an event source's deliveries
  * (src/workflows/source-events.ts), which only those signed with its
  * secret get through.
@@ -275,7 +275,7 @@ const webhookResponse = async (
 ): Promise<Response | undefined> => {
   const platform = channelPlatformOf(pathname);
   if (platform !== undefined) {
-    const { channelResponse } = await import("./channels/door.ts");
+    const { channelResponse } = await import("./channels/webhook.ts");
     return await channelResponse(request, env, platform, requestId, ctx);
   }
   const token = eventSourceTokenAt(pathname);

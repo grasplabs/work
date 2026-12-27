@@ -1,6 +1,6 @@
 import type { RolloutErrorCode } from "@grasp-os/shared/deployer/rollout";
 import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
-import { manifestWords } from "@grasp-os/shared/deployer/stop-words";
+import { manifestWords } from "@grasp-os/shared/deployer/stop-reasons";
 
 import { useAction } from "../use-action.ts";
 

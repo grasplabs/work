@@ -30,7 +30,7 @@ import {
 import { mockIdpWith } from "./idp.ts";
 import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { watched as teamsWatched } from "./teams-door.ts";
+import { watched as teamsWatched } from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), as a reader who is or was a
 // member: the outsider once they leave the team, the holder, a team-mate

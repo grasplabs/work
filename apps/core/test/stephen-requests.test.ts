@@ -30,7 +30,7 @@ import {
   post,
   reached,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // Stephen's requests outside Grasp (src/channels/stephen-requests.ts,
 // src/channels/stephen-report.ts), from their threat models: a record that

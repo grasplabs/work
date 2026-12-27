@@ -1,6 +1,5 @@
 import { withinTime } from "@grasp-os/shared/deadline";
 
-import { foundNothing, packAcross } from "./across.ts";
 import type {
   Brain,
   EntityId,
@@ -18,6 +17,7 @@ import {
   sharedEntityRefPrefix,
   standingMemoriesOf,
 } from "./links.ts";
+import { foundNothing, packAcross } from "./recall-across-stores.ts";
 import { planRecall, searchesOf } from "./recall-plan.ts";
 import type { RecallConversation, RecallPlan } from "./recall-plan.ts";
 

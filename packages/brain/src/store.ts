@@ -300,7 +300,7 @@ import {
   stopWorkOn,
   workOverview,
 } from "./work.ts";
-import { listWritten, retireWritten } from "./written.ts";
+import { listWritten, retireWritten } from "./written-memories.ts";
 
 /** What a person's own store's alarm works with (`BrainStore.alarmHost`). */
 export interface AlarmHost {
@@ -1151,7 +1151,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /**
    * What the reader may read for the question, before the host packs it
-   * (across.ts `packAcross`), each way counted.
+   * (recall-across-stores.ts `packAcross`), each way counted.
    */
   async find(request: FindRequest): Promise<Finding> {
     const asked = checked(findRequestSchema, request);
@@ -2703,7 +2703,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     });
   }
 
-  /** A page of what a writer wrote and hasn't retired, for a reader (written.ts). */
+  /**
+   * A page of what a writer wrote and hasn't retired, for a reader
+   * (written-memories.ts).
+   */
   async listWritten(request: WrittenRequest): Promise<WrittenPage> {
     const { writer, reader, after, limit, commonGroup } = checked(
       writtenRequestSchema,
@@ -2726,7 +2729,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     );
   }
 
-  /** Retires one of a writer's own memories, whoever may read it (written.ts). */
+  /**
+   * Retires one of a writer's own memories, whoever may read it
+   * (written-memories.ts).
+   */
   async retireWritten(
     request: RetireWrittenRequest
   ): Promise<RetiredMemory | null> {

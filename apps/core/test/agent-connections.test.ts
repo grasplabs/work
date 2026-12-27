@@ -42,7 +42,7 @@ import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { paidSearches, searchedFor } from "./sample-lookup.ts";
 import { outcome, signedInApi, uniqueWord } from "./sign-in.ts";
-import { conversationAnswered, conversationTurn } from "./teams-door.ts";
+import { conversationAnswered, conversationTurn } from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // the `connections` API in a chat's code: the chat's agent acting through the

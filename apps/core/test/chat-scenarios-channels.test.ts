@@ -9,6 +9,14 @@ import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
+  carriedOn,
+  carriedOnWith,
+  heldTurn,
+  mailOf,
+  pressOn,
+  waitingOf,
+} from "./teams-press.ts";
+import {
   handOver,
   member,
   memberAnsweredBy,
@@ -21,15 +29,7 @@ import {
   teamsConversationOf,
   teamsHeldTillRestart,
   watched,
-} from "./teams-door.ts";
-import {
-  carriedOn,
-  carriedOnWith,
-  heldTurn,
-  mailOf,
-  pressOn,
-  waitingOf,
-} from "./teams-press.ts";
+} from "./teams-webhook.ts";
 
 // A person's conversation with the assistant in Teams, end to end, as its
 // person and the outside systems see it: the posts Teams was sent, the

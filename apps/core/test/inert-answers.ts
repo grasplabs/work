@@ -1,5 +1,5 @@
 // Answers the chat app doors are tested with (channels-answer,
-// channels-slack, channels-inert): what the model writes, as Teams and
+// channels-slack, channels-inert-text): what the model writes, as Teams and
 // Slack would read it.
 
 /**

@@ -16,7 +16,7 @@ import {
 import { fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // Every chat, in Grasp and in a chat app, runs as the platform's assistant
 // (`chatAgentId`) with Grasp's own instructions: the company's agents don't

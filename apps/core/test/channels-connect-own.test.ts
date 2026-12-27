@@ -17,7 +17,7 @@ import {
   messageFrom as slackMessageFrom,
   post as postToSlack,
   slackSawIn,
-} from "./slack-door.ts";
+} from "./slack-webhook.ts";
 import {
   member,
   memberAnsweredBy,
@@ -29,7 +29,7 @@ import {
   reached,
   uninstalledFor,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // A member's own Microsoft 365, connected from a chat app (src/channels/

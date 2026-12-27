@@ -7,8 +7,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { confirmAction } from "../src/channels/cards.tsx";
-import type { ChannelMessage } from "../src/channels/door-steps.ts";
-import { channelResponse } from "../src/channels/door.ts";
+import type { ChannelMessage } from "../src/channels/webhook-steps.ts";
+import { channelResponse } from "../src/channels/webhook.ts";
 import { channelAccounts } from "../src/db/core/schema.ts";
 import {
   slackApp,
@@ -17,7 +17,7 @@ import {
 } from "./connect-providers.ts";
 import type { Idp } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { providers, requestsSettled } from "./teams-door.ts";
+import { providers, requestsSettled } from "./teams-webhook.ts";
 
 // Signed Slack events and button presses through the real channel door.
 // Separate entry, conversation and confirmation suites keep the number

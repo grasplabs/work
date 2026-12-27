@@ -544,7 +544,7 @@ const lines = {
     es: "Un cambio no ha funcionado, así que me he detenido ahí.",
   },
   /**
-   * `stopped`, for a change that failed for a cause it names (press.ts
+   * `stopped`, for a change that failed for a cause it names (card-press.ts
    * `stopReasons`): a service turned it down (`connect.action_failed`) or
    * couldn't take it (`connect.server_unavailable`,
    * `connect.server_changed`), its connection no longer works, Grasp may

@@ -1128,9 +1128,9 @@ const closestOf = (
  * `RecallRequest`): a nearest chunk below it is unrelated, however few
  * others there are. Each chunk is judged on its
  * own cosine alone, so what several stores find, merged, is what one
- * store holding them all finds (across.ts). None, never a refusal, when
- * the store holds no codes of the model or `vector` has other dimensions
- * than its codes.
+ * store holding them all finds (recall-across-stores.ts). None, never a
+ * refusal, when the store holds no codes of the model or `vector` has other
+ * dimensions than its codes.
  */
 export const nearChunks = (
   sql: SqlStorage,
