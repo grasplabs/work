@@ -60,7 +60,8 @@ import { z } from "zod";
 import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
-import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
+import { statesAtConnect } from "./brain/sync/staff-view.ts";
+import { homeFeeds } from "./brain/sync/taken.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import type { ConnectionsRpc } from "./connections.ts";
 import {

@@ -54,7 +54,7 @@ import {
 import type { OnboardingFacts } from "./onboarding-facts.ts";
 import { historiesByTeam, readBrainRecords } from "./records.ts";
 import type { ForTeam, HeldRecords } from "./records.ts";
-import { takesBrainSync } from "./sync.ts";
+import { takesBrainSync } from "./sync/taken.ts";
 import { teamGroupsOf } from "./team-groups.ts";
 import type { KnowledgeGround } from "./work-rpc.ts";
 

@@ -434,7 +434,7 @@ const bodyAsListed = async (
 };
 
 /**
- * A source's key without its generation (brain/sync.ts `keyOf`: the
+ * A source's key without its generation (brain/sync/keys.ts `keyOf`: the
  * connection, the generation, the item's hash): the same item under a key
  * an erasure moved it to is the same item.
  */

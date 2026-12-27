@@ -794,7 +794,7 @@ const connect: ErasureStep = {
     // once none is left, and none is kept after their erasure began.
     await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
-    // What sync read through their connections from (brain/sync.ts): whose
+    // What sync read through their connections from (brain/sync/): whose
     // they were and the account's address; and with them, in the same
     // batch, the last page applied at each of their places, the places
     // their own accounts list (a mailbox's folders), the rows of what
