@@ -333,7 +333,7 @@ const heldOf = (
 };
 
 /**
- * Asks the careful model what `drawing` could become, through the gateway,
+ * Asks the model what `drawing` could become, through the gateway,
  * as core's own work for no one in particular, with the company's Apps
  * (every App kept, as every admin sees them): the answer held (`heldOf`).
  * Throws when no model answered, or it gave no form from the list: the

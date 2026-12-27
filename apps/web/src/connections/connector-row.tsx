@@ -47,7 +47,7 @@ import {
 import type { Integration } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 
-// A connector on the Connectors page as one calm row, the skills library's (brain/skill-row.tsx):
+// A connector on the Connectors page as one calm row:
 // its mark, its name and one line of what it is for (or why it is recommended, or which of its
 // accounts needs someone beside one that works). A check at the end of the link means every
 // account works. For an unconnected app, + opens the connect dialog or a lock explains that an

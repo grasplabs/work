@@ -1,5 +1,5 @@
 /**
- * The on-prem profile's R2: core's R2 buckets (`FILES`, `AUDIT_ARCHIVE`) on
+ * The on-prem profile's R2: core's R2 buckets on
  * plain workerd, which has R2's client but no R2 service behind it.
  *
  * Core never sees this module. On Cloudflare its R2 bindings are real R2.
