@@ -52,17 +52,10 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { formatDollars } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import {
   modelDisplayName,
   modelItems,
@@ -77,12 +70,7 @@ import {
   namedCustomModelsOf,
   NameModel,
   ProviderRow,
-  submitProviderAdd,
   testModelForListed,
-} from "./ai-provider-list.tsx";
-import type {
-  ConnectProviderFn,
-  SavedKeyOutcome,
 } from "./ai-provider-list.tsx";
 import { ReadOnlyRow } from "./read-only-row.tsx";
 import {
@@ -91,12 +79,13 @@ import {
   SettingRow,
   SettingsCard,
   SettingsGroup,
+  useSaveWords,
 } from "./section.tsx";
 import type { SettingRowState } from "./section.tsx";
-import { useSaveWords } from "./workspace-name.tsx";
+import { useProviderKeys } from "./use-provider-keys.ts";
 
 // Settings › AI providers:
-// 1. Source card: Grasp AI (managed, monthly limit) vs Organization AI (own keys).
+// 1. Source card: Grasp AI (managed, monthly limit) vs Company AI (own keys).
 // 2. AI providers card (using the shared components from ai-provider-list.tsx):
 //    - First-party providers: at most 1 key per provider.
 //    - OpenAI-compatible endpoints: multiple allowed, each with name, address,
@@ -154,8 +143,6 @@ const styles = stylex.create({
     paddingInlineEnd: space["2"],
   },
 });
-
-type Change = (session: Session) => Promise<unknown>;
 
 /** The models chosen, the default first while there is one. */
 const chosenOf = (choice: AiModelChoiceNow | null): string[] => {
@@ -292,7 +279,7 @@ const SmallModel = ({
   if (onGrasp !== undefined) {
     return (
       <ReadOnlyRow
-        help={t`Your organization uses Grasp AI`}
+        help={t`Your company uses Grasp AI`}
         label={label}
         value={onGrasp}
       />
@@ -569,7 +556,7 @@ const useMainHelp = (
 ): string => {
   const { t } = useLingui();
   if (onGrasp !== undefined) {
-    return t`Used once you switch to Organization AI.`;
+    return t`Used once you switch to Company AI.`;
   }
   const onItsOwn =
     (small.chosen === null || !small.usable) &&
@@ -761,18 +748,18 @@ const useSwitchConsequence = () => {
       return said.filter((each) => each !== undefined).join(" ");
     }
     if (providers.length === 0) {
-      return t`You have no provider connected, so AI stops for requests using Organization AI until you add one.`;
+      return t`You have no provider connected, so AI stops for requests using Company AI until you add one.`;
     }
     const [first] = chosenOf(choice);
     if (first === undefined) {
-      return t`You haven’t chosen a main model, so AI stops for requests using Organization AI until you choose one.`;
+      return t`You haven’t chosen a main model, so AI stops for requests using Company AI until you choose one.`;
     }
     const model = modelDisplayName(
       first,
       providers,
       customEndpointsOf(providers)
     );
-    return t`Your organization pays its provider directly for requests using ${model}.`;
+    return t`Your company pays its provider directly for requests using ${model}.`;
   };
 };
 
@@ -800,7 +787,7 @@ const SwitchQuestion = ({
     <>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          {toGrasp ? t`Switch to Grasp AI?` : t`Switch to Organization AI?`}
+          {toGrasp ? t`Switch to Grasp AI?` : t`Switch to Company AI?`}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {consequenceOf(to, listing)}
@@ -827,7 +814,7 @@ const SwitchQuestion = ({
           status={change.status}
           successText={change.labels.success}
         >
-          {toGrasp ? t`Switch to Grasp AI` : t`Switch to Organization AI`}
+          {toGrasp ? t`Switch to Grasp AI` : t`Switch to Company AI`}
         </Button>
       </AlertDialogFooter>
     </>
@@ -859,9 +846,7 @@ const SwitchSource = ({
         size="sm"
         variant="outline"
       >
-        {other === "grasp"
-          ? t`Switch to Grasp AI`
-          : t`Switch to Organization AI`}
+        {other === "grasp" ? t`Switch to Grasp AI` : t`Switch to Company AI`}
       </Button>
       <AlertDialog
         onOpenChange={(next, details) => {
@@ -962,17 +947,17 @@ const Source = ({
                 ) : null}
               </span>
             ) : (
-              t`Organization AI`
+              t`Company AI`
             )}
           </ItemTitle>
           {onGrasp ? (
             <ItemDescription>
-              {t`Managed by Grasp. Usage counts toward your organization’s monthly limit.`}
+              {t`Managed by Grasp. Usage counts toward your company’s monthly limit.`}
             </ItemDescription>
           ) : (
             <ItemDescription>
               {listing.access.organization
-                ? t`Your organization pays its provider directly.`
+                ? t`Your company pays its provider directly.`
                 : disabled}
             </ItemDescription>
           )}
@@ -1037,67 +1022,15 @@ export const AiProvidersSettings = ({
   editable: boolean;
 }) => {
   const { t } = useLingui();
-  const router = useRouter();
-  const core = useCore();
-  const { busy, failure, run } = useCoreAction();
-  const [notice, setNotice] = useState<string>();
+  const { busy, failure, notice, change, changeOrThrow, connect, actionsOf } =
+    useProviderKeys({
+      keysOf: (session) => session.aiProviders,
+      keptWords: (label) =>
+        t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`,
+      answers: listing.source !== "grasp",
+    });
   const [namedHere, setNamedHere] = useState<string[]>([]);
   const { providers, offered, choice } = listing;
-
-  const change = async (action: Change): Promise<boolean> => {
-    setNotice(undefined);
-    const done = await run(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await action(session);
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-      return true;
-    });
-    return done === true;
-  };
-
-  const changeOrThrow = async (action: Change): Promise<void> => {
-    setNotice(undefined);
-    await core.withSession(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await action(session);
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-    });
-  };
-
-  const connect: ConnectProviderFn = async (input) => {
-    const set: SavedKeyOutcome = { model: null, caveat: false };
-    await changeOrThrow(async (session) => {
-      try {
-        const added = await submitProviderAdd(
-          async (req) => await session.aiProviders.add(req),
-          input
-        );
-        set.model =
-          listing.source === "grasp" ? null : (added.addedModel?.name ?? null);
-        if (!added.checked) {
-          set.caveat = true;
-          setNotice(t`The key was saved without a check.`);
-        }
-      } catch (error) {
-        if (codeOf(error) !== "ai_provider.model_setup_failed") {
-          throw error;
-        }
-        set.caveat = true;
-        setNotice(changeFailureText(error));
-      }
-    });
-    return set;
-  };
 
   const { offered: addable, hasCustomEndpoint } = addableProvidersOf(
     offered,
@@ -1136,7 +1069,7 @@ export const AiProvidersSettings = ({
       {unanswered && !editable ? (
         <SettingsGroup title={t`AI providers`}>
           <Text color="muted" size="sm">
-            {t`The organization's own admins connect its AI provider here.`}
+            {t`The company's own admins connect its AI provider here.`}
           </Text>
         </SettingsGroup>
       ) : null}
@@ -1176,46 +1109,7 @@ export const AiProvidersSettings = ({
                   <ProviderRow
                     key={provider.id}
                     editable={editable}
-                    onDelete={async () => {
-                      await changeOrThrow(async (session) => {
-                        await session.aiProviders.remove(
-                          provider.id,
-                          provider.revision
-                        );
-                        const now = await session.aiProviders.list();
-                        if (
-                          now.providers.some((each) => each.id === provider.id)
-                        ) {
-                          const { label } = provider;
-                          const why = t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`;
-                          throw new Error(why);
-                        }
-                      });
-                    }}
-                    onReplace={async (key, label, outputLimit) =>
-                      await connect({
-                        provider: provider.provider,
-                        id: provider.id,
-                        revision: provider.revision,
-                        label,
-                        key,
-                        baseUrl: provider.baseUrl ?? "",
-                        outputLimit,
-                      })
-                    }
-                    onTest={async (model) => {
-                      const outcome = await core.withSession(
-                        async (session) =>
-                          await session.aiProviders.test(provider.id, model)
-                      );
-                      void router.invalidate();
-                      return outcome;
-                    }}
-                    onUpdate={async (update) => {
-                      await changeOrThrow(async (session) => {
-                        await session.aiProviders.update(update);
-                      });
-                    }}
+                    {...actionsOf(provider)}
                     provider={provider}
                     testModel={testModelForListed(provider, knownModels)}
                   />

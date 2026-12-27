@@ -36,6 +36,20 @@ export const toldOf = ({ pin, text, title, about }: Evidence) => ({
   text,
 });
 
+/**
+ * What the document of a piece of evidence is called: its first line, where
+ * that reads as a heading. Only of an upload: a chat, a memory or what a sync
+ * brings, which can be a mail, opens with somebody's words.
+ */
+export const headingOf = ({ pin, title }: Evidence): string | null => {
+  const heading = title?.replace(/^#+\s*/u, "") ?? "";
+  return pin.kind === "passage" &&
+    pin.source.source.producer === "upload" &&
+    /^(?!.*[@:?])\p{L}.{0,58}[\p{L}\p{N})]$/u.test(heading)
+    ? heading
+    : null;
+};
+
 /** `question`'s vector, once for every search a draft makes of it. */
 export const meaningFor = async (env: Env, question: string) =>
   await meaningOf(env, asQuestion(question));

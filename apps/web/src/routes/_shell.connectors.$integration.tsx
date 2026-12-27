@@ -1,5 +1,6 @@
-import type { ConnectorTools, OfferedCatalog } from "@grasp-os/shared/connect";
-import { canConnect } from "@grasp-os/shared/connect";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isAdmin } from "@grasp-os/shared/roles";
 import {
   AlertAction,
@@ -16,7 +17,6 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { useSettled } from "../connections/app-of.tsx";
 import { IntegrationAppPage } from "../connections/app-page.tsx";
 import {
   ConnectedToast,
@@ -49,7 +49,7 @@ import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, useAnswered } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useTabShown } from "../use-tab-shown.ts";
 
@@ -249,13 +249,13 @@ const IntegrationPage = ({
           (entry) => entry.supersededBy === integration.id
         )
       : undefined;
-  const read = useSettled(integration.listed ? tools : undefined);
-  const used = useSettled(uses);
-  const previews = useSettled(integration.listed ? skills : undefined);
-  const blockable = useSettled(connectorTools);
+  const read = useAnswered(integration.listed ? tools : undefined);
+  const used = useAnswered(uses);
+  const previews = useAnswered(integration.listed ? skills : undefined);
+  const blockable = useAnswered(connectorTools);
   // What the Brain keeps of it, said among its facts once read; a read that
   // fails leaves the fact out, saying nothing.
-  const kept = useSettled(brain);
+  const kept = useAnswered(brain);
   // Read once for the page: the access cards choose them, and the tools
   // card says when a shared connection is open to nobody.
   const audiences = useConnectionAudiences(

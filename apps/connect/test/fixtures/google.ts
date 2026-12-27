@@ -51,12 +51,16 @@ const header = (name: string, value: string) => ({ name, value });
 const subjectOf = (n: number): string =>
   `Invoice 2026-004${n} from Northwind Supplies`;
 
+/** When Gmail received message `n`. */
+const receivedOf = (n: number): number => Date.UTC(2026, 8, 25 - n, 8, 10 + n);
+
 /** The headers of message `n`, as `format=metadata` or `full` has them. */
 const headersOf = (mailbox: string, n: number) => [
   header("Subject", subjectOf(n)),
   header("From", '"Northwind Billing" <billing@northwind.example.org>'),
   header("To", `Invoices <${mailbox}>, "Doe, Jane" <jane@example.com>`),
   header("Cc", "controller@example.com"),
+  header("Date", new Date(receivedOf(n)).toUTCString()),
   header("Message-ID", `<CAF${n}x9Yq@mail.northwind.example.org>`),
 ];
 
@@ -68,7 +72,7 @@ export const messageMetadata = (mailbox: string, n: number) => ({
   snippet: `Dear customer, please find attached invoice 2026-004${n} for EUR 1,250.00`,
   sizeEstimate: 48_213,
   historyId: "8812345",
-  internalDate: String(Date.UTC(2026, 8, 25 - n, 8, 10 + n)),
+  internalDate: String(receivedOf(n)),
   payload: { mimeType: "multipart/mixed", headers: headersOf(mailbox, n) },
 });
 

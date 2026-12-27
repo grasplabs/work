@@ -11,7 +11,7 @@ import type { ConnectorManifest, Route } from "@grasp-os/runtime/connector";
 import { truncate } from "@grasp-os/runtime/connector/names";
 import { readWhole } from "@grasp-os/shared/chunks";
 import type { ChunkRead } from "@grasp-os/shared/chunks";
-import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 
 import {
   answerListMax,
@@ -136,7 +136,7 @@ const toolsOf = async (
 /**
  * The connector's tools from the spec of `size` bytes, read through
  * `read`, which was read from `url`: the source of `tools.gen.ts` as the
- * repo's script writes it (scripts/connector-openapi.ts), or why the spec
+ * repo's script writes it (scripts/connectors/connector-openapi.ts), or why the spec
  * gives none. Bounded whatever the spec: the source by a connector's code,
  * the operations it left out and the diagnostics by `answerListMax`, and
  * each of their texts by `answerTextMaxLength`.

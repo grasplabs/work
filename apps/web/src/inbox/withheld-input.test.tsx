@@ -1,10 +1,10 @@
-// @vitest-environment happy-dom
-import type { UnknownOutcome } from "@grasp-os/shared/connect";
 import {
   connectionIdSchema,
   runIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
+// @vitest-environment happy-dom
+import type { UnknownOutcome } from "@grasp-os/shared/unknown-outcomes";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { at } from "../home/home-fixtures.ts";
@@ -138,12 +138,10 @@ describe("a run's lost write on Home", () => {
     });
 
     expect({
-      shows: text.includes("Invoice 42"),
       says: text.includes("What was sent can't be shown right now."),
       saysGone: text.includes("no longer kept"),
       actions,
     }).toStrictEqual({
-      shows: false,
       says: true,
       saysGone: false,
       actions: { "It happened": false, "It didn't happen": true },

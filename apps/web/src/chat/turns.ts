@@ -1,4 +1,5 @@
-import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatPartial } from "@grasp-os/shared/chat";
+import type { ChatCode, ChatToolCall } from "@grasp-os/shared/chat-tools";
 
 // How long Grasp worked on each question, from what the thread already
 // knows: when the question was asked, when each reply and step result
@@ -34,6 +35,25 @@ export const turnsOf = (messages: readonly ChatMessage[]): Turn[] => {
   }
   return turns;
 };
+
+/** What a response did: its code steps and the calls of its tools. */
+export type Stepped = Pick<ChatPartial, "code" | "tools">;
+
+/** One step of an answer, in the order the response made it. */
+type StepOf =
+  | { kind: "tool"; call: ChatToolCall }
+  | { kind: "code"; code: ChatCode };
+
+/** A response's steps in the order it made them: the calls of its tools before each code step, then those after its last. */
+export const stepsOf = (reply: Stepped): StepOf[] =>
+  [...reply.code, undefined].flatMap((code, before) => [
+    ...reply.tools
+      .filter(({ codeBefore }) =>
+        code === undefined ? codeBefore >= before : codeBefore === before
+      )
+      .map((call): StepOf => ({ kind: "tool", call })),
+    ...(code === undefined ? [] : [{ kind: "code" as const, code }]),
+  ]);
 
 /**
  * How long Grasp worked on a turn, in milliseconds, from its question to

@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { Loaded } from "../load-from-core.tsx";
 import { PersonalSpendCard, SpendCard } from "./ai-spend.tsx";
 
-// Settings › Organization AI › Spend, on what core's `models.spend()` and
+// Settings › AI & spend, on what core's `models.spend()` and
 // `models.settings()` answered: the month's total, and where it went,
 // with the Apps' part from the settings.
 
@@ -58,7 +58,7 @@ const shown = (
   return host.textContent ?? "";
 };
 
-describe("Settings › Organization AI › Spend", () => {
+describe("Settings › AI & spend", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -274,7 +274,7 @@ describe("Settings › My AI › Spend", () => {
     document.body.innerHTML = "";
   });
 
-  it("hides charts and breakdowns while both My AI and Workspace AI spend are under a cent", () => {
+  it("hides charts and breakdowns while both My AI and the company's AI spend are under a cent", () => {
     const text = shownPersonal({
       state: "ready",
       data: {
@@ -286,7 +286,7 @@ describe("Settings › My AI › Spend", () => {
     });
     expect({
       myAi: text.includes("My AI this month"),
-      workspace: text.includes("Workspace AI this month"),
+      workspace: text.includes("Your company’s AI this month"),
       chart:
         document.querySelector(
           '[aria-label="Your AI spend so far this month, day by day"]'
@@ -300,7 +300,7 @@ describe("Settings › My AI › Spend", () => {
     });
   });
 
-  it("shows My AI and Workspace AI separately with independent breakdowns and a two-series chart", () => {
+  it("shows My AI and the company's AI separately with independent breakdowns and a two-series chart", () => {
     const text = shownPersonal({
       state: "ready",
       data: {
@@ -335,7 +335,7 @@ describe("Settings › My AI › Spend", () => {
     const workspaceTable = [
       ...(document
         .querySelector(
-          'table[aria-label="Where your Workspace AI spend went this month"]'
+          'table[aria-label="Where your spend on your company’s AI went this month"]'
         )
         ?.querySelectorAll("tr") ?? []),
     ].map((row) => [...row.children].map((cell) => cell.textContent));
@@ -356,7 +356,7 @@ describe("Settings › My AI › Spend", () => {
         ["2", "GPT-5.4", "$3.00", "20.0%"],
       ],
       workspaceTable: [
-        ["#", "Workspace AI", "Cost", "Share"],
+        ["#", "Your company’s AI", "Cost", "Share"],
         ["1", "Chat", "$6.00", "60.0%"],
         ["2", "Workflows", "$2.00", "20.0%"],
         ["3", "Apps", "$1.00", "10.0%"],

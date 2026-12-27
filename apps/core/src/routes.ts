@@ -15,15 +15,11 @@ import {
   brainReportPath,
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
-import { webIconPath } from "@grasp-os/shared/chat";
-import {
-  connectionCallbackPath,
-  connectorClientMetadataPath,
-} from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectorClientMetadataPath } from "@grasp-os/shared/connectors";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";
-import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
@@ -32,7 +28,9 @@ import {
   connectVersionPath,
   provisionProbePath,
 } from "@grasp-os/shared/provision-probe";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
 import { adminCommandResponse } from "./admin-command.ts";
 import { adminDeckResponse } from "./admin-deck.ts";
@@ -55,18 +53,16 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
+import { catalogLogoResponse, isCatalogLogoPath } from "./catalog-logos.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
-  catalogLogoResponse,
   clientMetadataResponse,
   handleConnectionCallback,
-  isCatalogLogoPath,
-} from "./connections.ts";
+} from "./connection-callback.ts";
 import { errorReportResponse } from "./error-reports.ts";
 import { errorResponse } from "./errors.ts";
 import { frontendResponse } from "./frontend.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
-import { hearResponse } from "./onboarding/hear.ts";
 import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
@@ -76,7 +72,6 @@ import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
-import { boundedBytes } from "./request-body.ts";
 import { webIconResponse } from "./web-icons.ts";
 import {
   runFileResponse,
@@ -129,11 +124,9 @@ const authResponse = async (
  * An interview's plain routes, beside its calls over core's connection
  * (src/onboarding/interview-rpc.ts), each reading the session of the
  * account it belongs to (interview-caller.ts): its lines are said at the
- * speech endpoint, also for an admin signed in (src/onboarding/speech.ts);
- * what they say is written down over a WebSocket, which also takes a
- * member's dictation (src/onboarding/transcription.ts), or from a
- * recording (src/onboarding/hear.ts); and the page's farewell
- * (src/onboarding/leave.ts).
+ * speech endpoint, also for an admin signed in (src/onboarding/speech.ts),
+ * and the page's farewell (src/onboarding/leave.ts). And a member's
+ * dictation, written down over a WebSocket (src/onboarding/transcription.ts).
  */
 const voiceResponse = async (
   pathname: string,
@@ -147,9 +140,6 @@ const voiceResponse = async (
   }
   if (pathname === transcriptionPath) {
     return transcriptionResponse(request, env, requestId, ctx);
-  }
-  if (pathname === interviewHearPath) {
-    return await hearResponse(request, env, requestId);
   }
   if (pathname === interviewLeavePath) {
     return await leaveResponse(request, env, requestId);

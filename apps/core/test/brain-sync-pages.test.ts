@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { eraseSource } from "../src/brain/index.ts";
-import { runSync, syncForStaff } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
+import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
@@ -39,6 +40,7 @@ describe("applying OneDrive pages", setUpTime, () => {
     await expect(finds(colleague.userId, old.text)).resolves.toBeTruthy();
     offer([fresh, old]);
     const both: number[] = [];
+    let stoppedBetween = false;
     // Retry the same page with one more call each time. The budget can
     // expire between any Brain write and the statement that records it.
     for (let left = 5; left < 40; left += 1) {
@@ -58,6 +60,9 @@ describe("applying OneDrive pages", setUpTime, () => {
       if (visible.every(Boolean)) {
         both.push(left);
       }
+      if (!visible.some(Boolean)) {
+        stoppedBetween = true;
+      }
       if (box.acks.done.length === 2) {
         break;
       }
@@ -66,6 +71,7 @@ describe("applying OneDrive pages", setUpTime, () => {
     const { connections } = await syncForStaff(box.given);
     expect({
       both,
+      stoppedBetween,
       old: await finds(colleague.userId, old.text),
       fresh: await finds(colleague.userId, fresh.text),
       owner: await finds(owner.userId, old.text),
@@ -73,6 +79,8 @@ describe("applying OneDrive pages", setUpTime, () => {
       errors: connections.flatMap((row) => row.error ?? []),
     }).toStrictEqual({
       both: [],
+      // Some run stopped after the removal and before the addition.
+      stoppedBetween: true,
       old: false,
       fresh: true,
       owner: true,
@@ -126,5 +134,34 @@ describe("applying OneDrive pages", setUpTime, () => {
     await runSync(given, { left: 5000 });
     expect(box.acks.done).toStrictEqual([first.id, second.id]);
     expect(Math.max(...bound)).toBeLessThanOrEqual(100);
+  });
+
+  it("leaves the pages it has no time for to the next run", async () => {
+    const owner = await signedInApi(idp, "user");
+    const { box, offer } = await oneDrivePages(owner);
+    for (let page = 0; page < 6; page += 1) {
+      offer([{ id: `f-${page}`, text: markerOf() }]);
+    }
+    // Every page's content takes a minute to read.
+    const given = {
+      ...box.given,
+      CONNECT: new Proxy(box.given.CONNECT, {
+        get: (target, name): unknown => {
+          if (name === "readSyncContent") {
+            vi.setSystemTime(Date.now() + pollMs);
+          }
+          return Reflect.get(target, name);
+        },
+      }),
+    };
+    await run({ ...box, given });
+    const first = box.acks.done.length;
+    await run({ ...box, given });
+    await run({ ...box, given });
+    expect({
+      first,
+      all: box.acks.done.length,
+      failed: box.acks.failed,
+    }).toStrictEqual({ first: 2, all: 6, failed: [] });
   });
 });

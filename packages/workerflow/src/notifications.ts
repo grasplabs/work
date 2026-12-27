@@ -10,7 +10,7 @@
 //
 // The run object hands them to its host (`WorkflowRun.notify`) in order,
 // as soon as the write that added them commits, and drops them once the
-// host has taken them (run.ts). The write that adds one also sets the
+// host has taken them (delivery.ts). The write that adds one also sets the
 // run's `notify_at`, which every alarm the run object sets is brought
 // forward to: a host that failed, or a process that died before the
 // host's answer, gets the same notifications again from the alarm, after
@@ -19,6 +19,7 @@
 // ignores one at or below it, so one handed over again, late, never
 // overwrites a newer one.
 import type { InstanceStatus } from "./contracts.ts";
+import { now } from "./history.ts";
 import type { RunRow } from "./journal.ts";
 
 /**
@@ -70,9 +71,6 @@ export const defaultNotifyTimeoutMs = 30_000;
 /** The backoff after the host failed: doubling from 1 s, up to an hour. */
 export const notifyRetryMs = (failures: number): number =>
   Math.min(60 * 60 * 1000, 1000 * 2 ** Math.max(0, failures - 1));
-
-/** Now, in milliseconds, as SQLite tells it inside a trigger. */
-const now = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 export const createNotifications = (sql: SqlStorage): void => {
   sql.exec(`

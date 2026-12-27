@@ -20,15 +20,8 @@ export const documentSourceIdSchema = z.enum(documentSourceIds);
 export type DocumentSourceId = z.infer<typeof documentSourceIdSchema>;
 
 /** The HR platforms the onboarding offers by name. */
-export const hrPlatforms = [
-  "Personio",
-  "AFAS",
-  "HiBob",
-  "Nmbrs",
-  "Loket",
-] as const;
-export const hrPlatformSchema = z.enum(hrPlatforms);
-export type HrPlatform = z.infer<typeof hrPlatformSchema>;
+const hrPlatforms = ["Personio", "AFAS", "HiBob", "Nmbrs", "Loket"] as const;
+const hrPlatformSchema = z.enum(hrPlatforms);
 
 /** The most places the admin can ask for by name. */
 export const sourcesWantedMax = 10;
@@ -45,7 +38,6 @@ export const hrChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("asked"), name: wantedSchema }),
   z.strictObject({ kind: z.literal("none") }),
 ]);
-export type HrChoice = z.infer<typeof hrChoiceSchema>;
 
 export const setupChoicesSchema = z.strictObject({
   /** The places where documents live, noted or connected, each once. */

@@ -6,7 +6,7 @@
  * branch in another, and the caller's name the vendor asks of every
  * request. Generated, from the repo's root, with:
  *
- *   node scripts/connector-openapi.ts apps/connect/test/fixtures/sample-hire \
+ *   node scripts/connectors/connector-openapi.ts apps/connect/test/fixtures/sample-hire \
  *     https://docs.sample-hire.test/openapi.yaml \
  *     --file apps/connect/test/fixtures/sample-hire/openapi.yaml \
  *     --scheme hireKey --reach company --methods GET \

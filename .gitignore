@@ -18,7 +18,7 @@ test-results/
 release-out/
 wrangler.deploy.jsonc
 wrangler.local.jsonc
-# The Brain evaluation's results (scripts/brain-eval.ts)
+# The Brain evaluation's results (scripts/evals/brain-eval.ts)
 .brain-eval/
 
 # Cloudflare cf CLI build output and generated types (apps/admin)
@@ -28,7 +28,7 @@ wrangler.local.jsonc
 .vitest/
 
 # What vp run ui:update keeps aside while it swaps packages/ui/src, and
-# leaves only when putting it back failed (scripts/ui-sync-lib.ts)
+# leaves only when putting it back failed (scripts/sync/ui-sync-lib.ts)
 packages/ui/.update-*/
 # The package builder's image context and its code's smoke answer, which
 # Deploy platform's build writes (.github/actions/platform-build)

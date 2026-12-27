@@ -9,12 +9,12 @@ import {
 import {
   companyToolClassSchema,
   companyToolClasses,
-  toolClasses,
-} from "./connect.ts";
-import type { CompanyToolClass, ToolClass } from "./connect.ts";
+} from "./company-tool-classes.ts";
+import type { CompanyToolClass } from "./company-tool-classes.ts";
 import { fromBase64Url, sha256Hex, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
+  sha256Schema,
   connectionIdSchema,
   identifierSchema,
   permissionIdSchema,
@@ -25,6 +25,8 @@ import {
   workContextSchema,
 } from "./permissions.ts";
 import type { Authority } from "./permissions.ts";
+import { toolClasses } from "./tool-classes.ts";
+import type { ToolClass } from "./tool-classes.ts";
 
 // A capability is what lets connect act on a call from core without
 // trusting core's caller: core checks the permission, then signs exactly
@@ -61,8 +63,8 @@ const macContext = "grasp-os capability v1\n";
 /** An approved resource binding, as a held call pins it. */
 export const heldBindingSchema = z.strictObject({
   id: identifierSchema,
-  declarationHash: z.string().regex(/^[0-9a-f]{64}$/u),
-  fingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+  declarationHash: sha256Schema,
+  fingerprint: sha256Schema,
 });
 export type HeldBinding = z.infer<typeof heldBindingSchema>;
 
@@ -177,8 +179,8 @@ export const capabilityClaimsSchema = z
      * pointed it at for the person it acts for, in lower case (core's
      * shared-mailboxes.ts). Its calls of every native mail tool, Google's
      * and Microsoft's, reach those and the connection's own mailbox, no
-     * other (connect's mailboxes.ts); `[]` is no shared mailbox pointed, its
-     * own mailbox only. An App's or independent workflow's capability
+     * other (connect's calls/mailboxes.ts); `[]` is no shared mailbox pointed,
+     * its own mailbox only. An App's or independent workflow's capability
      * carries none, refused otherwise: the permission it acts under names
      * what it reaches, and connect takes every address in the list as known
      * (its audit event names it in plain).
@@ -196,8 +198,8 @@ export const capabilityClaimsSchema = z
      * whose rights a suite's consent asks for now, for every caller: connect
      * marks a connection for reconnecting at a refusal only when its grant
      * lacks a right of the call's class among these, which connecting again
-     * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
-     * can make a refusal disconnect someone.
+     * gives (credentials/tokens.ts `markIfGrantLacks`). Only core says it, so
+     * no caller can make a refusal disconnect someone.
      */
     classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
   })
@@ -276,10 +278,23 @@ const macKey = async (secret: string, usage: MacUsage): Promise<CryptoKey> => {
   );
 };
 
-const macInput = (
-  payload: string,
-  context: string = macContext
-): Uint8Array<ArrayBuffer> => new TextEncoder().encode(`${context}${payload}`);
+const macInput = (payload: string, context: string): Uint8Array<ArrayBuffer> =>
+  new TextEncoder().encode(`${context}${payload}`);
+
+/** The token that carries `claims`, its MAC made under `context` (`readPayload` reads it). */
+const signPayload = async (
+  secret: string,
+  claims: object,
+  context: string
+): Promise<string> => {
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await macKey(secret, "sign"),
+    macInput(payload, context)
+  );
+  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+};
 
 /**
  * Makes the capability for one call, valid for {@link capabilityTtlMs}.
@@ -319,13 +334,7 @@ export const signCapability = async (
     classesOn: [...scope.classesOn],
   };
   capabilityClaimsSchema.parse(claims);
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, macContext);
 };
 
 const invalid = (reason: "malformed" | "mac" | "expired" | "scope") =>
@@ -479,7 +488,7 @@ export const verifyCapability = async (
   // through a shared connection its person's audience holds (core's
   // ungranted-reads.ts): every side effect of that agent waits for its
   // person to confirm it (`interactive`), and the confirmation is signed
-  // again by core; through a personal connection, connect's call.ts
+  // again by core; through a personal connection, connect's calls/call.ts
   // `connectionFor` refuses it. On their own Home it is what they pressed
   // there themself, through a connection of their own (core's
   // home-calls.ts). Whatever else signed one, connect takes nothing but a
@@ -579,13 +588,7 @@ export const signWebGrant = async (
     expiresAt: until,
     deadline: until,
   };
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, webContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, webContext);
 };
 
 export const verifyWebGrant = async (
@@ -652,13 +655,7 @@ export const signWebIcon = async (
   url: string
 ): Promise<string> => {
   const claims = webIconClaims.parse({ aud: "connect.web-icon", url });
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, webIconContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, webIconContext);
 };
 
 /** The icon's address, if core signed it; throws `capability.invalid` otherwise. */
@@ -677,7 +674,7 @@ export const verifyWebIcon = async (
 
 // The model grant: core's capability for one provider request of a model
 // call, which connect makes with a credential it holds (connect's
-// ai-providers.ts). Core signs it only once the model gateway decided the
+// ai/model-transport.ts). Core signs it only once the model gateway decided the
 // call (core's models.ts), for exactly that request: the credential (the
 // organization's, Grasp's or a person's exact revision), the provider, host,
 // request's ID and the hash of its body. Made with the same key and scheme as a capability, under a
@@ -692,7 +689,7 @@ const modelGrantContext = "grasp-os model grant v1\n";
 
 /**
  * The longest a model request may stream, as its grant bounds it: a
- * listening's realtime socket (core's models.ts, `listen`), open for up to
+ * listening's realtime socket (core's model-voice.ts, `listen`), open for up to
  * an hour, is the longest. A text call's grant ends at its own deadline,
  * 15 minutes at most, well before.
  */
@@ -720,7 +717,7 @@ const providerGrant = z.strictObject({
    * core signed for, so a grant taken elsewhere can't carry another
    * request to the provider within its few seconds.
    */
-  body: z.string().regex(/^[\da-f]{64}$/u),
+  body: sha256Schema,
   /**
    * The request's method where it isn't POST: the GET that asks for an
    * agent's conversation token, whose body is empty. Absent for every
@@ -781,13 +778,7 @@ export const signModelGrant = async (
     body: scope.body,
     ...(scope.method === undefined ? {} : { method: scope.method }),
   });
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, modelGrantContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, modelGrantContext);
 };
 
 /**

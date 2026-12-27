@@ -1,5 +1,5 @@
 import { auditRejectReasons } from "@grasp-os/shared/audit";
-import { connectorVersionStatuses } from "@grasp-os/shared/connect";
+import { connectorVersionStatuses } from "@grasp-os/shared/connectors";
 /**
  * Connect D1 schema: the connection registry, OAuth flows under way, the
  * connections' sealed tokens, the stored answers of side effects, the side
@@ -32,7 +32,7 @@ export const webSearchUsage = sqliteTable(
 );
 
 /**
- * A read of an account's groups under way (reader-groups.ts): when it
+ * A read of an account's groups under way (sync/reader-groups.ts): when it
  * started, the account and the address it reads for, the groups found so
  * far, the members still to ask, and the next page of the first of them;
  * and how many of its turns in a row its vendor rate limited
@@ -78,9 +78,9 @@ export const connections = sqliteTable(
     server: text().notNull(),
     /**
      * For a shared connection reached through the company network, the
-     * one address its requests go to, as an origin (company-network.ts).
-     * The address its key is sealed with is what routes them; this is
-     * what is shown of it.
+     * one address its requests go to, as an origin
+     * (network/company-network.ts). The address its key is sealed with is what
+     * routes them; this is what is shown of it.
      */
     companyNetwork: text("company_network"),
     /**
@@ -100,8 +100,8 @@ export const connections = sqliteTable(
     accountEmail: text("account_email"),
     /**
      * The account's address as its provider confirmed it, when connected
-     * and again at each renewal (providers.ts `confirmAddress`), for the
-     * providers whose reader lists name accounts by address (Google's);
+     * and again at each renewal (credentials/providers.ts `confirmAddress`),
+     * for the providers whose reader lists name accounts by address (Google's);
      * null when the last renewal confirmed none, and for every other
      * provider. What core counts a person in a copied reader list by
      * (`personalAccounts`).
@@ -126,7 +126,7 @@ export const connections = sqliteTable(
     >(),
     /**
      * The groups the account is in at the provider, nested ones included,
-     * as the last whole read with its own token said (reader-groups.ts),
+     * as the last whole read with its own token said (sync/reader-groups.ts),
      * for the providers whose reader lists name groups: null until one
      * was. What core counts a person in a list's group by
      * (`personalAccounts`), only while `reader_groups_at` is recent.
@@ -138,7 +138,7 @@ export const connections = sqliteTable(
      * When a turn of a read of the account's groups was last taken, whole
      * or not: one is due again only once the connection's access token was
      * minted after it, or while a read is under way and not waiting out
-     * its vendor's rate limit (reader-groups.ts).
+     * its vendor's rate limit (sync/reader-groups.ts).
      */
     readerGroupsTriedAt: timestamp("reader_groups_tried_at"),
     /**
@@ -152,7 +152,7 @@ export const connections = sqliteTable(
     /**
      * The other addresses the account's mailbox receives mail at (its
      * primary address and SMTP aliases), as its provider said when it was
-     * connected (account-addresses.ts); null when never read.
+     * connected (connectors/account-addresses.ts); null when never read.
      */
     accountAddresses: text("account_addresses", { mode: "json" }).$type<
       string[]
@@ -160,14 +160,14 @@ export const connections = sqliteTable(
     /**
      * The addresses the account may send as, besides those it receives
      * at (Google's verified send-as addresses), as its provider said when
-     * it was connected (account-addresses.ts); null when never read.
+     * it was connected (connectors/account-addresses.ts); null when never read.
      */
     accountSenders: text("account_senders", { mode: "json" }).$type<string[]>(),
     /**
      * For a shared connection whose places an admin picks: one up with
      * change to the picks or the memberships that restrict them, so core
-     * applies only a newer set (brain/sync.ts `hideUnpickedPlaces`).
-     * Null before the first change.
+     * applies only a newer set (brain/sync/dropped-places.ts
+     * `hideUnpickedPlaces`). Null before the first change.
      */
     syncPicksVersion: integer("sync_picks_version"),
     connectedBy: text("connected_by"),
@@ -187,7 +187,7 @@ export const connections = sqliteTable(
     /**
      * When connect last started reading that list after an answer, as it
      * does for a stale one, whether the read worked or not: the next such
-     * read waits a while (mcp-connectors.ts `refreshLater`). Null until
+     * read waits a while (mcp/mcp-connectors.ts `refreshLater`). Null until
      * the first.
      */
     toolListTriedAt: timestamp("tool_list_tried_at"),
@@ -229,10 +229,10 @@ export const connections = sqliteTable(
  * A connector made from a URL (GRA-2325) has one version, which the
  * platform generated (`provenance`), with no number or status: its source
  * is exactly `mcpConnectorSource` of its manifest's own fields, which
- * connect checks as it writes the row (src/mcp-connectors.ts
+ * connect checks as it writes the row (src/mcp/mcp-connectors.ts
  * `addConnector`), and its admin added it in one act. It outlives its
- * connector, once that is removed (src/connector-removal.ts): nothing runs
- * it then, and what is left of the connector is named by it.
+ * connector, once that is removed (src/connectors/connector-removal.ts):
+ * nothing runs it then, and what is left of the connector is named by it.
  *
  * A client's connector (`client_connectors`, GRA-2455) has a version for
  * each its builders proposed, numbered from 1 per connector, with the
@@ -322,8 +322,8 @@ export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
   /**
    * The version an admin approved last, which its connections run
-   * (src/connector-lookup.ts); none until one is approved, and none again
-   * once the live one is withdrawn. Only ever an approved version of this
+   * (src/connectors/connector-lookup.ts); none until one is approved, and none
+   * again once the live one is withdrawn. Only ever an approved version of this
    * connector: migration 0056's triggers refuse a pointer to any other,
    * and a status other than approved for the version it points to.
    */
@@ -340,9 +340,9 @@ export const clientConnectors = sqliteTable("client_connectors", {
  * A connector's state: how connect signs in to its server, learned there,
  * and the client it signs in as. What the connector is comes from its
  * manifest: a URL-made one's version (`version`, `connector_versions`), a
- * built-in's in the release (connect's src/connector-providers.ts
+ * built-in's in the release (connect's src/mcp/server-providers.ts
  * `manifestOf`). Never edited: another URL is another connector
- * (src/mcp-connectors.ts).
+ * (src/mcp/mcp-connectors.ts).
  *
  * `url`, `auth` and `header` name the server and the way in whose sign-in
  * the row holds: a server that signs in with OAuth (`auth = 'oauth'`) has
@@ -357,7 +357,7 @@ export const clientConnectors = sqliteTable("client_connectors", {
  * manifest's `mcp`) has a row too, keyed by its name and made on the
  * first connection to it in the deployment. Once a release moves it to
  * another server, the next connection learns the sign-in there again and
- * moves the row (src/connector-providers.ts `prepareBuiltIn`).
+ * moves the row (src/mcp/server-providers.ts `prepareBuiltIn`).
  */
 export const connectors = sqliteTable(
   "connectors",
@@ -412,8 +412,8 @@ export const connectors = sqliteTable(
      * A connector made from a URL that an admin suggested to Grasp's
      * catalog (GRA-2641): when, until one withdraws it, and gone with the
      * row. Only then do its address and name reach Grasp's admin
-     * (src/connector-suggestions.ts). Who suggested it is in the audit
-     * event alone.
+     * (src/connectors/connector-suggestions.ts). Who suggested it is in the
+     * audit event alone.
      */
     suggestedAt: timestamp("suggested_at"),
   },
@@ -430,7 +430,7 @@ export const connectors = sqliteTable(
 /**
  * The tools an admin blocked on a connector made from a URL, by the name
  * its server lists them under: offered to nobody, and refused at the call
- * before anything goes out (src/mcp-connectors.ts). A name may be blocked
+ * before anything goes out (src/mcp/mcp-connectors.ts). A name may be blocked
  * before any list holds it.
  */
 export const connectorBlockedTools = sqliteTable(
@@ -452,7 +452,7 @@ export const connectorBlockedTools = sqliteTable(
  * declares them under (GRA-2383): what `connector_blocked_tools` is for a
  * connector, which a suite has no `connectors` row for. No choice on any
  * of its connections allows such a tool, and a call of it is refused
- * before anything goes out (src/tool-choices.ts).
+ * before anything goes out (src/calls/tool-choices.ts).
  */
 export const suiteBlockedTools = sqliteTable(
   "suite_blocked_tools",
@@ -471,13 +471,13 @@ export const suiteBlockedTools = sqliteTable(
  * 365) may do when the chat's agent calls it (GRA-2383): `never`, `read`
  * (only for a tool that only reads) or `write` (held for its person as a
  * change). One row per connection and tool, set by an admin for a shared
- * connection and by its owner for a personal one (src/tool-choices.ts),
+ * connection and by its owner for a personal one (src/calls/tool-choices.ts),
  * and, for a new connection to a native suite or app, by connecting: Read
  * for each tool that only reads, a suite's while its class is on, in the
- * batch that stores it (src/oauth.ts `storeConnection`). A tool with no row is
- * refused, as one set to `never` is. A connector's
+ * batch that stores it (src/credentials/oauth.ts `storeConnection`). A tool
+ * with no row is refused, as one set to `never` is. A connector's
  * tool's row goes with the first read of its list kept that doesn't hold
- * it (src/mcp-connectors.ts `currentList`).
+ * it (src/mcp/mcp-connectors.ts `currentList`).
  */
 export const connectionToolChoices = sqliteTable(
   "connection_tool_choices",
@@ -498,7 +498,7 @@ export const connectionToolChoices = sqliteTable(
  * The tools a connector's server listed for a connection at its last read
  * (`connections.tool_list_read_at`), each replaced whole by the next read:
  * what a call of it is checked against, what its class is computed from
- * (src/tool-rules.ts), and its description, kept for tool search. Only
+ * (src/calls/tool-rules.ts), and its description, kept for tool search. Only
  * tools whose schemas passed the checks are kept; a tool the server listed
  * twice isn't. `input_schema` and `output_schema` are JSON text, and
  * `annotations` the hints the rules read.
@@ -574,17 +574,17 @@ export const idempotentCalls = sqliteTable(
     /**
      * When the call now under way, or last under way, claimed the key: the
      * first claim, or a recovery's retake. A claim older than the claim
-     * timeout no longer runs, so its call may be recovered. A row from
-     * before this column counts as claimed long ago, which it was.
+     * timeout no longer runs, so its call may be recovered.
      */
     claimedAt: timestamp("claimed_at")
       .notNull()
       .default(sql`0`),
     /**
-     * The native connector build (`name@version+<code hash>`) that first
-     * claimed the key; null for a remote server's call. A call is recovered
-     * only by the build that made it: another may tag, find or repeat
-     * differently, whether or not its version was bumped.
+     * The native connector build (its name and code's hash, or a client
+     * connector's version) that first claimed the key; null for a remote
+     * server's call. A call is recovered only by the build that made it:
+     * another may tag, find or repeat differently, whether or not its
+     * version was bumped.
      */
     connectorVersion: text("connector_version"),
     /**
@@ -611,9 +611,7 @@ export const idempotentCalls = sqliteTable(
      * outcome goes on after this one, with `created_at` (its cursor). Never
      * a row number, which would tell how many calls anyone made in between,
      * and which the database may renumber. Empty only on a declined row,
-     * which no list shows. Not backfilled: nothing with this table is
-     * released (a hard cut), so no deployment holds rows from before it
-     * that a list would show.
+     * which no list shows.
      */
     listId: text("list_id").notNull().default(""),
   },
@@ -628,7 +626,6 @@ export const idempotentCalls = sqliteTable(
         table.idempotencyKey,
       ],
     }),
-    index("idempotent_calls_created_idx").on(table.createdAt),
     // How a held action ended, found by the key connect made for it.
     index("idempotent_calls_key_idx").on(table.idempotencyKey),
     // A person's calls of unknown outcome, listed and waited on.
@@ -642,8 +639,16 @@ export const idempotentCalls = sqliteTable(
       table.createdAt,
       table.listId
     ),
-    // The inputs past retention, swept on every claim: only the rows that
-    // still keep one, never every old row.
+    // Everyone's calls that may be of unknown outcome, in an admin's list's
+    // order.
+    index("idempotent_calls_unsettled_idx")
+      .on(table.createdAt, table.listId)
+      .where(sql`${table.state} IN ('unknown', 'running')`),
+    // The answers and inputs past retention, swept on every claim: only
+    // the rows that still keep one, never every old row.
+    index("idempotent_calls_kept_output_idx")
+      .on(table.state, table.createdAt)
+      .where(sql`${table.output} IS NOT NULL`),
     index("idempotent_calls_kept_input_idx")
       .on(table.createdAt)
       .where(sql`${table.input} IS NOT NULL`),
@@ -716,8 +721,8 @@ export const pendingActions = sqliteTable(
     chatApp: integer("chat_app", { mode: "boolean" }).notNull().default(false),
     /**
      * For a read held because it would visit web addresses its person
-     * didn't type (call.ts `visitsOf`): those addresses, as JSON, that its
-     * card names. Null for any other held call.
+     * didn't type (calls/call.ts `visitsOf`): those addresses, as JSON, that
+     * its card names. Null for any other held call.
      */
     visits: text(),
   },
@@ -751,8 +756,8 @@ export const pendingActions = sqliteTable(
  * first time its state comes back, whatever happens next, so it is used at
  * most once: marked finishing (`finishing_until`) while its code is
  * exchanged and what it got is kept, so an owed revoke waits for it
- * (revocations.ts), and deleted once it is done. `verifier` is the PKCE
- * code verifier, sealed like a token (src/vault.ts).
+ * (credentials/revocations.ts), and deleted once it is done. `verifier` is the
+ * PKCE code verifier, sealed like a token (src/credentials/vault.ts).
  */
 export const oauthFlows = sqliteTable(
   "oauth_flows",
@@ -778,10 +783,10 @@ export const oauthFlows = sqliteTable(
 );
 
 /**
- * A connection's OAuth tokens, sealed with AES-GCM (src/vault.ts): nothing
- * here is readable without the key, which only connect holds. The sealed
- * value names the key that sealed it, so a rotated key can still open it.
- * `access_expires_at` is kept in the clear, so a read knows when to
+ * A connection's OAuth tokens, sealed with AES-GCM (src/credentials/vault.ts):
+ * nothing here is readable without the key, which only connect holds. The
+ * sealed value names the key that sealed it, so a rotated key can still open
+ * it. `access_expires_at` is kept in the clear, so a read knows when to
  * refresh without opening anything.
  *
  * `generation` goes up with every write; a write names the generation it
@@ -793,7 +798,7 @@ export const oauthFlows = sqliteTable(
  * `granted_scopes` records the provider's last reported `scope`. A null
  * value proves no rights (`holdsClassRights`). It also leaves Connect
  * without enough information to tell whether a refused call needs a new
- * grant (tokens.ts `markIfGrantLacks`).
+ * grant (credentials/tokens.ts `markIfGrantLacks`).
  */
 export const connectionTokens = sqliteTable("connection_tokens", {
   connectionId: text("connection_id")
@@ -808,7 +813,7 @@ export const connectionTokens = sqliteTable("connection_tokens", {
   /**
    * Until when the connection's vendor asked for no more calls: every call
    * that reads the connection's credential before then is refused, as
-   * `connect.rate_limited`, and never reaches the vendor (tokens.ts
+   * `connect.rate_limited`, and never reaches the vendor (credentials/tokens.ts
    * `pauseFor`). Null until it first asks.
    */
   pausedUntil: timestamp("paused_until"),
@@ -817,7 +822,7 @@ export const connectionTokens = sqliteTable("connection_tokens", {
 /**
  * A place of a shared connection an admin picked for one of its
  * connector's syncs (`places: "picked"`: a shared drive, a document
- * library): the only places that sync reads of it (sync.ts). Who picked
+ * library): the only places that sync reads of it (sync/sync.ts). Who picked
  * is in the audit log, not here.
  */
 export const syncPicks = sqliteTable(
@@ -893,9 +898,10 @@ export const brainListedPlaces = sqliteTable(
  * still valid because it was asked to connect again (`needs_reauth`). The
  * row holds its own sealed copy of the tokens to revoke with (sealed for
  * the connection, as `connection_tokens` are), so the connection's tokens
- * go as ever and nothing calls with these: only the cron trigger opens
- * them, to revoke (`retryRevocations`, src/revocations.ts). A connection
- * can owe more than one: the grant asked again for, then the one that
+ * go as ever and nothing calls with these: they are opened to revoke with,
+ * by the clock or an erasure (src/credentials/revocations.ts), to see whether a
+ * connection holds the same token again, and to be sealed under a new key.
+ * A connection can owe more than one: the grant asked again for, then the one that
  * replaced it. `attempts` counts the failed tries, each waiting longer,
  * until `retry_at`.
  */
@@ -919,12 +925,12 @@ export const tokenRevocations = sqliteTable(
 );
 
 /**
- * Revokes connect gave up on (src/revocations.ts): its retries ran a year,
- * the tokens it held stopped opening, or its connector moved or was
+ * Revokes connect gave up on (src/credentials/revocations.ts): its retries ran
+ * a year, the tokens it held stopped opening, or its connector moved or was
  * removed. The grant may still be live at the provider, so the company's
- * admins see it to revoke it there by hand (src/revocations-by-hand.ts),
- * for `givenUpShownMs` after. Nothing to revoke with is kept: the row
- * names the connection and how it ended.
+ * admins see it to revoke it there by hand
+ * (src/credentials/revocations-by-hand.ts), for `givenUpShownMs` after. Nothing
+ * to revoke with is kept: the row names the connection and how it ended.
  */
 export const givenUpRevocations = sqliteTable(
   "given_up_revocations",
@@ -983,7 +989,8 @@ export const auditOutboxRejected = sqliteTable(
 
 /**
  * What a native connector's side effect changed, its old and new values
- * (an Excel row's cells before and after), kept for whoever audits it: the
+ * (an Excel row's cells before and after), kept for whoever audits it, for
+ * the days the audit log keeps an event (`pruneCallChanges`): the
  * audit log holds no input or output, only `hash` in the call's
  * `connection.call` event (`changeHash`), the SHA-256 of `change` as
  * stored here, so the log vouches for these values and anyone can check
@@ -1005,8 +1012,8 @@ export const callChanges = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [
-    // Found by the hash its audit event carries.
-    index("call_changes_hash_idx").on(table.hash),
+    // Read to forget those older than the audit log keeps an event.
+    index("call_changes_created_idx").on(table.createdAt),
   ]
 );
 
@@ -1018,8 +1025,8 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
 
 /**
  * Where connect listens for events a workflow's trigger waits for
- * (src/events.ts): one row per connection, event type and resource,
- * while some App listens there. `resource` is the mailbox or drive a
+ * (src/events/event-listening.ts): one row per connection, event type and
+ * resource, while some App listens there. `resource` is the mailbox or drive a
  * permission names, or `''` for the account's own, which a permission on
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
@@ -1027,27 +1034,27 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * read is claimed by. `failures` counts reads that
  * failed in a row, each waiting longer, back to none with each read kept,
  * but a sync's page other than its changes once they reached
- * `failedLimit` (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
- * found nothing new, each waiting longer. `failing_told_at` is when the
- * audit log was told the source is failing (`connection.events.failed` or
- * `refused`: at `failedLimit` failures in a row, or for a sync's source at
- * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
- * for a sync's source, a page of its changes kept (src/events.ts
- * `toldKept`), or the connection signed in to again; or, for a sync's
- * source, when its vendor's rate limit had held it for over a day.
- * `limited_since` is when a sync's source was first rate limited since a
- * read of it was last kept, or the connection signed in to again
- * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
- * this is what says how long the vendor has had it wait.
+ * `failedLimit` (src/events/event-polling.ts `failuresKept`); `quiet`, a sync's
+ * polls in a row that found nothing new, each waiting longer. `failing_told_at`
+ * is when the audit log was told the source is failing
+ * (`connection.events.failed` or `refused`: at `failedLimit` failures in a row,
+ * or for a sync's source at `syncFailedLimit`), until the stretch of failing
+ * ends: a read kept, or for a sync's source, a page of its changes kept
+ * (src/events/event-polling.ts `toldKept`), or the connection signed in to
+ * again; or, for a sync's source, when its vendor's rate limit had held it for
+ * over a day. `limited_since` is when a sync's source was first rate limited
+ * since a read of it was last kept, or the connection signed in to again
+ * (src/events/event-polling.ts `waitedOutLimit`): a rate limit counts no
+ * failure, so this is what says how long the vendor has had it wait.
  * `leased_until` is the `poll_at` the last read to take the source set as
  * it took it: while the two are equal and ahead, that read holds it; any
- * other `poll_at` ahead is only when it is due (src/events.ts `heldSql`).
- * `read_at` is when the
+ * other `poll_at` ahead is only when it is due (src/events/event-sources.ts
+ * `heldSql`). `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
  * it last lost its place, until the listing it then reads from the start
- * finishes (src/declared-syncs.ts). `dropping_since` is when
+ * finishes (src/sync/declared-syncs.ts). `dropping_since` is when
  * its polls began leaving out records that don't fit its event, until a
  * poll keeps what it reads with none left out: the owners of its triggers
  * are told once each time it is set, as they listen (core's
@@ -1057,8 +1064,8 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * workflows that listen there (`workflows`, by core's listeners), or the
  * Brain (`brain`, a release's sync of Brain items on a connection core
  * names for it). Each consumer starts and stops only its own sources, and
- * takes and settles only their events (src/events.ts); the key leaves it
- * out, so the two never hold one place at once, nor its index.
+ * takes and settles only their events (src/events/event-outbox.ts); the key
+ * leaves it out, so the two never hold one place at once, nor its index.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -1101,14 +1108,18 @@ export const eventSources = sqliteTable(
  * disconnected one's are dropped. `triggered_at`, once core started its
  * triggers and put off its routing to waiting runs: from then on it is in
  * the second queue core takes from, so it never holds a trigger start
- * back (events.ts `takeConnectorEvents`), nor counts toward the room a
- * read needs (`outboxHeld`): it leaves within a day, dropped by core.
+ * back (events/event-outbox.ts `takeConnectorEvents`), nor counts toward the
+ * room a read needs (`outboxHeld`): it leaves within a day, dropped by core.
  */
 export const connectorEvents = sqliteTable(
   "connector_events",
   {
     id: text().primaryKey(),
     key: text().notNull(),
+    /** The source it was read from: its key's first item. */
+    sourceId: text("source_id").generatedAlwaysAs(sql`key ->> '$[0]'`, {
+      mode: "virtual",
+    }),
     connectionId: text("connection_id").notNull(),
     event: text().notNull(),
     attempts: integer().notNull().default(0),
@@ -1119,7 +1130,8 @@ export const connectorEvents = sqliteTable(
   (table) => [
     uniqueIndex("connector_events_key_idx").on(table.key),
     // The first queue, in order, and what counts toward the outbox's room
-    // (events.ts `outboxHeld`): the events whose triggers haven't started.
+    // (events/event-outbox.ts `outboxHeld`): the events whose triggers haven't
+    // started.
     index("connector_events_fresh_idx")
       .on(table.retryAt)
       .where(sql`${table.triggeredAt} IS NULL`),
@@ -1129,11 +1141,12 @@ export const connectorEvents = sqliteTable(
       .on(table.connectionId, table.retryAt, table.id)
       .where(sql`${table.triggeredAt} IS NOT NULL`),
     index("connector_events_connection_idx").on(table.connectionId),
+    index("connector_events_source_idx").on(table.sourceId),
   ]
 );
 
 /**
- * People whose erasure has begun (person-erasure.ts), by their user ID:
+ * People whose erasure has begun (erasure/person-erasure.ts), by their user ID:
  * connect makes nothing new of theirs once it has, so nothing a flow or a
  * call still under way finishes after the erasure emptied what was theirs
  * comes back. Never removed: an erasure is final.
@@ -1144,10 +1157,10 @@ export const erasedPeople = sqliteTable("erased_people", {
 });
 
 /**
- * Organization and personal AI provider keys (ai-providers.ts), sealed with
- * the vault, bound to their ID, scope, owner, revision, provider, base URL
- * and output token limit: a key moved to another row, owner, revision or
- * destination doesn't open. At most one key per first-party provider per
+ * Organization and personal AI provider keys (credentials/ai-provider-keys.ts),
+ * sealed with the vault, bound to their ID, scope, owner, revision, provider,
+ * base URL and output token limit: a key moved to another row, owner, revision
+ * or destination doesn't open. At most one key per first-party provider per
  * scope and owner; multiple OpenAI-compatible endpoints are allowed, each
  * with its own stable UUID `id` and display `label`. Never read back to
  * core: only a mask showing at most the last four characters.
@@ -1203,7 +1216,7 @@ export const chatSecrets = sqliteTable(
     sealed: text("sealed").notNull(),
     mask: text("mask").notNull(),
     status: text("status", {
-      enum: ["sealed", "redeemed", "expired"],
+      enum: ["sealed", "redeemed"],
     }).notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull(),

@@ -2,7 +2,7 @@ import type { FileDiff } from "@grasp-os/shared/apps";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type {
   DraftCheckpoint,
-  Version,
+  SubjectVersion,
   VersionsApi,
 } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -45,14 +45,14 @@ export class VersionsRpc extends CoreRpcTarget implements VersionsApi {
     this.#check = check;
   }
 
-  async list(subject: Subject, before?: number): Promise<Version[]> {
+  async list(subject: Subject, before?: number): Promise<SubjectVersion[]> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       return await draftKinds[kind].versions.list(this.#env, by, id, before);
     });
   }
 
-  async get(subject: Subject, version: number): Promise<Version> {
+  async get(subject: Subject, version: number): Promise<SubjectVersion> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
       return await draftKinds[kind].versions.get(this.#env, by, id, version);

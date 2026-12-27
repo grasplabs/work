@@ -21,14 +21,14 @@ import {
 } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
-import { skillProviderSchema } from "@grasp-os/shared/connect";
+import { skillProviderSchema } from "@grasp-os/shared/connectors";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
 import { allInOrder } from "../in-order.ts";
-import { shippedSkills } from "../shipped-skills.ts";
+import { shippedNames } from "../shipped-skills.ts";
 import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
@@ -75,11 +75,6 @@ export const releaseReader: PersonReader = {
   person: "grasp:release",
   groups: [companyGroup],
 };
-
-/** The names of Grasp's skills this release ships: the only ones it adds. */
-const shippedNames: ReadonlySet<string> = new Set(
-  shippedSkills.map(({ name }) => name)
-);
 
 /** `text` checked as a skill named `name`: `skills.invalid` when it isn't. */
 export const skillTextOf = (name: string, text: unknown): string => {

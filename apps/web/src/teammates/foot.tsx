@@ -4,6 +4,7 @@ import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent } from "react";
+import type { ReactNode } from "react";
 
 import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
@@ -28,6 +29,7 @@ const styles = stylex.create({
   },
   chat: { alignSelf: "center" },
   foot: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     paddingInline: space["4"],
@@ -93,7 +95,13 @@ const InItsChat = ({ teammate }: { teammate: OpenTeammate }) => {
   );
 };
 
-export const Foot = ({ teammate }: { teammate: OpenTeammate }) => (
+export const Foot = ({
+  teammate,
+  children,
+}: {
+  teammate: OpenTeammate;
+  children?: ReactNode;
+}) => (
   <div {...stylex.props(pageStyles.column, styles.foot)}>
     {canBeAsked(teammate) ? (
       <InItsChat teammate={teammate} />
@@ -102,6 +110,7 @@ export const Foot = ({ teammate }: { teammate: OpenTeammate }) => (
         <AtRest teammate={teammate} />
       </div>
     )}
+    {children}
   </div>
 );
 

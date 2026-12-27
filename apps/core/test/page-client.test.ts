@@ -132,7 +132,7 @@ describe("the session client", { timeout: 120_000 }, () => {
     // answer goes back. The socket drops there.
     const drop: { armed: boolean; socket?: WebSocket } = { armed: false };
     const { db } = countingRequests(undefined, async (statement) => {
-      if (drop.armed && statement.includes('"screen_policies"')) {
+      if (drop.armed && statement.includes('"sdk_release_manifests"')) {
         drop.armed = false;
         drop.socket?.close();
       }

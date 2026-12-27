@@ -1,3 +1,4 @@
+import type { Public } from "@grasp-os/shared/teammates";
 import type { Look } from "@grasp-os/souls/design";
 import { useMessageScrollerScrollable } from "@grasp-os/ui/components/message-scroller";
 import {
@@ -9,7 +10,6 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
-import type { ComponentProps } from "react";
 
 import { SoulHead } from "../souls/soul-head.tsx";
 import { TurningWords } from "./working-words.tsx";
@@ -84,7 +84,10 @@ const styles = stylex.create({
 });
 
 /** Who answers in a chat with a Soul, or with Stephen: its name, and its head at work. */
-export type ThreadSoul = { name: string } & (Look | { stephen: true });
+export type ThreadSoul = { name: string } & (
+  | (Look & Partial<Pick<Public, "ownerName" | "state" | "teammateId">>)
+  | { stephen: true }
+);
 
 /** How `soul` is drawn. */
 export const lookOf = (soul: ThreadSoul): Look | "stephen" =>
@@ -186,12 +189,14 @@ const Line = ({
 /** The line of the Soul the chat is with, in its room under the last row; none in Grasp's own. */
 export const SoulLine = ({
   soul,
-  ...line
-}: Omit<ComponentProps<typeof Line>, "soul"> & {
+  words,
+}: {
   soul: ThreadSoul | undefined;
+  /** Null once what it worked on stands in the line's place: it goes at once, or that pushes it down. */
+  words: string | null | undefined;
 }) =>
   soul === undefined ? null : (
     <div aria-hidden="true" {...stylex.props(styles.room)}>
-      <Line soul={soul} {...line} />
+      {words === null ? null : <Line soul={soul} words={words} />}
     </div>
   );

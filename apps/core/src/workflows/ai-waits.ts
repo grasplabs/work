@@ -7,9 +7,9 @@ import {
   and,
   asc,
   desc,
+  exists,
   gt,
   eq,
-  inArray,
   isNotNull,
   isNull,
   sql,
@@ -24,7 +24,7 @@ import type { Wake } from "./wakes.ts";
 
 // A step using the organization's key waits when the provider refuses
 // that key, enforces a rate or spending limit, or reports an explicit
-// overload (Anthropic 529). It stays on its bound model (host.ts,
+// overload (Anthropic 529). It stays on its bound model (step-waits.ts,
 // `keyRound`). A plain outage or lost reply fails the step.
 //
 // - What the run shows: a row per held step, from its first failed call
@@ -192,13 +192,18 @@ export const wakeAiWaits = async (
     const db = drizzle(env.DB);
     await db
       .delete(workflowAiWaits)
+      // Looked up from the few waits, never a list of every run that ended.
       .where(
-        inArray(
-          workflowAiWaits.runId,
+        exists(
           db
-            .select({ id: workflowResourceRuns.id })
+            .select({ one: sql`1` })
             .from(workflowResourceRuns)
-            .where(isNotNull(workflowResourceRuns.endedAt))
+            .where(
+              and(
+                eq(workflowResourceRuns.id, workflowAiWaits.runId),
+                isNotNull(workflowResourceRuns.endedAt)
+              )
+            )
         )
       );
     const sendNow: string[] = [];

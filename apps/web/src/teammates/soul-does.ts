@@ -6,6 +6,16 @@ import { isOwnJob, useJobs } from "./jobs.ts";
 // What a Soul does, in plain words: on its own page, and behind its name in
 // its chat.
 
+/** What it says of itself first; undefined where that is a heading, a list or a step, leads into one, or has marks in it. */
+export const openingOf = (playbook: string): string | undefined => {
+  const first = playbook.trimStart().split("\n", 1)[0]?.trim() ?? "";
+  return first === "" ||
+    first.length > 200 ||
+    /^(?:[#>+-]|\d+[.)])|[*_`[]|:$/u.test(first)
+    ? undefined
+    : first;
+};
+
 /** Its job, or `own` where someone put it in their own words. */
 export const useJobOf = (teammate: Pick<Teammate, "role" | "starter">) =>
   isOwnJob(teammate, useJobs()) ? "own" : teammate.starter;

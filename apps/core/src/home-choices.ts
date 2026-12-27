@@ -1,4 +1,4 @@
-import type { ConnectionSummary } from "@grasp-os/shared/connect";
+import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
@@ -12,9 +12,10 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { offeredConnections, personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { workspace } from "./durable-objects.ts";
 import type { KeptPrepared } from "./home-brief-cache.ts";
+import { offeredConnections } from "./offered-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
@@ -47,7 +48,7 @@ export const ownAmong = <C extends ConnectionSummary>(
 /** The connections `person` may have Home read now, by ID. */
 export const usableBy = async (
   env: Env,
-  person: Identity
+  person: Omit<Identity, "expiresAt">
 ): Promise<Map<ConnectionId, BriefUsableConnection>> => {
   const offered = await offeredConnections(env, await personOf(env, person));
   return new Map(
@@ -96,7 +97,7 @@ export interface HomeChoices extends HomeConnections {
  */
 export const homeConnectionsOf = async (
   env: Env,
-  person: Identity
+  person: Omit<Identity, "expiresAt">
 ): Promise<HomeChoices> => {
   const [kept, usable] = await Promise.all([
     workspace(env, personalWorkspaceId(person.userId)).homePreferences(
@@ -153,7 +154,7 @@ export const shownEntry = (
  * place.
  */
 export const shownPrepared = (
-  { pins: _pins, ...prepared }: KeptPrepared,
+  { pins: _pins, looked: _looked, noted: _noted, ...prepared }: KeptPrepared,
   enabled: ReadonlySet<string>
 ): HomePrepared =>
   prepared.followUps.every(({ connectionId }) => enabled.has(connectionId))

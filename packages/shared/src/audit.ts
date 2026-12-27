@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { chatPlatformSchema } from "./chat.ts";
-import type { ChatChannel } from "./chat.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
+import type { ChatChannel } from "./chat-platforms.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
   teammateActorSchema,
@@ -152,14 +152,12 @@ export const auditModelSchema = z.strictObject({
   inputTokens: z.int().nonnegative(),
   outputTokens: z.int().nonnegative(),
 });
-export type AuditModel = z.infer<typeof auditModelSchema>;
 
 /** What an action cost, in an ISO 4217 currency such as `USD`. */
 export const auditCostSchema = z.strictObject({
   amount: z.number().nonnegative(),
   currency: z.string().regex(/^[A-Z]{3}$/u),
 });
-export type AuditCost = z.infer<typeof auditCostSchema>;
 
 /** One `detail` value: a flat, identifier-sized scalar. */
 export const auditDetailValueSchema = z.union([
@@ -301,7 +299,7 @@ export const createAuditEvent = (
  * Why a change that audits was refused: its object's outbox holds as much
  * as it may while the audit log is out of reach. Try again later.
  */
-export const auditErrors = defineErrorFamily({
+export const auditOutboxErrors = defineErrorFamily({
   "audit.outbox_full":
     "Grasp couldn't record this change just now, so nothing changed. Try again in a moment.",
 });

@@ -1,3 +1,4 @@
+import { fromBase64 } from "@grasp-os/runtime/connector";
 import { jsonSchemaOf } from "@grasp-os/runtime/host";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
@@ -11,7 +12,6 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import { connectionIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
   runFileErrors,
@@ -27,9 +27,8 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { requireStepKey, runStubCall } from "../bindings.ts";
-import { captureConsentOf, captureRunRead } from "../connection-capture.ts";
+import { captureRunRead } from "../connection-capture.ts";
 import { permissions } from "../db/core/schema.ts";
 import { models } from "../models.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
@@ -40,6 +39,12 @@ import {
   requireBrainRequest,
 } from "./brain-calls.ts";
 import type { BrainCall } from "./brain-calls.ts";
+import {
+  audited,
+  callInvalid,
+  callReceipt,
+  receiptKept,
+} from "./call-receipts.ts";
 import { schemaOfDescriptor, takesExactly } from "./exact-values.ts";
 import { runFileTypeShown } from "./office-files.ts";
 import {
@@ -226,23 +231,6 @@ const kindOf = {
   "grasp.files": "files",
 } as const;
 
-/** Keeps `entry` in the audit log, or fails before anything more. */
-const audited = async (env: Env, entry: AuditEntry): Promise<void> => {
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [outboxed(db, entry)]);
-};
-
-const callInvalid = (issue: string) =>
-  workflowResourceErrors.create("workflow.call_invalid", { issues: [issue] });
-
-/**
- * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
- * it exactly as it is (exact-values.ts): a contract checks what crosses
- * it, never fills in or changes it (`workflow.call_invalid`, naming
- * `what`, never the value). Written once by the bounded writer first, so
- * a value past what a step records, or nested deeper than a value may,
- * is refused before anything walks it.
- */
 /** `value` as JSON, as much as a step records, or `workflow.call_invalid`. */
 export const boundedAnswer = (value: unknown, what: string): Json => {
   const written = writeJson(value, {
@@ -264,6 +252,14 @@ export const boundedAnswer = (value: unknown, what: string): Json => {
   return parsed.data;
 };
 
+/**
+ * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
+ * it exactly as it is (exact-values.ts): a contract checks what crosses
+ * it, never fills in or changes it (`workflow.call_invalid`, naming
+ * `what`, never the value). Written once by the bounded writer first, so
+ * a value past what a step records, or nested deeper than a value may,
+ * is refused before anything walks it.
+ */
 export const requireShape = (
   descriptor: string | undefined,
   value: unknown,
@@ -453,7 +449,7 @@ const candidateKept = async (
   );
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(content), (char) => char.codePointAt(0) ?? 0);
+    bytes = fromBase64(content);
   } catch {
     throw callInvalid("output: Its content isn't base64.");
   }
@@ -502,7 +498,7 @@ const keptAsFile = async (
   );
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(content), (char) => char.codePointAt(0) ?? 0);
+    bytes = fromBase64(content);
   } catch {
     throw callInvalid("output: Its content isn't base64.");
   }
@@ -660,14 +656,8 @@ const callConnector = async (
   const connectionId = connectionIdSchema.parse(row.objectId);
   // Whatever it answers is a third party's: the run is marked before it
   // is asked, so it hands the Brain only how it ended (run-evidence.ts),
-  // kept or not, read or write. Beside it, the consent of the connection,
-  // before the call is sent: what a call under way across its item's
-  // choice to keep it again read is never kept (connection-capture.ts
-  // `Read`). That never fails it.
-  const [, seen] = await Promise.all([
-    markOutsideData(env, run.runId),
-    captureConsentOf(env, connectionId, call.operation),
-  ]);
+  // kept or not, read or write.
+  await markOutsideData(env, run.runId);
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.
@@ -757,7 +747,7 @@ const callConnector = async (
     connectionId,
     call.operation,
     input,
-    { result, seen, readAt }
+    { result, readAt }
   );
   if (content === undefined) {
     return { output: answer, detail: {} };
@@ -990,56 +980,6 @@ const requireCallAllowed = async (
   // its authority now, as the files call it stands for would (GRA-886).
   if (call.name === "grasp.connector") {
     await requireFilesBindings(env, run, [call.into, call.from]);
-  }
-};
-
-/**
- * A receipt of call `call` of task `task` of `run`, under key `key`
- * (`workflow.run.called`): what it went through (`through`: its binding
- * and approval, or the App and function it called, by ID) and `outcome`,
- * never an argument or answer.
- */
-const callReceipt = (
-  run: CallingRun,
-  { task, call, key }: { task: string; call: string; key: string },
-  through: Readonly<Record<string, string | number>>,
-  outcome: string
-): AuditEntry => ({
-  actor: { type: "system" },
-  action: "workflow.run.called",
-  target: { type: "workflow_run", id: run.runId },
-  detail: {
-    workflow: run.workflowId,
-    version: run.version,
-    task,
-    call,
-    ...through,
-    key,
-    person: run.principal,
-    outcome,
-  },
-});
-
-/**
- * Keeps a call's outcome receipt, which follows its started one, kept
- * before anything was sent: a failure to keep it is logged, never put in
- * place of what the call came to.
- */
-const receiptKept = async (
-  env: Env,
-  run: CallingRun,
-  task: string,
-  entry: AuditEntry
-): Promise<void> => {
-  try {
-    await audited(env, entry);
-  } catch (error) {
-    log.error("workflow.run_receipt_unkept", {
-      runId: run.runId,
-      task,
-      outcome: String(entry.detail?.outcome),
-      ...errorFields(error),
-    });
   }
 };
 

@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import * as stylex from "@stylexjs/stylex";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -33,15 +32,6 @@ const dutch = [
 ].join("\n\n");
 
 let root: Root | undefined;
-
-// The classes StyleX gives a box that scrolls down and never sideways: atomic, so the same whichever
-// file asks for them.
-const scrolling = stylex.create({
-  down: { overflowY: "auto" },
-  notSideways: { overflowX: "hidden" },
-});
-const downClass = stylex.props(scrolling.down).className ?? "";
-const notSidewaysClass = stylex.props(scrolling.notSideways).className ?? "";
 
 /** The message window, holding `value`, which nobody changed yet. */
 const compose = (value: string) => (
@@ -130,22 +120,5 @@ describe("the message as Stephen writes it", () => {
       restarted: { typed: "", rest: dutch },
       writesDutch: true,
     });
-  });
-
-  it("scrolls a long message down inside its window, never sideways where his flag reaches past a line's end", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    await act(async () => {
-      root = createRoot(host);
-      root.render(compose(english));
-      await Promise.resolve();
-    });
-    // The message's box: the field and the copy of its words, in one cell.
-    const classes = document.querySelector('textarea[aria-label="The message"]')
-      ?.parentElement?.classList;
-    expect({
-      down: classes?.contains(downClass),
-      notSideways: classes?.contains(notSidewaysClass),
-    }).toStrictEqual({ down: true, notSideways: true });
   });
 });

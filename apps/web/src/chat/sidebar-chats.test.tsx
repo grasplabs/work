@@ -1,9 +1,12 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { chatListPage } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
+  ChatsApi,
   ChatSummary,
 } from "@grasp-os/shared/chat";
+import { internalErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
@@ -24,7 +27,14 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { closeChat, openChat } from "./chat-layout.ts";
@@ -108,6 +118,13 @@ const listOf = (chats: ChatSummary[], archived = 0) => {
         removed: [],
         archived: 0,
         searchComplete: true,
+      });
+    },
+    /** Core sends its first page again, as after a dropped connection. */
+    again: async () => {
+      await act(async () => {
+        page?.({ kind: "first", chats, archived, searchComplete: true });
+        await Promise.resolve();
       });
     },
     /** Core pushes that these chats changed. */
@@ -332,6 +349,7 @@ const shownWith = async ({
     await Promise.resolve();
   },
   older = [],
+  summary = async () => await Promise.withResolvers<never>().promise,
 }: {
   chats: ChatSummary[];
   rename?: (
@@ -341,6 +359,8 @@ const shownWith = async ({
   ) => Promise<void>;
   /** The page after the first (`chats`), as core reads it. */
   older?: ChatSummary[];
+  /** One chat, as core reads it on its own. */
+  summary?: ChatsApi["summary"];
 }) => {
   const list = listOf(chats);
   const renamed = vi.fn<(chatId: string, title: string) => Promise<void>>(
@@ -353,6 +373,7 @@ const shownWith = async ({
     chats: {
       watchList: list.watchList,
       rename: renamed,
+      summary,
       list: async (options: ChatListOptions = {}) => {
         asked.push(options.before?.id ?? "start");
         return await Promise.resolve(older);
@@ -386,7 +407,14 @@ const shownWith = async ({
     );
     await router.load();
   });
-  return { router, renamed, push: list.push, drop: list.drop, asked };
+  return {
+    router,
+    renamed,
+    push: list.push,
+    drop: list.drop,
+    again: list.again,
+    asked,
+  };
 };
 
 /** The chats' links, in the order the sidebar lists them. */
@@ -898,6 +926,157 @@ describe("renaming a recent chat from its row", () => {
       localStorage.removeItem(pinKey);
       localStorage.removeItem(other);
     }
+  });
+
+  it("keeps a pinned chat past the first page on top, as core has it, and forgets the pin of one core has no more", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    localStorage.setItem(pinKey, JSON.stringify(["old", "deleted"]));
+    // The jitter of the pause before another try: a tenth of a second.
+    const jitter = vi.spyOn(Math, "random").mockReturnValue(0.1);
+    onTestFinished(() => {
+      jitter.mockRestore();
+      localStorage.removeItem(pinKey);
+    });
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const old = {
+      ...chatNamed("old", "Yearly plan"),
+      lastAt: "2026-10-01T09:00:00.000Z",
+    };
+    let read = old;
+    // The first read finds core out of reach, and so does the first after the drop.
+    let failing = 1;
+    const { push, drop, again } = await shownWith({
+      chats: first,
+      summary: async (chatId) => {
+        await Promise.resolve();
+        if (chatId === "old" && failing > 0) {
+          failing -= 1;
+          throw internalErrors.create("internal.unexpected");
+        }
+        if (chatId !== "old") {
+          throw agentErrors.create("agent.chat_not_found");
+        }
+        return read;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(order()).toStrictEqual([
+        "/chats/old",
+        ...first.slice(0, 4).map(({ id }) => `/chats/${id}`),
+      ]);
+    });
+    const pins = localStorage.getItem(pinKey);
+
+    // Renamed on another device.
+    await push({ ...old, title: "Plan for 2027" });
+    const renamed = linkIn(itemOf("old")).textContent;
+    // Renamed once more while the connection was gone: it stays, and is read again.
+    failing = 1;
+    read = { ...old, title: "Plan for 2028" };
+    await again();
+    const kept = linkIn(itemOf("old")).textContent;
+    await vi.waitFor(() => {
+      expect(linkIn(itemOf("old")).textContent).toBe("Plan for 2028");
+    });
+    await drop("old");
+
+    expect({ pins, renamed, kept, first: order()[0] }).toStrictEqual({
+      pins: JSON.stringify(["old"]),
+      renamed: "Plan for 2027",
+      kept: "Plan for 2027",
+      first: "/chats/chat-00",
+    });
+  });
+
+  it("keeps a name core pushed while a pinned chat was still being read, and forgets the pin of an archived one", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    localStorage.setItem(pinKey, JSON.stringify(["old", "archived"]));
+    onTestFinished(() => {
+      localStorage.removeItem(pinKey);
+    });
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const old = {
+      ...chatNamed("old", "Yearly plan"),
+      lastAt: "2026-10-01T09:00:00.000Z",
+    };
+    const reading = Promise.withResolvers<ChatSummary>();
+    const { push } = await shownWith({
+      chats: first,
+      summary: async (chatId) =>
+        chatId === "old"
+          ? await reading.promise
+          : await Promise.resolve({ ...old, id: chatId, archived: true }),
+    });
+    await push({ ...old, title: "Plan for 2027" });
+    await act(async () => {
+      reading.resolve(old);
+      await reading.promise;
+    });
+
+    expect({
+      name: linkIn(itemOf("old")).textContent,
+      second: order()[1],
+      pins: localStorage.getItem(pinKey),
+    }).toStrictEqual({
+      name: "Plan for 2027",
+      second: "/chats/chat-00",
+      pins: JSON.stringify(["old"]),
+    });
+  });
+
+  it("stops trying to read a pinned chat again once it is unpinned", async () => {
+    const pinKey = "grasp.chat.pins:user-1";
+    localStorage.setItem(pinKey, JSON.stringify(["old"]));
+    onTestFinished(() => {
+      vi.useRealTimers();
+      localStorage.removeItem(pinKey);
+    });
+    const first = Array.from({ length: chatListPage }, (_, at) => ({
+      ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
+      lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
+    }));
+    const old = {
+      ...chatNamed("old", "Yearly plan"),
+      lastAt: "2026-10-01T09:00:00.000Z",
+    };
+    let reads = 0;
+    const { again } = await shownWith({
+      chats: first,
+      summary: async () => {
+        await Promise.resolve();
+        reads += 1;
+        if (reads > 1) {
+          throw internalErrors.create("internal.unexpected");
+        }
+        return old;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(order()[0]).toBe("/chats/old");
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // After a drop it is read again, and core doesn't answer.
+    await again();
+    const whilePinned = reads;
+    act(() => {
+      itemOf("old")
+        .querySelector<HTMLButtonElement>('[aria-label="Unpin chat"]')
+        ?.click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect({ whilePinned, after: reads }).toStrictEqual({
+      whilePinned: 2,
+      after: 2,
+    });
   });
 
   it("lists five still once most of the first page was archived or deleted: the next page read, once", async () => {

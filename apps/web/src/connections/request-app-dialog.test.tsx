@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connect";
+import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connections";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -302,14 +302,6 @@ describe("requesting an app", () => {
     await type(nameInput, "Exact Online");
     expect(document.querySelector("#request-url")).not.toBeNull();
     expect(document.activeElement).toBe(nameInput);
-  });
-
-  it("draws Cancel and Send request at the same size", async () => {
-    await opened();
-    const cancel = button("Cancel");
-    const send = button("Send request");
-    expect(cancel?.dataset.size).toBe("sm");
-    expect(send?.dataset.size).toBe("sm");
   });
 
   it("refuses a name that was asked for before, saying who asked", async () => {

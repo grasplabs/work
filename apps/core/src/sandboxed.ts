@@ -21,7 +21,7 @@ import type { PackageFiles, ServerPackage } from "./server-packages.ts";
 //   `sandbox.limits.cpuMs`. Plain workerd enforces no CPU limit and runs a
 //   process's requests on one thread, so there the loop would hold all of
 //   core: on-prem binds `SANDBOX_HOST`, a supervisor
-//   (scripts/workerd-sandbox.ts) serving the sandbox host
+//   (packages/sandbox) serving the sandbox host
 //   (on-prem/sandbox-host.ts) in a pool of workerd processes of its own. It
 //   kills the process whose call runs past {@link sandboxDeadlineMs}, uses
 //   too much memory or crashes, and answers so: a refusal of the App's code.
@@ -175,7 +175,7 @@ const answerOf = (body: unknown): unknown => {
 };
 
 // An App's package files on-prem: the sandbox supervisor
-// (scripts/workerd-sandbox.ts) keeps them by SHA-256, checking each as it
+// (packages/sandbox) keeps them by SHA-256, checking each as it
 // is written. Core asks which of a call's files it lacks and sends only
 // those, as their bytes, never decoded; the call then names its files
 // (`{ name, sha256 }`), which the supervisor links into the folder of the
@@ -193,6 +193,13 @@ export const refsOf = (files: readonly ServerPackage[]): PackageRef[] =>
 
 const missingSchema = z.object({ missing: z.array(z.string()) });
 
+/**
+ * How long the supervisor may take to take one package file, to say which
+ * it lacks, or to link a call's: a stuck one is given up on, by core's own
+ * clock.
+ */
+const storeDeadlineMs = 30_000;
+
 /** What the supervisor answered `path` with, or why the sandbox is unavailable: none of the call started. */
 const asked = async (
   host: Fetcher,
@@ -200,7 +207,10 @@ const asked = async (
   init: RequestInit
 ): Promise<Response> => {
   try {
-    return await host.fetch(`http://sandbox${path}`, init);
+    return await host.fetch(`http://sandbox${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(storeDeadlineMs),
+    });
   } catch (error) {
     throw new SandboxUnavailableError("The sandbox host didn't answer.", {
       cause: error,
@@ -382,29 +392,6 @@ const onHost = async (
 };
 
 /**
- * Refuses, with {@link SandboxUnavailableError}, to run `what` (App code
- * core loads itself and no sandbox bounds yet: a workflow's run, an App's
- * server object) except where the runtime bounds its CPU
- * (`RUNTIME_PROFILE` `cloudflare`) or the deployment accepts that nothing
- * does (`SANDBOX_IN_PROCESS=unbounded`). A bound `SANDBOX_HOST` doesn't
- * allow it: nothing runs this code on the sandbox host.
- */
-export const requireBoundedHere = (
-  env: Pick<Env, "RUNTIME_PROFILE" | "SANDBOX_IN_PROCESS">,
-  what: string
-): void => {
-  if (
-    env.RUNTIME_PROFILE !== "cloudflare" &&
-    env.SANDBOX_IN_PROCESS !== "unbounded"
-  ) {
-    throw new SandboxUnavailableError(
-      `No sandbox bounds ${what} here yet, not even with SANDBOX_HOST bound: run on Cloudflare, or set SANDBOX_IN_PROCESS=unbounded to accept that nothing bounds it.`,
-      { started: false }
-    );
-  }
-};
-
-/**
  * The sandbox supervisor an isolate that reaches back into core runs on
  * (sandbox-session.ts), or undefined where the caller loads it itself: on
  * Cloudflare, whose runtime bounds its CPU, or where the deployment
@@ -445,18 +432,9 @@ export const callSandboxed = async (
   entrypoint: string,
   method: string
 ): Promise<unknown> => {
-  const host = env.SANDBOX_HOST;
+  const host = sessionHost(env);
   if (host !== undefined) {
     return await onHost(host, deadlineOf(env), worker, entrypoint, method);
-  }
-  if (
-    env.RUNTIME_PROFILE !== "cloudflare" &&
-    env.SANDBOX_IN_PROCESS !== "unbounded"
-  ) {
-    throw new SandboxUnavailableError(
-      "No sandbox bounds App code here: bind SANDBOX_HOST to the sandbox supervisor.",
-      { started: false }
-    );
   }
   const { mainModule, modules, asyncContext } = worker;
   const load = await worker.packages?.load();

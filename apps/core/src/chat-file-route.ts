@@ -1,4 +1,4 @@
-import { chatFilesPrefix, chatPictureTypes } from "@grasp-os/shared/chat";
+import { chatFilesPrefix, chatPictureTypes } from "@grasp-os/shared/chat-files";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 

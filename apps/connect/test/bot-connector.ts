@@ -1,6 +1,6 @@
 /**
  * Microsoft's side of a client's Teams bot, as connect reaches it for
- * core's chat adapters (src/channels.ts): Entra's token endpoint in the
+ * core's chat adapters (src/network/channels.ts): Entra's token endpoint in the
  * client's tenant, which issues the bot's token for its secret, and the
  * Bot Connector on its `serviceUrl` host, which takes activities only
  * with a token Entra issued. Any other host takes whatever it is sent, as
@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { teamsBot } from "./provider-config.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 /** Where the Bot Connector serves Teams in Europe. */
 export const botConnectorHost = "smba.trafficmanager.net";
@@ -177,7 +178,10 @@ export const fakeBotConnector = () => {
         return Response.json({ issuer: `https://${loginHost}/` });
       }
       if (url.hostname === botConnectorHost) {
-        return await botConnector(request, url);
+        return await asFetchAnswers(
+          request,
+          async () => await botConnector(request, url)
+        );
       }
       return new Response("Taken");
     });

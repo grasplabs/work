@@ -1,14 +1,12 @@
 import { personalBrainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
 import {
   connectionAccessMax,
   connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type {
-  ConnectionAudience,
-  ConnectionOwner,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -22,8 +20,8 @@ import {
   runsWithReadableSources,
 } from "../src/app-provenance.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -53,29 +51,29 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
-import { deleteWorkflowResource } from "../src/workflow-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { sourcesAs } from "./brain-surfaces.ts";
+import { sourcesAs } from "./brain-surfaces/sources.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { seal } from "./sealed-apps.ts";
+import { loggedNowAndLater } from "./owed-erasures.ts";
+import { person, seal } from "./sealed-apps.ts";
 import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
-import { person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
@@ -928,14 +926,23 @@ describe("a person's run results once they lose the workflow", () => {
       row: await rowOf(user.userId, id),
       removals: await removalsOf(id),
     };
+    const logged = await loggedNowAndLater(
+      "brain.run_sources.removal_owed",
+      { workflowId: id },
+      async () => {
+        await removeLostRunSources({ ...env, BRAIN_STORE: removalsFailing() });
+      }
+    );
     await removeLostRunSources(env);
 
     expect({
       whileOut,
+      logged,
       recalls: await recalls(user.userId, secret, runId),
       row: await rowOf(user.userId, id),
       removals: await removedOf(id),
     }).toStrictEqual({
+      logged: { now: ["warn"], later: ["error"] },
       whileOut: { row: { inUse: 0, owed: 1, runs: 1 }, removals: [] },
       recalls: false,
       row: { inUse: 0, owed: 0, runs: 1 },
@@ -1969,6 +1976,46 @@ describe("a person's run results as their own store serves them", () => {
       reopened: true,
       unshared: missing,
     });
+  });
+
+  it("answers for more runs than fit in one value of the database's", async () => {
+    const owner = await builder();
+    const run = await endedRun(owner, await sharedWorkflow(owner, word()));
+    const gone = Array.from({ length: 60_000 }, () => crypto.randomUUID());
+
+    // The local database takes more in a value than D1's 2 MB.
+    let largest = 0;
+    const db = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "prepare") {
+          return (query: string) => {
+            const statement = target.prepare(query);
+            return {
+              bind: (...values: unknown[]) => {
+                largest = Math.max(
+                  largest,
+                  ...values.map((value) => String(value).length)
+                );
+                return statement.bind(...values);
+              },
+            };
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const lost = await withheldRunsOf({ ...env, DB: db }, owner.userId, [
+      ...gone,
+      run,
+    ]);
+
+    expect({
+      withheld: lost.size,
+      readable: !lost.has(run),
+      fits: largest < 2_000_000,
+    }).toStrictEqual({ withheld: gone.length, readable: true, fits: true });
   });
 
   it("keeps readable runs when their connections together exceed one snapshot", async () => {

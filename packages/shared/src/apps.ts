@@ -6,7 +6,7 @@ import type { AppReview, AppPreviewApi } from "./app-review.ts";
 import type { AppWebhooksApi } from "./app-webhooks.ts";
 import { businessProcessSchema } from "./business-processes.ts";
 import type { BusinessProcess } from "./business-processes.ts";
-import type { CatalogEntryRef } from "./connect.ts";
+import type { CatalogEntryRef } from "./connector-catalog.ts";
 import type { DataModelChange, DraftDataModel } from "./data-model.ts";
 import type { DefinitionPackage } from "./definition-packages.ts";
 import type { DiagnosticCategory } from "./diagnostics.ts";
@@ -422,7 +422,6 @@ const releaseReasonSchema = z.string().trim().min(1).max(500);
 export const releaseRevocationSchema = z.strictObject({
   reason: releaseReasonSchema,
 });
-export type ReleaseRevocation = z.input<typeof releaseRevocationSchema>;
 
 /**
  * A legal hold on an App's release (`AppReleasesApi.placeHold`): its name,
@@ -432,7 +431,6 @@ export const releaseHoldSchema = z.strictObject({
   hold: identifierSchema,
   reason: releaseReasonSchema,
 });
-export type ReleaseHold = z.input<typeof releaseHoldSchema>;
 
 /** A legal hold that keeps a release, until an admin lifts it. */
 export interface AppReleaseHold {

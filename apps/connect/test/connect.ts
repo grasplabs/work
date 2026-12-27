@@ -15,19 +15,19 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { capabilityErrors, signCapability } from "@grasp-os/shared/capability";
 import type { CapabilityScope } from "@grasp-os/shared/capability";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type {
-  ConnectionPerson,
   ConnectResult,
-  StartConnection,
-  ToolChoice,
   connectCallSchema,
 } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { StartConnection } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ToolChoice } from "@grasp-os/shared/connector-tools";
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
-import { runClockTasks } from "@grasp-os/workerflow/clock";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { and, eq, sql } from "drizzle-orm";
@@ -35,9 +35,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { runClockTasks } from "../../../packages/workerflow/test/clock-tasks.ts";
 import { clockTasks, report } from "../src/clock.ts";
-import { keyRow, serverColumns } from "../src/connector-providers.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { classesOnByDefault } from "../src/credentials/provider-rights.ts";
+import { apiKeyExpiresAt, firstTokens } from "../src/credentials/tokens.ts";
+import { vaultFor } from "../src/credentials/vault.ts";
 import {
   auditOutbox,
   connectionTokens,
@@ -47,10 +50,8 @@ import {
   connectors,
 } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
-import { keepToolList, keptTools } from "../src/mcp-connectors.ts";
-import { classesOnByDefault } from "../src/provider-rights.ts";
-import { apiKeyExpiresAt, firstTokens } from "../src/tokens.ts";
-import { vaultFor } from "../src/vault.ts";
+import { keepToolList, keptTools } from "../src/mcp/mcp-connectors.ts";
+import { keyRow, serverColumns } from "../src/mcp/server-providers.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant, testServerKey } from "./provider-config.ts";
 
@@ -345,7 +346,7 @@ export const callAsIs = async (
 
 /**
  * Stores `choice` for `tool` of `connectionId`, as its admin or owner
- * would on its page (tool-choices.ts), by `chosenBy`.
+ * would on its page (calls/tool-choices.ts), by `chosenBy`.
  */
 export const choose = async (
   connectionId: string,

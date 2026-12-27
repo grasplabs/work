@@ -19,6 +19,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 
+import { plainWordsOf } from "./markdown-words.ts";
+
 // The questions of a long chat as a rail of short lines in the page's
 // margin, as T3 Code has it: one line for each, the ones in view darker.
 // Under the pointer (or the arrow keys) the lines round it reach out, and
@@ -164,27 +166,6 @@ const places = stylex.create({
   }),
 });
 
-interface Node {
-  type: string;
-  value?: string;
-  children?: readonly Node[];
-}
-/** The nodes whose parts run on as one text; the parts of any other stand a space apart. */
-const inline = new Set([
-  "paragraph",
-  "heading",
-  "emphasis",
-  "strong",
-  "delete",
-  "link",
-  "tableCell",
-]);
-/** A Markdown node's words, as one line. */
-const wordsOf = ({ type, value, children }: Node): string =>
-  children === undefined
-    ? ((type === "html" ? undefined : value) ?? "")
-    : children.map(wordsOf).join(inline.has(type) ? "" : " ");
-
 /** How far down the rail the one at `index` of `count` stands. */
 const shareOf = (index: number, count: number): string =>
   `${String(count < 2 ? 50 : (index / (count - 1)) * 100)}%`;
@@ -304,7 +285,9 @@ const Rail = ({ questions }: { questions: readonly RailQuestion[] }) => {
               <span {...stylex.props(styles.question)}>{chosen.words}</span>
               {chosen.answer === "" ? null : (
                 <span {...stylex.props(styles.answer)}>
-                  {wordsOf(parseMarkdown(chosen.answer.slice(0, answerRead)))}
+                  {plainWordsOf(
+                    parseMarkdown(chosen.answer.slice(0, answerRead))
+                  )}
                 </span>
               )}
             </span>

@@ -8,9 +8,9 @@ import { auditLog } from "./audit-log.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
 import type { Held } from "./audit-outbox.ts";
 import { eraseCaptures } from "./brain/origins.ts";
-import { closeSyncOfDisconnect } from "./brain/sync.ts";
+import { closeSyncOfDisconnect } from "./brain/sync/disconnects.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
 
 // A disconnected connection's captures (GRA-1827; the threat model and
@@ -75,7 +75,7 @@ const eraseEach = async (
   if (stopped.length === 0) {
     return { erased: [], failed: { ids: [], errors: [] } };
   }
-  const listed = await connectionOwnersOf(env, [
+  const listed = await connectionAccessOf(env, [
     ...new Set(stopped.map(({ connectionId }) => connectionId)),
   ]);
   const owners = new Map(listed.map((owner) => [owner.id, owner]));
@@ -95,7 +95,7 @@ const eraseEach = async (
       });
     })
   );
-  // What Brain sync copied through a native connection (brain/sync.ts,
+  // What Brain sync copied through a native connection (brain/sync/,
   // GRA-1758, GRA-1719): a person's own store's copies erased, the
   // connection closed for the sync, and the shared store's copies owed,
   // before the disconnect leaves the outbox. A shared one (no person) put

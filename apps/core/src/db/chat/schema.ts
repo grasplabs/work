@@ -4,7 +4,10 @@
  * object, so no table names it. Migrates itself on first wake-up after a
  * release.
  */
-import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+import type {
+  ChatFileType,
+  ChatPictureType,
+} from "@grasp-os/shared/chat-files";
 import type {
   ChatQuestionCredential,
   ModelEffort,
@@ -27,6 +30,8 @@ import {
 
 import { codeRunStatuses } from "../../code-run-statuses.ts";
 import type { OutsideTextNote } from "../../outside-text.ts";
+
+export { auditOutbox } from "../object-outbox.ts";
 
 /** What an approved plan's build asks the chat's agent, as its person approved it. */
 export interface PlanQuestion {
@@ -79,18 +84,6 @@ export const files = sqliteTable(
   },
   (table) => [index("files_created").on(table.createdAt, table.id)]
 );
-
-/**
- * Audit events of changes to the chat made here (a file attached or
- * removed), each stored in the same transaction as its change, until the
- * object has delivered it to the audit log (`drainObjectOutbox` in
- * audit-outbox.ts): the same shape as every object's outbox.
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * Writes to an App that the chat's agent asked for after the chat used
@@ -251,8 +244,7 @@ export const pendingWrite = sqliteTable(
  * started to make, and its subject never changed after: an App, a
  * workflow, or the teammate the chat is with, of whom it keeps the ID
  * alone. Both null for a chat about nothing in particular, for good. No row: not decided yet (no
- * question, or a chat started to make something not made yet), or a chat
- * from before chats were bound, which stays about nothing. The one record
+ * question, or a chat started to make something not made yet). The one record
  * of what the chat's agent may change: its person's list only has a copy
  * (`Workspace.chatChanged`).
  */

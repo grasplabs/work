@@ -13,10 +13,6 @@ export const holds = async (
   return held === 1;
 };
 
-/** `value NOT IN (...values)`, bound as one parameter, as `inList` is. */
-export const notInList = (value: SQLWrapper, values: readonly string[]): SQL =>
-  sql`${value} NOT IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
-
 /** Whether D1 refused a write for a unique index, however it was wrapped. */
 export const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Error &&
@@ -65,7 +61,7 @@ const transientD1Error =
  * same call may be tried again: whether the failed try committed is
  * unknown.
  */
-export const isTransientD1Error = (error: unknown): boolean =>
+const isTransientD1Error = (error: unknown): boolean =>
   error instanceof Error &&
   (transientD1Error.test(error.message) || isTransientD1Error(error.cause));
 
@@ -128,9 +124,13 @@ export const chunks = <T>(items: readonly T[], size: number): T[][] =>
 export const boundParametersMax = 100;
 
 /**
- * The most queries D1 runs for one Worker invocation (Workers Paid), a
- * `batch()` counted as one: past it, every later query of that invocation
- * fails, whichever part of it makes the query.
+ * The most queries the code that counts its own lets one Worker invocation
+ * make, a `batch()` counted as one. Past D1's own limit every later query
+ * of the invocation fails, whichever part of it makes the query. That
+ * limit is the Worker's subrequest limit: 10,000 by default on Workers
+ * Paid, and what the deployer sets on a client's (its deploy/upload.ts
+ * `workerLimits`). This is a tenth of the default, as the clock's tasks
+ * share one invocation.
  */
 export const queriesPerInvocationMax = 1000;
 

@@ -1,12 +1,9 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
-import type {
-  ChatHeldStep,
-  ChatUpdate,
-  ChatWaits,
-} from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -47,6 +44,7 @@ import {
   stepIn,
   waitsOf,
 } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -1944,7 +1942,7 @@ describe("a step that held calls", setUpTime, () => {
     );
     const asked = await chat.ask("Send Ben the mail.");
     const held = await waitingOne(person, chat.chat.id);
-    const other = await chat.stub.createChat("Elsewhere", person.userId);
+    const other = await chatIn(chat.stub, "Elsewhere", person.userId);
     const throughOther = await person.api.chats.decide(other.id, [
       approve(held),
     ]);

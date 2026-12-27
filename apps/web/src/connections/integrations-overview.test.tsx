@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
@@ -182,8 +180,11 @@ const pressed = async (
   router: Awaited<ReturnType<typeof opened>>["router"],
   control: HTMLElement | null | undefined
 ): Promise<{ path: string; app: string | null }> => {
+  if (control === null || control === undefined) {
+    throw new Error("No such control to press");
+  }
   await act(async () => {
-    control?.click();
+    control.click();
     await Promise.resolve();
   });
   return {
@@ -491,9 +492,8 @@ describe("the Connectors overview", () => {
       ...entry("notion", "Notion", "connector"),
       offered: false,
     };
-    const memberTip =
-      "Not offered in your organization. Ask an admin to enable it.";
-    const adminTip = "Not offered in your organization yet. Open to enable it.";
+    const memberTip = "Not offered in your company. Ask an admin to enable it.";
+    const adminTip = "Not offered in your company yet. Open to enable it.";
 
     const forMember = await opened([], member, nothingKnown, [notion]);
     const memberRow = rowOf(forMember.host, "Apps", "Notion");
@@ -630,8 +630,7 @@ describe("the Connectors overview", () => {
     }
     const itemTips = await tipOf(itemLink);
     const itemNav = await pressed(router, itemLink);
-    const memberTip =
-      "Not offered in your organization. Ask an admin to enable it.";
+    const memberTip = "Not offered in your company. Ask an admin to enable it.";
     expect({
       connectedMuted:
         connectedRow?.querySelector<HTMLElement>("[data-connector-row]")

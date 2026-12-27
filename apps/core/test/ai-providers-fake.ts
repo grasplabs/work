@@ -7,13 +7,12 @@
  * refuses a key it doesn't know. Every request it got is kept, with all of
  * its headers, so a test can read where a key went and in which header.
  *
- * ElevenLabs's speech and OpenAI's transcription, which Grasp's own
+ * ElevenLabs's speech and Mistral's transcription, which Grasp's own
  * features reach (@grasp-os/shared/platform-ai), answer as the provider
  * does when no reply is planned for the key: a line as audio with
  * `speechBytesPerChar` bytes for each character it says, each said in
- * `secondsPerCharacter`, and a voice Grasp didn't choose refused; a
- * recording with `writtenText`; and a realtime transcription socket with a delta of
- * `partialText` for the first audio of each stretch, and `writtenText` for
+ * `secondsPerCharacter`, and a voice Grasp didn't choose refused;
+ * and a realtime transcription socket with a delta of `partialText` for the first audio of each stretch, and `writtenText` for
  * each commit that has audio, or OpenAI's error for one that has none.
  * Every socket's opening, events and close are kept (`realtimeControlUrl`).
  *
@@ -32,7 +31,7 @@
  * over nothing: what it needs is in its own body.
  */
 
-/** What the fake writes down, from a recording or a realtime commit. */
+/** What the fake writes down for a realtime commit. */
 export const writtenText = "Hello there";
 
 /** The delta a realtime stretch is first heard as. */
@@ -441,7 +440,7 @@ export const aiProvidersFake = () => {
     }
     return request.method === "POST" ? elevenLabsLine(url, body) : undefined;
   };
-  /** How Mistral's live transcription, ElevenLabs's speech and conversation tokens and OpenAI's audio endpoints answer when nothing is planned. */
+  /** How Mistral's live transcription, and ElevenLabs's speech and conversation tokens, answer when nothing is planned. */
   const audioAnswer = (
     request: Request,
     url: URL,
@@ -462,52 +461,6 @@ export const aiProvidersFake = () => {
       url.hostname === "api.eu.residency.elevenlabs.io"
     ) {
       return elevenLabsAnswer(request, url, body);
-    }
-    // Grasp's own project answers at OpenAI's EU host, or its US one.
-    if (
-      url.hostname !== "api.openai.com" &&
-      url.hostname !== "eu.api.openai.com"
-    ) {
-      return undefined;
-    }
-    if (url.pathname === "/v1/audio/transcriptions") {
-      // As OpenAI does: the audio's format by the file name's extension
-      // alone, and a name without one it takes refused.
-      // No backslash in here: the source is embedded in a template string.
-      const name =
-        /name="file"; filename="(?<name>[^"]*)"/u.exec(body)?.groups?.name ??
-        "";
-      const dot = name.lastIndexOf(".");
-      const extension = dot === -1 ? undefined : name.slice(dot + 1);
-      const takes = [
-        "flac",
-        "m4a",
-        "mp3",
-        "mp4",
-        "mpeg",
-        "mpga",
-        "oga",
-        "ogg",
-        "wav",
-        "webm",
-      ];
-      if (extension === undefined || !takes.includes(extension)) {
-        return Response.json(
-          {
-            error: {
-              message: `Invalid file format. Supported formats: ${JSON.stringify(takes)}`,
-              type: "invalid_request_error",
-              param: null,
-              code: null,
-            },
-          },
-          { status: 400 }
-        );
-      }
-      return Response.json(
-        { text: "Hello there" },
-        { headers: { "x-request-id": `req-heard-${seen.length}` } }
-      );
     }
     return undefined;
   };

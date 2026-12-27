@@ -5,13 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   accentIds,
-  applyAccent,
+  applyChoicesOf,
   chooseAccent,
   chooseTheme,
+  chooseThemeId,
   onResolvedThemeChange,
   onThemeChange,
   readAccent,
   readTheme,
+  readThemeId,
   resolvedTheme,
 } from "./theme.ts";
 
@@ -242,15 +244,32 @@ describe("theme.js", () => {
     expect(tab.accent()).toBeUndefined();
   });
 
-  it("paints the accent applied last before the app runs, until whoever is signed in has theirs applied", () => {
+  it("paints the look applied last before the app runs, until whoever is signed in has all of theirs applied", () => {
     const before = browser();
     chooseAccent("ada", "cobalt");
+    chooseTheme("ada", "dark");
+    chooseThemeId("ada", "paper");
     const reloaded = browser({ localStorage: before.localStorage });
     reloaded.load();
-    expect(reloaded.accent()).toBe("cobalt");
-    applyAccent(readAccent("grace"));
-    expect(reloaded.accent()).toBeUndefined();
-    expect(readAccent("ada")).toBe("cobalt");
+    const last = {
+      accent: reloaded.accent(),
+      mode: reloaded.mode(),
+      colours: reloaded.localStorage.getItem("grasp-theme-id"),
+    };
+    applyChoicesOf("grace");
+    expect({
+      last,
+      hers: {
+        accent: reloaded.accent(),
+        mode: reloaded.mode(),
+        colours: reloaded.localStorage.getItem("grasp-theme-id"),
+      },
+      kept: [readAccent("ada"), readTheme("ada"), readThemeId("ada")],
+    }).toStrictEqual({
+      last: { accent: "cobalt", mode: "dark", colours: "paper" },
+      hers: { accent: undefined, mode: "system", colours: "evergreen" },
+      kept: ["cobalt", "dark", "paper"],
+    });
   });
 
   it("takes an accent chosen in another tab", () => {

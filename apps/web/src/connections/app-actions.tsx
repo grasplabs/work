@@ -1,5 +1,5 @@
-import { canConnect } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { useState } from "react";

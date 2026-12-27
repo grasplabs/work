@@ -1,6 +1,6 @@
 /**
  * Grasp Research's one database: the SQLite of its single `InterviewLab`
- * Durable Object (src/store.ts), which migrates itself as it starts. It
+ * Durable Object (src/interview-lab.ts), which migrates itself as it starts. It
  * holds the study's settings, its interviewer versions and personas, every
  * interview with its recordings' index, the anonymous benchmarks expired
  * interviews leave, the email rate limits and the staff access log. The
@@ -116,7 +116,7 @@ export const personaRevisions = sqliteTable(
 /**
  * Every interview, by its random ID, in the order issued (`seq`, which
  * the staff list pages by). `record_json` is the interview itself
- * (`StoredInterview`); `row_json` the staff list's row made from it, as
+ * (`Stored`, interviews.ts); `row_json` the staff list's row made from it, as
  * `row_rev` of `rowOf` made it. When each is due: deletion
  * (`expires_at`), erasure of its contact details (`contact_expires_at`)
  * and its automatic review (`review_due_at`). `recipient_email`, the

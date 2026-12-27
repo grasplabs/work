@@ -13,15 +13,9 @@ import {
 } from "../../deployer/test/snapshots.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import { fetchClientAdmins } from "../src/clients/org-functions.ts";
-import {
-  cloudflare,
-  token,
-  db,
-  staff,
-  recordClient,
-  liveClient,
-} from "./admin-frame.ts";
+import { cloudflare, token, db, staff, recordClient } from "./admin-frame.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 // What the admin's frame and overview read: the grid, and every client's
@@ -49,9 +43,9 @@ describe("what the admin's frame reads", () => {
   });
 
   it("reads every organization, each core once as the staff member: one down as unreachable, one being set up as not deployed", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     acme.core.admin = emptyAdminSnapshot("Acme");
-    const down = await liveClient();
+    const down = await liveClient(cloudflare);
     down.core.unhealthy = 1000;
     const waiting = await recordClient("provisioning");
 
@@ -88,9 +82,9 @@ describe("what the admin's frame reads", () => {
   it("reads a live organization's failed deploy only while it waits for staff, never one the pass makes again by itself, and how many releases behind its pin it runs", async () => {
     // Each live client brings its own release: these two first, so the
     // one counted behind has only the three below after its own.
-    const failing = await liveClient();
-    const faulted = await liveClient();
-    const moved = await liveClient();
+    const failing = await liveClient(cloudflare);
+    const faulted = await liveClient(cloudflare);
+    const moved = await liveClient(cloudflare);
     moved.core.admin = readySnapshot("Moved");
     // Its deploy of a newer release failed, and nobody retried it.
     const next = await placedRelease("feat(core): failed to deploy");
@@ -123,7 +117,7 @@ describe("what the admin's frame reads", () => {
       // oxlint-disable-next-line no-await-in-loop -- one client at a time
       await pin(env, staff, { clientId, releaseId: last });
     }
-    const current = await liveClient();
+    const current = await liveClient(cloudflare);
 
     const grid = await callServerFn(fetchClientGrid, undefined, caller);
     const rolloutOf = (clientId: string) =>

@@ -7,15 +7,17 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { teammateObject } from "./durable-objects.ts";
 import {
+  asksOf,
   copyOf,
-  digest,
+  requestDigest,
   face,
   handedTo,
   ownerName,
   personIn,
   refuse,
   reviewedBy,
-  standing,
+  draftVisibility,
+  visibleAsks,
   workflowsShown,
 } from "./teammate-access.ts";
 import type { Row } from "./teammate-access.ts";
@@ -27,7 +29,7 @@ import type { Summary } from "./teammate.ts";
 // someone asked for. D1 says which drafts, each teammate's object is asked
 // once for all of its own, and one more query says what may be shown.
 
-type Desk = Pick<
+type DraftRow = Pick<
   Row,
   | "generation"
   | "hue"
@@ -43,13 +45,13 @@ type Desk = Pick<
   version: number;
   at: number;
 };
-const desk = sql`teammates.id teammateId,generation,${face},owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
+const draftColumns = sql`teammates.id teammateId,generation,${face},owner_id,${ownerName},d.draft_id draftId,d.sync_version version`;
 
 const rejected = (reason: unknown) =>
   reason instanceof Error ? reason : new Error("A teammate didn't answer");
 
 /** The drafts of `rows` as their teammates have them now, by ID, and why any teammate couldn't say. */
-const summariesOf = async (env: Env, rows: Desk[]) => {
+const summariesOf = async (env: Env, rows: DraftRow[]) => {
   const read = await Promise.allSettled(
     [...Map.groupBy(rows, (row) => row.teammateId)].map(
       async ([teammateId, own]) =>
@@ -112,12 +114,12 @@ export const waitingDrafts = async (
 ) => {
   // Nothing to show asks nothing more: how Home finds most people's list.
   const rows = any
-    ? await drizzle(env.DB).all<Desk>(
-        sql`select ${desk},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where ${reviewedBy(user)} and ${where} order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
+    ? await drizzle(env.DB).all<DraftRow>(
+        sql`select ${draftColumns},d.updated_at at from teammates join teammate_drafts d on teammates.id=d.teammate_id where ${reviewedBy(user)} and ${where} order by d.state,d.updated_at,d.draft_id limit ${shownMost + 1}`
       )
     : [];
   const { found, failure } = await summariesOf(env, rows.slice(0, shownMost));
-  const { hidden, reviews, people } = await standing(
+  const { hidden, reviews, people } = await draftVisibility(
     env,
     user,
     found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
@@ -127,46 +129,50 @@ export const waitingDrafts = async (
       draft.decided_by,
     ])
   );
-  const drafts = found.flatMap(
-    ({ row, draft }): { at: string; draft: TeammateDraftItem["draft"] }[] => {
-      const { state } = draft;
-      if (
-        hidden.has(draft.id) ||
-        !reviews.has(row.teammateId) ||
-        draft.sync_version < row.version ||
-        (state !== "review" && state !== "writing")
-      ) {
-        return [];
-      }
-      return [
-        {
-          at: new Date(row.at).toISOString(),
-          draft: {
-            teammateId: row.teammateId,
-            generation: row.generation,
-            draftId: draft.id,
-            requester: personIn(people, draft.author),
-            copied: copyOf(draft, people),
-            ...deliveryOf(draft, people),
-            subject: draft.subject,
-            contact: draft.contact,
-            outside: isOutside(env, draft),
-            starter: row.starter,
-            ownerId: row.owner_id,
-            ownerName: row.owner_name,
-            reviewerRole: row.owner_id === user ? "owner" : "backup",
-            name: row.name,
-            hue: row.hue,
-            shape: row.shape,
-            variant: row.variant,
-            state,
-            ...(draft.waiting ? { waiting: true as const } : {}),
-            revision: draft.revision,
-            failure: draft.failure,
-          },
-        },
-      ];
-    }
+  const visible = found.filter(
+    ({ row, draft }) =>
+      !hidden.has(draft.id) &&
+      reviews.has(row.teammateId) &&
+      draft.sync_version >= row.version &&
+      (draft.state === "review" || draft.state === "writing")
+  );
+  const asks = await visibleAsks(
+    env,
+    user,
+    visible.map(({ draft }) => ({
+      id: draft.id,
+      state: draft.state,
+      ask: draft.ask,
+    }))
+  );
+  const drafts = visible.map(
+    ({ row, draft }): { at: string; draft: TeammateDraftItem["draft"] } => ({
+      at: new Date(row.at).toISOString(),
+      draft: {
+        teammateId: row.teammateId,
+        generation: row.generation,
+        draftId: draft.id,
+        requester: personIn(people, draft.author),
+        copied: copyOf(draft, people),
+        ...deliveryOf(draft, people),
+        subject: draft.subject,
+        contact: draft.contact,
+        outside: isOutside(env, draft),
+        starter: row.starter,
+        ownerId: row.owner_id,
+        ownerName: row.owner_name,
+        reviewerRole: row.owner_id === user ? "owner" : "backup",
+        name: row.name,
+        hue: row.hue,
+        shape: row.shape,
+        variant: row.variant,
+        state: draft.state === "review" ? "review" : "writing",
+        ...(draft.waiting ? { waiting: true as const } : {}),
+        ...asksOf(asks.get(draft.id)),
+        revision: draft.revision,
+        failure: draft.failure,
+      },
+    })
   );
   let code: string | undefined = unchecked ? "teammate.unavailable" : undefined;
   if (failure !== undefined) {
@@ -190,16 +196,16 @@ export const requestsOf = async (
   input: Input<"requests">
 ): Promise<List<Request>> => {
   const page = pageOf(input);
-  const requester = await digest(env, ["requests", user]);
-  const rows = await drizzle(env.DB).all<Desk>(
-    sql`select ${desk},d.requested_at at from teammate_drafts d join teammates on teammates.id=d.teammate_id where d.requester_key=${requester} and teammates.state!='erased' and (d.requested_at,d.draft_id)<(${page.at ?? Number.MAX_SAFE_INTEGER},${page.id}) order by d.requested_at desc,d.draft_id desc limit ${page.limit + 1}`
+  const requester = await requestDigest(env, ["requests", user]);
+  const rows = await drizzle(env.DB).all<DraftRow>(
+    sql`select ${draftColumns},d.requested_at at from teammate_drafts d join teammates on teammates.id=d.teammate_id where d.requester_key=${requester} and teammates.state!='erased' and (d.requested_at,d.draft_id)<(${page.at ?? Number.MAX_SAFE_INTEGER},${page.id}) order by d.requested_at desc,d.draft_id desc limit ${page.limit + 1}`
   );
   const { items, next } = page.finish(rows, (item) => [item.at, item.draftId]);
   const { found, failure } = await summariesOf(env, items);
   if (failure !== undefined) {
     throw failure;
   }
-  const { hidden, people } = await standing(
+  const { hidden, people } = await draftVisibility(
     env,
     user,
     found.map(({ row, draft }) => ({ ...draft, teammateId: row.teammateId })),
@@ -212,7 +218,9 @@ export const requestsOf = async (
   return {
     next,
     items: found.flatMap(({ row, draft }) =>
-      hidden.has(draft.id) || draft.author !== user || draft.contact === null
+      hidden.has(draft.id) ||
+      draft.author !== user ||
+      draft.contact_hash === null
         ? []
         : [
             {

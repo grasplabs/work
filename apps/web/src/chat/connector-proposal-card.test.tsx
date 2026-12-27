@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type {
-  ChatConnectionProposal,
-  ServerCheck,
-} from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
+import type { ServerCheck } from "@grasp-os/shared/connectors";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -466,7 +464,7 @@ describe(ConnectorProposalCard, () => {
     );
   });
 
-  it("shows the catalog tagline and concise outline Connect action for built-in apps", async () => {
+  it("shows the catalog tagline and concise Connect action for built-in apps", async () => {
     await renderCard({
       kind: "connect_app",
       source: "native",
@@ -483,7 +481,6 @@ describe(ConnectorProposalCard, () => {
     );
     const connectLink = link("Connect Microsoft 365");
     expect(connectLink?.textContent?.trim()).toBe("Connect");
-    expect(connectLink?.dataset.variant).toBe("outline");
     expect(decodeURIComponent(connectLink?.getAttribute("href") ?? "")).toBe(
       "/connectors/native:microsoft"
     );

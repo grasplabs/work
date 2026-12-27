@@ -3,14 +3,14 @@ import { setImmediate } from "node:timers/promises";
 
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
-  ChatFile,
   ChatMessage,
   ChatPartial,
   ChatQueued,
   ChatReading,
-  ChatToolEvent,
 } from "@grasp-os/shared/chat";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { ModelWait } from "@grasp-os/shared/models";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
@@ -468,6 +468,24 @@ const sourceLinks = () =>
     link.getAttribute("href"),
   ]);
 
+/** A Soul asked for a part of the work. */
+const askOf = (callId: string, soul: string) => ({
+  callId,
+  tool: "askSoul",
+  codeBefore: 0,
+  input: { soul, task: "Count the parcels" },
+});
+/** What a call gave back. */
+const gaveOf = (id: number, callId: string, text: string, failed = false) =>
+  ({
+    id,
+    role: "result",
+    callId,
+    text,
+    failed,
+    at: asked.at,
+  }) satisfies ChatMessage;
+
 describe(ChatThread, () => {
   afterEach(() => {
     act(() => {
@@ -521,6 +539,63 @@ describe(ChatThread, () => {
       ).toContain(said);
     }
   );
+
+  it("leads from a Soul it asked to the chat that Soul worked in, and nowhere where none was asked", async () => {
+    const chat = "0b5d2bd2-7b07-402d-8000-000000000041";
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "",
+        code: [],
+        end: "done",
+        calls: true,
+        at: asked.at,
+        tools: [askOf("mia", "Mia"), askOf("finn", "Finn")],
+      },
+      gaveOf(
+        3,
+        "mia",
+        JSON.stringify({ returned: { soul: "Mia", chat, answer: "Seven." } })
+      ),
+      gaveOf(
+        4,
+        "finn",
+        JSON.stringify({
+          status: "threw",
+          error:
+            "Not asked: no Soul at work has this name.\nGive `soul` as one of these.",
+        }),
+        true
+      ),
+      answerBy(5, "Seven parcels."),
+    ]);
+    await openSteps();
+    await act(async () => {
+      for (const line of document.querySelectorAll<HTMLElement>(
+        'section[aria-label="What Grasp did"] li button[aria-expanded="false"]'
+      )) {
+        line.click();
+      }
+      await Promise.resolve();
+    });
+    expect({
+      steps: stepLines(),
+      links: [...document.querySelectorAll("a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+    }).toStrictEqual({
+      steps: ["Asked Mia", "Asked Finn"],
+      links: [["Open Mia's chat", `/chats/${chat}`]],
+    });
+    expect(answer()?.textContent).toContain(
+      "Not asked: no Soul at work has this name."
+    );
+    // The rest is the model's.
+    expect(answer()?.textContent).not.toContain("Give");
+  });
 
   it("draws the questions queued behind the answer last, in order, each saying so, Send now on the newest", async () => {
     await thread(
@@ -948,8 +1023,12 @@ describe(ChatThread, () => {
     text: "Tell me more about Notion",
   };
 
-  it("thinks in words of what was asked from the first moment, read out once, and in the model's own titles as they come", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  it("thinks from the first moment, in one word after another, read out once, and in the model's own titles as they come", async () => {
+    // Which word comes first goes by the clock.
+    vi.useFakeTimers({
+      now: 0,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
     try {
       // Nothing of the answer is here yet.
       await thread([aboutNotion], null, [], undefined, false);
@@ -962,12 +1041,8 @@ describe(ChatThread, () => {
       }
 
       expect({ seen, read: workingLine() }).toStrictEqual({
-        seen: [
-          "Looking into Notion",
-          "Thinking through Notion",
-          "Putting together an overview of Notion",
-        ],
-        read: "Looking into Notion",
+        seen: ["Thinking", "Pondering", "Working it out"],
+        read: "Thinking",
       });
     } finally {
       vi.useRealTimers();
@@ -987,7 +1062,7 @@ describe(ChatThread, () => {
     expect(thinkingWords()).toBe("Comparing workspace options");
   });
 
-  it("says the step Grasp is at over what was asked and what the model thinks", async () => {
+  it("says the step Grasp is at over what the model thinks", async () => {
     await thread([aboutNotion], {
       text: "",
       code: [],
@@ -1155,7 +1230,7 @@ describe(ChatThread, () => {
     }
   });
 
-  it("keeps to the first words for what was asked, still, under reduced motion", async () => {
+  it("keeps to the first word for thinking, still, under reduced motion", async () => {
     const { matchMedia } = globalThis;
     vi.stubGlobal("matchMedia", (query: string) =>
       query.includes("prefers-reduced-motion")
@@ -1175,7 +1250,7 @@ describe(ChatThread, () => {
       expect({
         words: [...words].map(({ textContent }) => textContent),
         moving: thinkingWords(),
-      }).toStrictEqual({ words: ["Looking into Notion"], moving: undefined });
+      }).toStrictEqual({ words: ["Thinking"], moving: undefined });
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
@@ -2265,6 +2340,12 @@ describe(ChatThread, () => {
             input: { question: "expense policy" },
           },
           {
+            callId: "skill",
+            tool: "skillsSelect",
+            codeBefore: 0,
+            input: { task: "Summarise the board pack" },
+          },
+          {
             callId: "other",
             tool: "someNewTool",
             codeBefore: 0,
@@ -2298,6 +2379,7 @@ describe(ChatThread, () => {
       lines: [
         "Wrote src/routes/index.tsx",
         "Searching the brain for expense policy",
+        "Looking for a skill",
         "Taking a step",
       ],
       stopped: true,
@@ -2432,6 +2514,18 @@ describe(ChatThread, () => {
       ],
       failedSays: "Read notes.md, Didn't work",
     });
+  });
+
+  it("thinks before the first word", async () => {
+    const mail: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "Hi, what do 20 desks cost?",
+      at: "2026-10-27T09:00:00.000Z",
+    };
+    await thread([mail], null, [], undefined, false);
+
+    expect(document.body.textContent).toContain("Thinking");
   });
 
   it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {

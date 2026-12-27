@@ -1,7 +1,7 @@
 import type {
   ConnectorContract,
   ConnectorContractRequest,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import type { Json } from "@grasp-os/shared/json";
 import type { Identity } from "@grasp-os/shared/rpc";

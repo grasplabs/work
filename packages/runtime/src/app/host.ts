@@ -9,26 +9,20 @@
 export { SchemaDefinitionError } from "../common/schema-error.ts";
 export { allowsNull, indexBase, relationOf } from "../common/schema-fields.ts";
 export type { IndexBase } from "../common/schema-fields.ts";
-export { managedFields, schemaLimits } from "../common/schema-limits.ts";
-export {
-  isDate,
-  isDateTime,
-  isPathSegment,
-  isWebUrl,
-} from "../common/value-formats.ts";
+export { managedFields } from "../common/schema-limits.ts";
+export { isDate, isDateTime, isPathSegment } from "../common/value-formats.ts";
 export type {
   AccessMode,
   RowRule,
   RowRules,
   TableAccess,
-} from "./table-access.ts";
+} from "./schema/table-access.ts";
 // The descriptor format a manifest names, for a host that writes one, and
 // the bounds of one check against it.
 export { descriptorVersion, valueLimits } from "../common/value-descriptor.ts";
 
 // `ctx.db` over a host's own read and write executors.
-export { databaseReader } from "./database-reader.ts";
-export { databaseWriter } from "./database-writer.ts";
+export { databaseReader } from "./queries/database-reader.ts";
 
 // An App as the host runs it: its registration as data, and its handlers.
 export { inspectApp, registerApp } from "./app.ts";
@@ -44,65 +38,67 @@ export {
   declaredBindings,
   defaultBinding,
   isActionBinding,
-} from "./manifest-bindings.ts";
+} from "./bindings/manifest-bindings.ts";
 export { appErrorDetailsOf, appErrorProblemOf } from "../common/app-error.ts";
-export type { AppErrorProblem } from "../common/app-error.ts";
 // Whether a function still serves what a workflow bound it as.
-export { functionBreak } from "./function-change.ts";
+export { functionBreak } from "./host/function-change.ts";
 export { migrationPlatformMessages } from "./migration.ts";
 export type { MigrationManifest } from "./migration.ts";
 
 // A schema as a store's host reads, hashes and compares it.
-export { referencesRenamed } from "./descriptor-references.ts";
-export { fieldWidens, holdsReference } from "./field-change.ts";
-export type { SchemaAnswer } from "./schema-answer.ts";
+export { referencesRenamed } from "./schema/descriptor-references.ts";
+export { fieldWidens, holdsReference } from "./host/field-change.ts";
+export type { SchemaAnswer } from "./schema/schema-answer.ts";
 export {
   manifestMaxBytes,
   manifestText,
   manifestVersion,
   schemaHash,
   schemaManifest,
-} from "./schema-manifest.ts";
-export type { ManifestTable, SchemaManifest } from "./schema-manifest.ts";
-export { readSchemaManifest } from "./schema-manifest-read.ts";
-export type { ReadManifest } from "./schema-manifest-read.ts";
+} from "./schema/schema-manifest.ts";
+export type {
+  ManifestTable,
+  SchemaManifest,
+} from "./schema/schema-manifest.ts";
+export { readSchemaManifest } from "./host/schema-manifest-read.ts";
+export type { ReadManifest } from "./host/schema-manifest-read.ts";
 
-// What a host reads a descriptor from its JSON text with: one reader.
+// What a host reads a descriptor with, from its JSON text or from data it
+// holds: one reader.
 export {
   descriptorFromText,
   schemaFromDescriptor,
 } from "../common/descriptor-text.ts";
+export { readValueSchema } from "../common/value-read.ts";
 // A descriptor's compact form, as a workflow's JSON and an App's definition
 // hold it: its one reader and writer, and its shape as a Zod schema.
 export {
-  compactDescriptor,
   CompactDescriptorError,
   compactDescriptorZod,
   descriptorFromCompact,
-} from "./value-compact.ts";
-export type { CompactDescriptor } from "./value-compact.ts";
+} from "./definition/value-compact.ts";
+export type { CompactDescriptor } from "./definition/value-compact.ts";
 
 // An App's manifest as the host reads it back from what inspection or a
 // release answered, and the modules and references it generates from it.
 export { appManifestMaxBytes } from "@grasp-os/shared/app-limits";
-export { readAppManifest } from "./app-manifest.ts";
-export { contractGaps, declaredWorkflows } from "./bound-workflows.ts";
+export { readAppManifest } from "./host/app-manifest.ts";
+export { contractGaps, declaredWorkflows } from "./bindings/bound-workflows.ts";
 export type {
   BoundWorkflow,
   BoundWorkflowDecision,
   BoundWorkflowEvent,
   WorkflowBindingExtras,
   WorkflowEventContract,
-} from "./bound-workflows.ts";
-export { connectorCatalogSource } from "./codegen-connector-catalog.ts";
+} from "./bindings/bound-workflows.ts";
+export { connectorCatalogSource } from "./generate/codegen-connector-catalog.ts";
 export type {
   ConnectorAction,
   ConnectorContract,
   ContractAction,
-} from "./connector-contracts.ts";
-export type { CatalogAction } from "./codegen-connector-catalog.ts";
+} from "./bindings/connector-contracts.ts";
+export type { CatalogAction } from "./generate/codegen-connector-catalog.ts";
 export {
-  contractFingerprint,
   contractFingerprints,
   contractsFormatVersion,
   generatedPaths,
@@ -111,25 +107,27 @@ export {
   isUnderGeneratedServerFolder,
   ownFiles,
   workflowFingerprint,
-} from "./codegen-contracts.ts";
-export { valueTypeOf } from "./codegen-render.ts";
-export { readSealedWorkflows } from "./codegen-sealed.ts";
-export { dataModelSource, serverModuleSource } from "./codegen-server.ts";
-export { symbolicModules } from "./codegen-stand-ins.ts";
-export { workflowReferenceOf } from "./codegen-workflows.ts";
-export { pageFunctionsDeclaration } from "./codegen-api.ts";
-export type { ServerFunctions } from "./codegen-api.ts";
-export { generateModules } from "./generate.ts";
+} from "./generate/codegen-contracts.ts";
+export { valueTypeOf } from "./generate/codegen-render.ts";
+export { readSealedWorkflows } from "./generate/codegen-sealed.ts";
+export {
+  dataModelSource,
+  serverModuleSource,
+} from "./generate/codegen-server.ts";
+export { symbolicModules } from "./generate/codegen-stand-ins.ts";
+export { workflowReferenceOf } from "./generate/codegen-workflows.ts";
+export { pageFunctionsDeclaration } from "./generate/codegen-api.ts";
+export type { ServerFunctions } from "./generate/codegen-api.ts";
+export { generateModules } from "./generate/generate.ts";
 export {
   maxWaits,
   workflowFunctions,
   workflowQueryNames,
-} from "./workflow-functions.ts";
+} from "./workflows/workflow-functions.ts";
 export type {
-  WorkflowFunctions,
   WorkflowMutationName,
   WorkflowQueryName,
-} from "./workflow-functions.ts";
+} from "./workflows/workflow-functions.ts";
 // Who calls an App, and the organization's people, which core answers
 // itself (people.ts).
 export {
@@ -155,24 +153,30 @@ export type { JsonSchema } from "../common/json-schema.ts";
 // `validate` checks it; with `unknownFields: "drop"`, how an answer from
 // outside is read against what it should return.
 export { validateValue } from "../common/value-interpreter.ts";
-export type { ValueCheckOptions } from "../common/value-interpreter.ts";
 
 // The session client as a host makes it: over the host's own
 // transport, one per App session, mounted for the pages it serves. App
 // code never makes one; it gets the platform's from `useClient()`.
 // `clientInternals` is what the page runtime and the React hooks reach
 // of it: a component's reading of a query, as `useQuery` subscribes.
-export { clientInternals, GraspClient } from "./client-core.ts";
-export type { ClientTransport, StreamLink } from "./client-transport.ts";
-export type { FileTransport, TransferProgress } from "./file-transport.ts";
+export { clientInternals, GraspClient } from "./client/client-core.ts";
+export type { ClientTransport, StreamLink } from "./client/client-transport.ts";
+export type {
+  FileTransport,
+  TransferProgress,
+} from "./client/file-transport.ts";
 
 // How a declared name becomes a member of a client (`ctx.connections.<alias>.<action>`).
 export { memberName } from "../common/member-names.ts";
 // An action no connection may list, as its client would run it unasked.
-export { isImplicitAction } from "./binding-checks.ts";
+export { isImplicitAction } from "./bindings/binding-checks.ts";
 
 // The runner an App's isolates run its functions, migrations and
 // inspection with (runner.ts), and the channel a function's host answers
 // it over.
-export { manifestOfApp, runFunction, runMigration } from "./runner.ts";
-export type { FunctionChannel, MigrationRow, MutationStart } from "./runner.ts";
+export { manifestOfApp, runFunction, runMigration } from "./isolate/runner.ts";
+export type {
+  FunctionChannel,
+  MigrationRow,
+  MutationStart,
+} from "./isolate/runner.ts";

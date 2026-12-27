@@ -1,7 +1,5 @@
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 // @vitest-environment happy-dom
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";

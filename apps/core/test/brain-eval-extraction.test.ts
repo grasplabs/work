@@ -22,7 +22,7 @@ import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
 
 // The evaluation of extraction against a real model (GRA-1992), on
-// request only: scripts/brain-eval-extraction.ts says how to run it and
+// request only: scripts/evals/brain-eval-extraction.ts says how to run it and
 // scores what it prints (vite.brain-eval-extraction.config.ts). It runs
 // the set through core's real extraction (brain-extraction-eval.ts): the
 // read and the check, with their real prompts, through core's model
@@ -98,7 +98,7 @@ describe("the evaluation of extraction against a real model", () => {
         respond: async (requests) =>
           await realProvider(realKey, () => {
             // Each exchange's tokens come back through the gateway's answer.
-          })(() => ({ phase: "prior" }))(requests),
+          })(requests),
         mayStart: async () => (await spentUsd()) < settings.budgetUsd,
         onDraw: (result) => {
           print(extractionMarkers.draw, result);

@@ -3,27 +3,23 @@ import {
   transcriptionFrameMaxBytes,
   transcriptionPath,
 } from "@grasp-os/shared/voice";
-import type { InterviewCall } from "@grasp-os/shared/voice";
 
 import type { Locale } from "../i18n.ts";
 import { pcmBytes, transcriptionRate } from "./pcm.ts";
 
-// The live line (prototype `data/scribe.ts`): what someone says, sent as
-// they say it over a WebSocket to core on the page's own origin
-// (`GET /api/transcription`), which relays it to the transcription
-// upstream; their words come back while they talk. Core takes whose
-// interview it is in the first frame, and the session on the upgrade, and
-// picks the words to listen for itself. Only stretches of speech are sent, and a little
+// The live line (prototype `data/scribe.ts`): what a member dictates
+// (chat/dictation.ts), sent as they say it over a WebSocket to core on the
+// page's own origin (`GET /api/transcription`), which relays it to the
+// transcription upstream; their words come back while they talk. Core
+// takes who they are from the session on the upgrade, and picks the words
+// to listen for itself. Only stretches of speech are sent, and a little
 // silence now and then, so the upstream doesn't hang up while nobody
-// speaks.
-//
-// It is a faster way to the same words and never the only one: without a
-// line, or when a stretch's words don't come in time, `end` gives nothing,
-// and the ear has the stretch written down from its recording.
+// speaks. Without a line, or when a stretch's words don't come in time,
+// `end` gives nothing.
 
 /** The upstream closes on a stretch shorter than 0.3 seconds: a shorter one is filled up with silence to this first, in seconds. */
 const leastSeconds = 0.4;
-/** How long the words of a closed stretch may take, in ms, before its recording is written down instead. */
+/** How long the words of a closed stretch may take, in ms, before they are no longer waited for. */
 const wordsMs = 1500;
 /** The upstream hangs up after fifteen seconds without sound: a little silence goes out this often while nobody speaks, in ms. */
 const keepMs = 8000;
@@ -36,20 +32,8 @@ const readyMs = 10_000;
 /** What a live line is opened with. */
 export interface LiveLineOptions {
   locale: Locale;
-  /**
-   * Someone's interview, which the line listens for; without one, the
-   * member signed in (a chat's dictation, chat/dictation.ts), as core takes it.
-   */
-  interview?: InterviewCall;
   /** What is heard so far of the stretch being sent, all of it, every time there is more. */
   onPartial: (text: string) => void;
-  /**
-   * Every word core sends, as it sends it, whichever stretch it is of:
-   * all heard since the last settled words (`settled` false), or those
-   * settled now (`settled` true), after which the next start afresh. For
-   * whoever only shows what is said as it is said, through every pause.
-   */
-  onWords?: (text: string, settled: boolean) => void;
   /** The line is listening, or not any more. */
   onLive: (live: boolean) => void;
   /**
@@ -59,10 +43,10 @@ export interface LiveLineOptions {
   onRefused?: (code: string) => void;
 }
 
-/** A live line, as the ear uses it. */
+/** A live line, as dictation uses it. */
 export interface LiveLine {
-  /** They speak: the second kept before goes out, and what follows as it comes. False without a line. */
-  begin: (before: Int16Array) => boolean;
+  /** They speak: what follows goes out as it comes. False without a line. */
+  begin: () => boolean;
   /** The next of what they say, while a stretch goes out. */
   send: (sound: Int16Array) => void;
   /** They fell quiet: the stretch's words, or nothing when they don't come in time. */
@@ -187,7 +171,6 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
       }, keepMs);
       options.onLive(true);
     } else if (message.type === "partial") {
-      options.onWords?.(message.text, false);
       // While the words of the stretch before are still to come, these are still of that one.
       if (sending && owed.length === 0) {
         options.onPartial(both(settled, message.text));
@@ -195,7 +178,6 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
     } else if (message.type === "error") {
       options.onRefused?.(message.code);
     } else if (message.type === "final") {
-      options.onWords?.(message.text, true);
       const entry = owed.shift();
       if (entry !== undefined) {
         entry.take(message.text);
@@ -226,7 +208,6 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
           type: "start",
           language: options.locale,
           sampleRate: transcriptionRate,
-          interview: options.interview,
         })
       );
     });
@@ -286,13 +267,12 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
   open();
 
   return {
-    begin: (before) => {
+    begin: () => {
       if (!ready || sending) {
         return sending && ready;
       }
       sending = true;
       settled = "";
-      out(before);
       return true;
     },
     send: (sound) => {

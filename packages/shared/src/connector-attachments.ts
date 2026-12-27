@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
   attachmentLimits,
   runFileIdPattern,
-  sha256Pattern,
 } from "./connector-attachment-rules.ts";
+import { sha256Schema } from "./ids.ts";
 import {
   runFileLimits,
   runFileNameSchema,
@@ -16,7 +16,6 @@ export {
   attachmentsMatch,
   attachmentsProperty,
   runFileIdPattern,
-  sha256Pattern,
 } from "./connector-attachment-rules.ts";
 
 // Files a workflow's connector write attaches (GRA-887): a native
@@ -51,7 +50,7 @@ export const attachmentEntrySchema = z.strictObject({
     }),
   type: runFileTypeSchema,
   size: z.int().min(0).max(attachmentLimits.fileBytes),
-  sha256: z.string().regex(sha256Pattern),
+  sha256: sha256Schema,
 });
 export type AttachmentEntry = z.infer<typeof attachmentEntrySchema>;
 
@@ -82,7 +81,7 @@ export const attachmentRefsSchema = z
 
 /** Bytes as the schema of a call takes them, keyed by SHA-256. */
 export const attachmentBytesSchema = z.record(
-  z.string().regex(sha256Pattern),
+  sha256Schema,
   z.instanceof(Uint8Array)
 );
 

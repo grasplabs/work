@@ -25,12 +25,7 @@ import { targetClient } from "../../deployer/src/rollout/targets.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
 import type { AccountState } from "../../deployer/test/cloudflare-api-kit.ts";
 import { clientScripts } from "../../deployer/test/grasp-account.ts";
-import {
-  deployPlaced,
-  livePlacedClient,
-  placedRelease,
-  scriptsOf,
-} from "../../deployer/test/placed.ts";
+import { deployPlaced } from "../../deployer/test/placed.ts";
 import {
   emptyStoreSecret,
   useStoreSecrets,
@@ -40,7 +35,7 @@ import {
   fetchPlatform,
   fetchClientGrid,
   fetchClientSetup,
-  fetchOrganizationTrail,
+  fetchOrganizationAdded,
   fetchReadiness,
   fetchClientHosting,
   fetchProvisioningProgress,
@@ -54,6 +49,7 @@ import {
 } from "../src/clients/org-functions.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn, documentOf } from "./pages.ts";
 
 const token = "test-deployer-token-sealed-4f81c2";
@@ -75,23 +71,6 @@ const slackToken = (): string =>
 
 /** A Slack app's signing secret: 32 hex characters. */
 const signingSecret = (): string => crypto.randomUUID().replaceAll("-", "");
-
-/** A live placed client in a destination of its own, running a new release as its operation made it. */
-const liveClient = async () => {
-  const release = await placedRelease("feat(connect): its bot");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const { account } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name: clientId,
-    signIn: null,
-  });
-  return {
-    clientId,
-    account,
-    releaseId: release,
-    scripts: await scriptsOf(clientId),
-  };
-};
 
 /** Runs client `clientId`'s release again, as applying its settings does. */
 const redeploy = async (clientId: string, releaseId: string) => {
@@ -198,7 +177,7 @@ const sentToBrowser = async (clientId: string): Promise<string> => {
     await callServerFn(fetchClientHosting, client, caller),
     await callServerFn(fetchProvisioningProgress, client, caller),
     await callServerFn(fetchClientAiStatus, client, caller),
-    await callServerFn(fetchOrganizationTrail, client, caller),
+    await callServerFn(fetchOrganizationAdded, client, caller),
     await callServerFn(fetchPlatform, undefined, caller),
     await callServerFn(fetchReadiness, undefined, caller),
     await callServerFn(fetchPlatformSpend, undefined, caller),
@@ -218,8 +197,8 @@ describe("a client's Teams bot secret", () => {
   });
 
   it("reaches the client's own connect at its next deploy and no other client's, and a replacement reaches it at the deploy after", async () => {
-    const acme = await liveClient();
-    const other = await liveClient();
+    const acme = await liveClient(cloudflare);
+    const other = await liveClient(cloudflare);
     const first = botSecret();
     const second = botSecret();
 
@@ -261,7 +240,7 @@ describe("a client's Teams bot secret", () => {
 
   // Slower than the default: it reads everything five of the admin's pages read.
   it("is never kept, logged, audited, shown on a page or sent to the browser", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     const value = botSecret();
 
     const logged = await loggedBy(async () => {
@@ -313,7 +292,7 @@ describe("a client's Teams bot secret", () => {
   }, 90_000);
 
   it("is set only by staff Access vouches for, from the admin's own pages, and is audited each time as them", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     const change = {
       clientId: acme.clientId,
       name: "TEAMS_BOT_SECRET" as const,
@@ -366,7 +345,7 @@ describe("a client's Teams bot secret", () => {
   });
 
   it("audits only one of two first sets made together as the first, and the other as replacing it", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     const set = async (by: typeof staff, value: string) =>
       await setSealedSecret(env, by, {
         clientId: acme.clientId,
@@ -391,7 +370,7 @@ describe("a client's Teams bot secret", () => {
   });
 
   it("refuses what isn't a secret, a client the admin doesn't have, and a store without CLIENT_KEY, keeping nothing and answering no value back", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     const spaced = `${botSecret()} ${botSecret()}`;
 
     const answer = await callServerFn(
@@ -449,8 +428,8 @@ describe("a client's Teams bot secret", () => {
   });
 
   it("doesn't open for another client: a sealed value moved to its row stops its deploy before its connect changes", async () => {
-    const acme = await liveClient();
-    const other = await liveClient();
+    const acme = await liveClient(cloudflare);
+    const other = await liveClient(cloudflare);
     await setSealedSecret(env, staff, {
       clientId: acme.clientId,
       name: "TEAMS_BOT_SECRET",
@@ -513,8 +492,8 @@ describe("a client's Slack app", () => {
   });
 
   it("gives its bot token only to its own connect and its signing secret only to its own core, at its next deploy", async () => {
-    const acme = await liveClient();
-    const other = await liveClient();
+    const acme = await liveClient(cloudflare);
+    const other = await liveClient(cloudflare);
     const bot = slackToken();
     const signing = signingSecret();
 
@@ -548,7 +527,7 @@ describe("a client's Slack app", () => {
   });
 
   it("refuses a value pasted into the wrong field, or a token that acts as more than the bot, keeping nothing", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     const userToken = slackToken().replace("xoxb-", "xoxp-");
     const appToken = slackToken().replace("xoxb-", "xapp-");
     const tries = [
@@ -586,7 +565,7 @@ describe("a client's Slack app", () => {
   });
 
   it("is set up on its settings page from a manifest that sends to its own core, without showing a secret set there", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     const bot = slackToken();
     await setSealedSecret(env, staff, {
       clientId: acme.clientId,

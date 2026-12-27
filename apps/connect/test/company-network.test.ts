@@ -1,16 +1,16 @@
 import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { outbound } from "../src/company-network.ts";
-import { headerCredential } from "../src/credential.ts";
+import { headerCredential } from "../src/credentials/credential.ts";
+import { connectWithKey } from "../src/credentials/oauth.ts";
 import { connections } from "../src/db/schema.ts";
-import { addConnector } from "../src/mcp-connectors.ts";
-import { connectWithKey } from "../src/oauth.ts";
+import { addConnector } from "../src/mcp/mcp-connectors.ts";
+import { outbound } from "../src/network/company-network.ts";
 import {
   companyLogin,
   companyNetworkKey,
@@ -30,7 +30,7 @@ import {
 import { callTool } from "./tool-calls.ts";
 
 // A shared connection reached through the company network
-// (src/company-network.ts, GRA-2327), attacks first. Threat model on
+// (src/network/company-network.ts, GRA-2327), attacks first. Threat model on
 // GRA-2306, section 7, and how each can fail or be made to:
 //
 // CN-A  Someone but an admin sets it, or sets it on a person's own
@@ -43,7 +43,7 @@ import { callTool } from "./tool-calls.ts";
 //       the connection's setting: an ordinary connection whose name
 //       resolves to an internal address reaching it through the company
 //       network (DNS rebinding). On-prem the networks themselves are kept
-//       apart too (scripts/workerd-connect-networks.test.ts).
+//       apart too (scripts/workerd/workerd-connect-networks.test.ts).
 // CN-D  The address changed apart from the key, or a change unaudited.
 // CN-E  A deployment without a route sending such a connection's
 //       requests, its key included, to the public internet instead.

@@ -105,7 +105,7 @@ export const brokerClientSecret = async (
  * `RELAY_SIGNING_KEY`, the router's alone: a JSON Web Key Set of P-256
  * private keys, each named by its RFC 7638 thumbprint. The first signs
  * every ID token and seals every flow and code; all of them are
- * published and open what they sealed. scripts/relay-signing-key.ts
+ * published and open what they sealed. scripts/deploy/relay-signing-key.ts
  * makes and rotates it.
  */
 export const relaySigningKeySetSchema = z.object({

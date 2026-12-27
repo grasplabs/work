@@ -1,11 +1,9 @@
 import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatConnectionRequest } from "@grasp-os/shared/chat";
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectionSummary,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
+import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -38,24 +36,24 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { memberOf } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
-import {
-  offeredAmong,
-  offeredConnections,
-  personOf,
-  requireOfferedConnection,
-} from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import {
+  offeredAmong,
+  offeredConnections,
+  requireOfferedConnection,
+} from "./offered-connections.ts";
+import {
   changeEntry,
   findRow,
   noBindingClash,
-  permissionEntry,
+  revokedWhere,
   requireNoBindingClash,
   tellChat,
   toPermission,
@@ -689,40 +687,30 @@ export const decideInChat = async (
  * Revokes every chat's own permission `of` selects (chat `of.chat`'s, as
  * it is deleted, or all of person `of.requestedBy`'s chats', as they are
  * removed), waiting or granted, each audited with `why`, by `by`: none
- * outlives its chat or its person. How many it revoked.
+ * outlives its chat or its person, one that landed just before included.
  */
 export const revokeChatPermissions = async (
   env: Env,
   of: { chat: ChatRef } | { requestedBy: string },
   by: { userId: string | null; actor: AuditActor },
   why: "chat_deleted" | "person_removed"
-): Promise<number> => {
+): Promise<void> => {
   const db = drizzle(env.DB);
-  const live = inArray(permissions.status, ["requested", "active"]);
-  const selected: SQL | undefined =
+  const selected =
     "chat" in of
       ? ofChat(permissions, of.chat)
       : and(
           eq(permissions.requestedBy, of.requestedBy),
           isNotNull(permissions.chatId)
         );
-  const rows = await db.select().from(permissions).where(and(selected, live));
-  const now = new Date();
-  const [first, ...rest] = rows.flatMap((row) => [
-    db
-      .update(permissions)
-      .set({ status: "revoked", revokedBy: by.userId, revokedAt: now })
-      .where(and(eq(permissions.id, row.id), live)),
-    outboxedIfChanged(
+  await auditedBatch(
+    env,
+    db,
+    revokedWhere(
       db,
-      permissionEntry(by.actor, "permission.revoked", toPermission(row), {
-        why,
-      })
-    ),
-  ]);
-  if (first === undefined) {
-    return 0;
-  }
-  await auditedBatch(env, db, [first, ...rest]);
-  return rows.length;
+      by,
+      and(selected, inArray(permissions.status, ["requested", "active"])),
+      why
+    )
+  );
 };

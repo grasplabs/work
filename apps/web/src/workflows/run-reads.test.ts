@@ -3,6 +3,7 @@ import type { WorkflowRunTold } from "@grasp-os/shared/workflow-resources";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";
 
@@ -20,11 +21,12 @@ type Going = readonly string[];
 
 /**
  * Follows runs, scripted: what each read finds, in turn, and which tries
- * to follow each run core refuses (counted from 1).
+ * to follow each run fail, with `refusal` (counted from 1).
  */
 const scripted = (
   finds: readonly Going[],
-  refused: Readonly<Record<string, readonly number[]>> = {}
+  refused: Readonly<Record<string, readonly number[]>> = {},
+  refusal: () => Error = () => roleErrors.create("role.forbidden")
 ) => {
   /** Reads begun, and reads the page took (`onRead`). */
   let begun = 0;
@@ -62,7 +64,7 @@ const scripted = (
       opens.set(runId, tries);
       await Promise.resolve();
       if (refused[runId]?.includes(tries) === true) {
-        throw roleErrors.create("role.forbidden");
+        throw refusal();
       }
       tellers.set(runId, onTold);
       return {
@@ -190,6 +192,27 @@ describe("runs read as one", () => {
       // Followed anew, and open: current again.
       opens: { a: 2, b: 1 },
       now: { begun: 2, reads: 2, failing: false },
+    });
+    runs.reading.stop();
+  });
+
+  it("follows a run core was out of reach for only with the next read, never beside it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const runs = scripted(
+      [["a", "b"]],
+      { a: [1] },
+      () => new CoreTimeoutError(timeoutMs)
+    );
+    await runs.readTimes(1);
+    await runs.failsNext();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const alone = runs.opens.get("a");
+    await runs.changed("b");
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect({ alone, opens: runs.opens.get("a") }).toStrictEqual({
+      alone: 1,
+      opens: 2,
     });
     runs.reading.stop();
   });

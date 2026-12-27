@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { HeadDesign, Look } from "@grasp-os/souls/design";
@@ -9,7 +10,6 @@ import { useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useReadAgain } from "../teammates/sync.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -52,8 +52,9 @@ export const useSoulIn = (
 ): string | undefined => {
   const start = useStart(chatId);
   const asked = usePending(chatId);
-  const about =
-    binding === undefined ? (start?.about ?? asked?.told.about) : binding.about;
+  // Core has a chat before its first question says whom it is with, and says
+  // until then that it is about nothing.
+  const about = binding?.about ?? start?.about ?? asked?.told.about;
   return about?.kind === "teammate" ? about.id : undefined;
 };
 
@@ -72,7 +73,7 @@ const readSoul = async (
   try {
     return await session.teammates.get({ teammateId });
   } catch (error) {
-    if (refusals.has(codeOf(error) ?? "")) {
+    if (refusals.has(errorCodeOf(error) ?? "")) {
       return "refused";
     }
     throw error;
@@ -150,10 +151,11 @@ export const canBeAsked = ({
   state === "active" && ownerId !== null;
 
 /**
- * Opens a chat with `soul`: the last one, or where there is none, or `fresh`,
- * a new one, which is the one the tab is still starting, if it is. With
- * `replace` the page it is opened from isn't gone back to. None opens over
- * another page the person went to meanwhile, nor over the one they asked last.
+ * Opens a chat with `soul`: the last one the person asked in, never one only
+ * their routine did; or where there is none, or `fresh`, a new one, which is
+ * the one the tab is still starting, if it is. With `replace` the page it is
+ * opened from isn't gone back to. None opens over another page the person
+ * went to meanwhile, nor over the one they asked last.
  */
 export const useChatWith = () => {
   const navigate = useNavigate();
@@ -170,7 +172,8 @@ export const useChatWith = () => {
     const had = fresh
       ? []
       : await run(
-          async (session) => await session.chats.listForSubject(about),
+          async (session) =>
+            await session.chats.listForSubject(about, { asked: true }),
           (reason) => {
             toast.error(reason);
           },

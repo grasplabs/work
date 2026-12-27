@@ -1,11 +1,10 @@
-import type { AiProviderId } from "@grasp-os/shared/ai-providers";
 import { appPicturesPrefix } from "@grasp-os/shared/apps";
 import {
   brainExportsPath,
   brainOwnExportPath,
 } from "@grasp-os/shared/brain-exports";
-import { chatFilesPrefix, webIconPath } from "@grasp-os/shared/chat";
-import { catalogLogoPath } from "@grasp-os/shared/connect";
+import { chatFilesPrefix } from "@grasp-os/shared/chat-files";
+import { catalogLogoPath } from "@grasp-os/shared/connector-catalog";
 import {
   frontendDirectives,
   interviewDirectives,
@@ -16,24 +15,23 @@ import { organizationLogoPrefix } from "@grasp-os/shared/organization";
 import { isInterviewPagePath } from "@grasp-os/shared/page-paths";
 import { pageSandbox } from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
 /**
  * The Content Security Policy of everything core serves at `pathname` on
  * Grasp's own address, a deployment people reach at `origin` whose Apps'
  * addresses `apps` matches (`frontendDirectives` says what each directive
  * is for); the interview page's also lets it reach its voice
- * conversation's hosts, for the deployment's `usual` providers
- * (`interviewDirectives`), and frames nothing.
+ * conversation's hosts (`interviewDirectives`), and frames nothing.
  */
 const contentSecurityPolicy = (
   origin: string,
   apps: string | undefined,
-  pathname: string,
-  usual: readonly AiProviderId[]
+  pathname: string
 ): string =>
   policy(
     isInterviewPagePath(pathname)
-      ? interviewDirectives(origin, usual)
+      ? interviewDirectives(origin)
       : frontendDirectives(origin, apps)
   );
 
@@ -231,7 +229,7 @@ export const pageFramePolicy = ({
 };
 
 /**
- * The policy of every answer on the path of catalog logos (connections.ts):
+ * The policy of every answer on the path of catalog logos (catalog-logos.ts):
  * Logo.dev's logos, raster images only. Were one an SVG,
  * which can carry script: shown in an `<img>`, an SVG runs none; opened on
  * its own, as a document, this policy runs none either: nothing
@@ -265,8 +263,6 @@ export interface ServedAt {
   origin: string;
   /** The source matching every App's address (@grasp-os/shared/app-addresses). */
   apps: string | undefined;
-  /** The deployment's usual AI providers (the interview's policy). */
-  usual: readonly AiProviderId[];
   /** Whether the request came to an App's address (app-hosts.ts). */
   app: boolean;
 }
@@ -356,7 +352,7 @@ export const setSecurityHeaders = (
     if (!(isDocsPath(url.pathname) && headers.has("content-security-policy"))) {
       headers.set(
         "content-security-policy",
-        contentSecurityPolicy(at.origin, at.apps, url.pathname, at.usual)
+        contentSecurityPolicy(at.origin, at.apps, url.pathname)
       );
     }
     // A page opened from another site keeps no handle on its opener, and

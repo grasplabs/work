@@ -1,6 +1,6 @@
-import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import { frameLinkSchema, linkErrors } from "@grasp-os/shared/app-links";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -9,20 +9,17 @@ import { codeText } from "../error-words.ts";
 
 // The page's side of a frame's links (spec 10.7.7): what the page does
 // with a link the frame asks it to open (`PageBridge.openLink`), through
-// core (`LinkChannel`: `PagesApi.checkLink` and `openLink`, over the tab's
-// own connection, for the person it was opened for).
-// Core decides whether the URL may open; the page decides whether the
-// person asked for it (decision 2 on GRA-259), and opens only the URL core
-// answered. The frame hears only whether it was opened.
+// core (`LinkChannel`: `PagesApi.checkLink` and `openConfirmedLink`, over the
+// tab's own connection, for the person it was opened for). Core decides whether
+// the URL may open; the person confirms each, since no admin reviews a page's
+// code and a URL can carry out what it read; and the page opens only the URL
+// core answered. The frame hears only whether it was opened.
 //
-// - Asked for: the person's click in this frame (frame-acts.ts: a
-//   trusted act in the frame, newer than the page's own last input, one
-//   per act), taken as the frame's ask arrives. Without one, or
-//   for an App whose data an admin didn't classify `ordinary` (core's
-//   `confirm`), the page asks in its own dialog, naming the origin core
+// - Confirmed: the page asks in its own dialog, naming the origin core
 //   checked, in ASCII, and then the whole URL; the frame puts nothing of
-//   its own in it. An activation that lapsed while core answered asks
-//   too, rather than open a window the browser would block.
+//   its own in it. When the activation of the dialog's Open lapsed while
+//   core answered, it asks again, rather than open a window the browser
+//   would block.
 // - Opened: by the page, in a browsing context of its own, with no opener
 //   and no referrer; the frame never gets a handle on it.
 // - Everything the frame sends is untrusted: each ask is read against
@@ -31,7 +28,7 @@ import { codeText } from "../error-words.ts";
 
 /**
  * What the page asks core of a link, for the build its frame runs
- * (`PagesApi.checkLink`, `openLink`). Nothing is sent again on a lost
+ * (`PagesApi.checkLink`, `openConfirmedLink`). Nothing is sent again on a lost
  * answer: an open is recorded, and the person can ask again.
  */
 export interface LinkChannel {
@@ -41,30 +38,24 @@ export interface LinkChannel {
     url: string,
     signal?: AbortSignal
   ) => Promise<LinkDecision>;
-  /** Records `url` opened through `resource`, as the person asked for it. */
+  /** Records `url` opened through `resource`, once the person confirmed it. */
   open: (
     resource: string,
     url: string,
-    intent: LinkIntent,
     signal?: AbortSignal
   ) => Promise<LinkDecision>;
 }
 
 /** What the page needs to ask the person and open a link. */
 export interface LinkPage {
-  /** Takes the person's click in the frame, if they made one. */
-  readonly take: () => boolean;
   /** Whether the page still has the person's activation, to open with. */
   readonly active: () => boolean;
   /**
-   * Asks the person whether to open a link to `link.origin`, in the page's
-   * own dialog, showing the whole URL too when it is given; rejects while
-   * another question waits (`link.asking_paused`).
+   * Asks the person whether to open `link`, in the page's own dialog,
+   * showing its origin and the whole URL; rejects while another question
+   * waits (`link.asking_paused`).
    */
-  readonly confirm: (link: {
-    readonly origin: string;
-    readonly url?: string;
-  }) => Promise<boolean>;
+  readonly confirm: (link: LinkDecision) => Promise<boolean>;
   /** Opens `url` in a context of its own, with no opener or referrer. */
   readonly open: (url: string) => void;
 }
@@ -87,30 +78,13 @@ const pageRefusal = (
 };
 
 /**
- * What the person is asked about a link core decided: its origin, and when
- * core says so (`confirm`: the App's data isn't `ordinary`), the whole
- * URL, so they see what it would carry out.
- */
-const asked = ({
-  origin,
-  url,
-  confirm,
-}: LinkDecision): { origin: string; url?: string } =>
-  confirm ? { origin, url } : { origin };
-
-/**
  * How a refusal reaches the frame: its code, and its message in the
  * person's language, nothing else.
  */
 const refusalOut = (error: unknown): Error => {
-  if (
-    error instanceof Error &&
-    "code" in error &&
-    typeof error.code === "string"
-  ) {
-    return Object.assign(new Error(codeText(error.code, error.message)), {
-      code: error.code,
-    });
+  const code = errorCodeOf(error);
+  if (error instanceof Error && code !== undefined) {
+    return Object.assign(new Error(codeText(code, error.message)), { code });
   }
   return Object.assign(new Error(i18n._(failedRequest)), {
     code: "internal.unexpected",
@@ -161,83 +135,42 @@ export const linkOpener = (
     use: LinkChannel,
     resource: string,
     url: string,
-    clicked: boolean,
     signal: AbortSignal
   ): Promise<void> => {
-    const checked = await use.check(resource, url, signal);
-    // Whether the browser would open a tab now: the page's activation, read
-    // only once core answered, never as the ask arrived (the person's act
-    // is what `clicked` says). The click's activation reaches the page by
-    // another way than the ask, and long before core's answer; without it
-    // the person is asked, and the dialog's Open is the activation.
-    const intent: LinkIntent =
-      clicked && !checked.confirm && page.active()
-        ? "activation"
-        : "confirmation";
-    /** Whether the person was shown the whole URL already. */
-    let shownWhole = false;
-    if (intent === "confirmation") {
-      const question = asked(checked);
-      shownWhole = question.url !== undefined;
-      if (!(await page.confirm(question))) {
-        throw pageRefusal("link.declined", notOpened);
-      }
-      signal.throwIfAborted();
-    }
-    // Core decides again, and records it: what it answers is what opens.
-    let decided = await use.open(resource, url, intent, signal);
-    signal.throwIfAborted();
-    // The activation it opens with (the click in the frame, or on the
-    // dialog's Open) may have lapsed while core answered: ask (again),
-    // rather than open a window the browser would block unseen. Core
-    // recorded what it accepted; the person decides whether it opens. A
-    // link core now wants confirmed (`confirm`), after the person saw only
-    // the origin, asks again too, showing the whole URL.
     /**
-     * Asks the person about `decision`, then core again at the moment they
-     * confirm: they may have read the dialog for a long while, so a link
-     * whose permission (or App's release) was revoked meanwhile opens
-     * nothing, and what core answers now is what opens. A frame that ended
-     * meanwhile aborted `signal`, so its confirmation counts for nothing.
+     * Asks the person about `link`; a frame that ended meanwhile aborted
+     * `signal`.
      */
-    const confirmedNow = async (
-      decision: LinkDecision
-    ): Promise<LinkDecision> => {
-      const question = asked(decision);
-      shownWhole ||= question.url !== undefined;
-      if (!(await page.confirm(question))) {
+    const confirmed = async (link: LinkDecision): Promise<void> => {
+      if (!(await page.confirm(link))) {
         throw pageRefusal("link.declined", notOpened);
       }
       signal.throwIfAborted();
-      const now = await use.check(resource, url, signal);
-      signal.throwIfAborted();
-      return now;
     };
-    /** Whether opening now needs the person's say first. */
-    const mustAsk = (): boolean =>
-      !page.active() || (decided.confirm && !shownWhole);
-    if (mustAsk()) {
-      decided = await confirmedNow(decided);
-      // Once more if the dialog's own activation lapsed while core decided
-      // again (a slow answer), or to show the whole URL core now wants
-      // confirmed.
-      if (mustAsk()) {
-        decided = await confirmedNow(decided);
-        // Still without an activation to open with, or with more to show:
-        // refused, never answered as opened when the browser would block
-        // the tab unseen.
-        if (mustAsk()) {
-          throw pageRefusal("link.declined", notOpened);
-        }
+    await confirmed(await use.check(resource, url, signal));
+    // Core decides again, and records it: what it answers is what opens.
+    let decided = await use.open(resource, url, signal);
+    signal.throwIfAborted();
+    // The activation of the dialog's Open may have lapsed while core
+    // answered: asked again, twice at most, then core once more, as they
+    // may have read the dialog for a long while and the link's permission
+    // (or App's release) been revoked meanwhile. Still without one, it is
+    // refused, never answered as opened when the browser would block the
+    // tab unseen.
+    for (let asked = 1; !page.active(); asked += 1) {
+      if (asked > 2) {
+        throw pageRefusal("link.declined", notOpened);
       }
+      // oxlint-disable-next-line no-await-in-loop -- one question after the other
+      await confirmed(decided);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      decided = await use.check(resource, url, signal);
+      signal.throwIfAborted();
     }
     page.open(decided.url);
   };
   return {
     open: async (resource, url) => {
-      // Taken as the ask arrives, before anything is awaited: the
-      // person's click is the one that sent it.
-      const clicked = page.take();
       const parsed = frameLinkSchema.safeParse({ resource, url });
       if (!parsed.success) {
         throw refusalOut(pageRefusal("link.invalid", notALink));
@@ -254,7 +187,6 @@ export const linkOpener = (
         channel,
         parsed.data.resource,
         parsed.data.url,
-        clicked,
         stop.signal
       );
       void (async () => {

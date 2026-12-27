@@ -77,10 +77,12 @@ export default defineProject({
     // Checks the runtime is workerd, then brings the connect database up to
     // the committed migrations: one after the other, as listed (Vitest's
     // default runs them at once), so the check reports before the
-    // migrations fail on their `cloudflare:` imports.
+    // migrations fail on their `cloudflare:` imports. Last, a request no
+    // fake serves fails its test.
     setupFiles: [
-      "../../scripts/assert-workerd.ts",
+      "../../scripts/test-runs/assert-workerd.ts",
       "./test/apply-migrations.ts",
+      "./test/network-guard.ts",
     ],
     sequence: { setupFiles: "list" },
     // Logs go straight to workerd's output, not to Vitest: one from another
@@ -128,7 +130,7 @@ export default defineProject({
         },
         // The route into the company network, as on-prem: a workerd network
         // of its own that allows only the approved address
-        // (src/company-network.ts).
+        // (src/network/company-network.ts).
         serviceBindings: {
           COMPANY_NETWORK: { network: { allow: ["127.0.0.1/32"] } },
         },

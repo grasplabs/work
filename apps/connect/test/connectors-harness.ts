@@ -2,17 +2,17 @@ import {
   connectorManifestSchema,
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import bundled from "#connectors";
 
-import { releaseManifest } from "../src/bundled-connectors.ts";
-import { bearer } from "../src/credential.ts";
+import { releaseManifest } from "../src/connectors/bundled-connectors.ts";
+import { bearer } from "../src/credentials/credential.ts";
 import { connectionToolChoices, connections } from "../src/db/schema.ts";
-import type { EgressProps } from "../src/egress.ts";
+import type { EgressProps } from "../src/network/egress.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import type { AppName } from "./app-provider.ts";
 import {

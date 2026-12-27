@@ -397,6 +397,7 @@ export const DraftBody = ({
   draftId,
   writer,
   you,
+  asked,
   waiting,
   onSettled,
   onAnew,
@@ -423,10 +424,22 @@ export const DraftBody = ({
   }
   if (card.state === "writing") {
     return (
-      <Unwritten card={card} onSettled={onSettled} put={put} writer={writer} />
+      <>
+        <Unwritten
+          card={card}
+          onSettled={onSettled}
+          put={put}
+          writer={writer}
+        />
+        {/* What it says until the new words are there: gone meanwhile, the page jumped to where they'd come. */}
+        {card.body === null ? null : (
+          <Was card={card} name={writer.name} you={you} />
+        )}
+      </>
     );
   }
   const checked = {
+    asked,
     card,
     onAnew,
     onPressed: (next: "sent" | "undone") => {

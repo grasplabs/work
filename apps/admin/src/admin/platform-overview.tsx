@@ -48,11 +48,11 @@ import { formatTime } from "./format.ts";
 import { PagePart, PartNote } from "./page-part.tsx";
 import { FindBar, NoMatch, useFind } from "./platform-find.tsx";
 import { channelsId } from "./platform-nav.tsx";
-import { needWords, StandingMark } from "./platform-parts.tsx";
+import { platformNeedWords, StandingMark } from "./platform-parts.tsx";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 import { PlatformSpendPart } from "./platform-spend.tsx";
 import { companiesOf } from "./platform.ts";
-import type { PlatformNeed, Standing } from "./platform.ts";
+import type { PlatformNeed, PlatformStanding } from "./platform.ts";
 import {
   ReadinessFigure,
   ReadinessPart,
@@ -158,7 +158,7 @@ const needKindWords: Readonly<
 /** A company that needs a look, how it stands, and what it needs. */
 interface Looked {
   row: GridRow;
-  standing: Standing;
+  standing: PlatformStanding;
   needs: PlatformNeed[];
 }
 
@@ -198,7 +198,7 @@ const NeedsFigure = ({ looked, live }: { looked: Looked[]; live: Live }) => {
     ...Object.entries(needKindWords).flatMap(([kind, words]) =>
       count(({ needs }) => needs.some((need) => need.kind === kind), words)
     ),
-    // Its version wasn't read (`standingOf` reads drift): its core may well answer.
+    // Its version wasn't read (`platformStandingOf` reads drift): its core may well answer.
     ...count(
       ({ needs, standing }) => needs.length === 0 && standing === "unread",
       ["status unavailable", "statuses unavailable"]
@@ -246,7 +246,7 @@ const lookWords = ({ needs, standing }: Looked): string => {
       ? "Provisioning in progress."
       : "Could not read running release.";
   }
-  return needWords(first);
+  return platformNeedWords(first);
 };
 
 /**
@@ -346,7 +346,9 @@ const LookRow = ({
             </ItemDetail>
           </ItemTitle>
           <ItemDescription>
-            {issues.length ? issues.map(needWords).join(" ") : lookWords(each)}
+            {issues.length
+              ? issues.map(platformNeedWords).join(" ")
+              : lookWords(each)}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -379,7 +381,7 @@ const NeedsALook = ({
       channelWords[each.row.channel],
       each.row.release,
       lookWords(each),
-      ...each.needs.map(needWords),
+      ...each.needs.map(platformNeedWords),
     ],
     filter: {
       label: "Show",

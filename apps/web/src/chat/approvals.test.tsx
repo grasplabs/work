@@ -1,16 +1,16 @@
 // @vitest-environment happy-dom
+import type { ChatWaits } from "@grasp-os/shared/chat";
 import type {
   ChatHeldAnswer,
   ChatHeldDecided,
   ChatHeldDecision,
   ChatHeldStep,
-  ChatWaits,
   HeldAppCall,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-held";
 import type {
   ActionDescription,
   PendingAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/held-actions";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
 import {
   agentIdSchema,
@@ -481,7 +481,24 @@ const shown = async (
       },
     },
   };
-  const core = { withSession: withSessionOn(session) };
+  // What the page asks core for, by name: a read of its own too, which the
+  // session above has no answer to.
+  const asked: string[] = [];
+  const noting = <Part extends object>(part: Part): Part =>
+    new Proxy(part, {
+      get: (target, method): unknown => {
+        asked.push(String(method));
+        return Reflect.get(target, method);
+      },
+    });
+  const core = {
+    withSession: withSessionOn(
+      noting({
+        chats: noting(session.chats),
+        heldStarts: noting(session.heldStarts),
+      })
+    ),
+  };
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
@@ -515,6 +532,7 @@ const shown = async (
   await settled();
   await later(pauseMs);
   return {
+    asked,
     decides,
     started,
     carriedOn,
@@ -1973,13 +1991,12 @@ describe("a step's held calls", () => {
   });
 
   it("read nothing of its own: it shows what core sends, and never reads again on a timer", async () => {
-    await shown([issue], { apps: [note] });
+    const { asked } = await shown([issue], { apps: [note] });
     await openCards();
     await later(60_000);
 
-    expect({
-      shown: answersOf(),
-    }).toStrictEqual({
+    expect({ asked, shown: answersOf() }).toStrictEqual({
+      asked: [],
       shown: [
         "Create issue: Send the invoice",
         "Cancel: Create issue",

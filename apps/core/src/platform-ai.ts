@@ -2,12 +2,13 @@ import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 
 // Grasp's own AI features, the ones Grasp pays for, fixed in code:
 // changing a provider, a model or a voice is a change here, released as
-// any change is. Each goes through the model gateway (models.ts) with
-// Grasp's own key for its provider, which connect holds, always at the
-// provider's EU data residency host (`platformRouteOf`, @grasp-os/shared/
-// ai-providers): keeping it in the EU is Grasp's to do, so no deployment
-// turns a feature off for it. A provider Grasp has no key for leaves its
-// feature unavailable, never served by another.
+// any change is. Each goes through the model gateway (models.ts, and
+// model-voice.ts for the voice ones) with Grasp's own key for its
+// provider, which connect holds, always at the provider's EU data
+// residency host (`platformRouteOf`, @grasp-os/shared/ai-providers):
+// keeping it in the EU is Grasp's to do, so no deployment turns a feature
+// off for it. A provider Grasp has no key for leaves its feature
+// unavailable, never served by another.
 
 /**
  * Stephen's voice, by its ElevenLabs ID: the interview agent's own, so
@@ -40,18 +41,16 @@ const maxConversationSeconds = 30 * 60;
 const deploymentConversations = 10;
 
 /**
- * Each feature's provider and model: OpenAI's GPT-4o Transcribe writes
- * down a recording, and Mistral's Voxtral realtime transcription speech as
- * it is said, live (`liveTranscription`: a dictation, the words over the
- * box in an interview); ElevenLabs's Eleven v4 says an interview's lines
+ * Each feature's provider and model: Mistral's Voxtral realtime
+ * transcription writes speech down as it is said (`transcription`: a
+ * dictation); ElevenLabs's Eleven v4 says an interview's lines
  * outside its conversation and the admin's onboarding lines in
  * Stephen's voice (`speech`). A live interview is a
  * conversation with Grasp's ElevenLabs agent (`agent`), which also writes
  * down what was said, as it talks.
  */
 export const platformAi = {
-  transcription: { provider: "openai", model: "gpt-4o-transcribe" },
-  liveTranscription: {
+  transcription: {
     provider: "mistral",
     model: "voxtral-mini-transcribe-realtime-3",
   },

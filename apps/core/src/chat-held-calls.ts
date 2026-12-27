@@ -1,6 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { and, asc, count, desc, eq, gt, lte, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -46,7 +46,7 @@ export interface HeldAppCallInput {
   requestHash: string;
 }
 
-/** A held App call, as its Workspace keeps it, with when it lapses. */
+/** A held App call, as its chat's object keeps it, with when it lapses. */
 export interface HeldAppCallRow extends HeldAppCallInput {
   id: string;
   chatId: string;

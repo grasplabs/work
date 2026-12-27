@@ -1,10 +1,12 @@
 import { withinTime } from "@grasp-os/shared/deadline";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
+import { errorName, log } from "@grasp-os/shared/log";
 import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 
 import { recallAs } from "./brain/index.ts";
-import { comingTo, shownLine } from "./home-brief.ts";
+import { comingTo } from "./home-brief.ts";
+import { shownLine } from "./home-text.ts";
 
 // An invitation can name anyone. It never grants access to a person's or
 // team's memories. Read company facts afresh, only for open cards, after
@@ -151,7 +153,8 @@ export const withMeetingPrep = async (
         ? { ...item, meetingPrep }
         : item;
     });
-  } catch {
+  } catch (error) {
+    log.warn("home.meeting_prep_failed", { errorName: errorName(error) });
     return items;
   }
 };

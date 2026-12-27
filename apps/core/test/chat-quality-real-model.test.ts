@@ -7,8 +7,11 @@ import {
   pairWinner,
   scoreAnswer,
   summarize,
-} from "../../../scripts/chat-eval-scoring.ts";
-import type { Observation, Trial } from "../../../scripts/chat-eval-scoring.ts";
+} from "../../../scripts/evals/chat-eval-scoring.ts";
+import type {
+  Observation,
+  Trial,
+} from "../../../scripts/evals/chat-eval-scoring.ts";
 import { chatAgentId, chatAuthority, chatContext } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
 import { workspace } from "../src/durable-objects.ts";
@@ -18,9 +21,9 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { askIn, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
-import { charged } from "./brain-harness.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
+import { chatIn } from "./contexts.ts";
 import { holdoutCases, qualityCases } from "./fixtures/chat-quality-cases.ts";
 import type { QualityCase } from "./fixtures/chat-quality-cases.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -28,6 +31,7 @@ import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
+import { charged } from "./model-usage.ts";
 import { realProviderTakes } from "./real-providers.ts";
 import { signedInApi } from "./sign-in.ts";
 import { callsOf, settled } from "./stephen-harness.ts";
@@ -163,7 +167,7 @@ const setup = async (item: QualityCase) => {
   }
   const workspaceId = personalWorkspaceId(owner);
   const stub = workspace(env, workspaceId);
-  const chat = await stub.createChat("Noordkade", owner);
+  const chat = await chatIn(stub, "Noordkade", owner);
   const ask = async (text: string) =>
     await askIn(
       stub,
@@ -229,7 +233,7 @@ const judgePair = async (
 ) => {
   await budget();
   const workspaceId = personalWorkspaceId(userId);
-  const chat = await workspace(env, workspaceId).createChat("Review", userId);
+  const chat = await chatIn(workspace(env, workspaceId), "Review", userId);
   const { output } = await models(env).call({
     model: judge,
     timeoutMs: timeout,
@@ -261,11 +265,7 @@ const provider = (
   log: (exchange: ModelExchange) => void = () => {
     /* Only chat replies have visible progress. */
   }
-) =>
-  realProvider(
-    z.string().min(1).parse(testBinding(binding)),
-    log
-  )(() => ({ phase: "prior" }));
+) => realProvider(z.string().min(1).parse(testBinding(binding)), log);
 
 const runTrial = async (item: QualityCase, trial: number): Promise<Trial> => {
   const exchanges: ModelExchange[] = [];

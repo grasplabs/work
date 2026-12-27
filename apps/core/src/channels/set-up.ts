@@ -1,7 +1,7 @@
 import { signInConfig } from "../auth/config.ts";
 
 /** A chat platform Stephen can be set up on, by its Chat SDK adapter's name. */
-export type SetUpPlatform = "teams" | "slack";
+type SetUpPlatform = "teams" | "slack";
 
 /**
  * Whether the deployment set `platform` up: Teams once it has the bot's id

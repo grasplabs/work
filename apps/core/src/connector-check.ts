@@ -11,16 +11,17 @@ import {
 } from "@grasp-os/compiler/connector-check";
 import type { ConnectorToolsAnswer } from "@grasp-os/compiler/connector-check";
 import {
-  connectorCodeMaxLength,
   specSchemeSchema,
   specUrlSchema,
   toolReachSchema,
-} from "@grasp-os/shared/connect";
-import type { ToolReach } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { diagnosticSchema } from "./app-gate.ts";
+import { connectorBuildSchema } from "./connector-build.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformEnv } from "./platform-sandbox.ts";
 import { inOrderReader } from "./sandbox-session.ts";
@@ -68,12 +69,6 @@ const checkAnswerSchema = z.object({
   memoryBytes: z.number(),
   cold: z.boolean(),
 });
-
-/** What the compiler's `connector` target answers. */
-const buildAnswerSchema = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), code: z.string() }),
-  z.object({ ok: z.literal(false), refusals: z.array(z.string()) }),
-]);
 
 /** The text of an answer of the spec reader's, as it bounds it. */
 const answerText = z.string().max(answerTextMaxLength);
@@ -182,7 +177,7 @@ const built = async (
   { files, entry }: ConnectorSource
 ): Promise<{ diagnostics: Diagnostic[]; code?: string }> => {
   try {
-    const answer = buildAnswerSchema.parse(
+    const answer = connectorBuildSchema.parse(
       await platformRunner(env, whose).run("bundler", "connector", [
         files,
         entry,

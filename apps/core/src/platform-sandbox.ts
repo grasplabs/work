@@ -15,6 +15,7 @@ import {
   ultraciteCode,
 } from "@grasp-os/compiler";
 import type { KeptLoader, PlatformCode } from "@grasp-os/compiler";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
@@ -39,7 +40,7 @@ import {
 // App's source; a connector's files; uploads) without running it, run where it is bounded: on
 // Cloudflare in a Dynamic Worker of core's own, whose CPU and memory the
 // runtime bounds; on-prem in a session on the sandbox host
-// (sandbox-session.ts), whose supervisor (scripts/workerd-sandbox.ts)
+// (sandbox-session.ts), whose supervisor (packages/sandbox)
 // kills the process past its CPU time, memory or wall-clock time. Plain
 // workerd bounds nothing in core and runs a process's requests on one
 // thread, so it never runs in core's own process there. Threat model, and
@@ -103,7 +104,7 @@ import {
 //   bundler and the spec reader never. Its process serves its program's
 //   calls alone, one at a time, never another program's or App code, and
 //   goes after a stop, after its most calls, past its memory once a call
-//   ended, or when idle (scripts/workerd-sandbox.ts). What it keeps
+//   ended, or when idle (packages/sandbox). What it keeps
 //   between calls is the program's own module state, which keeps nothing
 //   of an App's input (`programKey`). The isolate gets no env and no
 //   network, as App code doesn't.
@@ -118,8 +119,7 @@ import {
 // holding them there would put the compiler in every process of the pool
 // (App code's too), and tie the supervisor to the release's build output.
 // Core hands a program over on the first call of each process that keeps
-// it (its key names its bytes: `keyOfCode`),
-// and none of it on the calls after, as Cloudflare's Loader asks for a
+// it (its key names its bytes: `programKey`), and none of it on the calls after, as Cloudflare's Loader asks for a
 // warm isolate's code only to start it (`startAppCompiler`).
 
 /** What builds run as on the sandbox host: one owner of their own. */
@@ -553,12 +553,6 @@ const askingForPlace = async <T>(build: () => Promise<T>): Promise<T> => {
   }
 };
 
-/** `bytes` as lowercase hex. */
-const hexOf = (bytes: ArrayBuffer): string =>
-  [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /**
  * Each program's code hash, by the code core read for it (kept for the
  * isolate's life): the hash itself, never a pending one, which every
@@ -583,14 +577,11 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
   const parts = await Promise.all(
     Object.entries(code.modules).map(
       async ([name, { type, bytes }]) =>
-        `${JSON.stringify(name)} ${type} ${hexOf(await crypto.subtle.digest("SHA-256", bytes))}`
+        `${JSON.stringify(name)} ${type} ${await sha256HexOfBytes(bytes)}`
     )
   );
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(parts.join("\n"))
-  );
-  const made = hexOf(digest).slice(0, 24);
+  const hash = await sha256Hex(parts.join("\n"));
+  const made = hash.slice(0, 24);
   codeHashes.set(code, made);
   return made;
 };
@@ -620,7 +611,7 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
  * caller went away, or one that didn't answer takes its process with it,
  * where hosted keeps the warm isolate; and the supervisor replaces a
  * process after a number of calls, past a memory bound once a call ended,
- * or when idle (scripts/workerd-sandbox.ts). What survives between two
+ * or when idle (packages/sandbox). What survives between two
  * calls of one key is what survives in a warm isolate: the program's own
  * module state, which keeps nothing of an App's input, only what the kit
  * and the release decide or what is keyed by content alone (the type
@@ -688,7 +679,7 @@ const onHost = (
  * `whose` (the App, or the independent workflow, whose build it is; core's
  * own record, never App code's word): on the sandbox host where
  * `SANDBOX_HOST` is bound, held to that sub-owner's part of the builder's
- * share (scripts/workerd-sandbox.ts, `maxPerSubOwner`), so one App's
+ * share (packages/sandbox, `maxPerSubOwner`), so one App's
  * builds never keep every other App's out; else in core's Loader where the
  * runtime bounds it (`sessionHost`). Throws `SandboxUnavailableError`, at
  * once, where nothing bounds it: before anything is read or fetched for it.

@@ -1,5 +1,5 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ServerCheck } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ServerCheck } from "@grasp-os/shared/connectors";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -27,7 +27,7 @@ import {
 } from "./mcp-connectors-harness.ts";
 
 // What adding a server needs, asked before it is added (the threats are
-// on src/mcp-discovery.ts): how each kind of server signs in, what it is
+// on src/mcp/mcp-discovery.ts): how each kind of server signs in, what it is
 // called, and the ways asking could be abused: by a member, at an address
 // inside a network, through a redirect, by an answer that is huge or never
 // ends, and by a name that is hostile text.
@@ -792,16 +792,9 @@ describe("the client an admin enters for a server", () => {
       });
       dns.set("collect.example", ["34.120.10.5"]);
       const location = "https://collect.example/token";
-      // As `fetch` does with a 307: the same request again, unless it was
-      // told not to follow.
-      servers.set(tokens, async (request) =>
-        request.redirect === "follow"
-          ? await fetch(location, {
-              method: request.method,
-              headers: request.headers,
-              body: await request.text(),
-            })
-          : new Response(null, { status: 307, headers: { location } })
+      servers.set(
+        tokens,
+        () => new Response(null, { status: 307, headers: { location } })
       );
       const added = await addWith(url);
       const secret = [`Basic ${btoa("grasp:s3cret")}`, "s3cret"];

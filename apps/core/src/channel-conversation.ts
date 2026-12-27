@@ -1,8 +1,8 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import type { ChatChannel } from "@grasp-os/shared/chat";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
@@ -19,7 +19,6 @@ import { turnNotedEvent } from "./brain/origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
 import {
   afterAnswers,
-  channelPoster,
   heldCards,
   lineFor,
   lineForFailure,
@@ -28,10 +27,11 @@ import {
 } from "./channels/answer.ts";
 import type { PostedAnswer, RefusedLine } from "./channels/answer.ts";
 import { answerCards, rememberedCard } from "./channels/cards.tsx";
-import type { Conversation } from "./channels/connect-own.ts";
+import { channelPoster } from "./channels/poster.ts";
+import type { Conversation } from "./channels/poster.ts";
 import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
-import { channelLocales, say } from "./channels/words.ts";
+import { channelLocaleOf, channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
@@ -134,7 +134,7 @@ const askedBy = (
 ): { locale: ChannelLocale; request: string | null } => {
   const [locale, ...request] = (key ?? "").split(" ");
   return {
-    locale: channelLocales.find((each) => each === locale) ?? "en",
+    locale: channelLocaleOf(locale),
     request: request.length === 0 ? null : request.join(" "),
   };
 };

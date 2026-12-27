@@ -29,7 +29,8 @@ import {
   rememberAs,
   removeSource,
 } from "../src/brain/index.ts";
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
+import { daysAround } from "../src/company-day.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
@@ -41,10 +42,10 @@ import {
   homeBriefMailWindowMs,
 } from "../src/home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
-import { daysAround, makeHomeBrief } from "../src/home-brief.ts";
+import { makeHomeBrief } from "../src/home-brief.ts";
 import type { MadeHomeBrief } from "../src/home-brief.ts";
+import { homeBriefClaimMs } from "../src/home-store.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { outbox, pageEvent } from "./brain-sync-outbox.ts";
@@ -57,7 +58,7 @@ import { openRpc, outcome, signedIn, signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 import { connectDb } from "./test-env.ts";
 
-// A person's Home brief (home-brief.ts, home-rpc.ts, workspace.ts
+// A person's Home brief (home-brief.ts, home-rpc.ts, home-store.ts
 // `claimHomeBrief`), made when they press for one from the facts their own
 // mail and calendar syncs keep, and kept in their own Workspace object.
 // The ways it can fail, attacks included, first:
@@ -146,7 +147,7 @@ const worksIn = async (timeZone: string): Promise<void> => {
 
 /**
  * Keeps an item a personal sync of `connectionId` read for `personId`, with
- * the facts it read with it, as brain/sync.ts adds one: in their own store,
+ * the facts it read with it, as brain/sync/ adds one: in their own store,
  * in the connection's group. Its key.
  */
 const synced = async (
@@ -4159,7 +4160,7 @@ describe("a person's Home brief", slow, () => {
       90,
       "Hostile nested body",
       {},
-      `${"<div>".repeat(200)}Deep${"</div>".repeat(200)}`
+      `${"<div>".repeat(600)}Deep${"</div>".repeat(600)}`
     );
 
     const { brief } = await makeHomeBrief(
@@ -6103,7 +6104,7 @@ describe("a person's Home brief", slow, () => {
 
   it("puts off one whose object breaks off, and refreshes everyone else", async () => {
     await briefing(() => plainAnswer);
-    const broken = await dueSince(60);
+    const broken = await dueSince(3);
     const other = await dueSince(1);
     const at = new Date();
     await drainDueHomeBriefs(
@@ -6132,6 +6133,43 @@ describe("a person's Home brief", slow, () => {
     await expect(other.home()).resolves.toStrictEqual({
       refreshed: true,
       due: null,
+    });
+  });
+
+  it("tries one whose refresh fails again, later each time, until it goes through", async () => {
+    const minute = 60_000;
+    const failing = await dueSince(0);
+    await briefing(() => ({
+      status: 400,
+      errorType: "invalid_request_error",
+    }));
+    const drainAt = async (minutes: number) => {
+      await drainDueHomeBriefs(
+        env,
+        () => new Date(failing.at + minutes * minute)
+      );
+      const { refreshed, due } = await failing.home();
+      return {
+        refreshed,
+        due: due === null ? null : (due - failing.at) / minute,
+      };
+    };
+    const failed = [
+      await drainAt(1),
+      await drainAt(6),
+      await drainAt(12),
+      await drainAt(100),
+    ];
+    await briefing(() => plainAnswer);
+
+    expect({ failed, after: await drainAt(130) }).toStrictEqual({
+      failed: [
+        { refreshed: false, due: 6 },
+        { refreshed: false, due: 12 },
+        { refreshed: false, due: 24 },
+        { refreshed: false, due: 130 },
+      ],
+      after: { refreshed: true, due: null },
     });
   });
 

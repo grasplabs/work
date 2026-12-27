@@ -1,6 +1,6 @@
+import type { ListedConnection } from "@grasp-os/shared/connections";
 // @vitest-environment happy-dom
-import { canConnect } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -307,6 +307,47 @@ describe("a server the company added itself", () => {
         document
           .querySelector('[role="dialog"]')
           ?.textContent.includes("Grasp hasn't reviewed it")
+      ).toBe(says);
+    }
+  );
+});
+
+describe("a server of one of its vendor's regions", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    {
+      region: "EU" as const,
+      says: "This connects only Notes accounts hosted in the EU",
+    },
+    {
+      region: "US" as const,
+      says: "This connects only Notes accounts hosted in the US",
+    },
+    { region: undefined, says: undefined },
+  ])(
+    "says whose accounts it takes to whoever connects it: $region",
+    async ({ region, says }) => {
+      const [made] = integrationsOf(
+        [
+          {
+            ...entry("connector", "notes", "Notes"),
+            ...(region && { region }),
+          },
+        ],
+        []
+      );
+      await opened(made, {});
+      expect(
+        /This connects only Notes accounts hosted in the ../u.exec(
+          document.querySelector('[role="dialog"]')?.textContent ?? ""
+        )?.[0]
       ).toBe(says);
     }
   );

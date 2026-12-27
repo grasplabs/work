@@ -1,4 +1,4 @@
-import type { WorkflowState } from "@grasp-os/shared/admin/interviews";
+import type { KnownState } from "@grasp-os/shared/admin/interviews";
 import { dayOf } from "@grasp-os/shared/admin/org-record";
 import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
 import type { StatementKind } from "@grasp-os/shared/brain";
@@ -21,7 +21,7 @@ import type { Dated, Support } from "./drawing-support.ts";
 import { namesOn } from "./names.ts";
 import { plainPart } from "./plain-text.ts";
 import type { TeamClaim } from "./team-claims.ts";
-import { inUnitOf } from "./work-drawing.ts";
+import { inUnitOf, lowerMedianOf } from "./work-drawing.ts";
 
 // What the onboarding learned of a team (GRA-367, GRA-1748): how its work
 // runs, as its people told it in the lines they shared as how their team works
@@ -33,7 +33,7 @@ import { inUnitOf } from "./work-drawing.ts";
 // it or how many did:
 //
 // - No source per person: one per team, served live by the Brain page
-//   (brain/rpc.ts), never with who or how many it rests on.
+//   (brain/onboarding-facts.ts), never with who or how many it rests on.
 // - A claim is the team's, never one person's fact, nor their words
 //   (`text`) or quote; never resting on the lead, whose role alone says
 //   who they are; a name on the staff list in it is taken out; and it
@@ -122,7 +122,7 @@ export interface TeamIntake {
      * `Dated` is: it reads only who it holds, whatever their id.
      */
     agreed: ReadonlyMap<string, string>;
-    state: WorkflowState;
+    state: KnownState;
     /** Who named it: the lead, when the team has one. */
     namedBy: string[];
     /** Whose facts it was drawn with as context: the lead's. */
@@ -215,10 +215,6 @@ export const withoutNames = (
   };
 };
 
-/** The median of some numbers, the lower of the middle two; none of none. */
-const medianOf = (values: readonly number[]): number | undefined =>
-  values.toSorted((x, y) => x - y)[Math.floor((values.length - 1) / 2)];
-
 /**
  * A number as a drawing shows it (GRA-1987): from the first person checked
  * to have given it, the median of whoever was (the lower of the middle
@@ -226,7 +222,7 @@ const medianOf = (values: readonly number[]): number | undefined =>
  * checking stops at five (`checkedEnough`). Never how many gave it.
  */
 const shownMedian = (values: readonly number[]): number | null =>
-  medianOf(values) ?? null;
+  lowerMedianOf(values) ?? null;
 
 /** The longest working week one person has, in minutes: an own count past it is a slip. */
 const workingWeekMinutes = 40 * 60;

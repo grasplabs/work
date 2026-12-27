@@ -12,8 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
-import { catalogListing } from "../connections.ts";
+import { connectionAccessOf } from "../connection-owners.ts";
 import {
   permissions,
   bindingApprovals,
@@ -21,6 +20,7 @@ import {
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { catalogListing } from "../offered-connections.ts";
 import { teammatesNow } from "../teammate-access.ts";
 import { workflowDiagram } from "../workflow-diagram.ts";
 import type { StepApps } from "../workflow-diagram.ts";
@@ -160,7 +160,7 @@ const connectionApps = async (
   let listedTo;
   try {
     [owners, { listedTo }] = await Promise.all([
-      connectionOwnersOf(env, connectionIds),
+      connectionAccessOf(env, connectionIds),
       // As their catalog lists entries to them.
       catalogListing(env, by.role),
     ]);

@@ -8,8 +8,7 @@ import type {
   BrainReport,
   BrainSyncConnection,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { EventsStoppedNotification } from "@grasp-os/shared/notifications";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
@@ -23,11 +22,15 @@ import {
 } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { connectStatesWithinMs, syncForStaff } from "../src/brain/sync.ts";
+import {
+  connectStatesWithinMs,
+  syncForStaff,
+} from "../src/brain/sync/staff-view.ts";
 import {
   noticesPerBatch,
   noticeSources,
 } from "../src/connector-source-notices.ts";
+import { signerFor } from "./admin-signing.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   connectWith,
@@ -50,18 +53,17 @@ import {
 import type { Person } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
-import { adminCallSecret, connectDb } from "./test-env.ts";
+import { connectDb } from "./test-env.ts";
 
 mockIdpWith(idp);
 
 // A connector's declared sync (the SharePoint libraries an admin picks on
 // a shared Microsoft 365 connection), which connect reads, as Grasp's
-// staff see it in Brain health (src/brain/sync.ts `syncForStaff`, merged
-// with connect's `brainSyncStates`), and who is told when connect stops
-// reading it (src/connector-source-notices.ts). Through core's RPC and
-// clock, the admin's signed read, the real connect and the Microsoft 365
-// connector, with Graph mocked at its host
-// (test/sharepoint-libraries-fake.ts).
+// staff see it in Brain health (src/brain/sync/staff-view.ts `syncForStaff`,
+// merged with connect's `brainSyncStates`), and who is told when connect stops
+// reading it (src/connector-source-notices.ts). Through core's RPC and clock,
+// the admin's signed read, the real connect and the Microsoft 365 connector,
+// with Graph mocked at its host (test/sharepoint-libraries-fake.ts).
 //
 // The ways it can fail, each held here:
 //
@@ -107,7 +109,8 @@ const staffEmail = "grace.hopper@grasp.test";
 
 /**
  * The run whose failed read tells a declared sync's people, its failures
- * in a row reaching connect's bound (events.ts `syncFailedLimit`).
+ * in a row reaching connect's bound (events/event-polling.ts
+ * `syncFailedLimit`).
  */
 const toldBy = 48;
 
@@ -120,14 +123,7 @@ const readReport = async (): Promise<{
     sentAt: new Date().toISOString(),
     staff: { email: staffEmail },
   });
-  const key = await hkdfHmacKey(adminCallSecret(), brainReportPurpose, [
-    "sign",
-  ]);
-  const signature = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
+  const signature = await signerFor(brainReportPurpose)(body);
   const response = await routed(brainReportPath, {
     method: "POST",
     headers: {
@@ -268,7 +264,10 @@ const connectionAtConnect = async ({
   return id;
 };
 
-/** Connect's record that it stopped reading a source of the Brain's on `connectionId`, as events.ts writes it. */
+/**
+ * Connect's record that it stopped reading a source of the Brain's on
+ * `connectionId`, as events/event-polling.ts writes it.
+ */
 const brainStop = (connectionId: string, resource: string) =>
   createAuditEvent(
     {
@@ -442,7 +441,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       await runOnce(library.connectionId);
       const failing = await readReport();
       // Its access ran out, and the provider refuses to renew it: connect
-      // finds so as it reads (tokens.ts `markDead`).
+      // finds so as it reads (credentials/tokens.ts `markDead`).
       await connectDb()
         .prepare(
           "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
@@ -582,7 +581,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       const library = await pickedLibrary();
       await settle(library.connectionId);
       // Its drive deleted: every read refused, run after run, until connect
-      // reads it only daily and says so, at its bound (events.ts
+      // reads it only daily and says so, at its bound (events/event-polling.ts
       // `syncFailedLimit`, some two days of tries); then a few runs more,
       // each read refused again, and every drain handing it over again.
       await failsWith(library, { status: 404, message: vendorSays });
@@ -796,7 +795,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
 
       await drainAuditOutboxes(
         connectWith({
-          connectionOwners: async () => {
+          connectionAccess: async () => {
             await Promise.resolve();
             throw new Error("Connect didn't answer");
           },
@@ -845,7 +844,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
         admin: await toldOfAmong(admin, all),
         owner: await toldOfAmong(owner, all),
       };
-      const owners = await env.CONNECT.connectionOwners([shared, personal]);
+      const owners = await env.CONNECT.connectionAccess([shared, personal]);
 
       await admin.api.connections.disconnect(shared);
       await owner.api.connections.disconnect(personal);
@@ -854,7 +853,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       // and writes after them.
       await noticeSources(
         connectWith({
-          connectionOwners: async () => await Promise.resolve(owners),
+          connectionAccess: async () => await Promise.resolve(owners),
         }),
         [brainStop(shared, "place"), brainStop(personal, "place")]
       );

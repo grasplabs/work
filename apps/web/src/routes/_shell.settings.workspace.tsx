@@ -25,8 +25,9 @@ import { SignInRow } from "../settings/sign-in-settings.tsx";
 import { StaffAccessSection } from "../settings/staff-access.tsx";
 import { TimeZoneField } from "../settings/time-zone-field.tsx";
 import { useAgentChange } from "../settings/use-agent-change.ts";
+import { useSavedSwitch } from "../use-saved-switch.ts";
 
-// Settings → Workspace: the organization's card at its head (its logo,
+// Settings → Company: the organization's card at its head (its logo,
 // its name, and what the deployment decides: settings/org-card.tsx), then
 // the time zone it works in, which its admins change. Everyone sees them; core refuses a change from
 // anyone but the organization's own admins, and everyone else sees the
@@ -83,20 +84,22 @@ const StaffAccess = ({
 const MemberCreation = ({ on }: { on: boolean }) => {
   const { t } = useLingui();
   const { change, busy, failure } = useAgentChange();
+  const allowed = useSavedSwitch(
+    on,
+    async (value) =>
+      await change(
+        async (session) =>
+          await session.orgSettings.updateMemberTeammates({ on: value })
+      )
+  );
   return (
     <SettingsGroup flush title={t`Souls`}>
       <FieldGroup controls="fit">
         <SettingRow error={failure} label={t`Allow members to create Souls`}>
           <Switch
+            {...allowed}
             aria-label={t`Allow members to create Souls`}
-            checked={on}
-            disabled={busy}
-            onCheckedChange={(value) => {
-              void change(
-                async (session) =>
-                  await session.orgSettings.updateMemberTeammates({ on: value })
-              );
-            }}
+            readOnly={busy}
           />
         </SettingRow>
       </FieldGroup>
@@ -113,7 +116,7 @@ const Workspace = () => {
       {page.state === "ready" ? (
         <WorkspaceSettings canChange={editable} organization={page.data} />
       ) : (
-        <SettingsGroup title={t`Organization`}>
+        <SettingsGroup title={t`Company`}>
           <NotLoadedState heading="h3" page={page} />
         </SettingsGroup>
       )}

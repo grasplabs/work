@@ -19,9 +19,9 @@ import { RowAlert, SettingRow } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import { controlStyles } from "./styles.ts";
 
-// Settings › Workspace › Sign-in, for admins: how the organization's
+// Settings › Company › Sign-in, for admins: how the organization's
 // people sign in, as Grasp set it up for the deployment
-// (`orgSettings.signIn`), as one row of the Organization card. Microsoft
+// (`orgSettings.signIn`), as one row of the Company card. Microsoft
 // 365 or Google Workspace stands in a field that only reads, whose
 // accounts it takes (the organization's own tenant or Workspace) under
 // its name, and, only when it is missing, that the sign-in page
@@ -29,19 +29,23 @@ import { controlStyles } from "./styles.ts";
 // and core never sends a secret, only whether one is set. The row reads
 // core itself, so the page's own read stays as it is.
 
-/** Whose accounts a way to sign in takes, in words; nothing when core doesn't say. */
-const pinnedOf = ({
-  provider,
-  tenantId,
-  hostedDomain,
-}: SignInProvider): MessageDescriptor | undefined => {
-  if (provider === "microsoft" && tenantId !== undefined) {
-    return msg`your organization’s work accounts`;
+/** Whose accounts the ways to sign in take, in one sentence; nothing when core doesn't say. */
+const pinnedTo = (
+  providers: readonly SignInProvider[]
+): MessageDescriptor | undefined => {
+  const microsoft = providers.some(
+    ({ provider, tenantId }) =>
+      provider === "microsoft" && tenantId !== undefined
+  );
+  const domain = providers.find(
+    ({ provider }) => provider === "google"
+  )?.hostedDomain;
+  if (domain === undefined) {
+    return microsoft ? msg`Only your company’s work accounts` : undefined;
   }
-  if (provider === "google" && hostedDomain !== undefined) {
-    return msg`work accounts at ${hostedDomain}`;
-  }
-  return undefined;
+  return microsoft
+    ? msg`Only your company’s work accounts and work accounts at ${domain}`
+    : msg`Only work accounts at ${domain}`;
 };
 
 /** A way to sign in by its product's name, as its maker names it. */
@@ -81,21 +85,15 @@ const SignInView = ({
     // Nobody can sign in: someone should look.
     return (
       <RowAlert variant="warning">
-        {t`Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up.`}
+        {t`Sign-in isn’t set up for this company yet, so nobody can sign in. Grasp sets it up.`}
       </RowAlert>
     );
   }
-  const pinned = providers.flatMap((provider) => {
-    const words = pinnedOf(provider);
-    return words === undefined ? [] : [i18n._(words)];
-  });
-  const accounts = formatList(pinned);
+  const pinned = pinnedTo(providers);
   return (
     <>
       <SettingRow
-        help={
-          pinned.length === 0 ? t`How your people sign in` : t`Only ${accounts}`
-        }
+        help={i18n._(pinned ?? msg`How your people sign in`)}
         label={label}
       >
         <Input

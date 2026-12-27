@@ -12,12 +12,17 @@ import type {
   EventSourceWithSecret,
 } from "@grasp-os/shared/event-sources";
 import { identifierSchema } from "@grasp-os/shared/ids";
-import { isAdmin, requireAdmin, requireBuilder } from "@grasp-os/shared/roles";
+import {
+  isAdmin,
+  requireAdmin,
+  requireBuilder,
+  roleErrors,
+} from "@grasp-os/shared/roles";
 import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   eventSourceCounts,
@@ -26,7 +31,9 @@ import {
   triggerResources,
   workflowResources,
 } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 
 // Event sources (GRA-1560): where an outside system sends events into the
 // deployment, one per sender ("Stripe", "Shop system"), each an admin's
@@ -303,10 +310,16 @@ export const createEventSource = async (
     deletedAt: null,
   };
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.insert(eventSources).values(row),
-    outboxed(db, sourceEntry(by, "event_source.created", row.id, { name })),
+  const [created] = await auditedBatch(env, db, [
+    insertWhere(db, eventSources, row, stillAdminSql(env, by)),
+    outboxedIfChanged(
+      db,
+      sourceEntry(by, "event_source.created", row.id, { name })
+    ),
   ]);
+  if (created.meta.changes === 0) {
+    throw roleErrors.create("role.forbidden");
+  }
   return {
     source: viewOf(row, true),
     secret: await secretOf(env, row.id, row.secretGeneration),
@@ -338,7 +351,11 @@ export const rotateSourceSecret = async (
         secretRevokedAt: null,
       })
       .where(
-        and(eq(eventSources.id, source.id), isNull(eventSources.deletedAt))
+        and(
+          eq(eventSources.id, source.id),
+          isNull(eventSources.deletedAt),
+          stillAdminSql(env, by)
+        )
       )
       .returning(),
     outboxedIfChanged(
@@ -347,6 +364,7 @@ export const rotateSourceSecret = async (
     ),
   ]);
   if (rotated === undefined) {
+    await requireStillAdmin(env, by);
     throw sourceUnavailable();
   }
   return {
@@ -370,7 +388,7 @@ export const revokeSourceSecret = async (
     throw sourceUnavailable();
   }
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [changed] = await auditedBatch(env, db, [
     db
       .update(eventSources)
       .set({ secretRevokedAt: new Date() })
@@ -378,7 +396,8 @@ export const revokeSourceSecret = async (
         and(
           eq(eventSources.id, source.id),
           isNull(eventSources.deletedAt),
-          isNull(eventSources.secretRevokedAt)
+          isNull(eventSources.secretRevokedAt),
+          stillAdminSql(env, by)
         )
       ),
     outboxedIfChanged(
@@ -386,6 +405,9 @@ export const revokeSourceSecret = async (
       sourceEntry(by, "event_source.secret_revoked", source.id)
     ),
   ]);
+  if (changed.meta.changes === 0) {
+    await requireStillAdmin(env, by);
+  }
   const revoked = await liveSource(env, source.id);
   if (revoked === undefined) {
     throw sourceUnavailable();
@@ -411,19 +433,28 @@ export const deleteEventSource = async (
     throw sourceUnavailable();
   }
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const gone = sql`EXISTS (SELECT 1 FROM ${eventSources}
+    WHERE ${eventSources.id} = ${source.id} AND ${eventSources.deletedAt} IS NOT NULL)`;
+  const [deleted] = await auditedBatch(env, db, [
     db
       .update(eventSources)
       .set({ deletedAt: new Date(), token: null })
       .where(
-        and(eq(eventSources.id, source.id), isNull(eventSources.deletedAt))
+        and(
+          eq(eventSources.id, source.id),
+          isNull(eventSources.deletedAt),
+          stillAdminSql(env, by)
+        )
       ),
     outboxedIfChanged(db, sourceEntry(by, "event_source.deleted", source.id)),
     db
       .delete(eventSourceDeliveries)
-      .where(eq(eventSourceDeliveries.sourceId, source.id)),
+      .where(and(eq(eventSourceDeliveries.sourceId, source.id), gone)),
     db
       .delete(eventSourceCounts)
-      .where(eq(eventSourceCounts.sourceId, source.id)),
+      .where(and(eq(eventSourceCounts.sourceId, source.id), gone)),
   ]);
+  if (deleted.meta.changes === 0) {
+    await requireStillAdmin(env, by);
+  }
 };

@@ -2,7 +2,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deletionsPerPage, recordHash, syncIndex } from "../src/sync-index.ts";
+import {
+  deletionsPerPage,
+  recordHash,
+  syncIndex,
+} from "../src/sync/sync-index.ts";
 import type {
   CommitOutcome,
   DeletionPage,
@@ -12,9 +16,9 @@ import type {
   ReadPosition,
   StageOutcome,
   SyncIndex,
-} from "../src/sync-index.ts";
+} from "../src/sync/sync-index.ts";
 
-// Each sync source's index (src/sync-index.ts), through its own interface:
+// Each sync source's index (src/sync/sync-index.ts), through its own interface:
 // a page changes nothing until it is committed, a page read before the
 // index last moved changes nothing at all, a listing finishes only on its
 // last committed page, and a commit or an erase is all or nothing,
@@ -1106,6 +1110,7 @@ describe("a sync source's index", () => {
           (run.wokeAs !== "before" && run.wokeAs !== "after")
       )
     ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 
@@ -1859,7 +1864,7 @@ describe("a sync source's index", () => {
             ["relist_since", null],
             ["relist_turn", 0],
             ["relist_failures", 0],
-            ["relist_cut", 0],
+            ["listing_cut", 0],
             ["relist_after", null],
             ["all_verified", 0],
             ["last_listing_empty", 0],
@@ -2042,6 +2047,7 @@ describe("a sync source's index", () => {
           (run.wokeAs !== "before" && run.wokeAs !== "after")
       )
     ).toStrictEqual([]);
+    expect(runs.length).toBeGreaterThan(2);
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 

@@ -171,6 +171,7 @@ const versionFields = {
   version: sourceVersions.version,
   file: sourceVersions.file,
   evidenceWeek: sourceVersions.evidenceWeek,
+  title: sourceVersions.title,
   readers: readerSets.key,
 };
 
@@ -543,6 +544,7 @@ const record = (
         adding.readerChange === undefined
           ? (added.evidenceWeek ?? null)
           : (replaced?.evidenceWeek ?? null),
+      title: added.title ?? null,
       readerSet,
       addedAt,
     })
@@ -1026,6 +1028,7 @@ const versionToKeep = (
   | {
       made: boolean;
       evidenceWeek: string | null;
+      title: string | null;
       row: number;
       version: number;
       file: string;
@@ -1073,7 +1076,7 @@ const drawingOf = (
 
 /**
  * Gives `source` other readers (contract.ts `changeReaders`): a new
- * version with the text of the version its change made, if it made one
+ * version with the text and title of the version its change made, if it made one
  * (a repeat, which `addVersion` answers with that version), else of the
  * current one, over that version (`after`), so an add that lands while
  * the text is read is never undone: the change is then made again over
@@ -1127,6 +1130,7 @@ export const changeReaders = async (
           source,
           change,
           text,
+          ...(kept.title === null ? {} : { title: kept.title }),
           evidenceWeek: kept.evidenceWeek,
           access: given,
           ...(isThread(store.storage.sql, source) === true

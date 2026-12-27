@@ -55,7 +55,6 @@ export const sessionAreaNames = [
   "notifications",
   "heldStarts",
   "onboarding",
-  "onboardingGate",
   "chats",
   "apps",
   "brain",
@@ -75,7 +74,6 @@ export const sessionAreaNames = [
   "decisions",
   "dependencies",
   "pages",
-  "dataPolicy",
   "members",
   "directoryGroups",
   "organization",
@@ -144,10 +142,6 @@ export const sessionAreas = (
     onboarding: once(ended, async () => {
       const { OnboardingRpc } = await import("./onboarding/rpc.ts");
       return new OnboardingRpc(env, check);
-    }),
-    onboardingGate: once(ended, async () => {
-      const { OnboardingGateRpc } = await import("./onboarding/gate-rpc.ts");
-      return new OnboardingGateRpc(env, check);
     }),
     chats: once(ended, async () => {
       const { ChatsRpc } = await import("./chats-rpc.ts");
@@ -232,10 +226,6 @@ export const sessionAreas = (
         (method) => openToGuests(audited, method),
         sessionId
       );
-    }),
-    dataPolicy: once(ended, async () => {
-      const { DataPolicyRpc } = await import("./data-policy-rpc.ts");
-      return new DataPolicyRpc(env, check);
     }),
     members: once(ended, async () => {
       const { MembersRpc } = await import("./members.ts");
@@ -345,15 +335,20 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
   ReturnType<SessionAreas[K]>
 >;
 
+/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
+type SessionAreaGetters = {
+  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
+};
+
 /**
  * What a signed-in person reaches over `/rpc`. Every API here has the same
  * form: an RpcTarget built once per session with core's env and a session
  * check, holding no identity. Each method runs through `withPerson`, which
  * checks the session first and hands over the identity that check returned,
  * so a method can't reach the person without the check, or use one kept
- * from an earlier call. There's no base class: an RpcTarget's methods,
- * protected ones too, can be called over RPC, so each keeps its env and
- * check in private fields.
+ * from an earlier call. No base class holds them for the areas: an RpcTarget's
+ * methods, protected ones too, can be called over RPC, so each keeps its env
+ * and check in private fields.
  *
  * Each area's code loads at the first call into it, by `await import()`,
  * as core loads each Durable Object's code at its first use (index.ts): a
@@ -365,11 +360,6 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
  * (https://github.com/cloudflare/capnweb#constructing-rpcpromise-from-a-promise),
  * to the same object every time, with the same checks.
  */
-/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
-type SessionAreaGetters = {
-  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
-};
-
 export class SessionRpc
   extends CoreRpcTarget
   implements SessionApi, SessionAreaGetters
@@ -383,7 +373,6 @@ export class SessionRpc
   declare readonly notifications: RpcPromise<SessionArea<"notifications">>;
   declare readonly heldStarts: RpcPromise<SessionArea<"heldStarts">>;
   declare readonly onboarding: RpcPromise<SessionArea<"onboarding">>;
-  declare readonly onboardingGate: RpcPromise<SessionArea<"onboardingGate">>;
   declare readonly chats: RpcPromise<SessionArea<"chats">>;
   declare readonly apps: RpcPromise<SessionArea<"apps">>;
   declare readonly brain: RpcPromise<SessionArea<"brain">>;
@@ -409,7 +398,6 @@ export class SessionRpc
   declare readonly decisions: RpcPromise<SessionArea<"decisions">>;
   declare readonly dependencies: RpcPromise<SessionArea<"dependencies">>;
   declare readonly pages: RpcPromise<SessionArea<"pages">>;
-  declare readonly dataPolicy: RpcPromise<SessionArea<"dataPolicy">>;
   declare readonly members: RpcPromise<SessionArea<"members">>;
   declare readonly directoryGroups: RpcPromise<SessionArea<"directoryGroups">>;
   declare readonly organization: RpcPromise<SessionArea<"organization">>;
@@ -504,15 +492,6 @@ export class SessionRpc
     await withPerson(this.#check, async (person) => {
       const { setOwnBackdrop } = await import("./own-backdrop.ts");
       await setOwnBackdrop(this.#env, person, backdrop);
-    });
-  }
-
-  async dictationSetUp(): Promise<boolean> {
-    // Everyone signed in, whatever their role, as everyone may dictate.
-    // Not a guest: no chat is theirs to dictate into.
-    return await withPerson(this.#check, async () => {
-      const { dictationSetUp } = await import("./transcription.ts");
-      return await dictationSetUp(this.#env);
     });
   }
 }

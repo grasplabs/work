@@ -49,6 +49,7 @@ const watched: Watched[] = [
     only: oneOf("components.json", "package.json"),
   },
   { dir: path.join(packages, "sdk/src") },
+  { dir: path.join(packages, "runtime/src") },
   { dir: path.join(packages, "shared/src") },
   { dir: path.join(root, "src") },
   // The build's own modules, every one of them, so a module split out of

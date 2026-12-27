@@ -1,4 +1,4 @@
-import type { CatalogGroup } from "@grasp-os/shared/connect";
+import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
@@ -47,11 +47,6 @@ const own: Readonly<Record<string, Prompts>> = {
     msg`Find on-brand presentation templates for a client pitch, and say which suits us best`,
     msg`Go through our recent campaign designs and point out what doesn't follow our brand`,
     msg`Prepare three variations of our pitch's title slide, each in a different tone`,
-  ],
-  hubspot: [
-    msg`Which deals have stalled, and which need a follow-up this week?`,
-    msg`Brief me before my next customer call: their deals, recent emails and open tickets`,
-    msg`Sum up how the pipeline moved this month: what was won, lost and moved forward`,
   ],
   bouwmakers: [
     msg`Which projects are over budget, and by how much?`,

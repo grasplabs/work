@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type {
   CatalogTool,
-  ListedConnection,
   OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { i18n } from "@lingui/core";

@@ -20,19 +20,17 @@ import {
 } from "../src/object-drafts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { publish } from "../src/publish.ts";
+import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {
   editWorkflowDraft,
   workflowDraft,
   workflowDrafted,
 } from "../src/workflow-editor.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-  workflowKind,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { workflowKind } from "../src/workflow-versions.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { person } from "./sealed-run-harness.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 
 // A workflow's draft in its own object (draft-store.ts, in draft-watch.ts),

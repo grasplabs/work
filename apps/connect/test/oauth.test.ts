@@ -1,9 +1,9 @@
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import {
   connectionAccessMax,
   connectionCallbackPath,
   connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -11,11 +11,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { accountAddressesOf } from "../src/account-addresses.ts";
+import { accountAddressesOf } from "../src/connectors/account-addresses.ts";
+import { releaseManifests } from "../src/connectors/bundled-connectors.ts";
+import {
+  disconnect,
+  finishConnection,
+  startConnection,
+} from "../src/credentials/oauth.ts";
+import { providerFor } from "../src/credentials/providers.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
-import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
-import { providerFor } from "../src/providers.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
   classesNow,
@@ -526,6 +531,7 @@ describe("whose account", () => {
           accountEmail: anna.email.toLowerCase(),
           accountAddresses: [anna.email.toLowerCase()],
           accountSenders: [anna.email.toLowerCase()],
+          toolClasses: undefined,
         },
         {
           id: shared,
@@ -540,6 +546,31 @@ describe("whose account", () => {
           // SIP address.
           accountAddresses: [mailbox.email, alias],
           accountSenders: [mailbox.email, alias],
+          toolClasses: undefined,
+        },
+      ].toSorted((a, b) => a.id.localeCompare(b.id))
+    );
+    // The same connections, said without their accounts and tools.
+    const access = await exports.default.connectionAccess([
+      personal,
+      shared,
+      "connection-unknown",
+    ]);
+    expect(access.toSorted((a, b) => a.id.localeCompare(b.id))).toStrictEqual(
+      [
+        {
+          id: personal,
+          ownerUserId: anna.userId,
+          status: "disconnected",
+          source: "native",
+          provider: "microsoft",
+        },
+        {
+          id: shared,
+          ownerUserId: null,
+          status: "active",
+          source: "native",
+          provider: "microsoft",
         },
       ].toSorted((a, b) => a.id.localeCompare(b.id))
     );
@@ -559,6 +590,45 @@ describe("whose account", () => {
         ),
       ])
     ).resolves.toStrictEqual([[], "connect.invalid", [], "connect.invalid"]);
+  });
+
+  it("says whose the connections to every built-in are in one read, more of them than D1 binds to a statement", async () => {
+    const now = Date.now();
+    const made = releaseManifests().map(({ name }) => ({
+      id: `connection-${crypto.randomUUID()}`,
+      name,
+    }));
+    await env.DB.batch(
+      made.map(({ id, name }) =>
+        env.DB.prepare(
+          "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?1, ?2, 'shared', NULL, 'active', 'connector', ?2, ?3, ?3)"
+        ).bind(id, name, now)
+      )
+    );
+
+    let access;
+    try {
+      access = await exports.default.connectionAccess(made.map(({ id }) => id));
+    } finally {
+      await env.DB.batch(
+        made.map(({ id }) =>
+          env.DB.prepare("DELETE FROM connections WHERE id = ?").bind(id)
+        )
+      );
+    }
+
+    expect(made.length).toBeGreaterThan(100);
+    expect(new Set(access)).toStrictEqual(
+      new Set(
+        made.map(({ id, name }) => ({
+          id,
+          ownerUserId: null,
+          status: "active",
+          source: "connector",
+          provider: name,
+        }))
+      )
+    );
   });
 
   it("keeps the addresses Google verified an account may send as as its senders only, and connects without any when the lookup fails", async () => {

@@ -28,8 +28,8 @@ import {
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
-import { mailboxOf, toolClassOf } from "@grasp-os/shared/connect";
-import type { ToolClass } from "@grasp-os/shared/connect";
+import { mailboxOf, toolClassOf } from "@grasp-os/shared/tool-classes";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 
 import { connectorEntries, connectorManifests } from "../connect/build.ts";
 
@@ -82,7 +82,7 @@ export const catalogOf = (
  * its manifest declares it (`toolClassOf`). Two connectors of one provider
  * declaring the same tool would leave its class ambiguous: refused.
  */
-export const toolClassesOf = (
+const toolClassesOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, ToolClass>> => {
   const classes = new Map<string, Map<string, ToolClass>>();
@@ -106,14 +106,14 @@ export const toolClassesOf = (
 };
 
 /** What a tool that answers one item answers: its content, or a file's. */
-export type ItemRead = "item" | "file";
+type ItemRead = "item" | "file";
 
 /**
  * Each native tool that answers one item's content (`answersItem`), by its
  * connector's provider, then its name: `file` when that content is a
  * file's (`answersFile`), read as text only when asked.
  */
-export const itemReadsOf = (
+const itemReadsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, ItemRead>> => {
   const reads = new Map<string, Map<string, ItemRead>>();
@@ -137,7 +137,7 @@ export const itemReadsOf = (
  * types as connect names them (`<connector>/<event>`). A provider with
  * none is in none.
  */
-export const brainSyncsOf = (
+const brainSyncsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Set<string>> => {
   const syncs = new Map<string, Set<string>>();
@@ -156,7 +156,7 @@ export const brainSyncsOf = (
 };
 
 /** A native mail tool, as core holds it to the mail rules. */
-export interface MailTool {
+interface MailTool {
   readonly mailbox: string | null;
   readonly recipients: readonly string[];
 }
@@ -167,7 +167,7 @@ export interface MailTool {
  * property its mailbox is in (its resource), and the input properties
  * holding the addresses it mails, none for one that mails no one.
  */
-export const mailToolsOf = (
+const mailToolsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, Map<string, MailTool>> => {
   const mailTools = new Map<string, Map<string, MailTool>>();
@@ -195,10 +195,10 @@ export const mailToolsOf = (
  * The kind of tenant each native connector's sign-in is pinned to
  * (`tenant`, runtime/connector's sign-in.ts), by its provider: core gives
  * it the organization's own tenant of that kind from its sign-in config
- * (connections.ts `tenantOf`). A provider whose sign-in isn't pinned is in
+ * (provider-tenant.ts `tenantOf`). A provider whose sign-in isn't pinned is in
  * none.
  */
-export const tenantsOf = (
+const tenantsOf = (
   manifests: readonly ConnectorManifest[]
 ): Map<string, string> =>
   new Map(
@@ -317,7 +317,7 @@ ${byKey(mailTools)
 /**
  * Each native connector's declared syncs of the Brain's items, by its
  * provider: their types (\`<connector>/<event>\`). Core reads those it
- * takes (brain/sync.ts \`takesBrainSync\`).
+ * takes (brain/sync/taken.ts \`takesBrainSync\`).
  */
 export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
 ${listSource(brainSyncs)}
@@ -328,7 +328,7 @@ ${listSource(brainSyncs)}
  * provider: \`guid\`, an Entra tenant ID; \`domain\`, a hosted domain. Its
  * providers are the release's suites (runtime/connector's \`isSuite\`,
  * tool-classes.ts \`isSuiteProvider\`). Core gives their connections the
- * organization's own (connections.ts \`tenantOf\`).
+ * organization's own (provider-tenant.ts \`tenantOf\`).
  */
 export const nativeTenants: Readonly<Record<string, "guid" | "domain">> = {
 ${byKey(tenants)

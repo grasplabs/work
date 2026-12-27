@@ -93,6 +93,25 @@ const show = async (after?: string) => {
   await frames();
 };
 
+// One script takes the old part out and puts the new one in: the log is whole again before the
+// browser tells that it moved it up.
+const redraws = async (by?: Event, to = 515) => {
+  const later = performance.now() + 5000;
+  vi.spyOn(performance, "now").mockReturnValue(later);
+  const talk = log();
+  if (by !== undefined) {
+    talk?.dispatchEvent(by);
+  }
+  talk?.querySelector("[data-read-from]")?.append("Sent");
+  if (talk !== null) {
+    talk.scrollTop = to;
+  }
+  await Promise.resolve();
+  talk?.dispatchEvent(new Event("scroll"));
+  await frames();
+  return talk?.scrollTop;
+};
+
 describe("a draft in a talk", () => {
   beforeEach(() => {
     const style = document.createElement("style");
@@ -227,6 +246,56 @@ describe("a draft in a talk", () => {
       sent: 500,
       undone: 600,
     });
+  });
+
+  it("stays at its head where what it says is changed for other words", async () => {
+    tall = 1700;
+    await show();
+
+    await expect(redraws()).resolves.toBe(head - bar);
+  });
+
+  it("leaves a person who scrolls up from its head as it changes", async () => {
+    tall = 1700;
+    await show();
+
+    await expect(
+      redraws(new WheelEvent("wheel", { deltaY: -80 }))
+    ).resolves.toBe(515);
+  });
+
+  it("leaves a person who presses PageDown from its head as it changes", async () => {
+    tall = 1700;
+    await show();
+
+    await expect(
+      redraws(new KeyboardEvent("keydown", { key: "PageDown" }), 820)
+    ).resolves.toBe(820);
+  });
+
+  it("does not pull back a reader who wheels up from the end where the head sits", async () => {
+    // At this height, endOf === tall - view === head - bar, so following lands at the head.
+    tall = head - bar + view;
+    await show();
+
+    await expect(
+      redraws(new WheelEvent("wheel", { deltaY: -80 }))
+    ).resolves.toBe(515);
+  });
+
+  it("leaves a person where a search in the page took them from its head", async () => {
+    tall = 1700;
+    await show();
+    const later = performance.now() + 5000;
+    vi.spyOn(performance, "now").mockReturnValue(later);
+    const talk = log();
+    if (talk !== null) {
+      talk.scrollTop = 100;
+    }
+    talk?.dispatchEvent(new Event("scroll"));
+    await frames();
+
+    expect(talk?.scrollTop).toBe(100);
   });
 
   it("leaves a person where a search in the page took them", async () => {

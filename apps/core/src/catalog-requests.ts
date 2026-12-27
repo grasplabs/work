@@ -2,9 +2,9 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   appRequestSchema,
   appRequestsListed,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
-import type { AppRequest } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { AppRequest } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -164,9 +164,9 @@ export const listAppRequests = async (env: Env): Promise<AppRequest[]> => {
 };
 
 /**
- * The apps people asked for, oldest first, as Grasp's admin reads them
- * (admin-snapshot.ts): each by its name and when, never why, its link or
- * who asked.
+ * The apps people asked for as Grasp's admin reads them
+ * (admin-snapshot.ts): the latest, oldest of them first, each by its name
+ * and when, never why, its link or who asked.
  */
 export const appsAsked = async (
   env: Env
@@ -178,11 +178,15 @@ export const appsAsked = async (
       requestedAt: appRequests.requestedAt,
     })
     .from(appRequests)
-    .orderBy(asc(appRequests.requestedAt), asc(appRequests.id))
+    .orderBy(desc(appRequests.requestedAt), desc(appRequests.id))
     .limit(appRequestsListed);
-  return rows.map((row) => ({
+  return rows.toReversed().map((row) => ({
     id: row.id,
     name: row.name,
     askedAt: row.requestedAt.toISOString(),
   }));
 };
+
+/** How many apps people asked for in all. */
+export const appsAskedCount = async (env: Env): Promise<number> =>
+  await drizzle(env.DB).$count(appRequests);

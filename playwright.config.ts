@@ -174,6 +174,8 @@ const parallelProjects: Project[] = [
   // A page's frame and the product page are held by the browser's own
   // sandbox and policy, so what they can't do is shown in each engine:
   // only those files, as the rest tests the product, not the browser.
+  // WebKit shows it on a Mac alone (e2e/app-frames.ts), which CI's nightly
+  // run has.
   {
     name: "firefox",
     use: { ...devices["Desktop Firefox"] },
@@ -257,7 +259,7 @@ const inTurn = (projects: readonly Project[], before: string[]): Project[] =>
  * stack, unless CI splits it. Playwright runs a project's dependencies in
  * full on every shard, so `--shard` alone can't split a suite whose
  * serial tail depends on everything before it. CI runs the parallel part
- * in parts (`parallel`, with a test list of each, scripts/e2e-parts.ts:
+ * in parts (`parallel`, with a test list of each, scripts/test-runs/e2e-parts.ts:
  * Chromium's tests in five, Firefox's and WebKit's a part each), each of
  * `brain-meaning`, `interview` and `journeys` on a stack of its own, and
  * the other serial projects in turn on one more (`serial`): they run one

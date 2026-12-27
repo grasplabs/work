@@ -1,11 +1,11 @@
 import { heldNothing } from "@grasp-os/brain/skill-needs";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatFilesPerQuestionMax,
-  chatMentionsMax,
-  seedTitleOf,
-} from "@grasp-os/shared/chat";
-import type { ChatChannel, ChatMake, ChatStop } from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
+import type { ChatStop } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import { chatMentionsMax } from "@grasp-os/shared/chat-mentions";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
@@ -71,7 +71,7 @@ export interface TurnChat {
  */
 export interface TurnListed {
   title: string;
-  make: ChatMake | null;
+  make: KeptChatMake | null;
 }
 
 /**
@@ -254,7 +254,7 @@ export const turnQuestion = (
     key,
   }: {
     subject: QuestionSubject | undefined;
-    make: ChatMake | null;
+    make: KeptChatMake | null;
     plan: boolean;
     key: string | undefined;
   }
@@ -414,16 +414,16 @@ const buildsIn = ({
 
 /**
  * Whether a turn of `chat` answers its person alone, so its recall may
- * hold what only they may read (their own store): only in a chat of
- * theirs that no thread others share is in.
- * Their own chat in Grasp, and their direct message on a chat app (their
- * one chat there, `thread` null), which only a message the platform
- * itself names one-to-one reaches (`askThrough`, place `direct`): the
- * person and the agent alone (GRA-1821, decided 15 November 2026: the
- * agent there behaves as in their own chat in Grasp). The chat
- * app keeps that answer too, where its admins and compliance exports
- * read it. A chat for a thread others share (`thread`) is read by all of
- * them, however few the platform says it holds.
+ * hold what only they may read (their own store): only in a chat of theirs
+ * that no thread others share is in. That is their own chat in Grasp, and
+ * their direct message on a chat app (their one chat there, `thread`
+ * null), which only a message the platform itself names one-to-one reaches
+ * (`ChannelPlace` in channels/door-steps.ts): the person and the agent alone
+ * (GRA-1821, decided 15 November 2026: the agent there behaves as in their
+ * own chat in Grasp). The chat app keeps that answer too, where its admins
+ * and compliance exports read it. A chat for a thread others share
+ * (`thread`) is read by all of them, however few the platform says it
+ * holds.
  */
 export const answersAlone = ({ thread }: { thread: string | null }): boolean =>
   thread === null;

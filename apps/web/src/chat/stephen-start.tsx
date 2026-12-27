@@ -12,6 +12,7 @@ import { returningStarters } from "./home-starters.ts";
 import { unavailableText } from "./models-unavailable.tsx";
 import { readingStyles } from "./reading.stylex.ts";
 import { StephenBar } from "./stephen-bar.tsx";
+import { useBoxDraft } from "./use-ask.ts";
 import { useNewChat } from "./use-new-chat.ts";
 import { stephenThere } from "./with-stephen.ts";
 
@@ -37,6 +38,7 @@ const styles = stylex.create({
 export const StephenStart = () => {
   const { t, i18n } = useLingui();
   const { composer, modelsUnavailable, retry, start } = useNewChat("stephen");
+  const draft = useBoxDraft(composer);
   const { identity } = useRouteContext({ from: "/_shell" });
   const unavailable = unavailableText(modelsUnavailable);
   return (
@@ -76,7 +78,7 @@ export const StephenStart = () => {
             placeholder={t`Message Stephen…`}
             style={styles.box}
             {...(unavailable === undefined ? {} : { unavailable })}
-            {...composer}
+            {...draft}
           />
         </Foot>
       </section>

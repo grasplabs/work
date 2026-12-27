@@ -2,10 +2,8 @@ import { ValueDefinitionError } from "@grasp-os/runtime/app";
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type {
-  CatalogSource,
-  ConnectorContractAction,
-} from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorContractAction } from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -29,7 +27,7 @@ import type {
   CatalogContractDefinition,
   CatalogContractEntry,
 } from "@grasp-os/shared/workflow-resources";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, notLike, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -38,7 +36,7 @@ import type { Acting } from "./auth/identity.ts";
 import { workflowCatalogContracts } from "./db/core/schema.ts";
 import { inList, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { stillAdminSql } from "./permissions.ts";
+import { stillAdminSql } from "./organization-admin.ts";
 import { emailReplyContract, emailReplyData } from "./release-contracts.ts";
 import {
   envelopedSchema,
@@ -48,12 +46,12 @@ import {
 } from "./workflows/connector-schemas.ts";
 import { takesPageAnswers } from "./workflows/exact-values.ts";
 
-// The host catalog of contracts independent workflows bind besides each
-// other (platform specification 13.2): connector, model,
-// decision and event contracts, each a key and the SDK descriptors of
-// what a call passes and returns, or of each event type's data; a
-// connector's operation may instead carry a native connector's own JSON
-// Schemas, as connect confirms them (connector-schemas.ts). A workflow's validation resolves its bindings'
+// The host catalog of contracts independent workflows bind (platform
+// specification 13.2): connector, model, decision and event contracts, each a
+// key and the SDK descriptors of what a call passes and returns, or of each
+// event type's data; a connector's operation may instead carry a native
+// connector's own JSON Schemas, as connect confirms them
+// (connector-schemas.ts). A workflow's validation resolves its bindings'
 // contract keys here; an admin's approval (binding-approvals.ts) then names
 // what serves each. Threat model, and how each is closed:
 //
@@ -78,7 +76,7 @@ import { takesPageAnswers } from "./workflows/exact-values.ts";
 //   It grants nothing, as no contract does: what serves its binding is
 //   still an admin's approval. Its schemas are a native action's, confirmed
 //   as an admin's are, or a server's as connect serves it to a shared
-//   connection, which holds no pattern (connect's served-schemas.ts), so
+//   connection, which holds no pattern (connect's mcp/served-schemas.ts), so
 //   core runs none a server wrote (GRA-982). That it only reads is what
 //   connect took it for then, checked again as its binding is approved and
 //   at every start (binding-targets.ts), and by connect at every call
@@ -122,7 +120,9 @@ export interface ResolvedCatalogContract {
   contract: z.infer<typeof storedSchema>;
 }
 
-const entryOf = (row: typeof workflowCatalogContracts.$inferSelect) => ({
+const entryOf = (
+  row: Omit<typeof workflowCatalogContracts.$inferSelect, "contract">
+) => ({
   key: row.key,
   kind: row.kind,
   fingerprint: row.fingerprint,
@@ -344,7 +344,7 @@ const requireDescriptors = (
  * compiles, and a decision contract's response schema takes what a person
  * can answer (`workflow.contract_invalid`).
  */
-const checkedContract = async (
+const checkedCatalogContract = async (
   env: Env,
   input: unknown,
   /** Its operations are a connector's server's, as connect served them to core. */
@@ -378,9 +378,9 @@ const checkedContract = async (
 };
 
 /**
- * Publishes a contract to the catalog for `by`, one of the organization's
- * own admins: refused unless it is a contract the catalog takes
- * (`checkedContract`), and once its key is taken
+ * Publishes a contract to the catalog for `by`, one of the organization's own
+ * admins: refused unless it is a contract the catalog takes
+ * (`checkedCatalogContract`), and once its key is taken
  * (`workflow.contract_exists`).
  */
 export const publishCatalogContract = async (
@@ -389,7 +389,10 @@ export const publishCatalogContract = async (
   input: unknown
 ): Promise<CatalogContractEntry> => {
   requireAdmin(by);
-  const { key, kind, text, fingerprint } = await checkedContract(env, input);
+  const { key, kind, text, fingerprint } = await checkedCatalogContract(
+    env,
+    input
+  );
   const publishedAt = new Date();
   const db = drizzle(env.DB);
   let stored: { key: string }[];
@@ -437,7 +440,7 @@ export const publishCatalogContract = async (
 /** Who the catalog names as publishing what no admin wrote. */
 const releasePublisher = "grasp";
 
-type CheckedContract = Awaited<ReturnType<typeof checkedContract>>;
+type CheckedContract = Awaited<ReturnType<typeof checkedCatalogContract>>;
 
 /**
  * Stores `checked` as published by Grasp unless its key is taken, audited
@@ -497,7 +500,7 @@ export const ensureReleaseContract = async (
   /** What the audit event names it shipped with: the built-in. */
   detail: Readonly<Record<string, string>>
 ): Promise<void> => {
-  const checked = await checkedContract(env, input);
+  const checked = await checkedCatalogContract(env, input);
   const stored = await ensureContract(env, checked, {
     actor: { type: "system" },
     detail,
@@ -555,7 +558,7 @@ export const ensureActionContract = async (
   };
   const hash = await sha256Hex(canonicalJson(contract));
   const key = `${actionKeyPrefix[source]}${keyPart(connector, 40)}/${keyPart(served.tool, 50)}.${hash.slice(0, 16)}`;
-  const checked = await checkedContract(
+  const checked = await checkedCatalogContract(
     env,
     { key, ...contract },
     source === "connector"
@@ -577,8 +580,11 @@ export const catalogContracts = async (
   by: Pick<Identity, "role">
 ): Promise<CatalogContractEntry[]> => {
   requireBuilder(by);
+  const { contract: _contract, ...listed } = getTableColumns(
+    workflowCatalogContracts
+  );
   const rows = await drizzle(env.DB)
-    .select()
+    .select(listed)
     .from(workflowCatalogContracts)
     .orderBy(asc(workflowCatalogContracts.key));
   return rows.map(entryOf);
@@ -703,12 +709,16 @@ export const catalogContractTerms = async (
   const rows = await drizzle(env.DB)
     .select()
     .from(workflowCatalogContracts)
+    .where(
+      and(
+        ...Object.values(actionKeyPrefix).map((prefix) =>
+          notLike(workflowCatalogContracts.key, `${prefix}%`)
+        )
+      )
+    )
     .orderBy(asc(workflowCatalogContracts.key));
   const terms: CatalogContractTerms[] = [];
-  const ofActions = Object.values(actionKeyPrefix);
-  for (const row of rows.filter(
-    ({ key }) => !ofActions.some((prefix) => key.startsWith(prefix))
-  )) {
+  for (const row of rows) {
     // oxlint-disable-next-line no-await-in-loop -- one hash per contract
     const contract = await intactContract(row);
     if (contract !== undefined) {

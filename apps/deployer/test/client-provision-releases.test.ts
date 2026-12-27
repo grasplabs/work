@@ -20,11 +20,11 @@ import {
   deletePlacedClient,
   offboardPlacedClient,
 } from "../src/hosting/offboarding.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
 import {
-  runClientProvision,
   startClientProvision,
   startClientRelease,
-} from "../src/hosting/operation.ts";
+} from "../src/hosting/operation/start.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
 import {
   token,
@@ -708,16 +708,20 @@ describe("provisioning a placed client", () => {
       route: await mappedRoute(env.ROUTER_HOSTS, `${clientId}.${domain}`),
     };
 
-    // Started again, it resumes: connect isn't uploaded twice.
-    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+    // Started again, it resumes: this run's from the start, and connect
+    // isn't uploaded twice.
+    const held = await attempt(clientId);
+    await startClientRelease(db, env.RELEASES, staff, held, {
       releaseId: later.releaseId,
     });
+    const taken = await operationOf(clientId);
     const uploadsBefore = account.scriptUploads.length;
     await runClientProvision(context, await attempt(clientId));
     const { core } = await scriptsOf(clientId);
 
     expect({
       stopped,
+      taken,
       resumed: account.scriptUploads
         .slice(uploadsBefore)
         .map(({ script }) => script),
@@ -730,6 +734,12 @@ describe("provisioning a placed client", () => {
           error: "cloudflare_400_10000",
         },
         route: { clientId, generation: 1 },
+      },
+      taken: {
+        releaseId: later.releaseId,
+        status: "running",
+        error: null,
+        runId: held.runId,
       },
       resumed: [core],
       operation: { releaseId: later.releaseId, status: "done" },

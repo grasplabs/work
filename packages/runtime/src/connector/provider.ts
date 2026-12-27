@@ -1,3 +1,4 @@
+import { retryAfterSecondsOf } from "@grasp-os/shared/retry-after";
 import type { z } from "zod";
 
 import {
@@ -14,7 +15,7 @@ import { invalidCode, isWriteMethod as isWrite, ToolError } from "./server.ts";
 // aren't passed on, since they can repeat what was sent; its error code is.
 
 /** What sets a provider's errors apart from another's. */
-export interface ProviderDefinition {
+interface ProviderDefinition {
   /** Its name, as the errors a caller sees name it: `Acme CRM`. */
   name: string;
   /** The code or reason an error answer's JSON names, if it names one. */
@@ -38,7 +39,7 @@ export interface ProviderDefinition {
 }
 
 /** Sending requests to one provider. */
-export interface Provider {
+interface Provider {
   /** Sends one request: its answer if it succeeded, else a ToolError. */
   fetch: (url: URL, init?: RequestInit) => Promise<Response>;
   /** Its JSON answer, checked against what the tool expects of it. */
@@ -58,53 +59,18 @@ export interface Provider {
 /** One segment of a path, encoded. */
 export const segment = (value: string): string => encodeURIComponent(value);
 
-/** Sends JSON. */
-export const jsonBody = (body: unknown): RequestInit => ({
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
-
 /** Wait a throttled answer asks for when it doesn't say, in seconds. */
 const defaultRetryAfterSeconds = 60;
 
 /**
- * An HTTP-date in IMF-fixdate and the obsolete RFC 850 form, which a
- * recipient must accept too (RFC 9110, section 5.6.7), as asctime's.
- */
-const httpDates = [
-  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/u,
-  /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT$/u,
-];
-
-/** The asctime form, which names no zone: it is in GMT, as the others. */
-const asctimeDate =
-  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?:\d{2}| \d) \d{2}:\d{2}:\d{2} \d{4}$/u;
-
-/**
- * The seconds a `retry-after` header asks for, if it gives them: as
- * seconds, or as the HTTP date to wait until; at most an hour. RFC 9110
- * has whole seconds, but some providers write a decimal ("2.0"): it is
- * rounded up, so a retry never comes too early. A value that is neither is
- * ignored, as the RFC says.
+ * The seconds a `retry-after` header asks for, if it gives them
+ * (`retryAfterSecondsOf`), at most an hour.
  */
 export const retryAfterOf = (response: Response): number | undefined => {
-  const value = response.headers.get("retry-after")?.trim() ?? "";
-  if (/^\d+(?:\.\d+)?$/u.test(value)) {
-    return Math.min(Math.ceil(Number(value)), maxRetryAfterSeconds);
-  }
-  let date: string;
-  if (httpDates.some((form) => form.test(value))) {
-    date = value;
-  } else if (asctimeDate.test(value)) {
-    date = `${value} GMT`;
-  } else {
-    return undefined;
-  }
-  const seconds = Math.ceil((Date.parse(date) - Date.now()) / 1000);
-  return Number.isNaN(seconds)
+  const seconds = retryAfterSecondsOf(response.headers.get("retry-after"));
+  return seconds === undefined
     ? undefined
-    : Math.min(Math.max(seconds, 0), maxRetryAfterSeconds);
+    : Math.min(seconds, maxRetryAfterSeconds);
 };
 
 /**

@@ -54,7 +54,9 @@ export const billingSettingsSchema = z.strictObject({
   emailReceipts: z.boolean(),
 });
 export type BillingSettings = z.output<typeof billingSettingsSchema>;
-export type BillingSettingsInput = z.input<typeof billingSettingsSchema>;
+
+/** The billing details a change names; the others stay as they are. */
+export type BillingChange = Partial<BillingSettings>;
 
 /** Billing until an admin sets it: nothing on file, no emails. */
 export const noBilling: BillingSettings = {
@@ -84,11 +86,6 @@ export interface SignInProvider {
 }
 
 /**
- * How the organization's people sign in, read only: Grasp sets it up for
- * the deployment (its `SIGN_IN` config and client secrets), so changing it
- * isn't a setting here. No secret is ever in it.
- */
-/**
  * Where an install's Apps open (core's app-addresses.ts), as the install
  * set it up: the wildcard name every App's address is one label of
  * (`origin`, such as `https://*.apps.example.com`), or null while none is
@@ -105,6 +102,11 @@ export interface AppsAddressSettings {
   sharesSite: boolean;
 }
 
+/**
+ * How the organization's people sign in, read only: Grasp sets it up for
+ * the deployment (its `SIGN_IN` config and client secrets), so changing it
+ * isn't a setting here. No secret is ever in it.
+ */
 export interface SignInSettings {
   /** Whether sign-in is set up at all; none is offered until it is. */
   configured: boolean;
@@ -114,9 +116,9 @@ export interface SignInSettings {
 }
 
 /** Whether members may create teammates. */
-export interface MemberTeammatesSettings {
-  on: boolean;
-}
+export const memberTeammatesSettingsSchema = z.strictObject({
+  on: z.boolean(),
+});
 
 /**
  * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
@@ -167,10 +169,11 @@ export interface OrgSettingsApi {
   /** Billing as Grasp keeps it. Admins, Grasp staff included. */
   billing: () => Promise<BillingSettings>;
   /**
-   * Replaces the billing details and emails. Admins, Grasp staff
-   * included; audited when something changed.
+   * Changes the billing details and emails `change` names, and leaves the
+   * others as another admin may have changed them meanwhile. Admins, Grasp
+   * staff included; audited when something changed.
    */
-  updateBilling: (billing: BillingSettingsInput) => Promise<BillingSettings>;
+  updateBilling: (change: BillingChange) => Promise<BillingSettings>;
   /**
    * How people sign in, as the deployment sets it up, never a secret.
    * Admins, Grasp staff included; not a setting anyone changes here.

@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { press } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { GapActions } from "./gap-actions.tsx";
 import { testWorkspace } from "./test-workspace.ts";
@@ -25,8 +26,6 @@ import { testWorkspace } from "./test-workspace.ts";
 // redacted, each only once they confirm, against core's brain faked at the
 // session. Anyone else is offered neither: core refuses them too
 // (apps/core/test/brain-gaps.test.ts).
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
@@ -134,16 +133,6 @@ const buttons = (): string[] =>
   [...document.querySelectorAll("button")].map((each) =>
     each.textContent.trim()
   );
-
-/** Presses the button whose words start with `words`, in `within`. */
-const press = async (words: string, within: ParentNode = document) => {
-  await act(async () => {
-    [...within.querySelectorAll("button")]
-      .find((each) => each.textContent.trim().startsWith(words))
-      ?.click();
-    await Promise.resolve();
-  });
-};
 
 /** The open confirmation, if one is open. */
 const confirmation = (): Element | null =>

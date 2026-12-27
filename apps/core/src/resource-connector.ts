@@ -5,7 +5,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   ConnectorContract,
   ConnectorContractAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { jsonOf, functionErrors } from "@grasp-os/shared/functions";
@@ -233,8 +233,6 @@ export const contractReader = (env: Env, limit: number): ContractAsks => {
     },
   };
 };
-
-export type ContractReader = ReturnType<typeof contractReader>;
 
 /**
  * `value` as `read` normalizes it, if it fits the descriptor and every

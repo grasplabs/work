@@ -6,7 +6,6 @@ import type {
   Theme,
 } from "@grasp-os/runtime/page";
 import { fileIdSchema, fileResourceSchema } from "@grasp-os/shared/app-files";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -18,6 +17,7 @@ import {
   pageLimits,
 } from "@grasp-os/shared/pages";
 import type { PageProblem } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import {
   accountedTransport,
   rpcCopyNodeBounds,
@@ -36,7 +36,7 @@ import { gathered } from "./gathered.ts";
 // the person's words, where the page's address is, its theme, its
 // heartbeat while the frame's own call waits), never its App's data.
 // Its calls, live queries, streams, files and problems go to its App's own
-// address (runtime/src/app/frame-link.ts). Everything the frame sends is
+// address (runtime/src/app/page/frame-link.ts). Everything the frame sends is
 // untrusted.
 //
 // The frame's traffic is bounded: each message in size and nodes
@@ -51,14 +51,14 @@ import { gathered } from "./gathered.ts";
 
 /**
  * What a frame's bridge reaches, checked by the bridge first: a running
- * App's page, or a draft's preview (page-host.ts).
+ * App's page, or a draft's preview (page-host.ts, preview-host.ts).
  */
 export interface FrameTarget {
   /** Answers a decision of one of the App's runs, once the person confirmed it. */
   decide: (run: string, decision: string, answer: unknown) => Promise<unknown>;
   /**
-   * Opens a link the frame asked for (page-links.ts), the person's click
-   * taken as it is called: resolves once it is open.
+   * Opens a link the frame asked for once the person confirmed it
+   * (page-links.ts): resolves once it is open.
    */
   openLink: (resource: unknown, url: unknown) => Promise<void>;
   /**
@@ -336,8 +336,8 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   }
 
   /**
-   * Opens a link the frame asked for: the page decides whether the person
-   * asked, and opens what core answered (page-links.ts).
+   * Opens a link the frame asked for: the page asks the person, and opens
+   * what core answered (page-links.ts).
    */
   async openLink(resource: unknown, url: unknown): Promise<void> {
     this.#request();

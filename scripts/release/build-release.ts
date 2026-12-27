@@ -41,7 +41,7 @@ import {
   bundleCore,
   mainModule as coreMainModule,
 } from "../../apps/core/bundle.ts";
-import { parseJsonc } from "../wrangler-config-rules.ts";
+import { parseJsonc } from "../jsonc.ts";
 import { collectAssets, collectModules, collectSqlFiles } from "./hash-lib.ts";
 import type { CollectedFile } from "./hash-lib.ts";
 import {

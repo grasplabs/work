@@ -1,23 +1,22 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
-  ChatFile,
   ChatMessage,
   ChatMode,
-  ChatPictureType,
-  ChatPlan,
-  ChatPlanApproval,
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
-  ChatToolEvent,
   ChatUpdate,
   ChatWaiting,
   ChatWaitingKind,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { SealedChatSecret } from "@grasp-os/shared/connect";
+import { isChatPictureType } from "@grasp-os/shared/chat-files";
+import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
+import type { ChatPlan, ChatPlanApproval } from "@grasp-os/shared/chat-plans";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
+import type { SealedChatSecret } from "@grasp-os/shared/connections";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -69,12 +68,13 @@ import type {
   SaidPage,
   Shown,
   TurnTold,
+  Typed,
 } from "./chat-transcript.ts";
 import { memberTakingTurn, proposedTitle, stopReason } from "./chat-turn.ts";
 import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
@@ -222,7 +222,7 @@ const followRetryMostMs = 5000;
 
 /**
  * Most of a follow's first frame the calls of the chat's code take, in
- * characters of JSON (each a few hundred: no content, chat.ts
+ * characters of JSON (each a few hundred: no content, chat-tools.ts
  * `ChatToolEvent`): the newest kept, as they go with the steps a page
  * shows first. Past it, a step of the chat's earliest shows no calls.
  */
@@ -428,14 +428,6 @@ export class ChatSession extends ConversationObject {
   /** Flushes in a row that failed. */
   #flushesFailed = 0;
 
-  /**
-   * The messages that read otherwise since this object started (an
-   * erasure withheld them, or a result shown withheld is readable again),
-   * each by the count it last changed at (`#replacedSeq`): each follower
-   * is sent those it has, as they read as it goes, and keeps the count it
-   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
-   * misses one another's flush sent; one message is in it once.
-   */
   /** What waits as followers are sent it (`#waitsNow`), each part as read, and failed reads in a row. */
   readonly #waits: {
     parts: readonly WaitsPart[];
@@ -451,7 +443,16 @@ export class ChatSession extends ConversationObject {
     })),
   };
 
+  /**
+   * The messages that read otherwise since this object started (an
+   * erasure withheld them, or a result shown withheld is readable again),
+   * each by the count it last changed at (`#replacedSeq`): each follower
+   * is sent those it has, as they read as it goes, and keeps the count it
+   * got to (`ChatUpdates.replacedThrough`). Never cleared, so no follower
+   * misses one another's flush sent; one message is in it once.
+   */
   readonly #replaced = new Map<number, number>();
+
   #cardsThrough: number | undefined;
   #cards = new Map<number, string>();
   #warned = false;
@@ -1007,9 +1008,8 @@ export class ChatSession extends ConversationObject {
    * `about`, else nothing in particular. One that came to make something
    * (`listed.make`) and has no subject is settled as Build it makes it
    * (`AgentConversation.partMade`); but for a Soul, which its chat is
-   * never about: it makes one, and doesn't become it. A chat with questions from before
-   * chats were bound is about nothing: what it wrote says nothing of what
-   * it is about. A question about something else is refused
+   * never about: it makes one, and doesn't become it. One that has made
+   * something, with nothing settled, is about nothing. A question about something else is refused
    * (`agent.chat_about_other`).
    */
   async #bind(
@@ -1243,6 +1243,12 @@ export class ChatSession extends ConversationObject {
       this.conversation.runs.noteAttachmentRead();
     }
     return files;
+  }
+
+  /** What `personId` typed of each question of the chat, the latest last (`ChatTranscript.typed`). */
+  async typed(personId: string): Promise<Typed[]> {
+    await this.conversation.ownedBy(personId);
+    return await this.conversation.transcript.typed();
   }
 
   /**

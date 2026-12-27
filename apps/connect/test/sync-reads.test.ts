@@ -1,4 +1,4 @@
-import type { EventListener } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { maxEventPayloadLength } from "@grasp-os/shared/poll-limits";
 import {
@@ -21,12 +21,12 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { maxDeliveryAttempts } from "../src/events/event-outbox.ts";
 import {
-  maxDeliveryAttempts,
   pollIntervalMs,
   syncFailedLimit,
-} from "../src/events.ts";
-import { syncIndex } from "../src/sync-index.ts";
+} from "../src/events/event-polling.ts";
+import { syncIndex } from "../src/sync/sync-index.ts";
 import {
   auditEvents,
   classesNow,
@@ -45,7 +45,7 @@ import { fakeProviders } from "./oauth-provider.ts";
 // Pipedrive's deals (fixtures/pipedrive/deals-sync.ts), a sync, read by
 // connect where a listener names it, through its public path as core
 // drives it: `syncEventSources` reads a page of each source that is due,
-// staged in the source's index (sync-index.ts) and kept in the outbox as
+// staged in the source's index (sync/sync-index.ts) and kept in the outbox as
 // `records.changed`; `takeConnectorEvents` and `ackConnectorEvents` are
 // core taking them, each event read with core's own schema. The ways it
 // can go wrong first: a page sent twice or lost, a record sent again
@@ -58,13 +58,21 @@ import { fakeProviders } from "./oauth-provider.ts";
 const host = "api.pipedrive.com";
 const type = "sample-pipedrive/deals";
 
-/** Longer than connect's read lease of two minutes (events.ts). */
+/**
+ * Longer than connect's read lease of two minutes (events/event-sources.ts).
+ */
 const leaseOutrun = 3 * 60_000;
 
-/** The longest a sync's source waits while its polls find nothing new (events.ts). */
+/**
+ * The longest a sync's source waits while its polls find nothing new
+ * (events/event-polling.ts).
+ */
 const quietMaxWait = 15 * 60_000;
 
-/** How long a sync's source told failing waits between reads (events.ts). */
+/**
+ * How long a sync's source told failing waits between reads
+ * (events/event-polling.ts).
+ */
 const day = 24 * 60 * 60_000;
 
 interface Deal {
@@ -4606,7 +4614,7 @@ describe("a sync connect reads where a listener names it", () => {
     expect(results).toStrictEqual([{ mail: 1 }]);
   });
 
-  it("reads mail due behind as many syncs as a sync reads, with room for a read but less than many pages", async () => {
+  it("reads mail due behind many syncs, with room for a read but less than many pages", async () => {
     const mail = await mailConnected();
     const pages = await Promise.all(
       Array.from({ length: 25 }, async () => await connected())
@@ -4634,7 +4642,7 @@ describe("a sync connect reads where a listener names it", () => {
     expect(results).toStrictEqual([{ mail: 1 }]);
   });
 
-  // The daily relist (sync-index.ts): each test names the invariant it
+  // The daily relist (sync/sync-index.ts): each test names the invariant it
   // holds the index and its caller to.
 
   it("[listed] lists a source again in full at its own time of day, 23 hours after a listing begun an hour past it, and tells core of a change and a deletion Pipedrive never reported", async () => {

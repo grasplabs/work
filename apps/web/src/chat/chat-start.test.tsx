@@ -5,11 +5,11 @@ import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import type {
-  ChatFile,
   ChatListUpdate,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSkill } from "@grasp-os/shared/skills";
@@ -1488,6 +1488,25 @@ describe("Chat's start", () => {
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
       ],
+    });
+  });
+
+  it("asks Stephen what is typed on his own start, and leaves nothing of it in the box's draft", async () => {
+    const { asked } = await shown({ initial: "/?with=stephen" });
+    const greeted = box().getAttribute("aria-placeholder");
+    await write("Automate our invoices");
+    const typed = { box: box().textContent, draft: draftText() };
+    await press(submit());
+    await settled();
+
+    expect({ greeted, typed, asked, left: draftText() }).toStrictEqual({
+      greeted: "Message Stephen…",
+      typed: { box: "Automate our invoices", draft: "Automate our invoices" },
+      asked: [
+        "create Automate our invoices null",
+        "send chat-1 Automate our invoices",
+      ],
+      left: "",
     });
   });
 

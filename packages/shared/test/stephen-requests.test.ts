@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { monthSpan, unansweredIn } from "../src/stephen-requests.ts";
+import { unansweredIn } from "../src/stephen-requests.ts";
 import type { StephenRequest } from "../src/stephen-requests.ts";
 
-const today = "2026-10-27";
-const month = monthSpan(today);
+const month = { from: "2026-10-01", to: "2026-10-31" };
 
 /** One request of a person, done unless said otherwise. */
 const request = (
@@ -31,18 +30,6 @@ const asked = (
   );
 
 describe("Stephen's requests", () => {
-  it("bill by the calendar month", () => {
-    expect([
-      month,
-      monthSpan("2026-02-10"),
-      monthSpan("2026-12-31"),
-    ]).toStrictEqual([
-      { from: "2026-10-01", to: "2026-10-31" },
-      { from: "2026-02-01", to: "2026-02-28" },
-      { from: "2026-12-01", to: "2026-12-31" },
-    ]);
-  });
-
   it("name what he didn't know only once five people asked it, never one person five times", () => {
     const unanswered = unansweredIn(
       [

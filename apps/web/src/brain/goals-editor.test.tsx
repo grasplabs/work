@@ -22,7 +22,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route as noteRoute } from "../routes/_shell.brain.$noteId.tsx";
+import { press, typeInto } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
+import { ForgetProvider } from "./forget.tsx";
 import { GoalsEditor } from "./goals-editor.tsx";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -31,8 +33,6 @@ import { testWorkspace } from "./test-workspace.ts";
 // to core as the brain's records (goal-records.ts), against core faked at
 // the session. Only admins are offered it, and core takes it from them
 // alone (apps/core/test/brain-goals.test.ts).
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // The page's own code, which its route's component brings in a file of its own
 // (the router plugin's code splitting): fetched while this file loads, before
@@ -178,20 +178,6 @@ const rows = (): string[] =>
     ),
   ].map((each) => each.textContent);
 
-/** Presses the button named, or saying, `name`, in `within`. */
-const press = async (name: string, within: ParentNode = document) => {
-  await act(async () => {
-    [...within.querySelectorAll("button")]
-      .find(
-        (each) =>
-          each.getAttribute("aria-label") === name ||
-          each.textContent.trim().startsWith(name)
-      )
-      ?.click();
-    await Promise.resolve();
-  });
-};
-
 /** The open dialog. */
 const dialog = (): Element => {
   const found = document.querySelector('[role="dialog"]');
@@ -207,19 +193,7 @@ const fill = async (label: string, value: string): Promise<void> => {
     (each) => each.textContent.trim() === label
   );
   const field = document.querySelector(`[id="${named?.htmlFor ?? ""}"]`);
-  if (!(
-    field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
-  )) {
-    throw new TypeError(`No ${label} field`);
-  }
-  await act(async () => {
-    Reflect.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(field),
-      "value"
-    )?.set?.call(field, value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
+  await typeInto(field, value);
 };
 
 /** What each record sent says, without the IDs a record is given. */
@@ -261,10 +235,7 @@ describe("the board's goals, as an admin changes them", () => {
     await press("Save", dialog());
     const reworded = { open: dialogOpen(), rows: rows() };
     await press("Workflows of Close the books in two days");
-    await act(async () => {
-      dialog().querySelector<HTMLElement>('[role="checkbox"]')?.click();
-      await Promise.resolve();
-    });
+    await press(dialog().querySelector('[role="checkbox"]'));
     await press("Save", dialog());
 
     expect({
@@ -330,7 +301,11 @@ const notePageFor = async (
       state: "ready" as const,
       data: { workspace, brain: buildBrain(workspace) },
     }),
-    component: Outlet,
+    component: () => (
+      <ForgetProvider>
+        <Outlet />
+      </ForgetProvider>
+    ),
   });
   const placedAt = {
     id: "/$noteId",

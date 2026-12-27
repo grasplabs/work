@@ -17,7 +17,7 @@ const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   email_unverified: msg`That account's email address isn't verified.`,
   // A Microsoft account without a mailbox, mostly: Google always sends one.
   email_missing: msg`This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox.`,
-  staff_access_off: msg`This organization doesn't let Grasp staff sign in right now.`,
+  staff_access_off: msg`This company doesn't let Grasp staff sign in right now.`,
   not_open_yet: msg`Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent.`,
   "account not linked": msg`This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin.`,
   state_mismatch: msg`Sign-in took too long or was started in another browser. Sign in again.`,
@@ -62,7 +62,7 @@ export const signInErrorSearch = (
  * as the address writes it, encoded, so it holds no space or control
  * character the sign-in page refuses.
  */
-export const returnPathOf = (pathname: string, searchStr: string): string => {
+export const returnPathFrom = (pathname: string, searchStr: string): string => {
   const search = new URLSearchParams(searchStr);
   search.delete("error");
   search.delete("error_description");

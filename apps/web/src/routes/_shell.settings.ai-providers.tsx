@@ -1,6 +1,6 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
@@ -9,7 +9,7 @@ import { AiProvidersSettings } from "../settings/ai-providers.tsx";
 import { SpendCard } from "../settings/ai-spend.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 
-// Settings › Organization AI, for admins: the organization's own AI provider
+// Settings › AI & spend, for admins: the organization's own AI provider
 // keys, the models its calls use (settings/ai-providers.tsx), and what they
 // cost this month (settings/ai-spend.tsx). Only the organization's admins
 // change it, as core checks on every call.
@@ -53,12 +53,6 @@ const AiProvidersPending = () => {
 };
 
 export const Route = createFileRoute("/_shell/settings/ai-providers")({
-  beforeLoad: ({ context: { identity } }) => {
-    if (!isAdmin(identity.role)) {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/settings/profile", replace: true });
-    }
-  },
   pendingComponent: AiProvidersPending,
   errorComponent: SettingsError,
   component: AiProvidersPage,

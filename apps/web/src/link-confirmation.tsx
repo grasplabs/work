@@ -1,3 +1,4 @@
+import type { LinkDecision } from "@grasp-os/shared/app-links";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -17,15 +18,12 @@ import { confirmGate } from "./confirm-gate.ts";
 import type { ConfirmGate } from "./confirm-gate.ts";
 import { linkAddress } from "./link-address.ts";
 
-// The page's confirmation of a link an App's page asks to open (spec
-// 10.7.7, decision 2 on GRA-259), when the person didn't just click in
-// the page, or core wants each link confirmed (its App's data isn't
-// `ordinary`). Grasp's own dialog, outside
-// the frame: it names only the origin core checked, in ASCII, never text
-// of the page's, so a look-alike name shows as the punycode it is; when
-// core wants it confirmed, the whole URL too, as core parsed it, so the
-// person sees what it would carry out. Open counts only as the
-// gate says (confirm-gate.ts): never for a click or key on its way.
+// The page's confirmation of each link an App's page asks to open (spec
+// 10.7.7). Grasp's own dialog, outside the frame: it names only the origin
+// core checked, in ASCII, never text of the page's, so a look-alike name
+// shows as the punycode it is, and the whole URL, as core parsed it, so
+// the person sees what it would carry out. Open counts only as the gate
+// says (confirm-gate.ts): never for a click or key on its way.
 
 // The origin and the address in the mono face, each on a line of its own,
 // broken at any letter: mono tells rn from m, l from I and 1, 0 from O,
@@ -51,12 +49,10 @@ const styles = stylex.create({
   },
 });
 
-/** A link waiting for the person: the ASCII origin it opens. */
-export interface PendingLink {
-  readonly origin: string;
-  /** The whole URL, when core wants the link confirmed. */
-  readonly url?: string;
-}
+/**
+ * A link waiting for the person: the ASCII origin it opens, and the whole URL.
+ */
+export type PendingLink = LinkDecision;
 
 /**
  * How long Open stays disabled once the dialog shows, and after every
@@ -119,11 +115,8 @@ export const LinkConfirmDialog = ({
     };
   }, [pending]);
   // Named as the chat's question names a link (link-address.ts): in ASCII,
-  // whatever came, the origin of the whole URL when there is one.
-  const address =
-    pending === undefined
-      ? undefined
-      : linkAddress(pending.url ?? pending.origin);
+  // whatever came.
+  const address = pending === undefined ? undefined : linkAddress(pending.url);
   /** The button's own press began now: only one begun once enabled counts. */
   const press = (): void => {
     gate.current?.gate.press(performance.now());
@@ -148,9 +141,7 @@ export const LinkConfirmDialog = ({
               you expected to go there.
             </Trans>
             <span {...stylex.props(styles.origin)}>{address?.origin}</span>
-            {pending?.url === undefined ? null : (
-              <span {...stylex.props(styles.address)}>{address?.href}</span>
-            )}
+            <span {...stylex.props(styles.address)}>{address?.href}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -1,4 +1,4 @@
-import type { StartConnection } from "@grasp-os/shared/connect";
+import type { StartConnection } from "@grasp-os/shared/connections";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { relayedClientOf, relayState } from "@grasp-os/shared/oauth-relay";
 

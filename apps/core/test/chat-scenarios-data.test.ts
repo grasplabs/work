@@ -1,5 +1,5 @@
 import { brainOf } from "@grasp-os/brain/contract";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
 import { guestRole } from "@grasp-os/shared/roles";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -71,6 +71,7 @@ import {
   idp as connectorIdp,
   mailerDefinition,
 } from "./resource-connectors-harness.ts";
+import { person as directPerson } from "./sealed-apps.ts";
 import { outcome, routed, signedInApi } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import {
@@ -82,7 +83,6 @@ import {
 } from "./teams-door.ts";
 import { newTeam } from "./teams.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
-import { person as directPerson } from "./workflow-calls.ts";
 
 // What a chat holds beyond its words, end to end: what it read, which an
 // erasure takes back; the files its person attached; the chat itself,

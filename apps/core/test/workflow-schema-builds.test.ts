@@ -27,7 +27,7 @@ import {
   buildGeneratedWorkflow,
   checkWorkflowExpressions,
 } from "../src/builds.ts";
-import { starterDefinition } from "../src/workflow-resources.ts";
+import { starterDefinition } from "../src/workflow-versions.ts";
 
 // workflow/1's generated code, held to the compiler's own type
 // check against the SDK's real declarations, as the host's generated

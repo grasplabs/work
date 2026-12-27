@@ -213,6 +213,10 @@ const shown = async (
   viewer: Identity
 ): Promise<void> => {
   const core = {
+    connected: true,
+    onConnected: () => () => {
+      // Nothing to stop: it never drops.
+    },
     withSession: async <T,>(
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
@@ -468,9 +472,10 @@ describe("An App's releases, revoked or held, for its admins", () => {
     await shown(session, person("admin"));
 
     expect({
+      says: document.body.textContent.includes("This page didn't load"),
+      again: button("Try again") !== undefined,
       listed: listed(),
-      actions: button("Actions for 26.10.1"),
-    }).toStrictEqual({ listed: [], actions: undefined });
+    }).toStrictEqual({ says: true, again: true, listed: [] });
   });
 
   it("offers none of it to a builder who isn't an admin", async () => {

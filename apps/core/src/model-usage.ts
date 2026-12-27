@@ -54,7 +54,7 @@ export interface UsageRecord {
   cost: number;
   /**
    * Whether any of it is an estimate, not the provider's count. On Grasp's
-   * AI such a request keeps its hold (`settleRequest`).
+   * AI such a request goes on holding part of the limit (`heldFor`).
    */
   estimated: boolean;
 }
@@ -80,7 +80,7 @@ export interface ResponseRecord {
   spend: SpendInput;
   /** What it used; none when no request was answered. */
   usage?: UsageRecord | UsageRecord[];
-  /** How its provider fared; none for a call its caller cancelled. */
+  /** How its provider fared; none for a call its caller cancelled, or one on another key than the organization's. */
   health?: ProviderNote;
 }
 

@@ -33,7 +33,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
-import { activeMember } from "./auth/auth.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import {
   apps,
   brainGapStates,
@@ -215,8 +215,9 @@ export type StopToldAs = (typeof stopTypes)[number];
  * The statement that tells `personId` connect stopped hearing a source,
  * as `as` says, once (by its ID), only while they are a member of the
  * organization, an admin for a company connection's sync, and never of a
- * sync whose connection a disconnect closed meanwhile (brain/sync.ts
- * `closeSyncOfDisconnect`, which took those written before it).
+ * sync whose connection a disconnect closed meanwhile
+ * (brain/sync/disconnects.ts `closeSyncOfDisconnect`, which took those written
+ * before it).
  */
 export const eventsStopNoticed = (
   env: Pick<Env, "SIGN_IN">,
@@ -748,8 +749,8 @@ const shownSchema = z.object({
 /**
  * Marks read the person's notifications `ids` whose latest failure is no
  * later than `upTo`, but none kept from them (`withinRole`), and drops those they read over {@link keptReadMs}
- * ago, but for a question still open that they were asked: that row is
- * how `brain.openGaps` knows it was asked of them.
+ * ago, but for a question still open that they were asked, which stays
+ * in their inbox until it closes.
  */
 export const markNotificationsRead = async (
   env: Env,

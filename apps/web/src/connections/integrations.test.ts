@@ -1,8 +1,7 @@
-import { canConnect, canSignInAgain } from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { ConnectionWorkflow } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -305,6 +304,23 @@ describe("filters, search and sections", () => {
     );
     expect(find(tagged, "messaging")).toStrictEqual(tagged);
     expect(find(tagged, "productivity")).toStrictEqual(tagged);
+  });
+
+  it("opens on the apps most companies look for, then the catalog's order", () => {
+    const listed = integrationsOf(
+      ["zeta", "alpha", "notion", "google", "microsoft"].map((id) =>
+        entry(id, [])
+      ),
+      []
+    );
+
+    expect(find(listed).map(({ id }) => id)).toStrictEqual([
+      "microsoft",
+      "google",
+      "notion",
+      "zeta",
+      "alpha",
+    ]);
   });
 
   it("finds a suite by a product it reaches, among the apps found by name", () => {

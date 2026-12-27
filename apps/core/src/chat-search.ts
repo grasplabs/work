@@ -49,10 +49,11 @@ export const saidOf = (message: ShownBody): string => {
 
 /**
  * What a search looks for in what was said, in turn: the whole search as
- * typed, then each of its words. The first that is there is shown.
+ * typed, then each of its words, each once (one word is the whole search
+ * too). The first that is there is shown.
  */
 export const searchTermsOf = (search: string): string[] =>
-  [searchPhraseOf(search), ...searchWordsOf(search)].filter(
+  [...new Set([searchPhraseOf(search), ...searchWordsOf(search)])].filter(
     (term) => term !== ""
   );
 

@@ -8,9 +8,9 @@ import type { PageFrameApi } from "@grasp-os/shared/pages";
 import type { RpcStub } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { frameLink, frameTransport } from "../src/app/frame-link.ts";
-import type { FrameCalls, FrameLink } from "../src/app/frame-link.ts";
-import type { PageBridge } from "../src/app/page-bridge.ts";
+import { frameLink, frameTransport } from "../src/app/page/frame-link.ts";
+import type { FrameCalls, FrameLink } from "../src/app/page/frame-link.ts";
+import type { PageBridge } from "../src/app/page/page-bridge.ts";
 
 // A frame's own link to its App (frame-link.ts), over a socket core
 // closes as it opens: a refusal for good is the call's own coded failure

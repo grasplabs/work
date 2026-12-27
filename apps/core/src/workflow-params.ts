@@ -1,4 +1,4 @@
-import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
+import { jsonSchemaOf, readValueSchema } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -18,8 +18,13 @@ import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceParams, workflowResources } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import { requireWorkflowRole, versionContract } from "./workflow-resources.ts";
-import type { VersionContract } from "./workflow-resources.ts";
+import {
+  requireStillBuilds,
+  requireWorkflowRole,
+} from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
+import { versionContract } from "./workflow-versions.ts";
+import type { VersionContract } from "./workflow-versions.ts";
 
 // The parameter configuration of independent workflows (platform
 // specification 13.2): the values people set for the parameters a version
@@ -64,7 +69,7 @@ const maxNamedParams = 20;
  * saved or frozen into a start (512 KiB). A start's receipt is one D1 row,
  * which holds at most 2,000,000 bytes, and carries these values beside:
  * its input, at most `functionArgsBytes` (128 KiB); its frozen bindings,
- * at most 64 (the profile's `maxBindings`) of about 3 KiB each at their
+ * at most 64 of about 3 KiB each at their
  * largest (a decision's 16 deciders of 134 characters, a 256-character
  * contract key, the alias, fingerprint and IDs), under 256 KiB; and its
  * IDs and hashes, under 4 KiB. That is under 900 KiB in all, well within a
@@ -143,7 +148,7 @@ const acceptedValue = (
       issues: [`${name}: The workflow has no such parameter.`],
     });
   }
-  const schema = schemaFromDescriptor(JSON.stringify(declared.descriptor));
+  const schema = readValueSchema(declared.descriptor);
   const checked = schema["~standard"].validate(value);
   if ("then" in checked || checked.issues !== undefined) {
     throw workflowResourceErrors.create("workflow.params_invalid", {
@@ -251,7 +256,7 @@ const currentContract = async (
  */
 const schemaOfParam = (descriptor: Json): Json => {
   try {
-    const read = schemaFromDescriptor(JSON.stringify(descriptor)).descriptor;
+    const read = readValueSchema(descriptor).descriptor;
     const schema = jsonSchemaOf(read, { exact: true });
     // Money and a schedule are marked, as the start form marks a person,
     // so the page takes each in fields of its own: an amount and a
@@ -369,11 +374,13 @@ export const setWorkflowParams = async (
       db.insert(workflowResourceParams).values({
         // Only while the revision read is still in force, and the version
         // the values were checked against still the current one, the
-        // workflow live: otherwise NULL, which fails the batch.
+        // workflow live and `by` still its builder: otherwise NULL, which
+        // fails the batch.
         workflowResourceId: sql`(SELECT id FROM workflow_resources
           WHERE id = ${workflow.id} AND deleted_at IS NULL
             AND config_revision = ${expectedRevision}
-            AND current_version IS ${workflow.currentVersion})`,
+            AND current_version IS ${workflow.currentVersion}
+            AND ${stillBuildsWorkflow(env, by.userId, workflow.id)})`,
         revision,
         values: saved,
         setBy: by.userId,
@@ -404,6 +411,7 @@ export const setWorkflowParams = async (
       notNullFailed(error, "workflow_resource_params.workflow_resource_id") ||
       isUniqueViolation(error)
     ) {
+      await requireStillBuilds(env, by, workflow.id);
       throw workflowResourceErrors.create("workflow.params_conflict");
     }
     throw error;

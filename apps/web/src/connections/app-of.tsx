@@ -1,10 +1,10 @@
-import { canSignInAgain } from "@grasp-os/shared/connect";
-import type { CatalogTool, ListedConnection } from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
 
 import { formatDate } from "../format.ts";
 import type { App, AppConnection } from "./app/model.ts";
@@ -99,29 +99,6 @@ export const appStateFor = (
     : appStateOf(primary, integration, identity);
 };
 
-/** A promise's value once it settles, for as long as it is the promise given; undefined until then. */
-export const useSettled = <T,>(
-  promise: Promise<T> | undefined
-): T | undefined => {
-  const [settled, setSettled] = useState<{ promise: Promise<T>; value: T }>();
-  useEffect(() => {
-    let live = true;
-    const settle = async (given: Promise<T>): Promise<void> => {
-      const value = await given;
-      if (live) {
-        setSettled({ promise: given, value });
-      }
-    };
-    if (promise !== undefined) {
-      void settle(promise);
-    }
-    return () => {
-      live = false;
-    };
-  }, [promise]);
-  return settled?.promise === promise ? settled?.value : undefined;
-};
-
 /** What an app's parts are given besides the integration. */
 interface AppOptions {
   /** Its tools, once read; none before, or for an app the catalog doesn't list. */
@@ -164,8 +141,7 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
         : workflowsOf(integration, uses).map((workflow) => ({
             // The name people gave it, else its key.
             name: workflowLabel(workflow),
-            kind: "workflow" as const,
-            href: `/workflows/${encodeURIComponent(workflow.id)}`,
+            id: workflow.id,
           }));
     return {
       id: integration.key,
@@ -178,7 +154,6 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
           size={size}
         />
       ),
-      ...(integration.logo === null ? {} : { markSrc: integration.logo }),
       description: sentenceOf(integration),
       ...(tools === undefined
         ? {}
@@ -188,9 +163,6 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
             // read on its page (app-page.tsx): counts alone here.
             chosen: false,
           }),
-      ...(integration.toolCount === undefined
-        ? {}
-        : { toolCount: integration.toolCount }),
       ...(connection === undefined ? {} : { connection }),
       ...(rows.length === 0 ? {} : { connections: rows }),
       ...(workflows === undefined ? {} : { workflows }),

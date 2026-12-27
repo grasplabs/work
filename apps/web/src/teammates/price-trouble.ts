@@ -57,7 +57,9 @@ const rowOf = (words: string): PriceRow | undefined => {
 
 /** Whether what a draft was written from no longer stands as it did. */
 export const isOutdated = ({ reasons }: Pick<Card, "reasons">): boolean =>
-  reasons.some((reason) => ["changed", "withdrawn", "erased"].includes(reason));
+  reasons.some((reason) =>
+    ["changed", "playbook", "withdrawn", "erased"].includes(reason)
+  );
 
 /**
  * Core gives the words it couldn't price, the whole request where it found

@@ -1,6 +1,5 @@
-import { shownVisibly } from "@grasp-os/shared/chat";
-import { actionShowsSchema } from "@grasp-os/shared/connect";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import { actionShowsSchema } from "@grasp-os/shared/held-actions";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   editablePath,
   maxEditedRecipients,
@@ -8,15 +7,18 @@ import {
   recipientShape,
 } from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 
 import { toolWords } from "../connections/tool-choices.ts";
 
 // A held call as the thing it makes, when its tool says it makes one a
 // person knows by its look (`ActionDescription.shows`): an email to send,
 // an event for a calendar, a task. Each value is read where the tool says
-// its input holds it, whatever the vendor names it, never by a name of
-// our own: from the exact input approving runs, value for value, never
-// reworded, every character nobody sees as an escape (`shownVisibly`).
+// its input holds it, whatever the vendor names it; a call whose tool says
+// nothing is read by the names messages commonly give their parts
+// (`chatDraftOf`), and one that fits none has no draft. All of it comes
+// from the exact input approving runs, value for value, never reworded,
+// every character nobody sees as an escape (`shownVisibly`).
 // What each value means (which is the subject, who is copied) is the
 // tool's to say; what the draft guarantees is that it shows every text of
 // a property it lists as `shown`, so the card lists the others beside it.

@@ -25,6 +25,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { unaccented } from "../folded.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 // An App's own link, as the prototype's publish dialog gives one
@@ -35,9 +36,7 @@ import { useCoreAction } from "../use-core-action.ts";
 
 /** A link made of `name`: lower case, its words joined by single dashes. */
 export const suggestedLink = (name: string): string =>
-  name
-    .normalize("NFKD")
-    .replaceAll(/[̀-ͯ]/gu, "")
+  unaccented(name)
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .slice(0, appLinkMaxLength)
@@ -93,7 +92,7 @@ export const AppLinkDialog = ({
         <DialogHeader>
           <DialogTitle>{t`Link to ${name}`}</DialogTitle>
           <DialogDescription>
-            {t`Opens the App for the workspace's members who may use it, while it is published.`}
+            {t`Opens the App for everyone in the company who may use it, while it is published.`}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -123,7 +122,7 @@ export const AppLinkDialog = ({
               </InputGroup>
               {wrong ? (
                 <FieldError match>
-                  {t`Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages.`}
+                  {t`Lower-case letters and digits, with single dashes between them; not the name of one of Grasp's own pages.`}
                 </FieldError>
               ) : null}
             </Field>

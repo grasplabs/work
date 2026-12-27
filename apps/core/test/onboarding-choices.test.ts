@@ -1,6 +1,9 @@
 import type { SetupChoicesInput } from "@grasp-os/shared/onboarding-choices";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { gateView } from "../src/onboarding/gate.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
@@ -27,6 +30,10 @@ const chosen: SetupChoicesInput = {
   hr: { kind: "platform", name: "Personio" },
 };
 
+/** Where the gate stands, as the campaign and Grasp's admin read it. */
+const gateNow = async () =>
+  await gateView(env, await onboardingStore(env).view());
+
 /** How much each part is known, by part. */
 const knownOf = (parts: { source: string; known: number }[]) =>
   Object.fromEntries(parts.map(({ source, known }) => [source, known]));
@@ -39,9 +46,9 @@ describe("what the admin chose", () => {
       sourcesWanted: [],
       hr: null,
     });
-    const before = await api.onboardingGate.view();
+    const before = await gateNow();
     const saved = await api.onboarding.saveChoices(chosen);
-    const after = await api.onboardingGate.view();
+    const after = await gateNow();
     const { sources, leads } = knownOf(after.parts);
     expect({
       saved,
@@ -64,7 +71,7 @@ describe("what the admin chose", () => {
       sourcesWanted: ["Dropbox"],
       hr: { kind: "asked", name: "Workday" },
     });
-    const { parts } = await api.onboardingGate.view();
+    const { parts } = await gateNow();
     expect(knownOf(parts)).toMatchObject({ sources: 0, leads: 0 });
   });
 

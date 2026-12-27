@@ -1,14 +1,11 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import {
-  brainConnectionIdSchema,
-  connectionAudienceSchema,
-  connectionErrors,
-  connectionOwnersMax,
-} from "@grasp-os/shared/connect";
+import { brainConnectionIdSchema } from "@grasp-os/shared/brain-sync";
+import { connectionAudienceSchema } from "@grasp-os/shared/connection-audience";
 import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";
@@ -24,8 +21,9 @@ import {
   outboxedEventWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import {
   brainSyncSources,
   connectionAudiences,
@@ -35,6 +33,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 
 // A shared connection's one audience (GRA-1831, GRA-2322; the threat
 // models and the decisions are on the issues). An admin connects a system
@@ -144,32 +143,25 @@ export const sharedFor = async (
  * again to the same account makes the same connection active, and it is
  * read as before. One connect doesn't know gives nobody anything either.
  * Only a disconnect in Grasp, or an un-pick, erases (shared-reads.ts,
- * brain/sync.ts).
+ * brain/sync/).
  */
 export const activeAudiences = async <Row extends AudienceRow>(
   env: Pick<Env, "CONNECT">,
   audiences: readonly Row[]
 ): Promise<Row[]> => {
-  const pages: string[][] = [];
-  for (let start = 0; start < audiences.length; start += connectionOwnersMax) {
-    pages.push(
-      audiences
-        .slice(start, start + connectionOwnersMax)
-        .map(({ connectionId }) => connectionId)
-    );
-  }
-  const owners = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
+  const access = await connectionAccessOf(
+    env,
+    audiences.map(({ connectionId }) => connectionId)
   );
   const active = new Set(
-    owners.flat().flatMap(({ id, status }) => (status === "active" ? [id] : []))
+    access.flatMap(({ id, status }) => (status === "active" ? [id] : []))
   );
   return audiences.filter(({ connectionId }) => active.has(connectionId));
 };
 
 /**
  * The read of every place a shared connection syncs into the Brain now
- * (brain/sync.ts, GRA-1719), for the same batch as `audiencesRead`: each
+ * (brain/sync/, GRA-1719), for the same batch as `audiencesRead`: each
  * picked place still live (never one un-picked, `dropped`), of a
  * connection with an audience. What it synced is kept for the place's
  * own group (brain/readers.ts `placeGroupOf`), which core puts a reader in
@@ -392,7 +384,7 @@ const requireOpenable = async (
   teamId: string | null
 ): Promise<void> => {
   const [[owner], team] = await Promise.all([
-    env.CONNECT.connectionOwners([connectionId]),
+    connectionAccessOf(env, [connectionId]),
     teamId === null
       ? undefined
       : db
@@ -501,6 +493,7 @@ export const setConnectionAudience = async (
   }
   const expected = heldOf(seen.data);
   const db = drizzle(env.DB);
+  const admin = stillAdminSql(env, identity);
   let wanted: Held;
   if (chosen.data.kind === "nobody") {
     wanted = undefined;
@@ -566,7 +559,7 @@ export const setConnectionAudience = async (
     const changedAt = new Date();
     let write;
     if (wanted === undefined) {
-      write = db.delete(connectionAudiences).where(asRead);
+      write = db.delete(connectionAudiences).where(and(asRead, admin));
     } else if (held === undefined) {
       write = insertWhere(
         db,
@@ -577,13 +570,13 @@ export const setConnectionAudience = async (
           changedBy: identity.userId,
           changedAt,
         },
-        openable(id.data)
+        and(openable(id.data), admin)
       ).onConflictDoNothing();
     } else {
       write = db
         .update(connectionAudiences)
         .set({ teamId: wanted, changedBy: identity.userId, changedAt })
-        .where(and(asRead, openable(id.data)));
+        .where(and(asRead, openable(id.data), admin));
     }
     // oxlint-disable-next-line no-await-in-loop -- again only after another change
     const changed = await auditedBatch(env, db, [
@@ -597,5 +590,7 @@ export const setConnectionAudience = async (
       await tellKept(env, changed[2]);
       return;
     }
+    // oxlint-disable-next-line no-await-in-loop -- refuses, ending the loop
+    await requireStillAdmin(env, identity);
   }
 };

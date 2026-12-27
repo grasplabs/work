@@ -1,11 +1,16 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ConnectWithKey, StartConnection } from "@grasp-os/shared/connect";
+import type {
+  ConnectWithKey,
+  StartConnection,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signInConfig } from "../auth/config.ts";
-import { onOrigin, personOf, tenantOf } from "../connections.ts";
+import { onOrigin } from "../connection-callback.ts";
+import { personOf } from "../connection-person.ts";
 import { startOAuthConnection } from "../oauth-relay.ts";
+import { tenantOf } from "../provider-tenant.ts";
 import {
   classesOnIn,
   consentAsked,
@@ -17,10 +22,21 @@ import {
 // flow at connect, consents at the provider, and the browser comes back
 // to the step it left, with the new connection's ID in its address
 // (`?connection=`). Every such connection is the organization's (shared),
-// connected by its admin: what it reads is the client's. The directory is the first (directory.ts), where the
-// documents live the second (document-places.ts). The HR platform (hr.ts)
-// signs in with API credentials the admin made there instead: no flow,
-// the same rules (`connectOnboardingWithKey`).
+// connected by its admin: what it reads is the client's. That is the
+// directory alone (directory.ts). The HR platform (hr.ts) signs in with
+// API credentials the admin made there instead: no flow, the same rules
+// (`connectOnboardingWithKey`).
+
+/**
+ * The order the onboarding takes its connections in: a working one before
+ * one that needs connecting again, the newest first.
+ */
+export const workingFirst = (
+  one: { status: string; connectedAt: string },
+  other: { status: string; connectedAt: string }
+): number =>
+  Number(one.status !== "active") - Number(other.status !== "active") ||
+  other.connectedAt.localeCompare(one.connectedAt);
 
 /**
  * Starts connecting `provider` for the onboarding: where to send the

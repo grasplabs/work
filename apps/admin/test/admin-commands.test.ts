@@ -6,11 +6,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 // Steering a client's onboarding from its pages (src/clients/commands.ts).
@@ -30,30 +29,21 @@ mockAccess();
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
 
-/** An active client running a new release, as a deploy made it live. */
-const liveClient = async () => {
-  const release = await placedRelease("feat(core): commands");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name: `Noordkade ${clientId}`,
-    signIn: null,
-  });
-  core.admin = emptyAdminSnapshot("Noordkade");
-  return { clientId, core };
-};
-
 const pause: AdminCommand = { type: "onboarding.pause", payload: {} };
 
-/** Gives `command` to `clientId`'s onboarding under `id` (a retry's issued at `issuedAt`), as staff (or as nobody, for null). */
+/** Gives `command` to `clientId`'s onboarding under `id` (first given `givenAgoMs` ago), as staff (or as nobody, for null). */
 const give = async (
   clientId: string,
   command: AdminCommand,
   email: string | null = staff.email,
   id: string = crypto.randomUUID(),
-  issuedAt?: string
+  givenAgoMs = 0
 ) =>
-  await callServerFn(commandFn, { clientId, id, issuedAt, command }, { email });
+  await callServerFn(
+    commandFn,
+    { clientId, id, givenAgoMs, command },
+    { email }
+  );
 
 describe("commands from an organization's pages", () => {
   useStoreSecrets({ deployer: token });
@@ -66,8 +56,8 @@ describe("commands from an organization's pages", () => {
   });
 
   it("go to no core for a caller Access doesn't vouch for, a command the admin can't make, an id that isn't one, or an organization not deployed", async () => {
-    const { clientId, core } = await liveClient();
-    const offboarded = await liveClient();
+    const { clientId, core } = await liveClient(cloudflare);
+    const offboarded = await liveClient(cloudflare);
     await db
       .update(clients)
       .set({ status: "offboarded" })
@@ -109,8 +99,8 @@ describe("commands from an organization's pages", () => {
   });
 
   it("go to the organization asked for alone, signed with its own key, under the id the page gave, naming the staff member", async () => {
-    const asked = await liveClient();
-    const other = await liveClient();
+    const asked = await liveClient(cloudflare);
+    const other = await liveClient(cloudflare);
     const remind: AdminCommand = {
       type: "onboarding.remind",
       payload: { people: ["lisa", "tom"] },
@@ -118,19 +108,26 @@ describe("commands from an organization's pages", () => {
     const remindId = crypto.randomUUID();
     const pauseId = crypto.randomUUID();
 
+    const minuteMs = 60_000;
     const before = Date.now();
     const reminded = await give(asked.clientId, remind, staff.email, remindId);
     const paused = await give(asked.clientId, pause, staff.email, pauseId);
-    // Given again after an answer that didn't come: the same id, issued
-    // when the admin first issued it, so core applies it once (core's
+    // Given again a minute after an answer that didn't come: the same id,
+    // issued as of when it was first given, so core applies it once (core's
     // src/admin-command.ts).
     const again = await give(
       asked.clientId,
       pause,
       staff.email,
       pauseId,
-      paused.issuedAt
+      minuteMs
     );
+    const after = Date.now();
+    const issued = asked.core.commands.map(({ issuedAt }) =>
+      Date.parse(issuedAt)
+    );
+    const within = (at: number | undefined, agoMs: number) =>
+      at !== undefined && at >= before - agoMs && at <= after - agoMs;
     expect({
       answers: [reminded, paused, again].map(({ refused }) => refused),
       commands: asked.core.commands.map(({ type, payload, staff: by }) => ({
@@ -139,9 +136,12 @@ describe("commands from an organization's pages", () => {
         by: by.email,
       })),
       ids: asked.core.commands.map(({ id }) => id),
-      // Issued by the admin as it delivered them, the retry when its first was.
-      issued: asked.core.commands.map(({ issuedAt }) => issuedAt),
-      byAdmin: Date.parse(paused.issuedAt) >= before,
+      // Issued by the admin's clock, the retry when it was first given.
+      issued: [
+        within(issued[0], 0),
+        within(issued[1], 0),
+        within(issued[2], minuteMs),
+      ],
       other: other.core.commands.length,
     }).toStrictEqual({
       answers: [null, null, null],
@@ -151,14 +151,13 @@ describe("commands from an organization's pages", () => {
         { ...pause, by: staff.email },
       ],
       ids: [remindId, pauseId, pauseId],
-      issued: [reminded.issuedAt, paused.issuedAt, paused.issuedAt],
-      byAdmin: true,
+      issued: [true, true, true],
       other: 0,
     });
   });
 
   it("say why the company's core didn't apply one", async () => {
-    const { clientId, core } = await liveClient();
+    const { clientId, core } = await liveClient(cloudflare);
     const askIn: AdminCommand = {
       type: "onboarding.ask_in",
       payload: { team: "labs" },

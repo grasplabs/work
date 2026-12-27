@@ -1,14 +1,12 @@
-import { decisionDecidersMax } from "@grasp-os/shared/binding-approvals";
 import type {
   BindingSubject,
   BindingTarget,
   DecisionAsks,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
+import { decisionLimits } from "@grasp-os/shared/decisions";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -311,7 +309,7 @@ export const DecidersChoice = ({
   const [candidates, setCandidates] = useState<PeopleAndTeams | null>(null);
   const [deciders, setDeciders] = useState(chosen);
   const holding = new Set(deciders.map((each) => subjectKey(each)));
-  const room = decisionDecidersMax - deciders.length;
+  const room = decisionLimits.recipients - deciders.length;
   // Core says whom those approved cover: true only while all of them stay.
   const kept = chosen.every((each) => holding.has(subjectKey(each)));
   // Approving the same again would only stop the runs that wait under it.

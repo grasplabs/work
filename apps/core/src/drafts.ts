@@ -1,6 +1,6 @@
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { Version } from "@grasp-os/shared/drafts";
+import type { SubjectVersion } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nextReleaseId, releaseMonthPrefix } from "@grasp-os/shared/release-id";
@@ -21,7 +21,7 @@ import { appPreview } from "./durable-objects.ts";
 // conflicts, checkpoints and audit are the store's; core calls it through
 // object-drafts.ts, having checked the caller may (app-drafted.ts,
 // workflow-editor.ts). Here: what differs by kind (`DraftKind`, in apps.ts
-// and workflow-resources.ts), an App's draft as its builders' tools read
+// and workflow-versions.ts), an App's draft as its builders' tools read
 // and write it (app-drafted.ts), its preview's build
 // (`preparePreview`), and the label and audit entry a version or change
 // takes. Publishing a draft is publish.ts's, with each kind's
@@ -30,7 +30,7 @@ import { appPreview } from "./durable-objects.ts";
 /**
  * One kind of subject, an App or a workflow, as drafts and versions see
  * it: who reads and writes its draft and the versions a draft is over
- * (apps.ts' `appKind`, workflow-resources.ts' `workflowKind`). How a
+ * (apps.ts' `appKind`, workflow-versions.ts' `workflowKind`). How a
  * draft of it is published is its `PublishSteps` (publish.ts).
  */
 export interface DraftKind {
@@ -69,13 +69,13 @@ export interface DraftKind {
       by: Acting,
       input: unknown,
       before?: unknown
-    ) => Promise<Version[]>;
+    ) => Promise<SubjectVersion[]>;
     get: (
       env: Env,
       by: Acting,
       input: unknown,
       version: unknown
-    ) => Promise<Version>;
+    ) => Promise<SubjectVersion>;
   };
 }
 

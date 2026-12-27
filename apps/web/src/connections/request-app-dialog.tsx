@@ -1,4 +1,4 @@
-import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connect";
+import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connections";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {

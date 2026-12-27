@@ -1,5 +1,5 @@
 import { aiKeyErrors, aiProviderErrors } from "@grasp-os/shared/ai-providers";
-import { auditErrors as auditOutboxErrors } from "@grasp-os/shared/audit";
+import { auditOutboxErrors } from "@grasp-os/shared/audit";
 import { auditErrors } from "@grasp-os/shared/audit-log";
 import { brainErrors } from "@grasp-os/shared/brain";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
@@ -9,7 +9,8 @@ import {
   brainSourceErrors,
   brainUploadErrors,
 } from "@grasp-os/shared/brain-sources";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { directoryErrors } from "@grasp-os/shared/directory";
 import { placeErrors } from "@grasp-os/shared/document-places";
 import {
@@ -20,7 +21,6 @@ import {
 import { eventSourceErrors } from "@grasp-os/shared/event-sources";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { hrErrors } from "@grasp-os/shared/hr";
-import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { memberErrors } from "@grasp-os/shared/members";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -407,6 +407,7 @@ const settingsCodes: [string, string][] = [
     "teammate.conflict": true,
     "teammate.paused": true,
     "teammate.outside_off": true,
+    "teammate.fact_limit": true,
     "teammate.routine_limit": true,
     "teammate.routine_changed": true,
     "teammate.changed": true,
@@ -494,16 +495,13 @@ const settingsCodes: [string, string][] = [
     "hr.invalid": false,
   }),
   ...personCodes(placeErrors, {
-    "place.not_found": true,
-    "place.not_connected": true,
-    "place.inactive": true,
-    "place.no_item": true,
-    "place.not_a_file": true,
-    "place.too_large": true,
-    "place.cursor_invalid": false,
-    "place.throttled": true,
-    "place.provider_failed": true,
-    "place.other_tenant": true,
+    "place.not_found": false,
+    "place.inactive": false,
+    "place.no_item": false,
+    "place.not_a_file": false,
+    "place.too_large": false,
+    "place.throttled": false,
+    "place.provider_failed": false,
     "place.invalid": false,
   }),
   ...personCodes(onboardingErrors, {
@@ -529,7 +527,6 @@ const settingsCodes: [string, string][] = [
     "onboarding.nudged_today": true,
     "onboarding.nobody_to_nudge": true,
     "onboarding.no_mail": true,
-    "onboarding.no_difference": true,
   }),
   ...personCodes(speechErrors, {
     "speech.invalid": false,
@@ -545,13 +542,6 @@ const settingsCodes: [string, string][] = [
     "transcription.expired": true,
     "transcription.unavailable": true,
     "transcription.failed": true,
-  }),
-  ...personCodes(hearErrors, {
-    "hear.invalid": false,
-    "hear.limited": true,
-    "hear.busy": true,
-    "hear.unavailable": true,
-    "hear.failed": true,
   }),
   ...personCodes(homePreferencesErrors, {
     "home.invalid_preferences": true,

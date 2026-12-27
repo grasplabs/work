@@ -17,7 +17,7 @@ import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
 import { mockGitHub } from "../../deployer/test/github.ts";
 import { staff } from "../../deployer/test/hosting.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
-import { eventWords, needWords } from "../src/admin/platform-parts.tsx";
+import { eventWords, platformNeedWords } from "../src/admin/platform-parts.tsx";
 import { companiesOf, platformCounts } from "../src/admin/platform.ts";
 import type { LiveStatus } from "../src/clients/org-live.ts";
 
@@ -157,12 +157,12 @@ describe("a company being set up, on the grid", () => {
     const grid = await clientGrid({ ...env, STAGE: "" });
     const setup = grid.find((each) => each.id === id)?.setup;
     const words = [
-      needWords({ kind: "not_started", why: "no_destination" }),
-      needWords({ kind: "not_started", why: "no_release" }),
-      needWords({ kind: "not_started", why: null }),
-      needWords({ kind: "stopped" }),
-      needWords({ kind: "needs_attention", reason: "stuck" }),
-      needWords({ kind: "needs_attention", reason: "needs_person" }),
+      platformNeedWords({ kind: "not_started", why: "no_destination" }),
+      platformNeedWords({ kind: "not_started", why: "no_release" }),
+      platformNeedWords({ kind: "not_started", why: null }),
+      platformNeedWords({ kind: "stopped" }),
+      platformNeedWords({ kind: "needs_attention", reason: "stuck" }),
+      platformNeedWords({ kind: "needs_attention", reason: "needs_person" }),
     ];
 
     expect({ setup, words }).toStrictEqual({
@@ -219,7 +219,7 @@ describe("a company whose setting up can't be read now, on the grid", () => {
     expect({
       unreadable: setupOf(unreadable),
       fine: setupOf(fine),
-      words: needWords({ kind: "setup_unread" }),
+      words: platformNeedWords({ kind: "setup_unread" }),
     }).toStrictEqual({
       unreadable: { state: "unread" },
       fine: { state: "stopped" },

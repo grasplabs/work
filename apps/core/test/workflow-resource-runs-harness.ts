@@ -26,10 +26,14 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { objectIn } from "./loaded-object.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { runObject, whileEngineRefuses } from "./runs.ts";
-import { putArtifact } from "./sealed-apps.ts";
+import { person, putArtifact } from "./sealed-apps.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { idleStep, publishDefinition } from "./workflow-publishing.ts";
+import {
+  alteredVersion,
+  idleStep,
+  publishDefinition,
+} from "./workflow-publishing.ts";
 
 /**
  * The harness of runs of JSON workflows, shared by the
@@ -38,19 +42,9 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
  * and the engine.
  */
 
-/** A builder of the organization, as their session has them. */
-export const builder = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
+/** A builder of the organization, or a member in another role, as their session has them. */
+export const builder = async (role: Role = "builder"): Promise<Acting> =>
+  await person(role);
 
 /** The output most definitions here return: a status. */
 export const statusOutput = { status: { kind: "string" } };
@@ -153,15 +147,9 @@ export const forgedModule = async (id: string, code: string): Promise<void> => {
     })
   );
   const text = canonicalJson(z.json().parse(manifest));
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
-    env.DB.prepare(
-      "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-    ).bind(text, await sha256Hex(text), id),
-    env.DB.prepare(
-      // As migration 0346 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-    ),
+  await alteredVersion(id, "manifest = ?, manifest_hash = ?", [
+    text,
+    await sha256Hex(text),
   ]);
 };
 
@@ -231,6 +219,17 @@ export const settledInEngine = async (id: string | null) =>
     },
     { timeout: 30_000, interval: 100 }
   );
+
+/** Once run `runId`'s row says it is running, as the engine has it. */
+export const running = async (runId: string): Promise<void> => {
+  await settledInEngine(runId);
+  await vi.waitFor(
+    async () => {
+      await expect(runColumn(runId, "status")).resolves.toBe("running");
+    },
+    { timeout: 10_000, interval: 50 }
+  );
+};
 
 /** A workflow of `by`'s whose run waits an hour before it finishes. */
 export const waitingWorkflow = async (by: Acting) =>

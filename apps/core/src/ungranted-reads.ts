@@ -1,11 +1,11 @@
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 
 import { listedToChat } from "./chat-connections.ts";
 import { sharedFor } from "./connection-audiences.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf, connectionOwnersOf } from "./connection-owners.ts";
 import { readsOnly } from "./tool-classes.ts";
 
 // What the chat's agent uses with no request and no grant (GRA-2203,
@@ -76,7 +76,7 @@ export const requireAudienceOfGrant = async (
   action: string
 ): Promise<void> => {
   const [[owner], shared] = await Promise.all([
-    connectionOwnersOf(env, [connectionId]),
+    connectionAccessOf(env, [connectionId]),
     sharedFor(env, authority.onBehalfOf),
   ]);
   // One connect doesn't know passes here: connect refuses it, as the

@@ -1,13 +1,13 @@
 import { definitionText } from "@grasp-os/runtime/definition";
-import type {
-  PreviewAt,
-  PreviewBuilt,
-  PreviewRefresh,
-} from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
+import type {
+  PreviewAt,
+  PreviewBuilt,
+  PreviewRefresh,
+} from "@grasp-os/shared/previews";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";

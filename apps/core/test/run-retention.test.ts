@@ -23,6 +23,7 @@ import {
   sweepRunDetails,
   sweepWorkflowStartDetails,
 } from "../src/workflows/retention.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   definitionOf,
@@ -40,7 +41,6 @@ import {
 import type { Person } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { runDailyTasks } from "./maintenance.ts";
-import { racingDb } from "./racing-db.ts";
 import { runObject, sleeping, stopped, woken } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -73,8 +73,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // workflow-resource-run-quotas.test.ts (attempt receipts removed, one
 // still held settled), workflow-resource-run-clock.test.ts (reads past
 // retention, swept or not) and workflow-bindings.test.ts (a swept start sent again is the
-// same start). The sweep found by an index with nothing read whole:
-// covered by GRA-1460's tests.
+// same start).
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

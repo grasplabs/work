@@ -34,7 +34,7 @@ import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
 
 // The Brain evaluation against a real model (GRA-1813), on request only:
-// scripts/brain-eval-model.ts says how to run it and scores what it
+// scripts/evals/brain-eval-model.ts says how to run it and scores what it
 // prints (vite.brain-eval-model.config.ts). It puts the evaluation's
 // company into a fresh core (brain-eval-company.ts), then asks each
 // question, in a seeded order, of the model twice, through core's model
@@ -43,8 +43,7 @@ import { testBinding } from "./test-env.ts";
 // (fixtures/brain-eval/everything.ts). The same model judges an answer
 // against the reference passage when the quote is in context and the
 // model did not abstain.
-// The model is reached as the Brain baseline's run reached it (GRA-676):
-// connect's provider bridge, then the provider's own API with the real key
+// The model is reached through core's model gateway, connect's provider bridge, then the provider's own API with the real key
 // (brain-real-provider.ts). It prints one JSON line per question
 // (`BRAIN_EVAL_MODEL_RESULT`).
 //
@@ -107,7 +106,7 @@ describe("the Brain evaluation against a real model", () => {
       async (requests) =>
         await realProvider(realKey, () => {
           // Each exchange's tokens come back through the gateway's answer.
-        })(() => ({ phase: "prior" }))(requests),
+        })(requests),
       { models: [settings.model] }
     );
     const { contextWindow, cost } = ref.catalog;

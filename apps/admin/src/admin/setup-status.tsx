@@ -11,6 +11,7 @@
  * so it shows whether or not the company's core answers.
  */
 import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
+import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import type { DriftCheck } from "@grasp-os/shared/deployer";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
@@ -63,7 +64,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
 import { use, useState, Suspense } from "react";
 import type { ReactNode } from "react";
 
@@ -86,18 +87,13 @@ import { placeRefusals } from "./hosting-refusals.ts";
 import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
-import { partValue } from "./settled.tsx";
+import { partValue, useSettledNow } from "./settled.tsx";
 import type { Part } from "./settled.tsx";
 import { LiveNumbers } from "./setup-actions.tsx";
-import {
-  actorWords,
-  entryWords,
-  errorOf,
-  shownEntries,
-} from "./setup-history.ts";
+import { actorWords, entryWords, errorOf } from "./setup-history.ts";
 import { Actions, ErrorCode, Failure, Group, Quiet } from "./setup-parts.tsx";
 import { useRolloutAction } from "./use-rollout-action.ts";
-import { formatDate } from "./words.ts";
+import { capitalized, formatDate } from "./words.ts";
 
 /** A day as the section says it: "2 Sep 2026". */
 export const dayOf = (at: Date): string =>
@@ -105,6 +101,8 @@ export const dayOf = (at: Date): string =>
 
 /** A version's id, short. */
 const shortVersion = (id: string): string => id.slice(0, 8);
+
+const root = getRouteApi("__root__");
 
 // The words of the admin's own records, as staff read them.
 
@@ -127,7 +125,7 @@ const driftWords: Record<ClientDriftState, string> = {
 // What the admin's records say, worked out.
 
 /** What about a company's platform needs someone at Grasp, the most pressing first. */
-type PlatformNeed =
+type SetupNeed =
   | {
       kind: "attention";
       attention: NonNullable<ProvisioningView["needsAttention"]>;
@@ -140,7 +138,8 @@ type PlatformNeed =
   | { kind: "settings" }
   | { kind: "teams_bot_secret"; days: number }
   | { kind: "stephen"; over: number }
-  | { kind: "souls"; over: Set<SoulSignalKind> };
+  | { kind: "souls"; over: Set<SoulSignalKind> }
+  | { kind: "jobs"; line: string };
 
 /** How many days before its Teams bot's secret expires its Setup says it needs a new one. */
 const botSecretWarnDays = 30;
@@ -159,7 +158,7 @@ const botSecretWords = (days: number): string => {
 };
 
 /** What a live company's chat apps need: a new bot secret soon. */
-const chatNeedsOf = (setup: ClientSetup): PlatformNeed[] => {
+const chatNeedsOf = (setup: ClientSetup): SetupNeed[] => {
   const days = setup.teamsBotSecretDays;
   return days !== null && days <= botSecretWarnDays
     ? [{ kind: "teams_bot_secret", days }]
@@ -188,7 +187,7 @@ const useStephen = (setup: ClientSetup): Stephen => {
 };
 
 /** A look at Stephen, when one of his signals is over its bar. */
-const stephenNeedsOf = (stephen: Stephen): PlatformNeed[] => {
+const stephenNeedsOf = (stephen: Stephen): SetupNeed[] => {
   const over =
     stephen === null || typeof stephen === "string"
       ? 0
@@ -208,9 +207,39 @@ const useSouls = (setup: ClientSetup): AdminSoulSignals | null => {
 };
 
 /** A look at its Souls, when they fail or are changed more often. */
-const soulNeedsOf = (souls: AdminSoulSignals | null): PlatformNeed[] => {
+const soulNeedsOf = (souls: AdminSoulSignals | null): SetupNeed[] => {
   const over = souls === null ? null : soulsOverBars(souls);
   return over !== null && over.size > 0 ? [{ kind: "souls", over }] : [];
+};
+
+/**
+ * A look at a live company's background jobs, once its core answered that
+ * some don't do their work: each by name from the page's own read, or that
+ * there are some from its summary, which a company that keeps Grasp's staff
+ * out still answers.
+ */
+const useJobNeeds = (clientId: string, setup: ClientSetup): SetupNeed[] => {
+  const read = useOrgReadNow();
+  const summaries = useSettledNow(root.useLoaderData().summaries);
+  if (!setup.provisioning.state.live) {
+    return [];
+  }
+  if (read?.admin.state === "answered") {
+    const { failingJobs } = read.admin.snapshot;
+    return failingJobs.length > 0
+      ? [{ kind: "jobs", line: failingJobsLine(failingJobs) }]
+      : [];
+  }
+  const entry = summaries?.find(({ client }) => client.id === clientId);
+  return entry?.state === "answered" &&
+    entry.summary.needs.some(({ kind }) => kind === "jobs")
+    ? [
+        {
+          kind: "jobs",
+          line: "Background jobs aren’t doing their work. The organization’s logs say which and why.",
+        },
+      ]
+    : [];
 };
 
 /** Whether its secrets rotated and no deploy has made them live since. */
@@ -222,10 +251,10 @@ export const secretsWaiting = (account: ClientSetup["account"]): boolean =>
 
 /**
  * Whether its last deploy failed and waits for staff: failed or set aside
- * where the pass leaves it to them (its row's state, `standingOf`), never
- * one the pass deploys again by itself. One the pass doesn't read (not
- * placed: no row) is never deployed again by it, so its failure on the
- * release it should run waits for staff.
+ * where the pass leaves it to them (its row's state, the deployer's
+ * `standingOf`), never one the pass deploys again by itself. One the pass
+ * doesn't read (not placed: no row) is never deployed again by it, so its
+ * failure on the release it should run waits for staff.
  */
 const deployNeedsStaff = ({ standing, deploy, target }: ClientSetup): boolean =>
   deploy !== null &&
@@ -233,9 +262,9 @@ const deployNeedsStaff = ({ standing, deploy, target }: ClientSetup): boolean =>
     ? deploy.status === "failed" && deploy.releaseId === target
     : standing.state === "failed" || standing.state === "set_aside");
 
-export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
+export const setupNeedsOf = (setup: ClientSetup): SetupNeed[] => {
   const { provisioning, deploy } = setup;
-  const needs: PlatformNeed[] = [];
+  const needs: SetupNeed[] = [];
   if (provisioning.phase === "failed") {
     needs.push(
       provisioning.needsAttention === null
@@ -284,7 +313,7 @@ const stopWordsOf =
       : operationErrorWords(code);
 
 /** A need in a sentence. */
-const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
+const setupNeedWords = (need: SetupNeed, stopWords: StopWords): ReactNode => {
   if (need.kind === "attention") {
     const { attention, view } = need;
     const code = attention.code ?? view.stopped?.error ?? null;
@@ -339,6 +368,9 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   if (need.kind === "teams_bot_secret") {
     return `${botSecretWords(need.days)} Create a new client secret in this organization's Entra tenant, then save it and its expiry date under Teams bot in Settings.`;
   }
+  if (need.kind === "jobs") {
+    return need.line;
+  }
   if (need.kind === "souls") {
     return [
       need.over.has("souls_failing") && "Souls often cannot write a draft.",
@@ -353,7 +385,7 @@ const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
 };
 
 /** How a company's platform stands, as one word. */
-type Standing =
+type SetupStanding =
   | "retrying"
   | "setup"
   | "returning"
@@ -361,10 +393,13 @@ type Standing =
   | "attention"
   | "offboarded";
 
-const retryingAutomatically = (needs: PlatformNeed[]): boolean =>
+const retryingAutomatically = (needs: SetupNeed[]): boolean =>
   needs.length === 1 && needs[0]?.kind === "provisioning";
 
-const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
+const setupStandingOf = (
+  setup: ClientSetup,
+  needs: SetupNeed[]
+): SetupStanding => {
   if (setup.provisioning.client?.status === "offboarded") {
     return "offboarded";
   }
@@ -381,7 +416,7 @@ const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
   return setup.provisioning.state.setup === "returning" ? "returning" : "setup";
 };
 
-const standingWords: Record<Standing, string> = {
+const setupStandingWords: Record<SetupStanding, string> = {
   retrying: "Retrying automatically",
   setup: "Provisioning",
   returning: "Restoring",
@@ -497,7 +532,7 @@ const NeedAction = ({
   stepsShown,
 }: {
   clientId: string;
-  need: PlatformNeed;
+  need: SetupNeed;
   stepsShown: boolean;
 }) => {
   switch (need.kind) {
@@ -533,6 +568,10 @@ const NeedAction = ({
     case "souls": {
       return <JumpTo id="souls">View Souls</JumpTo>;
     }
+    case "jobs": {
+      // Its logs say why: there is nothing on the admin's side to press.
+      return null;
+    }
     default: {
       return need satisfies never;
     }
@@ -550,7 +589,7 @@ const StoppedAction = ({
   setup,
 }: {
   clientId: string;
-  needs: PlatformNeed[];
+  needs: SetupNeed[];
   setup: ClientSetup;
 }) => {
   if (needs.some(({ kind }) => kind === "deploy")) {
@@ -637,7 +676,7 @@ const styles = stylex.create({
   },
 });
 
-const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
+const setupStandingTones: Readonly<Record<SetupStanding, BadgeVariant>> = {
   retrying: "warning",
   setup: "default",
   returning: "default",
@@ -688,7 +727,7 @@ const setUpFact = (
 const statusFacts = (
   clientId: string,
   setup: ClientSetup,
-  standing: Standing | "waiting",
+  standing: SetupStanding | "waiting",
   progress: ProvisioningProgress | null | undefined
 ): KeyValueItem[] => {
   const { provisioning, deploy } = setup;
@@ -712,8 +751,8 @@ const statusFacts = (
           id: "health",
           label: "Health",
           value: (
-            <Badge dot variant={standingTones[standing]}>
-              {standingWords[standing]}
+            <Badge dot variant={setupStandingTones[standing]}>
+              {setupStandingWords[standing]}
             </Badge>
           ),
         },
@@ -828,7 +867,7 @@ const NeedsPart = ({
   stepsShown,
 }: {
   clientId: string;
-  needs: PlatformNeed[];
+  needs: SetupNeed[];
   stopWords: StopWords;
   stepsShown: boolean;
 }) =>
@@ -848,7 +887,7 @@ const NeedsPart = ({
         {needs.map((need) => (
           <Item key={need.kind}>
             <ItemContent>
-              <ItemTitle>{needWords(need, stopWords)}</ItemTitle>
+              <ItemTitle>{setupNeedWords(need, stopWords)}</ItemTitle>
             </ItemContent>
             <ItemActions>
               <NeedAction
@@ -1123,10 +1162,6 @@ const WhatRuns = ({ clientId }: { clientId: string }) => {
   );
 };
 
-/** A Worker's name as the section says it: "Core". */
-const workerName = (worker: string): string =>
-  `${worker.slice(0, 1).toUpperCase()}${worker.slice(1)}`;
-
 /**
  * What runs in its account: each Worker as the admin made it live (a
  * table, a card a Worker on a phone), what Cloudflare says runs when staff
@@ -1178,7 +1213,7 @@ const WorkersPart = ({
               {workers.map((worker) => (
                 <TableRow key={worker.worker}>
                   <TableCell rowHeader>
-                    {workerName(worker.worker)}{" "}
+                    {capitalized(worker.worker)}{" "}
                     <span {...stylex.props(styles.quiet)}>
                       {worker.scriptName}
                     </span>
@@ -1206,7 +1241,7 @@ const WorkersPart = ({
             {workers.map((worker) => (
               <Item key={worker.worker}>
                 <ItemContent>
-                  <ItemTitle>{workerName(worker.worker)}</ItemTitle>
+                  <ItemTitle>{capitalized(worker.worker)}</ItemTitle>
                   <ItemDescription>
                     {[
                       worker.releaseId ?? "Nothing live",
@@ -1282,7 +1317,7 @@ export const Status = ({
 }: {
   clientId: string;
   setup: ClientSetup;
-  needs: PlatformNeed[];
+  needs: SetupNeed[];
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
   /** Its setting up, line by line; null when there's no such client. */
@@ -1296,16 +1331,18 @@ export const Status = ({
   const going = shown && lines.state !== "ready";
   const stephen = useStephen(setup);
   const souls = useSouls(setup);
+  const jobNeeds = useJobNeeds(clientId, setup);
   const shownNeeds = [
     ...needs,
+    ...jobNeeds,
     ...stephenNeedsOf(stephen),
     ...soulNeedsOf(souls),
   ];
-  // Healthy by what the admin knows waits for how its Stephen and its Souls
-  // fare, which one read of its core says, and which
+  // Healthy by what the admin knows waits for how its background jobs, its
+  // Stephen and its Souls fare, which one read of its core says, and which
   // may still say it needs a look: never green, then amber. While his
   // numbers can't be read, as the admin knows it: his part says so.
-  const known = standingOf(setup, shownNeeds);
+  const known = setupStandingOf(setup, shownNeeds);
   const health =
     known === "healthy" && stephen === "waiting" ? "waiting" : known;
   return (
@@ -1388,7 +1425,7 @@ const EntryWhat = ({ entry }: { entry: HistoryEntry }) => {
  * what happened.
  */
 export const History = ({ setup }: { setup: ClientSetup }) => {
-  const entries = shownEntries(setup.history);
+  const entries = setup.history;
   if (entries.length === 0) {
     return (
       <Empty>

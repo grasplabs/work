@@ -1,41 +1,47 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  chatHeldDecisionSchema,
-  chatMentionsSchema,
   chatListOptionsSchema,
+  subjectChatsOptionsSchema,
   chatModes,
-  chatReactionMax,
   chatStartSchema,
   chatTitleSchema,
-  isOneEmoji,
-  unmetNeeds,
 } from "@grasp-os/shared/chat";
 import type {
-  ChatBuild,
-  ChatBuilt,
-  ChatPlan,
-  ChatPlanApproval,
   ChatMode,
-  ChatFile,
-  ChatFileInput,
   ChatHistoryPage,
   ChatListOptions,
+  SubjectChatsOptions,
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
   ChatStart,
   ChatsApi,
-  ChatHeldAnswer,
-  ChatHeldDecided,
-  ChatHeldDecision,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
+} from "@grasp-os/shared/chat";
+import type { ChatFile, ChatFileInput } from "@grasp-os/shared/chat-files";
+import { chatHeldDecisionSchema } from "@grasp-os/shared/chat-held";
+import type {
+  ChatHeldAnswer,
+  ChatHeldDecided,
+  ChatHeldDecision,
+} from "@grasp-os/shared/chat-held";
+import { chatMentionsSchema } from "@grasp-os/shared/chat-mentions";
+import type {
   MentionableConnector,
   MentionablePerson,
-} from "@grasp-os/shared/chat";
-import { sealChatSecretSchema, wasTaken } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/chat-mentions";
+import { unmetNeeds } from "@grasp-os/shared/chat-plans";
+import type {
+  ChatBuild,
+  ChatBuilt,
+  ChatPlan,
+  ChatPlanApproval,
+} from "@grasp-os/shared/chat-plans";
+import { wasTaken } from "@grasp-os/shared/connect";
+import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -50,6 +56,7 @@ import { chatAboutSchema } from "@grasp-os/shared/subject";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { soulYesSchema } from "@grasp-os/shared/teammates";
 import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
+import { chatReactionMax, isOneEmoji } from "@grasp-os/shared/visible-text";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -58,7 +65,7 @@ import { createApp, editableApp } from "./apps.ts";
 import type { MadePart } from "./chat-binding.ts";
 import { decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
-import { readChatFile, readChatPicture } from "./chat-files.ts";
+import { extractChatFile, readChatPicture } from "./chat-files.ts";
 import {
   mentionableConnectors,
   mentionablePeople,
@@ -67,7 +74,7 @@ import {
 import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
@@ -481,10 +488,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     chatId: ChatId,
     start: ChatStart
   ): Promise<ChatAbout | undefined> {
-    if (
-      start.make?.kind === "agent" ||
-      (start.make?.kind === "soul" && start.about?.kind === "teammate")
-    ) {
+    if (start.make?.kind === "soul" && start.about?.kind === "teammate") {
       throw agentErrors.create("agent.invalid_request");
     }
     const chats = this.#chatsOf(person.userId);
@@ -573,11 +577,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    */
   async listForSubject(
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ): Promise<ChatSummary[]> {
     return await withPerson(this.#check, async (person) => {
       const about = chatAboutSchema.safeParse(subject);
-      const asked = chatListOptionsSchema.safeParse(options ?? {});
+      const asked = subjectChatsOptionsSchema.safeParse(options ?? {});
       if (!about.success || !asked.success) {
         throw agentErrors.create("agent.invalid_request");
       }
@@ -755,7 +759,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             return repeated;
           }
           const read =
-            readChatPicture(file) ?? (await readChatFile(this.#env, file));
+            readChatPicture(file) ?? (await extractChatFile(this.#env, file));
           const bytes =
             "picture" in read
               ? read.picture
@@ -840,9 +844,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             start,
             ...asked
           } = parsed.data;
-          if (picked?.some(({ kind }) => kind === "agent") === true) {
-            throw agentErrors.create("agent.invalid_request");
-          }
           const id =
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);

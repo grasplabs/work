@@ -34,9 +34,6 @@ export const linkLimits = {
   urlLength: 2048,
 } as const;
 
-/** How a link was asked for: a click in the frame, or the host's dialog. */
-export type LinkIntent = "activation" | "confirmation";
-
 /** Why a URL is no link to open. */
 export type LinkRefusal =
   | "invalid"
@@ -170,8 +167,8 @@ export const linkTargetOf = (
 
 /**
  * Whether Grasp may send an App's events to `url`, a company's webhook
- * (core's app-webhooks.ts, connect's webhooks.ts), and the URL to send to
- * when it may: any URL a link could open, under its own origin. So the
+ * (core's app-webhooks.ts, connect's network/webhooks.ts), and the URL to send
+ * to when it may: any URL a link could open, under its own origin. So the
  * same rules hold: `https:` only, no userinfo, no IP address, no private
  * network name, nothing the parser would quietly rewrite.
  */

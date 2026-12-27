@@ -71,7 +71,7 @@ const apiOf = (text: (reply: ProviderReply) => string) => {
       });
       return answered(url, text(reply));
     }
-  )(() => ({ phase: "prior" }));
+  );
   return { calls, log, ask };
 };
 const written = (reply: ProviderReply): string =>
@@ -236,7 +236,7 @@ describe(
       const said: string[] = [];
       await anew.realProvider(realKey, ({ text }) => {
         said.push(text);
-      })(() => ({ phase: "prior" }))([
+      })([
         {
           url,
           headers: new Headers(),

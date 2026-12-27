@@ -10,10 +10,10 @@
  * runner it replaces (none, for a client without one), audited in the
  * same batch. However many act at once, one claim wins and only its
  * caller goes on, so a client has one runner: the precondition of a
- * deploy's D1 migrations and router map write (src/deploy/deploy.ts). A
- * deploy releases its claim once it's done with the client; a
- * provisioning run's stays, naming the client's last run. No runner takes
- * a client from another still going.
+ * deploy's D1 migrations and router map write. A deploy releases its
+ * claim once it's done with the client; a provisioning run's stays,
+ * naming the client's last run. No runner takes a client from another
+ * still going.
  *
  * One set of rules for every runner: each is a run, and it holds the
  * client while `client_runs` names it and its run hasn't ended
@@ -23,7 +23,7 @@
  * makes to the client's record carries `stillHolds` in the same
  * statement, so one that lost the client changes nothing.
  */
-import type { RunStatus } from "@grasp-os/shared/deployer/hosting";
+import type { HostingRunStatus } from "@grasp-os/shared/deployer/hosting";
 import type { Workflow } from "@grasp-os/workerflow/binding";
 import type { WorkflowInstance } from "@grasp-os/workerflow/instance";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
@@ -44,7 +44,7 @@ export interface CurrentRun {
   kind: RunKind;
   /** When it was claimed: what's newer belongs to it. */
   claimedAt: Date;
-  status: RunStatus;
+  status: HostingRunStatus;
   /** The run, when the engine has it. */
   instance: WorkflowInstance | null;
 }
@@ -57,7 +57,7 @@ export interface CurrentRun {
 export const startingMs = 60_000;
 
 /** Runs that ended without finishing, or that the engine no longer has: a claim may replace them. */
-const replaceable: ReadonlySet<RunStatus> = new Set([
+const replaceable: ReadonlySet<HostingRunStatus> = new Set([
   "errored",
   "terminated",
   "gone",
@@ -67,14 +67,14 @@ const replaceable: ReadonlySet<RunStatus> = new Set([
  * Whether a run in `status` stopped without finishing (or is gone), so a
  * new claim may replace it: what staff resume.
  */
-export const isReplaceable = (status: RunStatus): boolean =>
+export const isReplaceable = (status: HostingRunStatus): boolean =>
   replaceable.has(status);
 
 /**
  * Whether a run in `status` has ended, finished or not: another kind of
  * runner, such as a deploy, may take the client over from it.
  */
-export const hasEnded = (status: RunStatus): boolean =>
+export const hasEnded = (status: HostingRunStatus): boolean =>
   status === "complete" || isReplaceable(status);
 
 /** Whether `error` is the engine saying it has no run of that id. */
@@ -97,7 +97,7 @@ export const instanceStatus = async (
   workflow: Workflow,
   id: string,
   since: Date
-): Promise<{ status: RunStatus; instance: WorkflowInstance | null }> => {
+): Promise<{ status: HostingRunStatus; instance: WorkflowInstance | null }> => {
   let instance: WorkflowInstance;
   try {
     instance = await workflow.get(id);
@@ -192,33 +192,6 @@ export const claimRun = async (
   return won ? runId : undefined;
 };
 
-/**
- * Whether runner `runId` is client `clientId`'s current one, and, given
- * `attempt`, that attempt is the runner's latest (`takeAttempt`): what a
- * runner checks before each change it makes live.
- */
-export const holdsClient = async (
-  db: AdminDatabase,
-  clientId: string,
-  runId: string,
-  attempt?: number,
-  attemptKey?: string
-): Promise<boolean> => {
-  const [claim] = await db
-    .select({
-      runId: clientRuns.runId,
-      attempt: clientRuns.attempt,
-      attemptKey: clientRuns.attemptKey,
-    })
-    .from(clientRuns)
-    .where(eq(clientRuns.clientId, clientId));
-  return (
-    claim?.runId === runId &&
-    (attempt === undefined ||
-      (claim.attempt === attempt && claim.attemptKey === (attemptKey ?? null)))
-  );
-};
-
 /** A runner and the client it claimed. */
 export interface HeldClient {
   clientId: string;
@@ -243,6 +216,31 @@ export interface HeldClient {
    */
   step?: number;
 }
+
+/**
+ * Whether runner `held.runId` is client `held.clientId`'s current one,
+ * and, given its attempt, that attempt is the runner's latest
+ * (`takeAttempt`): what a runner checks before each change it makes live.
+ */
+export const holdsClient = async (
+  db: AdminDatabase,
+  held: HeldClient
+): Promise<boolean> => {
+  const [claim] = await db
+    .select({
+      runId: clientRuns.runId,
+      attempt: clientRuns.attempt,
+      attemptKey: clientRuns.attemptKey,
+    })
+    .from(clientRuns)
+    .where(eq(clientRuns.clientId, held.clientId));
+  return (
+    claim?.runId === held.runId &&
+    (held.attempt === undefined ||
+      (claim.attempt === held.attempt &&
+        claim.attemptKey === (held.attemptKey ?? null)))
+  );
+};
 
 /**
  * Takes client `held.clientId` for attempt `held.attempt` of step
@@ -299,27 +297,11 @@ export const stillHolds = (held: HeldClient): SQL =>
     : sql`EXISTS (SELECT 1 FROM ${clientRuns} WHERE ${clientRuns.clientId} = ${held.clientId} AND ${clientRuns.runId} = ${held.runId} AND ${clientRuns.attempt} = ${held.attempt} AND ${clientRuns.attemptKey} IS ${held.attemptKey ?? null})`;
 
 /**
- * Releases client `clientId` from runner `runId`, if it still holds it
- * (and, given `attempt`, that attempt does: `takeAttempt`), as a
- * statement to batch with what the runner records: the client then has
- * no runner, and the next claims it afresh.
+ * Releases client `held.clientId` from its runner, if that still holds it
+ * (`stillHolds`), as a statement to batch with what the runner records:
+ * the client then has no runner, and the next claims it afresh.
  */
-export const releaseRun = (
-  db: AdminDatabase,
-  clientId: string,
-  runId: string,
-  attempt?: number,
-  attemptKey?: string
-) =>
+export const releaseRun = (db: AdminDatabase, held: HeldClient) =>
   db
     .delete(clientRuns)
-    .where(
-      and(
-        eq(clientRuns.clientId, clientId),
-        eq(clientRuns.runId, runId),
-        attempt === undefined ? undefined : eq(clientRuns.attempt, attempt),
-        attempt === undefined || attemptKey === undefined
-          ? undefined
-          : eq(clientRuns.attemptKey, attemptKey)
-      )
-    );
+    .where(and(eq(clientRuns.clientId, held.clientId), stillHolds(held)));

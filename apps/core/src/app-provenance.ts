@@ -1,8 +1,6 @@
-import { connectionAccessMax } from "@grasp-os/shared/connect";
-import type {
-  ConnectionAudience,
-  ConnectionOwner,
-} from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import { connectionAccessMax } from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
@@ -831,7 +829,9 @@ const ownerBatches = <Node extends string>(
 /**
  * An earlier page can go stale before a later one resolves. Recheck
  * ownership and status together in Connect, treating changed or missing
- * sources as unresolved. Never upgrade a page from the later read.
+ * sources as unresolved. Never upgrade a page from the later read. One call,
+ * so one snapshot, and only the owner and status, which the connect of every
+ * release answers (`connectionAccessOf`).
  */
 const verifiedOwners = async (
   env: ProvenanceEnv,

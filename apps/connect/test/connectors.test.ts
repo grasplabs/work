@@ -1,16 +1,24 @@
 import { isSuite } from "@grasp-os/runtime/connector";
-import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appRecords, nativeConnector } from "../src/bundled-connectors.ts";
+import {
+  appRecords,
+  nativeConnector,
+} from "../src/connectors/bundled-connectors.ts";
+import {
+  rightKey,
+  rightsFor,
+  rightsHeld,
+} from "../src/credentials/provider-rights.ts";
+import { providerFor } from "../src/credentials/providers.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connectionTokens } from "../src/db/schema.ts";
-import { rightKey, rightsFor, rightsHeld } from "../src/provider-rights.ts";
-import { providerFor } from "../src/providers.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
   callAs,

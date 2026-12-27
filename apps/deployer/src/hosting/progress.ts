@@ -5,13 +5,13 @@
  * technical under its details.
  *
  * The lines are the operation's own steps (`provisionSteps`,
- * src/hosting/operation.ts), each in exactly one line (`cloudLines`, a
+ * src/hosting/operation/state.ts), each in exactly one line (`cloudLines`, a
  * test holds them to it), so the view can't drift from what runs; then
  * its admins, invited once it's live. An on-prem organization
  * has the steps of its install connecting instead, which arrive with
  * GRA-1291: until then they wait, and say so.
  */
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type {
   Jurisdiction,
   LineState,
@@ -41,8 +41,8 @@ import {
   provisionOf,
   provisionSteps,
   stepReached,
-} from "./operation.ts";
-import type { ProvisionStep } from "./operation.ts";
+} from "./operation/state.ts";
+import type { ProvisionStep } from "./operation/state.ts";
 import { clientHostingOf } from "./organization.ts";
 
 /** What a line's words are made from. */
@@ -432,7 +432,7 @@ export const provisioningProgress = async (
     return null;
   }
   const { hosting, jurisdiction } = await clientHostingOf(db, clientId);
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   const hostname = domain === null ? null : `${clientId}.${domain}`;
   const admins = adminsOf(client.signIn);
   const operation = await provisionOf(db, clientId);

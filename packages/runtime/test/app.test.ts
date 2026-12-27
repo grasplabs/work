@@ -1,19 +1,15 @@
 import { canonicalText } from "@grasp-os/shared/json";
 import { describe, expect, test } from "vite-plus/test";
 
-import { readBindingDeclaration } from "../src/app/binding-read.ts";
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
-import {
-  databaseWriter,
-  inspectApp,
-  readAppManifest,
-  registerApp,
-} from "../src/app/host.ts";
+import { readBindingDeclaration } from "../src/app/bindings/binding-read.ts";
+import { inspectApp, readAppManifest, registerApp } from "../src/app/host.ts";
 import type { ServerModules } from "../src/app/host.ts";
 import { AppError, defineApp, binding } from "../src/app/index.ts";
 import type { AppConfig, WorkflowEventReference } from "../src/app/index.ts";
-import { runFunction } from "../src/app/runner.ts";
+import { runFunction } from "../src/app/isolate/runner.ts";
+import { databaseWriter } from "../src/app/queries/database-writer.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import { serverModule } from "../src/app/server.ts";
 import { v } from "../src/common/values.ts";
 

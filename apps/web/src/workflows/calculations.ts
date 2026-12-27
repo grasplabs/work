@@ -1,10 +1,10 @@
-import { unfinishedIn } from "./typed-number.ts";
 import {
   isExpressionNode,
   memberNameOf,
   parsedExpression,
-} from "./workflow-edit.ts";
-import type { ExpressionNode } from "./workflow-edit.ts";
+} from "./expression-reads.ts";
+import type { ExpressionNode } from "./expression-reads.ts";
+import { unfinishedIn } from "./typed-number.ts";
 
 // A calculation as people do one: an amount, then what is done to it, one
 // after another ("Amount, plus Shipping, times 1.21"), and how it is rounded.
@@ -50,7 +50,7 @@ export interface Calculation<Item extends Countable = Countable> {
 }
 
 /** A read of one name after another: what needs no parentheses beside an operator. */
-const plainRead = /^[\w$.?[\]"-]+$/u;
+export const plainRead = /^[\w$.?[\]"-]+$/u;
 
 const amountText = (amount: Amount): string => {
   if ("number" in amount) {

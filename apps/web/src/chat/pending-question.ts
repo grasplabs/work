@@ -1,16 +1,18 @@
-import { chatMakeSchema, chatStartSchema } from "@grasp-os/shared/chat";
+import { chatStartSchema } from "@grasp-os/shared/chat";
 import type {
-  ChatMake,
   ChatMessage,
   ChatQuestion,
   ChatQueued,
   ChatStart,
 } from "@grasp-os/shared/chat";
+import { chatMakeSchema } from "@grasp-os/shared/chat-plans";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { chatQuestionCredentials, modelEfforts } from "@grasp-os/shared/models";
 import { chatAboutSchema, chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 
+import { storeOverStills } from "../souls/kept-stills.ts";
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import { startOf, startRefused, startTried, starting } from "./chat-starts.ts";
@@ -116,7 +118,7 @@ export const questionsIn = (
 
 const listeners = new Set<() => void>();
 
-const told = (): void => {
+const notify = (): void => {
   for (const listener of listeners) {
     listener();
   }
@@ -183,15 +185,14 @@ const store = (question: UnsentQuestion): void => {
   if (!writesTyped() || words.trim() === "") {
     return;
   }
-  try {
-    const kept = storedSchema.parse({
-      ...question,
-      text: files.length === 0 ? question.text : words,
-      state: { ...state, mayPass: state.mayPass && files.length === 0 },
-    });
-    localStorage.setItem(storedKeyOf(question), JSON.stringify(kept));
-  } catch {
-    // Storage refused, or full: kept only while the page is open.
+  const kept = storedSchema.safeParse({
+    ...question,
+    text: files.length === 0 ? question.text : words,
+    state: { ...state, mayPass: state.mayPass && files.length === 0 },
+  });
+  // Storage refused, or full: kept only while the page is open.
+  if (kept.success) {
+    storeOverStills(storedKeyOf(question), JSON.stringify(kept.data));
   }
 };
 
@@ -252,7 +253,7 @@ export const askQuestion = (question: PendingQuestion): void => {
       ? there.map((each) => (each.key === key ? question : each))
       : [...there, question]
   );
-  told();
+  notify();
 };
 
 /**
@@ -277,7 +278,7 @@ export const settleQuestion = (
   } else {
     storeUnsent(settled.filter((each) => each.key === key));
   }
-  told();
+  notify();
 };
 
 /**
@@ -291,7 +292,7 @@ export const forgetStart = (chatId: string): void => {
     const left = there.map(({ start: _start, ...each }) => each);
     questions.set(chatId, left);
     storeUnsent(left);
-    told();
+    notify();
   }
 };
 
@@ -308,7 +309,7 @@ const forget = (gone: (key: string) => boolean): boolean => {
     }
   }
   unstore(gone);
-  told();
+  notify();
   return any;
 };
 
@@ -354,7 +355,7 @@ export const restoreQuestions = (userId: string): void => {
       }
     }
   }
-  told();
+  notify();
 };
 
 /**

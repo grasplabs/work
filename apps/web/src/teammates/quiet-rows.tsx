@@ -94,6 +94,8 @@ const styles = stylex.create({
     paddingBlock: { default: INSET, [media.maxSm]: space["2"] },
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
+    // One alone has the whole width.
+    gridColumn: { default: null, ":only-child": "1 / -1" },
   },
   leads: {
     backgroundColor: {

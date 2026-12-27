@@ -1,14 +1,15 @@
 import type {
-  ActionShows,
   CatalogGroup,
-  InputPath,
-  ToolReach,
-} from "@grasp-os/shared/connect";
+  CatalogRegion,
+  CatalogTag,
+} from "@grasp-os/shared/connect-names";
 import {
   attachmentLimits,
   attachmentsMatch,
   attachmentsProperty,
 } from "@grasp-os/shared/connector-attachment-rules";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
+import type { ActionShows, InputPath } from "@grasp-os/shared/held-actions";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { isRecord } from "@grasp-os/shared/json";
 import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";
@@ -848,18 +849,30 @@ export interface CatalogDeclaration {
   /** Primary category in the Integrations filter. */
   category: CatalogGroup;
   /** Additional terms people can search for. */
-  tags?: string[];
+  tags?: CatalogTag[];
   /** Products in the suite that people can find by name. */
   products?: string[];
+  /**
+   * Where the vendor hosts the accounts its server takes, when the server
+   * takes those of one region alone; the page says so.
+   */
+  region?: CatalogRegion;
 }
 
 /** Keep the published manifest independent of the SDK's authoring names. */
 const catalogOf = (catalog: CatalogDeclaration): ConnectorCatalogInput => {
-  const { category, tags, products, ...extra } = catalog;
+  const { category, tags, products, region, ...extra } = catalog;
   if (Object.keys(extra).length > 0) {
-    throw new Error("A catalog entry takes only category, tags and products");
+    throw new Error(
+      "A catalog entry takes only category, tags, products and region"
+    );
   }
-  return { group: category, categories: tags, products };
+  return {
+    group: category,
+    categories: tags,
+    products,
+    ...(region !== undefined && { region }),
+  };
 };
 
 /** A connector of its own tools, each a route of the vendor's API. */
@@ -1461,7 +1474,7 @@ export const tool = <
 };
 
 /** A connector written on the SDK: its server, and what it declares. */
-export interface DefinedConnector extends Connector {
+interface DefinedConnector extends Connector {
   readonly declaration: RegisteredConnector;
 }
 

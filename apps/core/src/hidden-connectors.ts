@@ -1,16 +1,14 @@
-import {
-  catalogSourceSchema,
-  connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import { connectionAccessMax } from "@grasp-os/shared/connections";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import { drizzle } from "drizzle-orm/d1";
 
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { hiddenConnectors } from "./db/core/schema.ts";
 
 // Which catalog entries an admin hid (`hidden_connectors`), and which
-// connections are to one: what hiding stops is in connections.ts. A module
-// of its own, so the Brain's sync (brain/sync.ts) and the workflows' events
+// connections are to one: what hiding stops is in offered-connections.ts. A module
+// of its own, so the Brain's sync (brain/sync/) and the workflows' events
 // (workflows/connector-events.ts) ask it without importing the connections.
 
 /** A catalog entry's key, as the audit log names it. */
@@ -36,7 +34,7 @@ export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
 
 /**
  * Those of the connections `ids` that are to one of `entries` (their
- * keys): a call of connect for each `connectionOwnersMax` of them, none
+ * keys): a call of connect for each `connectionAccessMax` of them, none
  * where there are no entries. `charge` hears of the calls before they are
  * made.
  */
@@ -47,10 +45,10 @@ export const connectionsTo = async (
   charge?: (calls: number) => void
 ): Promise<ReadonlySet<string>> => {
   const asked = entries.size === 0 ? [] : [...new Set(ids)];
-  charge?.(Math.ceil(asked.length / connectionOwnersMax));
-  const owners = await connectionOwnersOf(env, asked);
+  charge?.(Math.ceil(asked.length / connectionAccessMax));
+  const access = await connectionAccessOf(env, asked);
   return new Set(
-    owners.flatMap(({ id, source, provider }) =>
+    access.flatMap(({ id, source, provider }) =>
       entries.has(entryKey(source, provider)) ? [id] : []
     )
   );

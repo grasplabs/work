@@ -125,7 +125,8 @@ test("a builder makes an App from what they want done, shares it with their team
     .click();
   const sharing = page.getByRole("dialog", { name: `Share ${appPlanned}` });
   await sharing.getByRole("button", { name: "People & teams" }).click();
-  await sharing.getByLabel("Add people or teams").click();
+  // Found by typing it, as a long list draws only its first people.
+  await sharing.getByLabel("Add people or teams").fill(userIdEnd);
   await page
     .getByRole("option", { name: "Person" })
     .filter({ hasText: userIdEnd })

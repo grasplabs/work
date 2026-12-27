@@ -9,6 +9,7 @@ import type { Migrations } from "../src/db/migrate.ts";
 import migrations from "../src/db/workspace/migrations/migrations.js";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { chatIn } from "./contexts.ts";
 
 /** A new person's own workspace, as `stub`, its chats to be theirs. */
 const newWorkspace = () => {
@@ -59,16 +60,20 @@ const migrateTo = async (
 describe("Workspace schema", () => {
   it("migrates a fresh workspace before its first call", async () => {
     const { stub, person } = newWorkspace();
-    const chat = await stub.createChat("Plans", person);
-    expect(chat).toMatchObject({ title: "Plans" });
+    await chatIn(stub, "Plans", person);
+    await expect(stub.chats(person)).resolves.toMatchObject([
+      { title: "Plans" },
+    ]);
   });
 
   it("migrates a workspace on the previous release's schema when it wakes up", async () => {
     const { stub, person } = newWorkspace();
     await migrateTo(stub, previousRelease, { fromScratch: true });
 
-    const chat = await stub.createChat("Plans", person);
-    expect(chat).toMatchObject({ title: "Plans" });
+    await chatIn(stub, "Plans", person);
+    await expect(stub.chats(person)).resolves.toMatchObject([
+      { title: "Plans" },
+    ]);
   });
 
   it("keeps the person's chats when retiring old recall hints on wake", async () => {
@@ -100,8 +105,27 @@ describe("Workspace schema", () => {
     ]);
   });
 
+  it("names more chats at once than a statement binds values", async () => {
+    const { stub, person } = newWorkspace();
+    const ids = Array.from({ length: 101 }, () =>
+      chatIdSchema.parse(crypto.randomUUID())
+    );
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO chats (id, title, created_at, person_id) SELECT value, 'Plans', 1, ? FROM json_each(?)",
+        person,
+        JSON.stringify(ids)
+      );
+    });
+    await expect(stub.chatTitles(person, ids)).resolves.toStrictEqual(
+      Object.fromEntries(ids.map((id) => [id, "Plans"]))
+    );
+  });
+
   it("ends the hidden chats the release before kept for a chat app's conversations, keeps their IDs and search entries from any chat in Grasp, and leaves a chat in Grasp and a deletion under way", async () => {
     const { stub, person } = newWorkspace();
+    // Named as a start may name a chat, so only what is kept of it refuses it.
+    const direct = crypto.randomUUID();
     await runInDurableObject(stub, async (_instance, state) => {
       await state.storage.deleteAll();
       // The schema before the migration that ends them (0052).
@@ -114,8 +138,8 @@ describe("Workspace schema", () => {
         migrations: migrations.migrations,
       });
       for (const statement of [
-        `INSERT INTO chats (id, title, created_at, person_id, via, thread) VALUES ('grasp', 'Plans', 1, '${person}', 'web', NULL), ('direct', 'Microsoft Teams', 2, '${person}', 'teams', NULL), ('group', 'Microsoft Teams group chat', 3, '${person}', 'teams', '19:group@thread.v2'), ('forgetting', 'Microsoft Teams', 4, '${person}', 'teams', NULL)`,
-        "INSERT INTO chat_request_keys (kind, key, chat_id, at) VALUES ('send', 'key-grasp', 'grasp', 1), ('send', 'key-direct', 'direct', 1)",
+        `INSERT INTO chats (id, title, created_at, person_id, via, thread) VALUES ('grasp', 'Plans', 1, '${person}', 'web', NULL), ('${direct}', 'Microsoft Teams', 2, '${person}', 'teams', NULL), ('group', 'Microsoft Teams group chat', 3, '${person}', 'teams', '19:group@thread.v2'), ('forgetting', 'Microsoft Teams', 4, '${person}', 'teams', NULL)`,
+        `INSERT INTO chat_request_keys (kind, key, chat_id, at) VALUES ('send', 'key-grasp', 'grasp', 1), ('send', 'key-direct', '${direct}', 1)`,
         `INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES ('forgetting', '{}', '{}', 0, 1)`,
       ]) {
         state.storage.sql.exec(statement);
@@ -123,7 +147,7 @@ describe("Workspace schema", () => {
       // Each indexed as the release before indexed what was said.
       const index = new ChatSearchIndex(state.storage.sql, "test");
       index.add("grasp", 1, "quarterly plans");
-      index.add("direct", 1, "teamsonlyword budget");
+      index.add(direct, 1, "teamsonlyword budget");
       index.add("group", 1, "teamsonlyword offsite");
     });
 
@@ -144,14 +168,15 @@ describe("Workspace schema", () => {
       chats: [{ id: "grasp" }],
       keys: [{ id: "grasp" }],
       deleting: [{ id: "forgetting" }],
-      gone: [{ id: "direct" }, { id: "forgetting" }, { id: "group" }],
+      gone: [{ id: direct }, { id: "forgetting" }, { id: "group" }],
     });
 
     // A chat in Grasp is never made under a hidden chat's ID.
     const reused = await stub
-      .createChat("Plans", person, undefined, undefined, {
-        id: chatIdSchema.parse("direct"),
+      .startChat(direct, person, {
         key: "start-1",
+        title: "Plans",
+        by: { type: "person", userId: person },
       })
       .then(() => "made")
       .catch((error: unknown) => error);
@@ -159,7 +184,7 @@ describe("Workspace schema", () => {
 
     // What a new chat in Grasp says is found as its own, and none of its
     // index entries is a hidden chat's.
-    const chat = await stub.createChat("Trip", person);
+    const chat = await chatIn(stub, "Trip", person);
     const found = await runInDurableObject(stub, (_instance, state) => {
       const index = new ChatSearchIndex(state.storage.sql, "test");
       index.add(chat.id, 1, "trip notes");
@@ -170,7 +195,7 @@ describe("Workspace schema", () => {
       };
     });
     expect(found).toStrictEqual({
-      teams: ["direct", "group"],
+      teams: [direct, "group"],
       trip: [chat.id],
     });
     await expect(
@@ -178,28 +203,28 @@ describe("Workspace schema", () => {
     ).resolves.toStrictEqual([]);
   });
 
-  it("keeps working when the code is rolled back after an additive migration", async () => {
+  it("leaves a schema newer than its own as it is", async () => {
     const { stub, person } = newWorkspace();
-    const before = await stub.createChat("Before the release", person);
+    await chatIn(stub, "Before the release", person);
     await migrateTo(stub, nextRelease(), { fromScratch: false });
 
-    // Waking up again on this release's code leaves the newer schema alone.
-    const after = await stub.createChat("After the rollback", person);
-    expect(after).toMatchObject({ title: "After the rollback" });
+    // Waking up on this release's code neither undoes nor refuses the newer
+    // schema.
+    await chatIn(stub, "After the wake", person);
     await runInDurableObject(stub, (_instance, state) => {
       const rows = state.storage.sql
         .exec("SELECT title, pinned FROM chats ORDER BY rowid")
         .toArray();
       expect(rows).toStrictEqual([
-        { title: before.title, pinned: 0 },
-        { title: after.title, pinned: 0 },
+        { title: "Before the release", pinned: 0 },
+        { title: "After the wake", pinned: 0 },
       ]);
     });
   });
 
   it("rolls back a failing migration and reports its error", async () => {
     const { stub, person } = newWorkspace();
-    await stub.createChat("Before the release", person);
+    await chatIn(stub, "Before the release", person);
     const broken = withMigration(
       "broken",
       "ALTER TABLE `chats` ADD `pinned` integer;\n--> statement-breakpoint\nALTER TABLE `missing` ADD `x` integer;"
@@ -216,8 +241,11 @@ describe("Workspace schema", () => {
         .map(({ name }) => name);
       expect(columns).not.toContain("pinned");
     });
-    const after = await stub.createChat("After the failure", person);
-    expect(after).toMatchObject({ title: "After the failure" });
+    await chatIn(stub, "After the failure", person);
+    await expect(stub.chats(person)).resolves.toMatchObject([
+      { title: "After the failure" },
+      { title: "Before the release" },
+    ]);
   });
 
   it("refuses a migration history that doesn't match the code", async () => {

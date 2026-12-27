@@ -13,21 +13,19 @@ import type {
   PersonReader,
 } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { shared } from "./entity-helpers.ts";
 import {
   differences,
   everyRead,
   exportSettled,
   restoredAfterLoss,
-  tick,
 } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 /** What a call is refused with while a replay of the ledger goes on. */
 const catchingUp = "The Brain is applying its erasure ledger after a restore";
@@ -644,6 +642,45 @@ describe("a company's export, round trip", () => {
       exported: "done",
       restored: "done",
       current: [[true], [false]],
+    });
+  });
+
+  it("finds a document's later passages by its title after its readers change and after a restore", async () => {
+    await restore(shared(), empty);
+    const access: Access = { kind: "audience", group: "company" };
+    const terms = "The notice period is sixty days.";
+    const { source } = await shared().addSource({
+      source: "contract",
+      change: "1",
+      title: "Rotterdam depot",
+      text: `${"Shipping details. ".repeat(90)}\n\n${terms}`,
+      access: { kind: "audience", group: "team:one" },
+    });
+    const found = async () => {
+      const { items } = await recallFrom(shared(), {
+        reader: { person: "reader", groups: ["company"] },
+        question: "Rotterdam depot",
+        budget: { tokens: 2000 },
+      });
+      return items.some(({ text }) => text === terms);
+    };
+
+    await shared().changeReaders({ source, change: "2", access });
+    const shareChanged = await found();
+    const { id } = await shared().startExport("test");
+    const exported = await exportSettled(shared, id);
+    const restored = await restoredAfterLoss(shared, id, empty);
+
+    expect({
+      shareChanged,
+      exported,
+      restored,
+      afterRestore: await found(),
+    }).toStrictEqual({
+      shareChanged: true,
+      exported: "done",
+      restored: "done",
+      afterRestore: true,
     });
   });
 

@@ -13,6 +13,7 @@ import { appManifestMaxBytes } from "@grasp-os/shared/app-limits";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 
 import { cacheKeyOf, inOrder, readCache, throughCache } from "./build-cache.ts";
@@ -124,9 +125,7 @@ const sourceLine = (
     return undefined;
   }
   try {
-    const json = new TextDecoder().decode(
-      Uint8Array.from(atob(map), (char) => char.codePointAt(0) ?? 0)
-    );
+    const json = new TextDecoder().decode(fromBase64(map));
     const found = originalPositionFor(new TraceMap(json), {
       line,
       column: column - 1,

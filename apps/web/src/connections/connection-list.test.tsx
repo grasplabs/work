@@ -1,6 +1,6 @@
+import type { ListedConnection } from "@grasp-os/shared/connections";
 // @vitest-environment happy-dom
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { i18n } from "@lingui/core";
@@ -524,8 +524,11 @@ const press = async (text: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].findLast((each) =>
     each.textContent.startsWith(text)
   );
+  if (button === undefined) {
+    throw new Error(`No button "${text}"`);
+  }
   await act(async () => {
-    button?.click();
+    button.click();
     await Promise.resolve();
   });
 };
