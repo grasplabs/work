@@ -31,7 +31,8 @@ import {
   stagedAttachmentKey,
 } from "../src/workflows/kept-email.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
-import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { resultOf } from "../src/workflows/resource-runs.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";

@@ -2074,7 +2074,7 @@ export const runLineageAttempts = sqliteTable(
     /**
      * Whose slots of the attempts running at once the attempt takes while
      * it holds (src/workflows/admission.ts): its workflow's
-     * (`workflowOwnerOf`, src/workflows/resource-runs.ts).
+     * (`workflowOwnerOf`, src/workflows/resource-run-rows.ts).
      */
     resource: text().notNull().default(""),
     /**
@@ -4407,8 +4407,8 @@ export const workflowResourceRuns = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     endedAt: timestamp("ended_at"),
     /**
-     * How often the repair sent its start (workflows/resource-runs.ts), and
-     * when it may next: each run backs off on its own, and ends failed
+     * How often the repair sent its start (workflows/resource-run-starts.ts),
+     * and when it may next: each run backs off on its own, and ends failed
      * past a bound, so runs that can't start never crowd out newer ones.
      */
     startAttempts: integer("start_attempts").notNull().default(0),
@@ -4628,7 +4628,7 @@ export const workflowRunFileChunks = sqliteTable(
 
 /**
  * Terminations core owes the engine for runs it ended while they were
- * still starting, cancelled or abandoned (workflows/resource-runs.ts):
+ * still starting, cancelled or abandoned (workflows/resource-run-stops.ts):
  * the run's row ends at once and never changes again, so what is still
  * to tell the engine is kept here, written with that end, until the
  * engine confirms. The repair
@@ -4676,8 +4676,8 @@ export const workflowResourceRunControls = sqliteTable(
     settledAt: timestamp("settled_at"),
     /**
      * How often the repair applied it while it stayed admitted, and when it
-     * may next (workflows/resource-runs.ts): each backs off on its own, so
-     * one whose stop keeps failing never crowds out newer ones.
+     * may next (workflows/resource-run-stops.ts): each backs off on its own,
+     * so one whose stop keeps failing never crowds out newer ones.
      */
     attempts: integer().notNull().default(0),
     nextAt: timestamp("next_at").notNull(),

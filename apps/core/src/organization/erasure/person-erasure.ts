@@ -125,7 +125,7 @@ import {
 import { channelWorkspaceId } from "../../platform/personal-workspace.ts";
 import { identityChanged } from "../../rpc/identity-changes.ts";
 import { deleteKeptOfOwner, noneKeptOf } from "../../workflows/event-waits.ts";
-import { stopRunsFor } from "../../workflows/resource-runs.ts";
+import { stopRunsFor } from "../../workflows/resource-run-stops.ts";
 import { erasedChatPin } from "../../workflows/run-evidence.ts";
 import { companyAdmin, stillAdminSql } from "../admin.ts";
 import { brainErasureAreas } from "./person-erasure-inventory.ts";

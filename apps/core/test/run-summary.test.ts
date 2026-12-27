@@ -124,7 +124,7 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
     // Paused once its pause has settled. The row says paused as the
     // engine's notification is projected; the pause is settled by
     // whichever of the page's request or that notification first reads
-    // from the engine that it took the pause (resource-runs.ts,
+    // from the engine that it took the pause (resource-run-controls.ts,
     // `settleResourceControls`), in a write of its own, so a snapshot may
     // show the run paused with its pause still applying.
     const paused = await run.once(

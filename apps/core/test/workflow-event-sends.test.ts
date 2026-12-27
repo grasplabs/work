@@ -69,10 +69,8 @@ import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { dispatchSendEventIntent } from "../src/workflows/event-sends.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { appWorkflowStarts } from "../src/workflows/start-intents.ts";
