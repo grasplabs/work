@@ -6,8 +6,8 @@ import type {
 import { runCandidateWorkflow } from "./candidate-runs.ts";
 import type { RunPin } from "./engine.ts";
 import { runFixtureWorkflow } from "./fixture-runs.ts";
-import type { HostHooks, RunStep } from "./host.ts";
 import { runResourceWorkflow } from "./resource-runs.ts";
+import type { HostHooks, RunStep } from "./run-kind.ts";
 import type { RunModelSends } from "./sealed-run.ts";
 
 // What every run executes (run-object.ts): each time the engine activates

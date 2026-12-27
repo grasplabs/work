@@ -113,6 +113,11 @@ import {
   callAction,
   confirmAction,
 } from "./audited-calls.ts";
+import {
+  brainSyncStates,
+  syncBrainDelta,
+  syncBrainSources,
+} from "./brain-sources.ts";
 import { catalog, catalogTools } from "./catalog.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
@@ -160,18 +165,14 @@ import {
   readPlaceItems,
   readPlaces,
 } from "./document-places.ts";
+import { connectionEvents, listensOn } from "./event-listening.ts";
 import {
   ackBrainPages,
   ackConnectorEvents,
-  brainSyncStates,
-  connectionEvents,
-  listensOn,
-  syncBrainDelta,
-  syncBrainSources,
-  syncEventSources,
   takeBrainPages,
   takeConnectorEvents,
-} from "./events.ts";
+} from "./event-outbox.ts";
+import { syncEventSources } from "./event-polling.ts";
 import { hrConnections, readHr } from "./hr.ts";
 import { catalogLogo } from "./logos.ts";
 import {
@@ -183,7 +184,8 @@ import {
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
 import { modelFetch, modelSocket } from "./model-transport.ts";
-import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
+import { npmAdvisories } from "./npm-advisories.ts";
+import { npmMetadata } from "./npm-metadata.ts";
 import {
   abandonFlow,
   flowReturn,
@@ -197,6 +199,7 @@ import {
   startConnection,
 } from "./oauth.ts";
 import { offeredActions } from "./offered-actions.ts";
+import { npmMalwareReports } from "./osv.ts";
 import {
   listAllUnknownOutcomes,
   listUnknownOutcomes,
@@ -343,7 +346,7 @@ export default class Connect
     await ackAuditEvents(this.env, appended, rejected);
   }
 
-  // Connector events (src/events.ts). Core's clock sends who
+  // Connector events (src/event-sources.ts). Core's clock sends who
   // listens where, then takes the events read, delivers them to workflows,
   // and settles them.
 
@@ -359,7 +362,7 @@ export default class Connect
     await ackConnectorEvents(this.env, ack);
   }
 
-  // The Brain's sources (src/events.ts). Core's clock names the
+  // The Brain's sources (src/brain-sources.ts). Core's clock names the
   // connections the Brain reads and the syncs it takes, then takes the pages read, applies them to
   // the Brain, and settles them; never a workflow's.
 
@@ -578,9 +581,10 @@ export default class Connect
     return await flowReturn(this.env, request);
   }
 
-  // The npm registry (src/npm.ts): a package's metadata, its advisories
-  // and malware reports, for core to resolve and review. Public data;
-  // nothing here is a client's.
+  // The npm registry: a package's metadata (src/npm-metadata.ts), its
+  // advisories (src/npm-advisories.ts) and malware reports (src/osv.ts),
+  // for core to resolve and review. Public data; nothing here is a
+  // client's.
 
   // RPC exposes prototype methods only, so these can't be static.
   // oxlint-disable-next-line class-methods-use-this

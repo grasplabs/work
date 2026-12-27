@@ -1400,7 +1400,7 @@ export const teammates = sqliteTable(
  * install, which deletes it once a release no longer ships it. Unmarking
  * deletes the row; who marked, unmarked, installed or removed which is in
  * the audit log. A teammate's owner publishes one snapshot at a time,
- * with an explicitly shared playbook, independent of the private desk.
+ * with an explicitly shared playbook, independent of the private one.
  */
 export const blueprints = sqliteTable(
   "blueprints",
@@ -3717,7 +3717,7 @@ export const workflowResourceVersions = sqliteTable(
 );
 
 /**
- * Whom each workflow is shared with (src/workflow-resources.ts): a person
+ * Whom each workflow is shared with (src/workflow-members.ts): a person
  * (`member_type` `person`, `member_id` their user ID) or a team, in role
  * `user` or `builder`.
  * Sharing again changes the role; unsharing deletes the row; who did

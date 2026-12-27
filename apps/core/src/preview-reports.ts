@@ -20,7 +20,7 @@ import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 // the preview reported on that revision at all (a problem, or a server
 // call of its page; never the agent's calls or logs): a check right
 // after a write waits a moment for the preview to catch up
-// (agent-builds.ts), and says when it didn't. It waits only while
+// (app-draft-check.ts), and says when it didn't. It waits only while
 // someone has the preview open (loaded, called or reported on lately):
 // any builder's open preview takes the draft's writes at once
 // (app-preview.ts); the agent's own calls don't count.
