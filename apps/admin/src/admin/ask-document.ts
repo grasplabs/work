@@ -4,9 +4,9 @@
  * writes it (`adminDocument`): the digest, then every organization in
  * numbers, never what anyone said.
  */
-import { adminDocument } from "@grasp-os/shared/admin/admin-tools";
 
 import type { ListedAdmin } from "../clients/admin.ts";
+import { adminDocument } from "./admin-document.ts";
 import { appsAsked } from "./integrations-asked.ts";
 import { organizationsOf, unansweredNote } from "./views.ts";
 

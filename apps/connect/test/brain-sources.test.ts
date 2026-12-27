@@ -1722,6 +1722,7 @@ describe("the Brain's sources", () => {
   it("reads the content of a relist's page core took, a note new since the listing included, and none once core rejects it as the read goes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     await runs(personal, 3);
     await pastRelistTime(personal);
     notePages.first = { ids: ["n1", "n2", "n4"], next: "2" };
@@ -1771,6 +1772,36 @@ describe("the Brain's sources", () => {
         ],
       }
     );
+  });
+
+  it("reads a page of the changes and then one of the relist a run, so a relist takes a run a page, never two", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    notePages = {
+      first: { ids: ["n1"], next: "2" },
+      "2": { ids: ["n2"], next: "3" },
+      "3": { ids: ["n3"], next: null },
+    };
+    const personal = await connected("personal");
+    await clearOfRelists(personal);
+    await runs(personal, 4);
+    await pastRelistTime(personal);
+    const relist = [];
+    for (let at = 0; at < 4; at += 1) {
+      const before = noteReads().length;
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      const told = await run(personal);
+      relist.push({ read: noteReads().slice(before), told });
+      vi.setSystemTime(Date.now() + pollIntervalMs);
+    }
+    expect(relist).toStrictEqual([
+      { read: ["/v1/notes"], told: [] },
+      { read: ["/v1/notes?from=end", "/v1/notes?from=2"], told: [] },
+      {
+        read: ["/v1/notes?from=end", "/v1/notes?from=3"],
+        told: [["listing", false, [], []]],
+      },
+      { read: ["/v1/notes?from=end"], told: [] },
+    ]);
   });
 
   it("hands the Brain again at the relist each item that names its readers once the account they name the connection's by changes, and no other", async () => {
@@ -1930,6 +1961,7 @@ describe("the Brain's sources", () => {
   it("tells a first listing's end though its last page holds nothing, never a page of changes that holds nothing, and a relist that saw nothing as a gap, deleting nothing", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     notePages["2"] = { ids: [], next: null };
     const listing = await runs(personal, 3);
     notePages = {};

@@ -12,7 +12,7 @@ import type { ExtractorKind } from "../../src/files/extractor/asset.ts";
 import { transcriptOf } from "../../src/onboarding/kickoff.ts";
 
 // Extracting an upload's text on plain workerd
-// (scripts/workerd-sandbox-extraction.test.ts): the same `localExtractor`
+// (packages/sandbox/test/extraction.test.ts): the same `localExtractor`
 // an upload, a shared document and a kickoff's transcript run, with
 // `SANDBOX_HOST` bound to the sandbox supervisor as on-prem binds it. The
 // modules come from core's build, or from a file that took a parser over.

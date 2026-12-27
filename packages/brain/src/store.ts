@@ -8,7 +8,6 @@ import { accessEpochOf } from "./access-epoch.ts";
 import { bucketUnder, countingWrites, keptUntilSettled } from "./bucket.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { readCard } from "./cards.ts";
-import { catchUpDue, catchUpStep } from "./catch-up.ts";
 import {
   bookmarkRequestSchema,
   cardRequestSchema,
@@ -29,7 +28,6 @@ import {
   exportFileRequestSchema,
   exportIdSchema,
   exportRequestSchema,
-  fileGraceMs,
   isInGroup,
   handOverRequestSchema,
   isWholeKey,
@@ -71,7 +69,6 @@ import {
   sourceListRequestSchema,
   repeatedSourcesSchema,
   aboutListRequestSchema,
-  stillDeleting,
   staleProposal,
   staleVersion,
   storeErased as erasedWhole,
@@ -134,7 +131,6 @@ import type {
   CurrentRequest,
   ReadableRequest,
   Embedders,
-  ErasureReason,
   ExportFileRequest,
   ExportRequest,
   ExportStatus,
@@ -188,13 +184,7 @@ import type {
   SkillProposal,
 } from "./contract.ts";
 import migrations from "./db/migrations/migrations.js";
-import {
-  embeddedFor,
-  embeddingDue,
-  embeddingOverview,
-  embeddingStep,
-  reembed,
-} from "./embedding.ts";
+import { embeddedFor, embeddingOverview, reembed } from "./embedding.ts";
 import {
   findEntities,
   readableMemories,
@@ -202,30 +192,22 @@ import {
   readEntityNames,
 } from "./entities.ts";
 import {
-  confirmPending,
-  deleteStoreObjects,
   erase,
-  eraseBatch,
   erasePersonShared,
   eraseWriter,
-  eraseWriterBatch,
   erasureStatusOf,
   erasuresOverview,
-  erasureDue,
   erasuresUnfinished,
   isErased,
   isUnderErasedGroup,
   isStoreErased,
-  storeErasedAt,
   storeErasedKey,
   subjectOf,
   subjectsOver,
   writerSubjectOf,
   requireWriterEpoch,
   writerEpochOf,
-  ledgerPrefix,
   readLedgerStart,
-  recordStoreErased,
   replayStep,
   sourcesWithoutCurrent,
 } from "./erasure.ts";
@@ -234,20 +216,10 @@ import { addEvents, expireEvents, retireEventTeams } from "./events.ts";
 import {
   exportFile,
   exportStatus,
-  exportsDue,
-  exportsPrefix,
-  exportsStep,
   latestExportStatus,
   startExport,
 } from "./exports.ts";
-import {
-  filesPrefix,
-  hashOf,
-  oldVectorsPrefix,
-  purgeVectorFiles,
-  sweepDueAt,
-  sweepFiles,
-} from "./files.ts";
+import { hashOf } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
 import { forIdentityRead } from "./identity.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
@@ -269,14 +241,12 @@ import {
   personSubjectOf,
 } from "./people.ts";
 import {
-  countingInto,
   countOutcome,
   countWithoutMeaning,
   newRecallCounts,
   recallOverviewOf,
 } from "./recall-counts.ts";
 import { counterpartsOf } from "./recall-memories.ts";
-import { find } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
 import { RepeatedSources } from "./repeated-sources.ts";
@@ -298,6 +268,12 @@ import {
   requireOpenProposal,
   settleProposal,
 } from "./skill-proposals.ts";
+import { findLive, nothingFound, readPrefixes } from "./source-access.ts";
+import type {
+  LiveStore,
+  PersonalAccess,
+  SourceAccess,
+} from "./source-access.ts";
 import {
   addVersion,
   changeReaders,
@@ -309,26 +285,21 @@ import {
   receiptAt,
 } from "./sources.ts";
 import type { SourcesStore } from "./sources.ts";
-import { compactTails, repackDue, repackVectors } from "./vectors.ts";
+import { newTickState, nextWorkAt, tick } from "./tick.ts";
 import { readVersionChange } from "./version-change.ts";
+import { eraseWhole } from "./whole-erasure.ts";
 import {
   markWordsCurrentIfEmpty,
-  reindexWords,
   startWordsRebuild,
   wordsRebuilding,
 } from "./word-index.ts";
 import {
   newWorkState,
-  queueDueAt,
   releaseInterrupted,
-  repackPerTick,
   requeueWork,
-  restartStore,
   stopWorkOn,
   workOverview,
-  workTick,
 } from "./work.ts";
-import type { WorkContext } from "./work.ts";
 import { listWritten, retireWritten } from "./written.ts";
 
 /** What a person's own store's alarm works with (`BrainStore.alarmHost`). */
@@ -376,9 +347,6 @@ const checked = <T>(schema: z.ZodType<T>, input: unknown): T => {
   }
   return result.data;
 };
-
-/** How long sweeping waits after a sweep that timed out or failed. */
-const sweepWaitMs = 15 * 60_000;
 
 /**
  * What every call but the overview answers while the store can't read
@@ -462,48 +430,6 @@ const noOnes =
  */
 const alarmUnset =
   "The Brain did it but couldn't schedule what it left to finish: try again";
-
-/** What erasing a person's own store answers when its record couldn't be written. */
-const erasureUnrecorded =
-  "The Brain could not record the erasure: erase it again";
-
-/** What a store that holds nothing finds: nothing, by every way. */
-const nothingFound = ({ mode }: RecallRequest): Finding => ({
-  ...(mode === "automatic" && { automatic: { counts: [] } }),
-  words: [],
-  stopWords: [],
-  terms: [],
-  exact: [],
-  capped: [],
-  meaning: [],
-  subjects: [],
-  memories: { words: [], entities: [], meaning: [], rivals: [] },
-});
-
-const collectEvidence = (found: Finding, add: (source: string) => void) => {
-  for (const { source } of found.stopWords) {
-    add(source);
-  }
-  // Core's revocable producers are passage-only. Fail closed if
-  // one ever supplies memory evidence, including a traversed edge.
-  for (const list of Object.values(found.memories)) {
-    for (const { source, via } of list) {
-      if (source) {
-        add(source.source);
-      }
-      for (const edge of via ?? []) {
-        if (edge.source !== null) {
-          add(edge.source);
-        }
-      }
-    }
-  }
-  for (const { evidence } of found.subjects) {
-    if (evidence.source !== null) {
-      add(evidence.source);
-    }
-  }
-};
 
 const encoder = new TextEncoder();
 
@@ -608,25 +534,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   #unsupported = false;
 
-  /**
-   * The tick's steps' last failures, cleared by a later success, and the
-   * time before which no sweep runs again: in memory, gone with the
-   * instance.
-   */
-  readonly #stepsFailed: WorkOverview["stepsFailed"] = {
-    ledger: null,
-    erase: null,
-    sweep: null,
-    repack: null,
-    reindex: null,
-    quotes: null,
-    embedding: null,
-  };
-  #sweepAfter = 0;
+  /** What the tick's steps keep between ticks (tick.ts): gone with the instance. */
+  readonly #tickState = newTickState();
 
   /**
    * Recall by each way and without meaning, since this instance started:
-   * in memory, gone with it, as `#stepsFailed` (recall-counts.ts).
+   * in memory, gone with it, as `#tickState` (recall-counts.ts).
    */
   readonly #recallCounts = newRecallCounts();
   readonly #extractionCounts: WorkOverview["extraction"] = {
@@ -829,6 +742,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   #mayRead(reader: Reader): void {
     if (this.#kind.kind === "person" && reader.person !== this.#kind.person) {
       throw new Error(notTheirs);
+    }
+  }
+
+  /** Refuses a call only the shared store takes on any other. */
+  #sharedOnly(): void {
+    if (this.#kind.kind === "unknown") {
+      this.#refuseNoOnes();
+    }
+    if (this.#kind.kind === "person") {
+      throw new Error(sharedOnly);
     }
   }
 
@@ -1194,23 +1117,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   // A field like alarmHost, supplied by core alone. Never take a caller's
   // word for which of the owner's captures they may still use.
-  protected readonly personalAccess?: {
-    /** Grouped sources share one upstream decision per <prefix><id>/ range. */
-    prefixes: readonly { prefix: string; grouped?: boolean }[];
-    withheld: (
-      person: string,
-      sources: Iterable<string>,
-      failure?: "deny" | "retry" | "proposal"
-    ) => Promise<Set<string>>;
-  };
+  protected readonly personalAccess?: PersonalAccess;
 
   /** Shared passages whose producer can withdraw them before erasure finishes. */
-  protected readonly sharedAccess?: {
-    prefixes: readonly { prefix: string; grouped?: boolean }[];
-    withheld: NonNullable<WorkContext["withheldSources"]>;
-  };
+  protected readonly sharedAccess?: SourceAccess;
 
-  #sourceAccess() {
+  #sourceAccess(): SourceAccess | undefined {
     if (this.#kind.kind !== "person") {
       return this.sharedAccess;
     }
@@ -1224,140 +1136,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         };
   }
 
+  get #live(): LiveStore {
+    return {
+      sql: this.ctx.storage.sql,
+      access: this.#sourceAccess(),
+      erased: () => this.#erased,
+    };
+  }
+
   /** Apply the same upstream rule to point reads and pins as to searches. */
   async #withheld(keys: Iterable<string>): Promise<Set<string>> {
     return (await this.#sourceAccess()?.withheld(keys)) ?? new Set();
-  }
-
-  // Check potential contributors to this snapshot, including
-  // pre-limit counts, prose samples and vector shortlists. A denial may
-  // uncover more candidates. Never keep any ranking from a denied pass.
-  async #find(asked: FindRequest): Promise<Finding> {
-    const access = this.#sourceAccess();
-    const way = countingInto(this.#recallCounts);
-    const keys = new Set<string>();
-    const candidates = access && {
-      prefixes: access.prefixes.map(({ prefix }) => prefix),
-      add: (source: string) => {
-        const rule = access.prefixes.find(({ prefix }) =>
-          source.startsWith(prefix)
-        );
-        if (rule) {
-          const slash = source.indexOf("/");
-          keys.add(
-            rule.grouped === true && slash !== -1
-              ? source.slice(0, slash + 1)
-              : source
-          );
-        }
-      },
-    };
-    // Stamp the same synchronous snapshot as the ranking, even when an
-    // upstream denial forces a second read.
-    const rank = (excluded?: ReadonlySet<string>) =>
-      this.#linked(() => {
-        const result = find(
-          this.ctx.storage.sql,
-          asked,
-          way,
-          excluded,
-          !excluded || asked.withSnapshot ? candidates : undefined,
-          this.vocabulary
-        );
-        if (candidates && (!excluded || asked.withSnapshot)) {
-          collectEvidence(result, candidates.add);
-        }
-        if (asked.withSnapshot) {
-          // A denied shortlist can expose a different set of candidates.
-          // Only allowed keys can contribute to the returned ranking.
-          const revocableKeys = [...keys].filter(
-            (key) => excluded?.has(key) !== true
-          );
-          result.snapshot = {
-            epoch: this.#epoch(),
-            revocable: keys.size > 0,
-            revocableKeys,
-          };
-        }
-        return result;
-      });
-    const found = rank();
-    if (!access || keys.size === 0) {
-      return found;
-    }
-    const snapshot = this.#changes();
-    const denied = await access.withheld(keys);
-    if (!this.#erased && denied.size === 0 && snapshot === this.#changes()) {
-      return found;
-    }
-    // A denial can expose another denied shortlist. A concurrent write
-    // can invalidate even an allow. Check the full ranges once in either
-    // case, then rank the current snapshot without another yield.
-    if (!(await this.#readable())) {
-      return nothingFound(asked);
-    }
-    return await this.#searchRanges((withheld) => {
-      if (this.#erased) {
-        return nothingFound(asked);
-      }
-      const excluded = new Set([...denied, ...(withheld ?? [])]);
-      keys.clear();
-      const ranked = rank(excluded);
-      // Check the final evidence too, including traversed edges.
-      collectEvidence(ranked, (source) => {
-        if (
-          excluded.has(source) ||
-          excluded.has(source.slice(0, source.indexOf("/") + 1))
-        ) {
-          throw new Error("A withheld source remained in recall");
-        }
-      });
-      return ranked;
-    });
-  }
-
-  /** Exclude inaccessible sources before ranking, limits and term counts.
-   * Check only indexed ranges for the host's revocable producers. Any
-   * new keys or groups that arrived during the check must wait for the next read. */
-  async #searchRanges<T>(
-    read: (withheld?: ReadonlySet<string>) => T
-  ): Promise<T> {
-    const access = this.#sourceAccess();
-    if (access === undefined) {
-      return read();
-    }
-    const { sql } = this.ctx.storage;
-    const { prefixes } = access;
-    const current = function* current() {
-      for (const { prefix, grouped } of prefixes) {
-        // Keep individual captures out of both the RPC and the SQL binding.
-        // A malformed key without a slash is checked in full and refused.
-        for (const { source } of sql.exec<{ source: string }>(
-          grouped === true
-            ? `SELECT DISTINCT CASE WHEN instr(source, '/') = 0 THEN source
-                 ELSE substr(source, 1, instr(source, '/')) END AS source
-               FROM current_versions WHERE source GLOB ?`
-            : "SELECT source FROM current_versions WHERE source GLOB ?",
-          `${prefix}*`
-        )) {
-          yield source;
-        }
-      }
-    };
-    const keys = new Set(current());
-    if (keys.size === 0) {
-      return read();
-    }
-    const withheld = await access.withheld(keys);
-    if (this.#erased) {
-      return read();
-    }
-    for (const source of current()) {
-      if (!keys.has(source)) {
-        withheld.add(source);
-      }
-    }
-    return read(withheld.size === 0 ? undefined : withheld);
   }
 
   /**
@@ -1382,14 +1171,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return empty;
     }
     await this.#wakeForModel(asked);
-    return await this.#find(asked);
+    return await findLive(
+      {
+        ...this.#live,
+        vocabulary: this.vocabulary,
+        counts: this.#recallCounts,
+        readable: async () => await this.#readable(),
+        linked: (read) => this.#linked(read),
+        epoch: () => this.#epoch(),
+      },
+      asked
+    );
   }
 
   /** The host alone sees the final pack after combining and filtering finds. */
   noteRecallOutcome(outcome: RecallOutcome): void {
-    if (this.#kind.kind !== "shared") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     const { mode, empty, truncated } = checked(recallOutcomeSchema, outcome);
     countOutcome(this.#recallCounts, mode, empty, truncated);
   }
@@ -1723,7 +1520,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return await this.#nothingOnceErased(
       async () => {
         await prepareSkills(this.ctx.storage, this.#bucket, asked);
-        return await this.#readPrefixes(asked.prefixes, (withheld) =>
+        return await readPrefixes(this.#live, asked.prefixes, (withheld) =>
           listSkillCards(this.ctx.storage.sql, asked, withheld)
         );
       },
@@ -1743,7 +1540,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return await this.#nothingOnceErased(
       async () => {
         await prepareSkills(this.ctx.storage, this.#bucket, asked);
-        return await this.#readPrefixes(asked.prefixes, (withheld) =>
+        return await readPrefixes(this.#live, asked.prefixes, (withheld) =>
           selectSkillCards(
             this.ctx.storage.sql,
             asked,
@@ -1773,22 +1570,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         withheld,
       });
     return await this.#nothingOnceErased(
-      async () => await this.#readPrefixes(asked.prefixes, list),
+      async () => await readPrefixes(this.#live, asked.prefixes, list),
       { sources: [], more: false }
     );
-  }
-
-  /** Only listings that overlap a revocable source range need a live check. */
-  async #readPrefixes<T>(
-    requested: readonly string[],
-    read: (withheld?: ReadonlySet<string>) => T
-  ): Promise<T> {
-    const prefixes = this.#sourceAccess()?.prefixes ?? [];
-    return prefixes.some(({ prefix }) =>
-      requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
-    )
-      ? await this.#searchRanges(read)
-      : read();
   }
 
   /** Only a person's own store can supply repeated requests. */
@@ -1803,7 +1587,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return await this.#nothingOnceErased(
       async () =>
-        await this.#readPrefixes(
+        await readPrefixes(
+          this.#live,
           [asked.prefix],
           (withheld) =>
             new RepeatedSources(erased, this.ctx.storage.sql, asked, withheld)
@@ -1835,12 +1620,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return (await this.#readable(asked.source))
       ? listVersions(this.ctx.storage.sql, asked)
       : { versions: [], more: false };
-  }
-
-  #changes(): number {
-    return this.ctx.storage.sql
-      .exec<{ changes: number }>("SELECT total_changes() AS changes")
-      .one().changes;
   }
 
   async accessEpoch(reader: Reader): Promise<string> {
@@ -1952,9 +1731,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   async addEvents(request: NewEvents): Promise<void> {
     const { keyId, events } = checked(newEventsSchema, request);
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#readyToWrite();
     addEvents(this.ctx.storage, keyId, events, Date.now());
   }
@@ -1967,9 +1744,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async observedRoutines(
     request: ObservedRoutinesRequest = {}
   ): Promise<ObservedRoutine[]> {
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#ready();
     return observedRoutines(
       this.ctx.storage.sql,
@@ -1980,17 +1755,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /** Commit retention before the host reads the next page of retired teams. */
   async expireEvents(): Promise<string | null> {
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#readyToWrite();
     return expireEvents(this.ctx.storage, Date.now());
   }
 
   async retireEventTeams(teams: string[], next?: string | null): Promise<void> {
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#readyToWrite();
     retireEventTeams(
       this.ctx.storage,
@@ -2000,7 +1771,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * Erases this person's own store whole (`#eraseWhole`), and only for
+   * Erases this person's own store whole (whole-erasure.ts), and only for
    * that person. The shared store refuses, before it reads or makes
    * anything: it keeps nothing only one person may read (`#mayKeep`), so
    * it has nothing of a person's to erase.
@@ -2008,7 +1779,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async erasePerson(request: PersonErasure): Promise<void> {
     const { person, reason } = checked(personErasureSchema, request);
     this.#ownOnly(person);
-    await this.#eraseWhole(reason);
+    await eraseWhole(
+      {
+        ctx: this.ctx,
+        bucket: this.#bucket,
+        work: this.#work,
+        inFlight: this.#inFlight,
+        erased: () => this.#erased,
+        hasSchema: () => hasSchema(this.ctx.storage.sql),
+        forget: async () => {
+          await this.#forget();
+        },
+        ledgerStep: async () => await this.#ledgerStep(),
+        ledgerThrough: () => this.#ledger === "through",
+      },
+      reason
+    );
   }
 
   /**
@@ -2023,9 +1809,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       sharedPersonErasureSchema,
       request
     );
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#changing(async () => {
       await this.#readyToWrite();
       await erasePersonShared(this.#erasures, {
@@ -2039,9 +1823,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /** A host captures this before a call reads anything it might remember. */
   async writerEpoch(writer: string): Promise<number> {
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     const subject = await writerSubjectOf(checked(principalSchema, writer));
     await this.#ready();
     return writerEpochOf(this.ctx.storage.sql, subject);
@@ -2056,9 +1838,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   async eraseWriter(request: WriterErasure): Promise<WriterErased> {
     const { writer, reason, change } = checked(writerErasureSchema, request);
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     return await this.#changing(async () => {
       await this.#readyToWrite();
       const { at, memories } = await eraseWriter(this.#erasures, {
@@ -2068,105 +1848,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       });
       return { erasedAt: new Date(at), memories };
     });
-  }
-
-  /**
-   * This person's own store erased whole (erasure.ts): the record of it
-   * written first, then all the store holds deleted, while it takes
-   * nothing else, so from then on it refuses every call, also after a
-   * restore of its storage or when a late add wakes it. Then its files
-   * and vectors, a bounded batch a call: until none is left it throws
-   * `stillDeleting`, so the caller keeps its erasure pending and calls
-   * again. Safe to repeat. Throws, deleting nothing, when the record
-   * couldn't be written.
-   */
-  async #eraseWhole(reason: ErasureReason): Promise<void> {
-    // Whether the store was never written when this call erased it: no
-    // schema, and no record of an earlier erasure (which deleted the schema
-    // with all else, and may have left a write on its way). An add makes
-    // the schema before it writes a file, so then nothing of it can land.
-    let neverWritten = false;
-    if (!this.#erased) {
-      const recorded = await this.ctx.blockConcurrencyWhile(async () => {
-        if (this.#erased) {
-          return true;
-        }
-        try {
-          const before = await storeErasedAt(this.#bucket);
-          neverWritten = before === null && !hasSchema(this.ctx.storage.sql);
-          await recordStoreErased(this.#bucket, reason, Date.now());
-        } catch {
-          // Nothing of the error is kept: nothing is deleted.
-          return false;
-        }
-        await this.#forget();
-        return true;
-      });
-      if (!recorded) {
-        throw new Error(erasureUnrecorded);
-      }
-    }
-    // Whether it was erased is read again where it couldn't be as the
-    // store started: until it can, the erasure is never done.
-    await this.#ledgerStep();
-    // The one rule. Done only when no write of this instance is on its way
-    // (bucket.ts `countingWrites`: every put, from the moment it is sent
-    // until R2 answers, whoever sent it and whether or not it still waits;
-    // after `#forget` none is sent but the record's), the grace
-    // (contract.ts `fileGraceMs`) has passed since the
-    // record's moment, and the listing is empty, read in that order, so
-    // what lands after the listing is deleted by a later call: the caller
-    // calls again until one is done.
-    //
-    // The assumption, for writes of an instance that has ended (restarted,
-    // evicted, crashed), which this store can't count: they land within
-    // the grace (`fileGraceMs`, 15 minutes) of a moment after it
-    // ended. What the platform says bounds them: pending I/O keeps an
-    // object alive up to 15 minutes, in-flight requests may finish (up to
-    // 30 s on a runtime update), and an abort ends the instance's own
-    // code. Nothing the platform says bounds when R2 commits a put it had
-    // already taken: that it does so well inside the grace is assumed, as
-    // the grace already is for an add's file (files.ts). The record's
-    // moment is such a moment for every instance that ended before it was
-    // written; a put of this instance that never answers moves it (below)
-    // and ends this instance after, so it is one for that put too. It
-    // lives in the bucket, with the record, under the store's prefix:
-    // `#forget` deletes the object's storage, never it, and a restart or
-    // an eviction leaves it as it is.
-    let done = false;
-    try {
-      const at = await storeErasedAt(this.#bucket);
-      const settled = at !== null && Date.now() - at >= fileGraceMs;
-      if (settled && this.#inFlight.size > 0) {
-        // A write still on its way a grace after the record: one that may
-        // never answer. The grace starts again from now, durably, then the
-        // store restarts, which ends it: a later instance, however often
-        // evicted, is done a grace on with nothing on its way and nothing
-        // listed. Two graces at most, never for ever. Moved first: a
-        // restart without it could be done before the write lands.
-        await recordStoreErased(this.#bucket, reason, Date.now());
-        restartStore(this.#work);
-        throw new Error(stillDeleting);
-      }
-      const quiet = this.#inFlight.size === 0;
-      const emptied = await deleteStoreObjects(this.#bucket, [
-        filesPrefix,
-        // Remove with purgeVectorFiles once all pre-0039 caches are empty.
-        oldVectorsPrefix,
-        ledgerPrefix,
-        exportsPrefix,
-      ]);
-      done =
-        quiet &&
-        (settled || neverWritten) &&
-        this.#ledger === "through" &&
-        emptied;
-    } catch {
-      // Nothing of the error is kept: it may name a key.
-    }
-    if (!done) {
-      throw new Error(stillDeleting);
-    }
   }
 
   /**
@@ -2187,12 +1868,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * that was never written is never asked into being.
    */
   async erasureStatus(request: ErasureLookup): Promise<ErasureStatus> {
-    if (this.#kind.kind === "unknown") {
-      this.#refuseNoOnes();
-    }
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     const { source } = checked(erasureLookupSchema, request);
     const subject = await subjectOf(source);
     // Through, the shared store's schema is made (`#start`); the gate,
@@ -2254,86 +1930,54 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       // Nothing was ever kept: nothing to do.
       return;
     }
-    await this.#tick(
-      ask,
-      tickAt,
+    await tick(
       {
-        model,
-        centre: checked(vectorCentreSchema.optional(), embedders.centre),
-        embed: async (request) => await embedders.embed(request),
+        ctx: this.ctx,
+        db: this.#db,
+        erasures: this.#erasures,
+        work: this.#work,
+        state: this.#tickState,
+        erased: () => this.#erased,
       },
-      tokens,
-      { handOvers, proposalSources }
-    );
-  }
-
-  /**
-   * The tick of `work` at `tickAt`, with the host's checked `embedders`,
-   * its `handOvers` on the shared store only (hand-overs are queued there
-   * alone: `handOver`), and its pick of a draft's sources on a person's
-   * own store only.
-   */
-  async #tick(
-    ask: AskModel,
-    tickAt: Date,
-    embedders: Embedders,
-    contextTokens: number | null,
-    {
-      handOvers,
-      proposalSources,
-    }: { handOvers?: HandOvers; proposalSources?: ProposalSources }
-  ): Promise<void> {
-    if (this.#work.restarting) {
-      // The store restarts in a moment: the next instance's tick works.
-      return;
-    }
-    await this.#confirm(tickAt);
-    this.#erase(tickAt);
-    await this.#sweep(tickAt);
-    await this.#repack(tickAt, embedders.model);
-    if (this.#erased || this.#work.restarting) {
-      return;
-    }
-    this.#reindex(tickAt);
-    await this.#catchUp(tickAt);
-    this.#embedding(tickAt, embedders.model);
-    this.#exports();
-    const person = this.#kind.kind === "person" ? this.#kind.person : undefined;
-    const access = this.personalAccess;
-    await workTick(
-      this.ctx.storage,
-      this.#work,
       {
+        ...this.#workHost(),
         ask,
-        embedders,
-        builtInSkillPrefix: this.builtInSkillPrefix,
-        vocabulary: this.vocabulary,
-        extractionCounts: this.#extractionCounts,
-        bucket: this.#bucket,
-        contextTokens,
-        withheldSources: this.#sourceAccess()?.withheld,
-        ...(person === undefined
-          ? {}
-          : {
-              owner: person,
-              queueProcedures: () => {
-                queueProcedures(this.ctx.storage);
-              },
-              withheldForProposal:
-                access === undefined
-                  ? undefined
-                  : async (keys: readonly string[]) =>
-                      await access.withheld(person, keys, "proposal"),
-            }),
-        ...(proposalSources === undefined || this.#kind.kind !== "person"
-          ? {}
-          : { proposalSources }),
-        ...(handOvers === undefined || this.#kind.kind !== "shared"
-          ? {}
-          : { handOvers }),
+        embedders: {
+          model,
+          centre: checked(vectorCentreSchema.optional(), embedders.centre),
+          embed: async (request) => await embedders.embed(request),
+        },
+        contextTokens: tokens,
+        // Hand-overs are queued on the shared store only (`handOver`), and
+        // a draft's sources are picked on a person's own store only.
+        ...(this.#kind.kind === "person" ? { proposalSources } : { handOvers }),
       },
       tickAt
     );
+  }
+
+  /** What the queue works with of this store itself (work.ts `WorkHost`). */
+  #workHost() {
+    const access = this.personalAccess;
+    const person = this.#kind.kind === "person" ? this.#kind.person : undefined;
+    return {
+      builtInSkillPrefix: this.builtInSkillPrefix,
+      vocabulary: this.vocabulary,
+      extractionCounts: this.#extractionCounts,
+      bucket: this.#bucket,
+      withheldSources: this.#sourceAccess()?.withheld,
+      ...(person !== undefined && {
+        owner: person,
+        queueProcedures: () => {
+          queueProcedures(this.ctx.storage);
+        },
+        withheldForProposal:
+          access === undefined
+            ? undefined
+            : async (keys: readonly string[]) =>
+                await access.withheld(person, keys, "proposal"),
+      }),
+    };
   }
 
   /** A host-installed skill namespace, fixed across selection, exports and restores. */
@@ -2419,7 +2063,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     try {
       // A write to core's row of the store, counted as the bucket's are:
       // a whole-store erasure isn't done while it is on its way, so it
-      // can't land after core removed the row (`#eraseWhole`).
+      // can't land after core removed the row (whole-erasure.ts).
       await keptUntilSettled(
         host.report(this.workOverview(), failed),
         this.#inFlight
@@ -2447,57 +2091,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * When a tick next has something to do, in milliseconds, or null when
-   * nothing is left: the one rule of whether this store has work, made of
-   * each step's own rule, beside the code that decides that step (`#tick`,
-   * in its order):
-   *
-   * - erasure.ts `erasureDue`: a ledger entry to write, hidden versions to
-   *   delete;
-   * - files.ts `sweepDueAt`: old vector files or a file nothing holds
-   *   past its grace, and the sweep's own wait after a failure;
-   * - vectors.ts `repackDue`: removed codes or tails to pack;
-   * - words.ts `wordsRebuilding`: word indexes behind their rules;
-   * - catch-up.ts `catchUpDue`: a source not judged against its current
-   *   version, or memories above the mark of those judged;
-   * - embedding.ts `embeddingDue`: a walk not over, or a replaced build
-   *   still to remove;
-   * - exports.ts `exportsDue`: an erasure recorded since the step last
-   *   looked (exports it makes stale, and a sweep of export files the store
-   *   has no record of), or an export or a restore whose item of the queue
-   *   is parked for good or gone (writing an export, restoring one,
-   *   deleting files and the sweep are items of the queue, which
-   *   `queueDueAt` covers);
-   * - work.ts `queueDueAt`: an item of the queue, due or coming back from
-   *   parked, once the queue's pause is over.
-   *
-   * A step that keeps failing stays due, so the store keeps waking for it
-   * while staff see the failure in the overview.
-   */
-  #nextWorkAt(now: number): number | null {
-    const { storage } = this.ctx;
-    const { sql } = storage;
-    if (
-      erasureDue(sql) ||
-      repackDue(sql) ||
-      wordsRebuilding(sql) ||
-      catchUpDue(sql) ||
-      embeddingDue(storage) ||
-      exportsDue(sql, this.builtInSkillPrefix)
-    ) {
-      return now;
-    }
-    const sweep = sweepDueAt(storage);
-    const due = [
-      sweep === null ? null : Math.max(sweep, this.#sweepAfter),
-      queueDueAt(storage),
-    ].filter((at) => at !== null);
-    return due.length === 0 ? null : Math.min(...due);
-  }
-
-  /**
    * A person's own store's alarm set for when a tick next has something
-   * to do (`#nextWorkAt`), a minute on at the soonest, unless one is set
+   * to do (tick.ts `nextWorkAt`), a minute on at the soonest, unless one is set
    * sooner; none when nothing is left, the store holds nothing, or it
    * failed its check (open-check.ts). Run
    * after every call that can change the store (`#changing`).
@@ -2512,7 +2107,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return;
     }
     const now = Date.now();
-    const due = this.#nextWorkAt(now);
+    const due = nextWorkAt(
+      this.ctx.storage,
+      this.#tickState,
+      this.builtInSkillPrefix,
+      now
+    );
     if (due === null) {
       return;
     }
@@ -2529,30 +2129,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * (`work`), and a person's own store, which it never ticks, refuses.
    */
   async handOver(request: HandOverRequest): Promise<void> {
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     const checkedRequest = checked(handOverRequestSchema, request);
     await this.#changing(async () => {
       await this.#ready();
       enqueueHandOvers(this.ctx.storage, checkedRequest);
     });
-  }
-
-  /**
-   * The tick's step of embedding (embedding.ts): a failure ends it and
-   * never reaches the queue; it is tried again next tick, and the overview
-   * shows when it last failed until a later step runs through, as the
-   * repack's and the reindex's.
-   */
-  #embedding(at: Date, model: Embedders["model"]): void {
-    try {
-      embeddingStep(this.ctx.storage, model);
-      this.#stepsFailed.embedding = null;
-    } catch {
-      // Nothing of the error is kept.
-      this.#stepsFailed.embedding = { at, reason: "failed" };
-    }
   }
 
   /**
@@ -2569,208 +2151,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       }
       return this.#schema && reembed(this.ctx.storage) ? "done" : "nothing";
     });
-  }
-
-  /**
-   * The ledger entries of erasures recorded but not yet written, written
-   * (erasure.ts `confirmPending`): an erasure whose write failed or timed
-   * out. A failure is kept in the overview until a tick writes them all.
-   */
-  async #confirm(at: Date): Promise<void> {
-    try {
-      await confirmPending(this.#erasures);
-      this.#stepsFailed.ledger = null;
-    } catch {
-      // Nothing of the error is kept: it may name a key.
-      this.#stepsFailed.ledger = { at, reason: "failed" };
-    }
-  }
-
-  /**
-   * One batch of the versions erasures hid, each deleted with everything
-   * it holds in a transaction of its own (erasure.ts `eraseBatch`), and one
-   * of the memories writers' erasures hid (`eraseWriterBatch`), so a
-   * failure or a stop leaves it hidden and whole. First in the tick but
-   * the ledger, so the files it lets go are swept the same tick when due.
-   * A version that fails goes behind the others and is tried again; the
-   * overview shows the failure until a batch deletes all it takes. Never
-   * parked: an erasure must finish.
-   */
-  #erase(at: Date): void {
-    let failed = false;
-    try {
-      ({ failed } = eraseBatch(this.ctx.storage));
-    } catch {
-      // Nothing of the error is kept: the batch stays to do.
-      failed = true;
-    }
-    // Then a batch of the memories writers' and people's erasures hid, on its own, so a
-    // failure of either never holds the other back (erasure.ts
-    // `eraseWriterBatch`). What it fails to delete stays hidden from every
-    // read (memories.ts `unerasedSql`) and is tried again next tick.
-    let writers: string | null;
-    try {
-      writers = eraseWriterBatch(this.ctx.storage).failed;
-    } catch (error) {
-      writers = error instanceof Error ? error.name : "unknown";
-    }
-    if (writers !== null) {
-      // Its name alone: an error's words may be the database's own.
-      log.error("brain.writer_erasure_failed", { error: writers });
-    }
-    this.#stepsFailed.erase =
-      failed || writers !== null ? { at, reason: "failed" } : null;
-  }
-
-  /**
-   * The tick's step for exports (exports.ts `exportsStep`), in one
-   * transaction: the stuck settled as failed, failed restores given up,
-   * the stale retired, and a pass of the sweep of export files the store
-   * has no record of started. A
-   * failure changes nothing and never reaches the queue: it is due again
-   * next tick (`#nextWorkAt`), and meanwhile a stale export is served to
-   * no one (`exportFile` asks itself).
-   */
-  #exports(): void {
-    try {
-      exportsStep(this.ctx.storage, this.builtInSkillPrefix);
-    } catch {
-      // One fixed event, nothing of the error: it may be the database's
-      // own words.
-      log.error("brain.exports_step_failed", {});
-    }
-  }
-
-  /**
-   * Repack marked blocks first, then use the rest of `repackPerTick` to
-   * compact tails into partial blocks, one transaction per block or group.
-   * A failure leaves that block or group as it was and ends this
-   * tick's repacking without stopping the queue: the lowest
-   * marked block is taken first, so one that keeps failing would
-   * otherwise stop the queue every tick. It is tried again next tick, and
-   * the overview shows when it last failed until one succeeds. So a block
-   * that fails every time holds back the repacking of the blocks behind it
-   * until it is fixed; the queue still runs, searches stay exact (removed
-   * codes are skipped, only kept longer), and staff see it.
-   */
-  async #repack(at: Date, model: Embedders["model"]): Promise<void> {
-    try {
-      const name = model === null ? null : vectorModelNameOf(model);
-      const perSlice = 4;
-      for (let left = repackPerTick; left > 0; left -= perSlice) {
-        if (
-          !this.#repackSlice(name, Math.min(left, perSlice)) ||
-          left <= perSlice
-        ) {
-          break;
-        }
-        // Never hold a selection across a turn: an erasure can remove a
-        // block or cancel a tail while a read gets its turn.
-        // oxlint-disable-next-line no-await-in-loop -- yield between committed groups
-        await scheduler.wait(0);
-        if (this.#erased || this.#work.restarting) {
-          return;
-        }
-      }
-      this.#stepsFailed.repack = null;
-    } catch {
-      // Nothing of the error is kept: the block stays marked.
-      this.#stepsFailed.repack = { at, reason: "failed" };
-    }
-  }
-
-  /** Whether another block or group waits after this slice. */
-  #repackSlice(model: string | null, limit: number): boolean {
-    let remaining = limit;
-    while (remaining > 0) {
-      const result = this.#repackOne();
-      if (result !== "none") {
-        remaining -= 1;
-      }
-      if (result !== "more") {
-        return compactTails(this.ctx.storage, model, remaining);
-      }
-    }
-    return true;
-  }
-
-  /**
-   * The tick's step of the catch-up of quotes (catch-up.ts): a failure (a
-   * file that can't be read) ends it, its source's turn spent, and the
-   * next tick goes on with the next source.
-   */
-  async #catchUp(at: Date): Promise<void> {
-    try {
-      await catchUpStep(this.ctx.storage, this.#bucket);
-      this.#stepsFailed.quotes = null;
-    } catch {
-      // Nothing of the error is kept: it may name a key.
-      this.#stepsFailed.quotes = { at, reason: "failed" };
-    }
-  }
-
-  /**
-   * One batch of the rebuild of the word indexes, while they are behind
-   * the rules words are indexed by (words.ts `reindexWords`: at most
-   * `reindexPerTick` chunks), in one transaction with the place it
-   * reached, so a failure or a stop leaves every chunk whole and the next
-   * tick goes on from there. A failure never reaches the queue: it is
-   * tried again next tick, and the overview shows when it last failed
-   * until a batch succeeds.
-   */
-  #reindex(at: Date): void {
-    try {
-      this.ctx.storage.transactionSync(() => {
-        reindexWords(this.ctx.storage.sql);
-      });
-      this.#stepsFailed.reindex = null;
-    } catch {
-      // Nothing of the error is kept: the batch stays to do.
-      this.#stepsFailed.reindex = { at, reason: "failed" };
-    }
-  }
-
-  /**
-   * One batch of the sweep of files nothing points at (files.ts: at most
-   * 100, one bulk delete in R2), while the store takes nothing else, so no
-   * add notes a file the sweep is deleting. Until the pre-0039 cache is
-   * gone it then purges one page of old vectors. Each batch waits up to
-   * `sweepDeleteMs` (10 s), together under workerd's 30 s limit.
-   * Nothing it throws reaches the tick: inside `blockConcurrencyWhile` a
-   * throw would reset the store. A timeout or failure waits a quarter of
-   * an hour before the next sweep.
-   */
-  async #sweep(at: Date): Promise<void> {
-    if (at.getTime() < this.#sweepAfter) {
-      return;
-    }
-    const outcome = await this.ctx.blockConcurrencyWhile(async () => {
-      try {
-        const bucket = this.#bucket;
-        const files = await sweepFiles(this.#db, bucket, at);
-        if (files === "timed_out") {
-          return files;
-        }
-        return (await purgeVectorFiles(this.ctx.storage, bucket))
-          ? "swept"
-          : files;
-      } catch (error) {
-        return error instanceof DOMException && error.name === "TimeoutError"
-          ? ("timed_out" as const)
-          : ("failed" as const);
-      }
-    });
-    // Only a sweep that reached R2 and had its answer clears the last
-    // failure; one with nothing due tells nothing of R2.
-    if (outcome === "idle") {
-      return;
-    }
-    if (outcome === "swept") {
-      this.#stepsFailed.sweep = null;
-      return;
-    }
-    this.#stepsFailed.sweep = { at, reason: outcome };
-    this.#sweepAfter = at.getTime() + sweepWaitMs;
   }
 
   /**
@@ -2804,7 +2184,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ledgerReplay: this.#ledger,
       sourcesWithoutCurrent: sourcesWithoutCurrent(this.ctx.storage.sql),
       holding: holdsAnything(this.ctx.storage.sql),
-      stepsFailed: { ...this.#stepsFailed },
+      stepsFailed: { ...this.#tickState.stepsFailed },
       embedding: embeddingOverview(this.ctx.storage),
       storeBytes: this.ctx.storage.sql.databaseSize,
       words: wordsRebuilding(this.ctx.storage.sql) ? "rebuilding" : "current",
@@ -2859,7 +2239,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       sourcesWithoutCurrent: 0,
       holding: false,
       ledgerReplay: this.#ledger,
-      stepsFailed: { ...this.#stepsFailed },
+      stepsFailed: { ...this.#tickState.stepsFailed },
       embedding: {
         model: null,
         chunks: 0,
@@ -2888,9 +2268,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   async startExport(deployment: string): Promise<{ id: string }> {
     const of = checked(deploymentSchema, deployment);
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     return await this.#changing(async () => {
       await this.#ready();
       return { id: startExport(this.ctx.storage, of) };
@@ -2900,9 +2278,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /** Where an export is: null when there is none. A person's own store refuses. */
   async exportStatus(request: ExportRequest): Promise<ExportStatus | null> {
     const asked = checked(exportRequestSchema, request);
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#ready();
     return exportStatus(this.ctx.storage.sql, asked);
   }
@@ -2910,9 +2286,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /** A file of a done export: null for any other, alike. A person's own store refuses. */
   async exportFile(request: ExportFileRequest): Promise<string | null> {
     const asked = checked(exportFileRequestSchema, request);
-    if (this.#kind.kind === "person") {
-      throw new Error(sharedOnly);
-    }
+    this.#sharedOnly();
     await this.#ready();
     return await exportFile(
       this.ctx.storage.sql,
@@ -3517,12 +2891,5 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           })
         )
       : null;
-  }
-
-  /** Repack one marked block, if any, in its own transaction. */
-  #repackOne(): ReturnType<typeof repackVectors> {
-    return this.ctx.storage.transactionSync(() =>
-      repackVectors(this.ctx.storage.sql)
-    );
   }
 }

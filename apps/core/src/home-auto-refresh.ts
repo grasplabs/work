@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { standing } from "./auth/membership-sql.ts";
 import { daysAround } from "./company-day.ts";
-import { memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
 import {
@@ -265,8 +265,8 @@ export const drainDueHomeBriefs = async (
   }: (typeof due)[number]): Promise<void> => {
     const outcome = await outcomeOf(userId);
     // The mark this run read alone: sync moves `marked_at` on with every
-    // mark (brain/sync.ts `marksHomeDue`), so a row marked since stays due
-    // as it was.
+    // mark (brain/sync/applying.ts `marksHomeDue`), so a row marked since stays
+    // due as it was.
     const observed = and(
       eq(homeBriefDue.userId, userId),
       eq(homeBriefDue.markedAt, markedAt)

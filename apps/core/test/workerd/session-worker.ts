@@ -28,7 +28,7 @@ import type {
   Settled,
 } from "../../src/workflows/sealed-isolate.ts";
 
-// Sessions on plain workerd (scripts/workerd-sandbox-session*.test.ts): the
+// Sessions on plain workerd (packages/sandbox/test/session*.test.ts): the
 // same `runInSession` core runs, with `SANDBOX_HOST` bound to the sandbox
 // supervisor as on-prem binds it. Each case passes a capability of this
 // Worker's own into an isolate and says how the call ended, and whether

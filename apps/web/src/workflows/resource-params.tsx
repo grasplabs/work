@@ -23,7 +23,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { GroupLine, SettingsGroup } from "../frame/settings-group.tsx";
+import { GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { FieldParts } from "./field-parts.tsx";
 import {
@@ -688,6 +688,7 @@ export const ResourceParams = ({
   })();
   return (
     <SettingsGroup
+      flush
       info={
         editable
           ? t`Values its builders set once for every run. A change applies to runs that start after it.`

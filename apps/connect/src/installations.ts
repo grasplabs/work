@@ -8,7 +8,7 @@ import { valueAt } from "./oauth-client.ts";
 // vendors' apps reach only what an owner there installed them on, and
 // signing in doesn't install them: a built-in whose app is such names
 // where the vendor counts the installations the person can reach
-// (`mcp.installations`, runtime's manifest.ts). Right after they signed in
+// (`mcp.installations`, runtime's mcp-manifest.ts). Right after they signed in
 // with Grasp's app, connect asks that count with their new token; where
 // it is none and the deployment names the app's install page (the store's
 // `install`, providers.ts), the person goes there, and back through the

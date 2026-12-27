@@ -15,7 +15,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `apps/web` | The frontend: a React SPA, served as static files by core |
 | `apps/docs` | SDK docs, for people and the agent; every deployment serves them at `/docs` |
 | `apps/admin` | Grasp's admin (TanStack Start): the staff pages, chat and MCP that provision clients, roll out releases and manage every client, through the deployer |
-| `apps/research` | Recorded research interviews with personal links and isolated storage. Only the admin binds its staff entrypoint, which verifies the Access token again. |
+| `apps/research` | Recorded research interviews with personal links and isolated storage. Its pages use the web app's own interview, by the `exports` of `apps/web/package.json` alone. Only the admin binds its staff entrypoint, which verifies the Access token again. |
 | `apps/deployer` | The deployer: the deploy pipeline (release imports, provisioning, rollouts, alerts), a Worker with no address that only the admin reaches, through its binding |
 | `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
 | `apps/gateway` | The gateway, holding no secret of a client's: how its core reaches its own connect inside the namespace, sends its mail (`Mail`, with each organization's quota, which the deployer sets through `MailControl`) and builds its packages (`Builder`, a container per build, with npm tarballs from the package store) |
@@ -24,6 +24,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
 | `packages/builder` | `@grasp-os/builder`: the package builder, which bundles an App's approved npm packages, one process per build, in a container on Cloudflare and as a process on-prem |
+| `packages/sandbox` | `@grasp-os/sandbox`: the on-prem sandbox's supervisor, a Node program beside core that runs untrusted isolates in workerd processes of their own and kills the one whose call passes its bounds |
 | `packages/workerflow` | `@grasp-os/workerflow`: durable workflow runs, one SQLite Durable Object per run, nothing of Grasp's domain |
 | `packages/workflow-schema` | `@grasp-os/workflow-schema`: a workflow's JSON form, its schema, checks and translation to TypeScript |
 | `packages/brain` | `@grasp-os/brain`: the Brain, the company's memory, a Durable Object store reached only through its contract |
@@ -32,7 +33,6 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
 | `packages/souls` | `@grasp-os/souls`: how a Soul is drawn, its head and its whole figure, live on one WebGL2 context, by an engine copied as it is (`src/engine`); which one a stored look is |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
-| `packages/builder` | `@grasp-os/builder`: bundles an App's approved npm packages, one process per build, in a container on Cloudflare and as a process on-prem |
 | `packages/connectors/*` | One folder per built-in SDK connector. Vendor MCP entries export `defineConnector` from `index.ts` and ship only a manifest. Packages with their own tools export their entry through `package.json`. |
 | `packages/mail` | `@grasp-os/mail`: the one mail sender (what an organization's mail may be) and its transport, Cloudflare's Email Sending |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |

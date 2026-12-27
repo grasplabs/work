@@ -815,7 +815,7 @@ export type SharedPersonErasure = z.infer<typeof sharedPersonErasureSchema>;
 /**
  * How long an add may take between noting a file and recording its
  * version (files.ts), and the grace a whole-store erasure waits from its
- * record's moment before it is done (store.ts `#eraseWhole`).
+ * record's moment before it is done (whole-erasure.ts).
  */
 export const fileGraceMs = 15 * 60 * 1000;
 

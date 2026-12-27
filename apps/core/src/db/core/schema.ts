@@ -2655,7 +2655,7 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * The catalog entries an admin stopped offering (connections.ts): one row
+ * The catalog entries an admin stopped offering (offered-connections.ts): one row
  * each, by its source (`native` or `composio`) and its ID there. Nobody
  * starts connecting a hidden entry or uses a connection to it, admins
  * included, until an admin offers it again, which deletes its row.
@@ -2847,7 +2847,7 @@ export const brainSyncSources = sqliteTable(
 );
 
 /**
- * Each item Brain sync handed the Brain (brain-sync.ts), by connection,
+ * Each item Brain sync handed the Brain (brain/sync/), by connection,
  * sync and the provider's ID of it (unique within the connection), the
  * place whose source added it (`place`): its source's key under `sync:`
  * (`key`, its `generation` the key's middle part, one up each time the
@@ -2885,7 +2885,13 @@ export const brainSyncItems = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.itemId] }),
-    index("brain_sync_items_store_idx").on(table.connectionId, table.store),
+    // How many items of each sync are held, answered from the index alone
+    // (brain/sync/staff-view.ts `syncForStaff`).
+    index("brain_sync_items_store_idx").on(
+      table.connectionId,
+      table.feed,
+      table.store
+    ),
     index("brain_sync_items_leaving_idx").on(
       table.connectionId,
       table.feed,
@@ -2908,15 +2914,15 @@ export const brainSyncItems = sqliteTable(
  * The places of a shared connection's sync an admin last picked, or of a
  * person's own connection's sync the places its account lists (a
  * mailbox's folders, as connect's last whole listing found them), as core
- * hid what they no longer name (brain-sync.ts `hideUnpickedPlaces`): the
- * version (connect's, one up with each save or listing; one that lands
- * late, after a newer one, changes nothing) and the places, as a JSON
- * array. Whose they are (`personId`): the connection's person for a
- * listing of their own, null for an admin's picks, so neither stands in
- * for the other, and a person's go with their erasure. What starts a
- * source of a declared sync at a place: core keeps a place's row only
- * while this names it, checked in the statement that adds the row, so a
- * page read before an un-pick never makes the place readable again.
+ * hid what they no longer name (brain/sync/dropped-places.ts
+ * `hideUnpickedPlaces`): the version (connect's, one up with each save or
+ * listing; one that lands late, after a newer one, changes nothing) and the
+ * places, as a JSON array. Whose they are (`personId`): the connection's person
+ * for a listing of their own, null for an admin's picks, so neither stands in
+ * for the other, and a person's go with their erasure. What starts a source of
+ * a declared sync at a place: core keeps a place's row only while this names
+ * it, checked in the statement that adds the row, so a page read before an
+ * un-pick never makes the place readable again.
  */
 export const brainSyncPicks = sqliteTable(
   "brain_sync_picks",
@@ -2932,7 +2938,7 @@ export const brainSyncPicks = sqliteTable(
 
 /**
  * The last page core applied of each place of a declared sync
- * (brain-sync.ts `applyBrainPage`), by its place's row in
+ * (brain/sync/pages.ts `applyBrainPage`), by its place's row in
  * `brainSyncSources`, written in the batch that ends the page and gone
  * with that row: its sequence, which connect's index of the place only
  * moves on, a page of that sequence or older changing nothing; the source
@@ -2955,7 +2961,7 @@ export const brainSyncSequences = sqliteTable(
 );
 
 /**
- * The connections a disconnect closed for Brain sync (brain-sync.ts),
+ * The connections a disconnect closed for Brain sync (brain/sync/),
  * one row each, kept for good: nothing is synced or named under one again.
  * The disconnect it serves (connect's event's id), who disconnected and
  * when (`actor`, an audit actor as JSON, cleared once the erasure it owed
@@ -2972,7 +2978,7 @@ export const brainSyncDisconnects = sqliteTable(
     requestedAt: timestamp("requested_at").notNull(),
     erasing: integer({ mode: "boolean" }).notNull(),
     erased: integer().notNull(),
-    /** The run that holds the erase, until when: its token (brain-sync.ts `takeErasure`). */
+    /** The run that holds the erase, until when: its token (brain/sync/disconnects.ts `takeErasure`). */
     leaseId: text("lease_id"),
     leaseUntil: timestamp("lease_until"),
   },
@@ -3431,7 +3437,7 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (waiting-rpc.ts): an item
+ * What a person set aside of what waits on them (home-set-aside.ts): an item
  * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it

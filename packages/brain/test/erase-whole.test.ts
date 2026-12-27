@@ -1,4 +1,4 @@
-// A person's own store erased whole (store.ts `#eraseWhole`) against
+// A person's own store erased whole (whole-erasure.ts) against
 // writes that land late: one rule. Done only when no write of the instance
 // is on its way (every put and delete, counted from when it is sent until
 // R2 answers, whoever sent it and whether or not it still waits), the grace

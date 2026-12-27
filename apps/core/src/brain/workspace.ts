@@ -19,7 +19,8 @@ import { hoursPerWeek } from "@grasp-os/shared/thinking";
 
 import { organizationName } from "../company-name.ts";
 import { mayHoldCapturesOf } from "../connection-capture-key.ts";
-import { catalogEntries, personOf } from "../connections.ts";
+import { personOf } from "../connection-person.ts";
+import { catalogEntries } from "../offered-connections.ts";
 import { kickoffSaid } from "../onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
@@ -53,7 +54,7 @@ import {
 import type { OnboardingFacts } from "./onboarding-facts.ts";
 import { historiesByTeam, readBrainRecords } from "./records.ts";
 import type { ForTeam, HeldRecords } from "./records.ts";
-import { takesBrainSync } from "./sync.ts";
+import { takesBrainSync } from "./sync/taken.ts";
 import { teamGroupsOf } from "./team-groups.ts";
 import type { KnowledgeGround } from "./work-rpc.ts";
 

@@ -46,7 +46,7 @@ import {
   activeMember as activeMemberCondition,
   standing,
 } from "./auth/membership-sql.ts";
-import { syncPersonalHomeDelta } from "./brain/sync.ts";
+import { syncPersonalHomeDelta } from "./brain/sync/home-delta.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";

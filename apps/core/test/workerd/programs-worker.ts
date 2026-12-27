@@ -6,7 +6,7 @@ import {
 } from "../../src/platform-sandbox.ts";
 import { runInSession } from "../../src/sandbox-session.ts";
 
-// Platform programs on plain workerd (scripts/workerd-sandbox-programs.test.ts):
+// Platform programs on plain workerd (packages/sandbox/test/programs.test.ts):
 // the same `runPlatformCode` core runs its compiler, type checker and
 // Ultracite with, with `SANDBOX_HOST` bound to the sandbox supervisor as
 // on-prem binds it, each call naming the program's key as core does. The
