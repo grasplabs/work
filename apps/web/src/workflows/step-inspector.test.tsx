@@ -19,13 +19,11 @@ import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
 import { KeepUnsaved } from "./autosave.tsx";
+import { EndInspector } from "./end-inspector.tsx";
+import type { EndFields } from "./end-inspector.tsx";
 import type { Soul } from "./souls.ts";
-import {
-  EndInspector,
-  StepInspector,
-  TriggerInspector,
-} from "./step-inspector.tsx";
-import type { EndFields } from "./step-inspector.tsx";
+import { StepInspector } from "./step-inspector.tsx";
+import { TriggerInspector } from "./trigger-inspector.tsx";
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
 import {
