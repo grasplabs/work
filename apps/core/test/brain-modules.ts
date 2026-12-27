@@ -73,12 +73,9 @@ export const brainModules = {
   "apps/core/src/brain/uploads.ts": "sources",
   // Forgets one of a person's own captures with core's eraseSource, once
   // core's ownCaptureKeyState says their own store holds it and core's
-  // record of the forget is written, and lets its item be kept again,
-  // recording a forget core's database lost again only by what
-  // brainErasureForStaff says of that very key: reached only through the
-  // Sources page's methods (brain/sources-rpc.ts), whose probes call each
-  // of them, the clock and a person's erasure; it answers nothing of the
-  // Brain.
+  // record of the forget is written: reached only through the Sources
+  // page's methods (brain/sources-rpc.ts), whose probes call each of them,
+  // the clock and a person's erasure; it answers nothing of the Brain.
   "apps/core/src/capture-forgetting.ts": "sources",
   // Native sync's run (GRA-1758): adds what a connected system holds with
   // core's addSource, changes its readers with changeSourceReaders and

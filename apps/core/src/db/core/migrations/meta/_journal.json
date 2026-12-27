@@ -2668,6 +2668,13 @@
       "when": 1798273690687,
       "tag": "0380_indexes_for_the_artifact_sweep",
       "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "6",
+      "when": 1798299961932,
+      "tag": "0381_forgotten_captures",
+      "breakpoints": true
     }
   ]
 }
