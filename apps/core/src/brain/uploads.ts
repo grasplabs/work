@@ -58,7 +58,7 @@ import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import { logErasureOwed } from "../platform/owed-erasures.ts";
-import { landed } from "./audited.ts";
+import { retryLostReply } from "./audited.ts";
 import {
   addSource,
   eraseSource,
@@ -514,7 +514,7 @@ const addVersion = async (
   };
   let added: Awaited<ReturnType<typeof addSource>>;
   try {
-    added = await landed(
+    added = await retryLostReply(
       async () => await addSource(env, request, { receipt: true })
     );
     if (added.addedAt === undefined) {
@@ -1064,7 +1064,7 @@ export const deleteBrainUpload = async (
   }
   // One event, of how it ended, written before the person is answered.
   try {
-    await landed(async () => {
+    await retryLostReply(async () => {
       await eraseSource(env, {
         source: uploadSource(row.id),
         readers: sourceReadersOf(row),
@@ -1179,7 +1179,7 @@ export const sharedUploadsFor = async (
   };
 };
 
-/** Who uploaded an upload, as `uploadersOf` names them. */
+/** Who uploaded an upload, as `readUploaders` names them. */
 export interface Uploader {
   uploadId: string;
   userId: string;
@@ -1199,7 +1199,7 @@ export interface Uploader {
  * uploader is an active member now: an erased or removed person is never
  * named.
  */
-export const uploadersOf = async (
+export const readUploaders = async (
   env: Env,
   uploadIds: readonly string[],
   reader: { person: string | null }

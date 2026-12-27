@@ -700,7 +700,7 @@ export const recordOf = (record: BrainRecordInput): BrainRecord[] => {
  * or drawing is the same id, so noting it again keeps nothing twice; a
  * drawing drawn anew is a new one.
  */
-export const intakeOf = async (
+export const buildIntake = async (
   intake: TeamIntake,
   claims: readonly TeamClaim[],
   supports: ReadonlyMap<string, Support>

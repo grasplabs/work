@@ -154,7 +154,7 @@ export const changeOf = async (parts: readonly unknown[]): Promise<string> =>
 
 /**
  * The calls core makes to resolve `readers` for the Brain: one batch for
- * a list of them (brain/source-readers.ts `readerPrincipalsOf`), none for a
+ * a list of them (brain/source-readers.ts `ensureReaderPrincipals`), none for a
  * place's group or a person.
  */
 export const readerCalls = (readers: SourceReaders): number =>

@@ -534,7 +534,7 @@ const shownSchema = z.array(
     ),
   })
 );
-/** A backing check as sent (team-claims.ts `backingOf`): lines by label, and items each with the labels it may rest on. */
+/** A backing check as sent (team-claims.ts `findBackingLines`): lines by label, and items each with the labels it may rest on. */
 const backingSchema = z.strictObject({
   about: z.string(),
   lines: z.array(z.strictObject({ id: z.string(), text: z.string() })),

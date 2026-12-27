@@ -50,7 +50,7 @@ export type Whose = { of: string } | { but: string } | undefined;
  * Whether a key goes, as `whose` says: `owns` tells whether a key is
  * `userId`'s.
  */
-export const goes =
+export const keyGoes =
   (whose: Whose, owns: (key: string, userId: string) => boolean) =>
   (key: string): boolean => {
     if (whose === undefined) {

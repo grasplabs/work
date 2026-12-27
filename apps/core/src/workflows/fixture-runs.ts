@@ -25,7 +25,7 @@ import { quotaLimits } from "./quotas.ts";
 import { runActivation } from "./resource-runs.ts";
 import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 import type { RunStep } from "./run-kind.ts";
-import { acceptedInput, liveVersionOf } from "./starts.ts";
+import { acceptedInput, readLiveWorkflow } from "./starts.ts";
 
 // Runs an App's tests start (spec 28.2, `appTest`): a test identity
 // starts a workflow the release under test binds, and the run is real:
@@ -177,7 +177,7 @@ export const startFixtureRun = async (
   const { resolved, args: declared } = await readStartCall(release, request);
   const workflow = workflowResourceIdSchema.parse(boundWorkflowOf(resolved));
   // The workflow's live version, as a page's start runs.
-  const found = await liveVersionOf(env, workflow);
+  const found = await readLiveWorkflow(env, workflow);
   const { version } = found;
   const input = acceptedInput(found.inputDescriptor, declared);
   const params = await fixtureParams(env, workflow, version, test.params);

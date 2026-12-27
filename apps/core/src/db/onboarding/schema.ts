@@ -839,7 +839,7 @@ export const brainClaims = sqliteTable(
     text: text().notNull(),
     /**
      * The ISO week (`2026-W42`) of the newest approval of the facts it was
-     * checked to rest on, as noted (brain-intake.ts `intakeOf`): how old it
+     * checked to rest on, as noted (brain-intake.ts `buildIntake`): how old it
      * is, never a day or whose. None where that is not known.
      */
     heard: text(),

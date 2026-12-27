@@ -27,7 +27,7 @@
  */
 import {
   defaultLiveReadLimits,
-  within,
+  answerWithin,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
 import type {
@@ -54,7 +54,7 @@ import { sharedSecretPrints } from "../deploy/secrets.ts";
 import type { DeploySecrets, SharedSecretSource } from "../deploy/secrets.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { SharedByWorker } from "./desired.ts";
-import { driftOf } from "./drift.ts";
+import { readClientDrift } from "./drift.ts";
 import { deliveredShared } from "./targets.ts";
 
 /** Shared-secret fingerprints, by secret name. */
@@ -136,9 +136,9 @@ export const recordedShared = async (
 
 /**
  * For each shared secret, whether the client whose drift is `drift` (read
- * live, `driftOf`) runs `expected`'s value on every Worker of its release
- * that holds it (`holders`), by name. A Worker that's unrecorded, split,
- * unreadable, not read at all, or live on a version without fingerprints
+ * live, `readClientDrift`) runs `expected`'s value on every Worker of its
+ * release that holds it (`holders`), by name. A Worker that's unrecorded,
+ * split, unreadable, not read at all, or live on a version without fingerprints
  * runs none of the secrets it holds; a client with no Worker read runs
  * none at all.
  */
@@ -208,7 +208,7 @@ export const storeCheck = async (
 });
 
 /**
- * Whether the client whose drift is `drift` (read live, `driftOf`) runs
+ * Whether the client whose drift is `drift` (read live, `readClientDrift`) runs
  * every shared secret in the store now (`check`), on every Worker holding
  * it; null when that can't be told: its drift is unknown (nothing
  * recorded, or its account didn't answer), or a Worker's live versions
@@ -308,12 +308,12 @@ export const checkRevocation = async (
     async ({ id }) =>
       [
         id,
-        await within(
+        await answerWithin(
           limits.rowDeadlineMs,
           async (signal) =>
             await liveMatches(
               db,
-              await driftOf(db, id, {
+              await readClientDrift(db, id, {
                 dispatcher: env.CLIENT_DISPATCHER,
                 secrets,
                 signal,

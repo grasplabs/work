@@ -51,7 +51,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../../db/core/schema.ts";
-import { holds, isUniqueViolation } from "../../db/d1.ts";
+import { conditionHolds, isUniqueViolation } from "../../db/d1.ts";
 import {
   answerableByNow,
   resourceDecisionPending,
@@ -715,7 +715,7 @@ const snapshotWaits = async (
   const own = row.principalId === userId;
   const canSend =
     own &&
-    (await holds(
+    (await conditionHolds(
       env,
       maySendSql(env, requester, resolved.alias, boundWorkflowOf(resolved))
     ));
@@ -838,7 +838,7 @@ const runSnapshot = async (
   if (row.principalId !== requester.by.userId) {
     return watchedSnapshot(row, waits, pending);
   }
-  const mayStart = await holds(
+  const mayStart = await conditionHolds(
     env,
     mayStartSql(env, requester, resolved.alias, workflowId)
   );
@@ -1282,7 +1282,7 @@ const decide = async (
   }
   if (receipt === undefined) {
     // Another control admitted meanwhile, or the person may no longer.
-    const stillMay = await holds(env, may);
+    const stillMay = await conditionHolds(env, may);
     return {
       type: "refused",
       code: stillMay ? "workflow.control_conflict" : "workflow.start_denied",
@@ -1458,7 +1458,7 @@ const sendEvent = async (
   };
   let admitted: AdmittedEvent;
   try {
-    admitted = (await holds(
+    admitted = (await conditionHolds(
       env,
       maySendSql(env, requester, resolved.alias, workflowId)
     ))
@@ -1708,7 +1708,7 @@ export const mayStartNow = async (
   const { workflowId } = await resolveWorkflow(release, alias);
   return (
     workflowId !== undefined &&
-    (await holds(
+    (await conditionHolds(
       env,
       mayStartSql(env, requesterFor(caller, release), alias, workflowId)
     ))

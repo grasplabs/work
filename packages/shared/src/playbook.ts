@@ -25,7 +25,7 @@ const lines = (text: string) =>
  * Whether `playbook` says `rule`, in whole sentences, whatever the case and
  * punctuation: "Never offer a discount" doesn't say "Offer a discount".
  */
-export const holds = (playbook: string, rule: string): boolean =>
+export const playbookSays = (playbook: string, rule: string): boolean =>
   lines(playbook).includes(lines(rule));
 /**
  * Whether `playbook` is as its owner was told it would be: `says` is in it,
@@ -41,10 +41,13 @@ export const stands = (
   }: { says: Lesson["rule"] | null; replaces: Lesson["replaces"] }
 ): boolean =>
   (says === null ||
-    holds(
+    playbookSays(
       replaces === null ? playbookParts(playbook).rules : playbook,
       says
     )) &&
   (replaces === null ||
-    holds(says ?? "", replaces) ||
-    !holds(says === null ? playbookParts(playbook).rules : playbook, replaces));
+    playbookSays(says ?? "", replaces) ||
+    !playbookSays(
+      says === null ? playbookParts(playbook).rules : playbook,
+      replaces
+    ));

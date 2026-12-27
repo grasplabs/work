@@ -6,7 +6,7 @@ import type { ConnectionWorkflow } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  beyond,
+  notYetConnected,
   connectionNames,
   find,
   integrationsOf,
@@ -397,7 +397,7 @@ describe("beyond and nearestApps", () => {
   );
 
   it("leaves out what the company is connected to, even under another entry", () => {
-    expect(beyond(listed).map(({ id }) => id)).toStrictEqual([
+    expect(notYetConnected(listed).map(({ id }) => id)).toStrictEqual([
       "hubspot",
       "hubspot_ads",
       "google_sheets",
@@ -406,16 +406,18 @@ describe("beyond and nearestApps", () => {
 
   it("finds the nearest apps by name, the shortest first, however it is typed", () => {
     expect(
-      nearestApps(beyond(listed), "hub spot").map(({ id }) => id)
+      nearestApps(notYetConnected(listed), "hub spot").map(({ id }) => id)
     ).toStrictEqual(["hubspot", "hubspot_ads"]);
-    expect(nearestApps(beyond(listed), "google_sheets")).toHaveLength(1);
+    expect(nearestApps(notYetConnected(listed), "google_sheets")).toHaveLength(
+      1
+    );
   });
 
   it("finds an app whose name the typed one holds, but not a short fragment", () => {
     expect(
-      nearestApps(beyond(listed), "Google Sheets for finance")
+      nearestApps(notYetConnected(listed), "Google Sheets for finance")
     ).toHaveLength(1);
-    expect(nearestApps(beyond(listed), "hu")).toStrictEqual([]);
+    expect(nearestApps(notYetConnected(listed), "hu")).toStrictEqual([]);
   });
 
   it("leaves out an app that isn't offered", () => {
@@ -429,7 +431,7 @@ describe("beyond and nearestApps", () => {
       ],
       []
     );
-    expect(beyond(unoffered)).toStrictEqual([]);
+    expect(notYetConnected(unoffered)).toStrictEqual([]);
   });
 
   it("keeps the app named exactly, however many shorter names it holds", () => {
@@ -445,7 +447,7 @@ describe("beyond and nearestApps", () => {
   });
 
   it("offers at most the number asked for", () => {
-    expect(nearestApps(beyond(listed), "hubspot", 1)).toHaveLength(1);
+    expect(nearestApps(notYetConnected(listed), "hubspot", 1)).toHaveLength(1);
   });
 });
 

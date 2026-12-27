@@ -13,7 +13,7 @@ import { useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { storeOverStills } from "../souls/kept-stills.ts";
-import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
+import { forgetStoredUnder, keyGoes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import { startOf, startRefused, startTried, starting } from "./chat-starts.ts";
 import { isMention } from "./drafts.ts";
@@ -326,7 +326,9 @@ export const forgetChatQuestions = (chatId: string): void => {
 
 /** Forgets the questions of those `whose` names, as their drafts (drafts.ts `forgetDrafts`). */
 export const forgetQuestions = (whose?: Whose): void => {
-  forget(goes(whose, (key, userId) => key.startsWith(`${prefix}${userId}.`)));
+  forget(
+    keyGoes(whose, (key, userId) => key.startsWith(`${prefix}${userId}.`))
+  );
 };
 
 /**

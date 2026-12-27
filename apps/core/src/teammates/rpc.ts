@@ -318,8 +318,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       input,
       async (by, { setup }) => {
         await requireCreator(this.#env, by.userId);
-        const { trialMailsOf } = await import("./trial.ts");
-        const mails = await trialMailsOf(this.#env, by, setup);
+        const { readTrialMails } = await import("./trial.ts");
+        const mails = await readTrialMails(this.#env, by, setup);
         await requireCreator(this.#env, by.userId);
         return mails;
       }

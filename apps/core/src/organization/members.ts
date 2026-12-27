@@ -74,7 +74,7 @@ import {
 } from "../db/core/schema.ts";
 import { inList, isLastAdminRefusal, retriedBatch } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { directoryPlacementOf } from "../directory/placement.ts";
+import { readDirectoryPlacement } from "../directory/placement.ts";
 import { directoryKinds } from "../directory/ties.ts";
 import { revocationsOf, tellKept } from "../permissions/access-revocations.ts";
 import type { KeptRevocation } from "../permissions/access-revocations.ts";
@@ -213,7 +213,7 @@ const memberEntry = (
  * Grasp's admin (staff/snapshot.ts). It checks no permission: its callers
  * must have checked who is asking first.
  */
-export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
+export const readMembers = async (env: Pick<Env, "DB">): Promise<Member[]> => {
   const rows = await drizzle(env.DB)
     .select({
       userId: members.userId,
@@ -282,7 +282,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
 /** The organization's members, by name. For admins. */
 const listMembers = async (env: Env, by: Identity): Promise<Member[]> => {
   requireAdmin(by);
-  return await membersOf(env);
+  return await readMembers(env);
 };
 
 /** The organization's teams with their members, for admins only. */
@@ -633,7 +633,7 @@ const directoryPlacement = async (
   by: Identity
 ): Promise<DirectoryPlacement> => {
   requireAdmin(by);
-  return await directoryPlacementOf(env);
+  return await readDirectoryPlacement(env);
 };
 
 /**

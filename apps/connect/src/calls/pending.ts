@@ -342,7 +342,7 @@ export const descriptionOf = async (
   };
 };
 
-/** A held read's web addresses, as `hold` keeps them. */
+/** A held read's web addresses, as `holdAction` keeps them. */
 const visitsSchema = z.array(z.string().min(1)).min(1);
 
 /**
@@ -710,7 +710,7 @@ export const keyMadeFor = (row: Row): boolean => {
  * person two cards, and one slip of theirs two sends. Once it is decided, the
  * same call is a new action.
  */
-export const hold = async (
+export const holdAction = async (
   env: Env,
   claims: CapabilityClaims,
   connection: Connection,
@@ -979,7 +979,7 @@ const decide = async (
  * A person's decision on the held action (`decide`): refused as not found,
  * and recorded as refused, when a concurrent decision took it first.
  */
-export const take = async (
+export const takeHeldAction = async (
   env: Env,
   person: ConnectionPerson,
   row: HeldAction,

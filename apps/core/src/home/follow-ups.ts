@@ -310,7 +310,7 @@ interface SentRun {
  * to nobody but the person or a machine, or to a large group, a reminder,
  * one answered elsewhere and one that asks nothing cost no model.
  */
-export const sentOf = async (
+export const readSentFollowUps = async (
   read: Read,
   run: MailRun,
   { contacts, own, now }: Pick<TriageContext, "contacts" | "now" | "own">,

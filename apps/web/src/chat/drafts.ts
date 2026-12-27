@@ -2,7 +2,7 @@ import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { useSyncExternalStore } from "react";
 
 import { storeOverStills } from "../souls/kept-stills.ts";
-import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
+import { forgetStoredUnder, keyGoes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
 import type { PendingFile } from "./pending-question.ts";
@@ -328,7 +328,7 @@ export const forgetChatDraft = (chatId: string): void => {
  * names: a person's whose session ended, everyone's but the person who signed in, or everyone's.
  */
 export const forgetDrafts = (whose?: Whose): void => {
-  const forgets = goes(whose, (key, userId) =>
+  const forgets = keyGoes(whose, (key, userId) =>
     key.startsWith(`${prefix}${userId}.`)
   );
   for (const kept of [read, draftFiles, unsent]) {

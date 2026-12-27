@@ -526,7 +526,7 @@ export const appSendHoldsSql = (
  * isn't live is `workflow.resource_unavailable`; a version it never
  * published `workflow.version_not_found`.
  */
-export const liveVersionOf = async (
+export const readLiveWorkflow = async (
   env: Env,
   id: string,
   /** The version; without one, the one live now. */
@@ -595,8 +595,8 @@ export const liveVersionOf = async (
  * again under its key: its manifest's hash, its input descriptor and the
  * workflow's policy generation, whatever format its build is of and
  * whether the workflow was deleted since. Only a new start needs its build
- * readable and its workflow live (`liveVersionOf`). `workflow.version_not_found`
- * if it never published it.
+ * readable and its workflow live (`readLiveWorkflow`).
+ * `workflow.version_not_found` if it never published it.
  */
 const startedVersion = async (
   env: Env,
@@ -992,9 +992,9 @@ const deniedAt = async (
   decided: { generation: number; configRevision: number }
 ): Promise<Error> => {
   const refused = denied();
-  let now: Awaited<ReturnType<typeof liveVersionOf>> | undefined;
+  let now: Awaited<ReturnType<typeof readLiveWorkflow>> | undefined;
   try {
-    now = await liveVersionOf(env, id, version);
+    now = await readLiveWorkflow(env, id, version);
   } catch (error) {
     // Gone or never published: no fresh decision would start it. Anything
     // else (D1 failing for a moment) isn't a decision, and is retried.
@@ -1332,7 +1332,7 @@ export const decideWorkflowStart = async (
         async () =>
           await (existing.workflowResourceId === id
             ? startedVersion(env, id, existing.workflowResourceVersion)
-            : liveVersionOf(env, id))
+            : readLiveWorkflow(env, id))
       )
     );
     try {
@@ -1348,7 +1348,7 @@ export const decideWorkflowStart = async (
   // admitted before, retried under its key, answers what it admitted,
   // whatever was revoked since (its run, if it hasn't ended, stops at its
   // next call).
-  const found = await readFor(async () => await liveVersionOf(env, id));
+  const found = await readFor(async () => await readLiveWorkflow(env, id));
   const {
     version,
     generation,

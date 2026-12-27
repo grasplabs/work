@@ -15,7 +15,7 @@ import {
 } from "../src/onboarding/opportunity-deck.ts";
 import type { DeckOutcome } from "../src/onboarding/opportunity-deck.ts";
 import {
-  mapInputOf,
+  readMapInput,
   writeOpportunityMap,
 } from "../src/onboarding/opportunity-map.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
@@ -197,7 +197,7 @@ const staff: Identity = {
 
 /** The map written for Grasp's staff, as the deck's maker writes it. */
 const mapForStaff = async (): Promise<OpportunityMapResult> => {
-  const input = await mapInputOf(env, staff);
+  const input = await readMapInput(env, staff);
   return typeof input === "string"
     ? { status: "too_early", reason: input }
     : await writeOpportunityMap(env, input, actorOf(staff));
@@ -960,7 +960,7 @@ describe(
       const { api } = await signedInApi(idp, "admin");
       const all = await api.opportunities.list();
       const opportunity = all.find(({ hoursPerWeek }) => hoursPerWeek !== null);
-      const input = await mapInputOf(env, staff);
+      const input = await readMapInput(env, staff);
       const outcomes: DeckOutcome[] = [];
       await mapWith(deckReplies(listed.map(({ id }) => id)), async () => {
         outcomes.push(

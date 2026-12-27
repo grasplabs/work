@@ -4,7 +4,7 @@ import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { erasureBegan } from "../auth/membership-sql.ts";
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { makeHomeBrief, pruneBriefStates } from "./brief.ts";
@@ -33,7 +33,7 @@ export const unlessErased = async (
 ): Promise<void> => {
   let erased: boolean | undefined;
   try {
-    erased = await holds(env, erasureBegan(userId));
+    erased = await conditionHolds(env, erasureBegan(userId));
   } finally {
     if (erased === true) {
       await ownOf(env, userId).forgetHome(userId, ["preferences", "brief"]);

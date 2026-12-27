@@ -48,7 +48,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import { beyond, nearestApps, stateOf } from "./integrations.ts";
+import { notYetConnected, nearestApps, stateOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 
@@ -357,7 +357,7 @@ const RequestFlow = ({
   const connected = integrations.filter(
     (each) => stateOf(each) !== "not_connected"
   );
-  const offered = beyond(integrations);
+  const offered = notYetConnected(integrations);
   const own = nearestApps(connected, sought);
   const others = nearestApps(offered, sought);
   const hasMatches = own.length + others.length > 0;

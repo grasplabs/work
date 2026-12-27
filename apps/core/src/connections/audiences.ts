@@ -93,7 +93,7 @@ export const sharedAudienceSql = (
 /**
  * The read of every shared connection's audience as core keeps it,
  * for one batch with the reader's own records (brain/readers.ts
- * `memberGroupsOf`): what each read of the Brain puts its reader in the
+ * `readMemberGroups`): what each read of the Brain puts its reader in the
  * connections' groups by. One row per shared connection with an audience,
  * so few.
  */

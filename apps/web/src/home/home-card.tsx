@@ -13,7 +13,7 @@ import type { Session } from "../core.ts";
 import type { Directory } from "../directory.ts";
 import { undoDraft } from "../teammates/undo-draft.ts";
 import { useCore } from "../use-core.ts";
-import { give } from "./give-core.ts";
+import { giveToCore } from "./give-core.ts";
 import { HomeActionBody } from "./home-action-body.tsx";
 import { CardSlot } from "./home-card-slot.tsx";
 import { cardStyles } from "./home-card-styles.ts";
@@ -384,7 +384,7 @@ export const HomeCard = ({
   ): Promise<string | undefined> => {
     const { focusFrom: from } = focusNow();
     update({ busy: true, undoing });
-    const given = await give(core, work);
+    const given = await giveToCore(core, work);
     if (!given.went) {
       update({
         busy: false,

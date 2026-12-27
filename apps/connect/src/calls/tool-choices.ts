@@ -71,7 +71,7 @@ import {
 } from "../db/schema.ts";
 import {
   blockedToolsOf,
-  keptListOf,
+  readKeptList,
   loadList,
   requireConnector,
 } from "../mcp/mcp-connectors.ts";
@@ -557,7 +557,7 @@ const nativeTools = async (
  * connector's as its list was last kept (none read here), by the rules on
  * a connection of its scope, and whether an admin blocked it on its
  * connector, read at once with how its list stands
- * (`keptListOf`); a suite's as its connector (`manifestFor`) declares it.
+ * (`readKeptList`); a suite's as its connector (`manifestFor`) declares it.
  */
 const choosableTools = async (
   env: Env,
@@ -567,7 +567,7 @@ const choosableTools = async (
     const found = await manifestFor(env, connection.server);
     return await nativeTools(env, connection, found?.manifest);
   }
-  const { list, tools, blocked } = await keptListOf(env.DB, connection);
+  const { list, tools, blocked } = await readKeptList(env.DB, connection);
   const choosable = tools.flatMap((tool) => {
     const toolClass = classByRules(tool, connection.scope);
     return toolClass === "never"

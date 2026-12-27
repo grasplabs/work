@@ -60,7 +60,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { holds, inList } from "../db/d1.ts";
+import { conditionHolds, inList } from "../db/d1.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
@@ -1248,7 +1248,7 @@ export const keptFailureOf = (code: string): WorkflowResourceRun["error"] => {
  * Their receipts are read in one statement and their evidence checked
  * together (`endedRunsResultWithheld`); the engine is asked for each.
  */
-export const resultsOf = async (
+export const readRunResults = async (
   env: Env,
   rows: readonly RunRow[]
 ): Promise<
@@ -1378,7 +1378,7 @@ export const resultOf = async (
   env: Env,
   row: RunRow
 ): Promise<Pick<WorkflowResourceRun, "result" | "error">> => {
-  const results = await resultsOf(env, [row]);
+  const results = await readRunResults(env, [row]);
   const settled = results.get(row.id);
   if (settled?.status !== "fulfilled") {
     throw settled?.reason ?? new Error("The run's result was not read");
@@ -1604,7 +1604,7 @@ export const resourceRunFor = async (
       row.principalId === by.userId
         ? role
         : sql`(${role} AND ${activeMember(env, by.userId, ["admin"])})`;
-    if (await holds(env, allowed)) {
+    if (await conditionHolds(env, allowed)) {
       return { ...run, ...details };
     }
   }

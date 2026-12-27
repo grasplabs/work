@@ -21,7 +21,7 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   claimConnectedTokens,
-  heldPrincipalsOf,
+  claimHeldPrincipals,
   keepSignInAddress,
   rememberPersonalAccount,
   readerGroupQueriesPerTick,
@@ -1990,7 +1990,7 @@ describe("readers copied from the source", () => {
       await erasedBy(admin, alice);
       // A list copied since names her account: its token, nobody's.
       await sharedItem(uniqueWord(), readersOf(alice.account));
-      await heldPrincipalsOf(env, alice.userId, {
+      await claimHeldPrincipals(env, alice.userId, {
         signIns: [],
         connected: read,
         directory: [],

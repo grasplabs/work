@@ -45,7 +45,7 @@ import {
   seenBy,
   sourcesOf,
   visibleToMember,
-  waits,
+  waitsForDecision,
 } from "./run-view.ts";
 import type { RunScope, RunWhere } from "./run-view.ts";
 import { goesOn, queuedRun, shownStatus, unended } from "./runs.ts";
@@ -127,7 +127,7 @@ const latestRuns = async (
   const rows = await db.all(sql`
     SELECT latest.id, latest.workflow_resource_id AS workflow, latest.status,
       latest.created_at AS createdAt,
-      ${waits(now, sql`latest.id`)} AS waits
+      ${waitsForDecision(now, sql`latest.id`)} AS waits
     FROM json_each(${wanted}) AS wanted
     INNER JOIN ${runs} AS latest ON latest.id = CASE
       WHEN wanted.value ->> 1 IS NULL THEN (
@@ -431,7 +431,7 @@ const waitingRuns = (
         ),
         // Its latest open decision alone, so each run comes once: of the
         // same run, so pending as it is once it is open. By the index
-        // named, as `waits` reads a run's decisions.
+        // named, as `waitsForDecision` reads a run's decisions.
         sql`NOT EXISTS (
           SELECT 1 FROM ${workflowDecisions} AS ${later}
             INDEXED BY workflow_decisions_resource_run_step_idx
@@ -524,7 +524,7 @@ const listedRuns = async (
     // Found by status (or, of a workflow they only use, among the person's
     // own), not in a walk of the newest: few runs go on.
     return await page(
-      sql`${runs.status} IN ${listOf(unended)} AND NOT ${waits(now)}`,
+      sql`${runs.status} IN ${listOf(unended)} AND NOT ${waitsForDecision(now)}`,
       "rest",
       sql`+${runs.createdAt}`
     );
@@ -532,7 +532,9 @@ const listedRuns = async (
   if (status === "done") {
     return await page(sql`+${runs.status} IN ('completed', 'cancelled')`);
   }
-  const rest = page(sql`+${runs.status} <> 'failed' AND NOT ${waits(now)}`);
+  const rest = page(
+    sql`+${runs.status} <> 'failed' AND NOT ${waitsForDecision(now)}`
+  );
   const groups = await db.batch([waiting, failed, rest]);
   return groups.flat();
 };

@@ -48,7 +48,7 @@ import {
   companyAddresses,
   freeSlotsOf,
   homeCall,
-  homeReachOf,
+  readHomeReach,
   inputCheckOf,
   isThreadsOwn,
   isTaken,
@@ -119,16 +119,17 @@ import { cutText } from "./text.ts";
 //   one that does (`passesOn`), is held to the rule: that may be internal.
 // - What another app said of someone goes outside: a draft with a figure,
 //   address or phrase that only a lookup holds is thrown away
-//   (`carries`). That proves no draft clean: the person reads it first.
+//   (`carriesFromTheirs`). That proves no draft clean: the person reads it
+//   first.
 //   A reply to colleagues alone may say what was looked up, unchecked:
 //   it comes from the person's own app, for their own work with them, and
 //   they read it before it goes.
 // - Whoever writes decides what is looked up in the company's knowledge. It
 //   is read as everyone in the company may, without the memories its
 //   sources dispute; a passage of a document is never known to be
-//   disputed. `carries` holds none of it back: the skill keeps what wasn't
-//   asked out of what goes outside, and the card names what the draft was
-//   given (`sources`), for the person to judge.
+//   disputed. `carriesFromTheirs` holds none of it back: the skill keeps what
+//   wasn't asked out of what goes outside, and the card names what the draft
+//   was given (`sources`), for the person to judge.
 // - A fact is withdrawn, erased or changed: checked before each request,
 //   and whenever the draft is kept, shown, rewritten or sent
 //   (knowledge.ts).
@@ -345,7 +346,7 @@ export const tellsOf = (text: string): Set<string> => {
 };
 
 /** Whether `draft` carries something `theirs` holds and `its` doesn't. */
-export const carries = (
+export const carriesFromTheirs = (
   draft: string,
   its: string,
   theirs: string
@@ -762,7 +763,7 @@ const followUpLeaks = (
   );
   return (
     external &&
-    carries(wordsIn(input), sayableOf(material), JSON.stringify(kept))
+    carriesFromTheirs(wordsIn(input), sayableOf(material), JSON.stringify(kept))
   );
 };
 
@@ -858,8 +859,8 @@ const undrafted = {
 
 /**
  * The draft of `material` in `raw`, or null for one that isn't the
- * skill's, that carries what isn't for who gets it (`carries`), or that
- * names a time the person isn't known to be free (`isOffered`).
+ * skill's, that carries what isn't for who gets it (`carriesFromTheirs`), or
+ * that names a time the person isn't known to be free (`isOffered`).
  */
 const draftOf = (
   material: Material,
@@ -882,7 +883,11 @@ const draftOf = (
   const its = heldBy(material);
   if (
     material.external &&
-    carries(sendable, sayableOf(material), JSON.stringify(material.lookups))
+    carriesFromTheirs(
+      sendable,
+      sayableOf(material),
+      JSON.stringify(material.lookups)
+    )
   ) {
     log.warn("home.draft_crossed", {});
     return null;
@@ -1244,7 +1249,7 @@ const draftCards = async (
   { now, ahead }: { now: Date; ahead: boolean }
 ): Promise<Drafted> => {
   const [reach, reader, { timeZone }, language] = await Promise.all([
-    homeReachOf(env, person, connections),
+    readHomeReach(env, person, connections),
     ownSyncedReaderAs(env, person.userId),
     daysAround(env, now),
     workspace(env, personalWorkspaceId(person.userId)).homeLanguage(

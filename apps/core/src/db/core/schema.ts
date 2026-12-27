@@ -5714,10 +5714,10 @@ export const sourceReaderTokens = sqliteTable(
 
 /**
  * Every group of a provider's that a copied reader list ever named
- * (brain/source-readers.ts `readerPrincipalsOf`, GRA-1761), by the Brain's name
- * of it (`group:<provider>:<tenant>:<group>`), written before the list
+ * (brain/source-readers.ts `ensureReaderPrincipals`, GRA-1761), by the Brain's
+ * name of it (`group:<provider>:<tenant>:<group>`), written before the list
  * reaches the Brain. A person reads as only those of their own groups
- * that are here (`heldPrincipalsOf`): the groups sources are shared with,
+ * that are here (`claimHeldPrincipals`): the groups sources are shared with,
  * however many groups they are in. A group is no person; nothing is
  * removed, as a name no source holds any more costs a reader nothing.
  */

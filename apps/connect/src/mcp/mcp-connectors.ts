@@ -675,7 +675,7 @@ const listStateOf = (
  * say. One whose connector is at an address the release no longer names
  * (`offAddress`) holds no list read there: none was read where it is now.
  */
-export const keptListOf = async (
+export const readKeptList = async (
   d1: D1Database,
   connection: Pick<Connection, "id" | "server">
 ): Promise<{

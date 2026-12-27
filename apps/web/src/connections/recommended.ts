@@ -1,7 +1,7 @@
 import type { Team, Tool } from "@grasp-os/shared/brain";
 import type { AppRequest } from "@grasp-os/shared/connections";
 
-import { beyond, plain } from "./integrations.ts";
+import { notYetConnected, comparableName } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 
 // Recommended, on the Integrations overview: the apps to connect first,
@@ -11,7 +11,7 @@ import type { Integration } from "./integrations.ts";
 // people asked for. Interviews and what a connected suite sees give no
 // reason yet: core links neither to an app. Only an app
 // the company could connect and has no connection to is recommended
-// (`beyond`), and a name matches an app's only letter for letter.
+// (`notYetConnected`), and a name matches an app's only letter for letter.
 
 /** Why an app is recommended. */
 export type Reason =
@@ -51,9 +51,11 @@ export const recommendedOf = (
   integrations: readonly Integration[],
   { suites, tools, teams, requests }: Known
 ): Recommendation[] => {
-  const open = beyond(integrations);
+  const open = notYetConnected(integrations);
   const named = (name: string): Integration | undefined =>
-    open.find((integration) => plain(integration.name) === plain(name));
+    open.find(
+      (integration) => comparableName(integration.name) === comparableName(name)
+    );
   const found = new Map<string, Recommendation>();
   const add = (integration: Integration | undefined, reason: Reason) => {
     if (integration !== undefined && !found.has(integration.key)) {

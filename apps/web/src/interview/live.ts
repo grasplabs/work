@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
 import {
   closeVoice,
   discardVoice,
-  farewell,
+  sendLeave,
   isRefused,
   interviewRecorder,
   openVoice,
@@ -1113,7 +1113,7 @@ export const forgetWarmLive = (): void => {
 
 /**
  * The page goes with an opening asked ahead: core is told in the page's
- * farewell (api.ts `farewell`), once it opened one.
+ * farewell (api.ts `sendLeave`), once it opened one.
  */
 const leaveWarmLive = (): void => {
   const left = warm;
@@ -1124,13 +1124,13 @@ const leaveWarmLive = (): void => {
   letGoOnce = true;
   const resolved = left.pass();
   if (resolved !== undefined) {
-    farewell({ pass: resolved });
+    sendLeave({ pass: resolved });
     return;
   }
   void (async () => {
     const opened = await left.opened;
     if (opened !== null) {
-      farewell({ pass: opened.pass });
+      sendLeave({ pass: opened.pass });
     }
   })();
 };
@@ -1319,10 +1319,10 @@ export const joinLive = async (
     gone = true;
     notAskedAgain();
     void live.close();
-    // Core is told in the page's farewell, kept alive (api.ts `farewell`).
+    // Core is told in the page's farewell, kept alive (api.ts `sendLeave`).
     if (!told) {
       told = true;
-      farewell({ pass });
+      sendLeave({ pass });
     }
     on.ended();
   };

@@ -26,7 +26,7 @@ import {
   notifications,
   users,
 } from "../db/core/schema.ts";
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
@@ -373,7 +373,7 @@ const close = async (
   // Closed by this call only if its guarded write changed the row: of two
   // racing closes, the second changes nothing.
   if (closed.meta.changes === 0) {
-    if (!(await holds(env, allowed))) {
+    if (!(await conditionHolds(env, allowed))) {
       throw roleErrors.create("role.forbidden");
     }
     throw brainGapErrors.create("brain.gap_closed");

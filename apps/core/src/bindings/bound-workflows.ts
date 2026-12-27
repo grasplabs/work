@@ -203,7 +203,7 @@ export interface PinnedContract {
  * naming them. Either makes it not `complete`. `version` is the version's
  * number for the logs, while it has one: a build not yet stored has none.
  */
-export const eventContractOf = async (
+export const readEventContract = async (
   env: Env,
   workflow: string,
   version: number | undefined,
@@ -282,7 +282,7 @@ export const eventContractOf = async (
 };
 
 /**
- * What version `version` of workflow `workflow` has (`eventContractOf`),
+ * What version `version` of workflow `workflow` has (`readEventContract`),
  * of the bindings it stored and the listen tasks its stored contract
  * records.
  */
@@ -306,7 +306,7 @@ export const versionEventContract = async (
       )
     )
     .orderBy(asc(sdkResourceBindings.alias));
-  return await eventContractOf(
+  return await readEventContract(
     env,
     workflow,
     version,

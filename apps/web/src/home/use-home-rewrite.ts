@@ -10,12 +10,12 @@ import {
 
 import { codeText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
-import { give } from "./give-core.ts";
+import { giveToCore } from "./give-core.ts";
 import { pickedOf } from "./home-mail-stack.ts";
 import type { MailReply } from "./home-mail-stack.ts";
 import { caretAfterUndo, typed } from "./home-rewrite-history.ts";
 import type { Writing } from "./home-rewrite-history.ts";
-import { meant } from "./home-words-picked.ts";
+import { meantSpan } from "./home-words-picked.ts";
 import type { Span } from "./home-words-picked.ts";
 
 type Instruction = Parameters<HomeApi["rewriteDraft"]>[0]["instruction"];
@@ -132,7 +132,7 @@ export const useHomeRewrite = (
     if (isSame(raw, dropped)) {
       return;
     }
-    const next = meant(text, raw);
+    const next = meantSpan(text, raw);
     if (!isSame(next, picked)) {
       pick(next);
       setDropped(undefined);
@@ -232,7 +232,7 @@ export const useHomeRewrite = (
     /** Picks all of it. */
     pickAll: () => {
       const from = field.current;
-      const all = meant(text, { start: 0, end: text.length });
+      const all = meantSpan(text, { start: 0, end: text.length });
       if (from !== null && all !== undefined) {
         setPrior({ start: from.selectionStart, end: from.selectionEnd });
         setDropped(undefined);
@@ -256,7 +256,7 @@ export const useHomeRewrite = (
       setNote(undefined);
       const selection =
         picked.start === 0 && picked.end === text.length ? null : picked;
-      const given = await give(
+      const given = await giveToCore(
         core,
         async (session) =>
           await session.home.rewriteDraft({

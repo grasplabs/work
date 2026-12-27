@@ -6,7 +6,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { holds } from "@grasp-os/shared/playbook";
+import { playbookSays } from "@grasp-os/shared/playbook";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   cleanTeammateText,
@@ -1024,7 +1024,7 @@ export class Teammate extends CoreObject {
     for (const { body } of this.#sql.exec<Pick<Book, "body">>(
       "select body from playbook_versions"
     )) {
-      if (holds(body, rule)) {
+      if (playbookSays(body, rule)) {
         return true;
       }
     }

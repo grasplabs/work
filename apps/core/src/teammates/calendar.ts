@@ -31,7 +31,7 @@ import { classesOn } from "../connections/tool-classes.ts";
 import { permissions, teammates } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import {
-  busyPagesOf,
+  readBusyTimes,
   freeSlotsOf,
   offerStands,
   offerWindow,
@@ -349,7 +349,7 @@ const readBusy = async (
     .tuple([z.enum([actions.google, actions.microsoft])])
     .parse(JSON.parse(grant.actions));
   const provider = granted === actions.google ? "google" : "microsoft";
-  return await busyPagesOf(provider, window, zone, async (action, input) => {
+  return await readBusyTimes(provider, window, zone, async (action, input) => {
     const call = { connectionId, action, input };
     const context = {
       type: "teammate",

@@ -17,7 +17,7 @@ import {
   declineUnwaited,
   expireHeldActions,
   heldFor as heldRowFor,
-  take,
+  takeHeldAction,
   takeToSend,
 } from "../src/calls/pending.ts";
 import {
@@ -1093,7 +1093,7 @@ describe("a side effect from chat", () => {
     // takes it.
     let swept: Promise<number> | undefined;
     const pressed = await outcome(
-      take(
+      takeHeldAction(
         {
           ...env,
           DB: racingDb(async () => {

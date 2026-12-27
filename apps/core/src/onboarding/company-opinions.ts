@@ -9,7 +9,7 @@ import { promptJsonOf } from "../models/prompt-text.ts";
 import { ownId, withoutNames } from "./brain-intake.ts";
 import { wordsPattern } from "./names.ts";
 import {
-  backingOf,
+  findBackingLines,
   checksFor,
   claimOf,
   verdictsOf,
@@ -34,7 +34,7 @@ import { tookOf } from "./took.ts";
 //
 // 1. `teamCandidates`: a team's lines, put together by the
 //    model into candidates, then one backing call for all of them
-//    (team-claims.ts `backingOf`): each rests on every person one of
+//    (team-claims.ts `findBackingLines`): each rests on every person one of
 //    whose own cited lines the model, asked again at low effort, says say it. A
 //    candidate may rest on one person, so it is kept in the onboarding's own
 //    store alone and read by nothing but step 2.
@@ -352,7 +352,7 @@ export const teamCandidates = async (
   // whatever the number of its people or lines: each candidate rests on
   // every person a line of whose says it, so one leaving drops only an
   // opinion truly at five.
-  const backing = await backingOf(
+  const backing = await findBackingLines(
     checks,
     opinionsAbout,
     items,
@@ -466,7 +466,8 @@ const saysOnlyWhatFiveSaid = (
  * The checks putting the company's opinions together makes: the
  * model at low effort, what it took counted as the opinions' (`opinions`). Two
  * calls a step at most, whatever the number of people or lines (team-claims.ts
- * `backingOf`, `verdictsOf`), split only where the model's window is passed.
+ * `findBackingLines`, `verdictsOf`), split only where the model's window is
+ * passed.
  */
 export const opinionChecks = (env: Env, count: Checks["count"]): Checks =>
   checksFor(env, (took) => {
@@ -648,7 +649,7 @@ export const companyOpinions = async (
     ({ text, lines }, at) => ({ label: `O${at + 1}`, text, lines })
   );
   // Every cited candidate checked in one call for all the opinions.
-  const backing = await backingOf(
+  const backing = await findBackingLines(
     checks,
     opinionsAbout,
     items,

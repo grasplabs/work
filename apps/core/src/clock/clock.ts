@@ -36,7 +36,7 @@ import { sweepHeldStartInputs } from "../chat/held/starts.ts";
 import { completeOwedForgets } from "../connections/captures/forgetting.ts";
 import { completeOwedErasures } from "../connections/captures/shared-reads.ts";
 import { workflowResources } from "../db/core/schema.ts";
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import { readDirectories } from "../directory/people.ts";
 import { readReaderGroups } from "../directory/reader-groups.ts";
 import { pausedUserIds } from "../directory/suspensions.ts";
@@ -363,7 +363,7 @@ export class Clock extends ClockObject<Env> {
       if (recent) {
         // Even deleted workflows keep their row. A positive result is
         // permanent. On a failed read keep repairing and check again later.
-        const active = await holds(
+        const active = await conditionHolds(
           this.env,
           sql`EXISTS (SELECT 1 FROM ${workflowResources})`
         ).catch(() => null);

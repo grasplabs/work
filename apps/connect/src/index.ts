@@ -142,7 +142,7 @@ import {
   listPendingActions,
   pendingActionFor,
   refuseConfirmation,
-  take,
+  takeHeldAction,
 } from "./calls/pending.ts";
 import {
   allowReadTools,
@@ -1046,7 +1046,7 @@ export default class Connect
       throw connectErrors.create("connect.invalid");
     }
     const { person, id, via } = parsed.data;
-    await take(
+    await takeHeldAction(
       this.env,
       person,
       await heldFor(this.env, person, id, "decline", via),

@@ -380,7 +380,7 @@ export const connectionNames = (
   );
 
 /** A name as it is compared: letters and digits only, so "Google Sheets" is "google_sheets". */
-export const plain = (name: string): string =>
+export const comparableName = (name: string): string =>
   name.toLocaleLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
 /**
@@ -388,17 +388,19 @@ export const plain = (name: string): string =>
  * to: offered to it, and not carrying the name of an app it is connected
  * to under another entry, as the prototype's `beyond` does.
  */
-export const beyond = (integrations: readonly Integration[]): Integration[] => {
+export const notYetConnected = (
+  integrations: readonly Integration[]
+): Integration[] => {
   const own = new Set(
     integrations
       .filter((integration) => stateOf(integration) !== "not_connected")
-      .map(({ name }) => plain(name))
+      .map(({ name }) => comparableName(name))
   );
   return integrations.filter(
     (integration) =>
       integration.offered &&
       stateOf(integration) === "not_connected" &&
-      !own.has(plain(integration.name))
+      !own.has(comparableName(integration.name))
   );
 };
 
@@ -417,13 +419,13 @@ export const nearestApps = (
   named: string,
   most = 3
 ): Integration[] => {
-  const wanted = plain(named);
+  const wanted = comparableName(named);
   if (wanted.length < shortestSought) {
     return [];
   }
   return integrations
     .filter((integration) => {
-      const name = plain(integration.name);
+      const name = comparableName(integration.name);
       return (
         name.includes(wanted) ||
         (name.length >= shortestHeld && wanted.includes(name))
@@ -431,8 +433,8 @@ export const nearestApps = (
     })
     .toSorted(
       (one, other) =>
-        Number(plain(other.name) === wanted) -
-          Number(plain(one.name) === wanted) ||
+        Number(comparableName(other.name) === wanted) -
+          Number(comparableName(one.name) === wanted) ||
         one.name.length - other.name.length
     )
     .slice(0, most);
