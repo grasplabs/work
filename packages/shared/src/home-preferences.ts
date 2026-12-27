@@ -20,7 +20,7 @@ import type { Card, Public, Reason } from "./teammates.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
-// their own Workspace object (core's workspace.ts) and never read for
+// their own Workspace object (core's home-store.ts) and never read for
 // anyone else. Until their first save every connection they can use is
 // on; after it, only what they kept. A connection they chose and can no
 // longer reach is left out whenever the choices are read: a choice never
@@ -580,7 +580,7 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
 /**
  * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
  * digits, derived inside the person's own Workspace object via HMAC-SHA256
- * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
+ * keyed by a per-person secret (`home-store.ts`), so D1 `home_item_state`
  * stores only the keyed digest.
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
