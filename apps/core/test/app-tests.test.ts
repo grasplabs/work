@@ -9,8 +9,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp, findApp } from "../src/apps/apps.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
-import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import { sweepTestFixtures } from "../src/apps/versions/tests.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {

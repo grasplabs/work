@@ -10,7 +10,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 // against the SHA-256 the answer's manifest gave before it keeps it.
 // A draft's frame loads them from here, as they are, each by core's MAC
 // naming it for that frame (apps/pages/frame.ts `packageFileResponse`), never
-// copied; a release seals them into its artifacts (apps/versions/releases.ts),
+// copied; a release seals them into its artifacts (apps/versions/sealing.ts),
 // by stream, storage to storage, so a release never rests on what is kept
 // here, and its published frame loads them from those. The clock sweeps
 // what no build put for `packageFilesKeepMs` (apps/versions/builds.ts

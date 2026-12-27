@@ -1558,9 +1558,10 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
  * type-checked against the SDK's server side, with the host's generated
  * modules (`.grasp/`) among its files: what it would build to, or why it
  * fails, its type errors included. No DOM: its isolate has none. A seal
- * holds its release to this before anything is sealed (core's apps/versions/releases.ts);
- * a build alone, as the seal's first, symbolic inspection makes it,
- * doesn't, since its generated modules are stand-ins without types.
+ * holds its release to this before anything is sealed (core's
+ * apps/versions/sealing.ts); a build alone, as the seal's first, symbolic
+ * inspection makes it, doesn't, since its generated modules are stand-ins
+ * without types.
  */
 const buildAppCode = (
   files: Record<string, string>

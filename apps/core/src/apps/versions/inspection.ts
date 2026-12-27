@@ -37,7 +37,7 @@ import type { ServerPackage } from "./server-packages.ts";
 
 // Inspecting an App's code of spec 8's layout (spec 8, 16): building it
 // and reading its registration in an isolate of its own, never in core.
-// Sealing a release does it twice (releases.ts); an unsealed
+// Sealing a release does it twice (sealing.ts); an unsealed
 // version's manifest (`versionManifest`) and a draft's check read the
 // manifest of what they build through it. It reaches nothing of an App's
 // records, so it can serve both without depending on either.

@@ -17,7 +17,7 @@ import {
 import { sandbox } from "./sandbox.ts";
 
 // Running an env-less untrusted isolate (an App's inspection,
-// apps/versions/releases.ts) with a bound on its time, on either profile.
+// apps/versions/sealing.ts) with a bound on its time, on either profile.
 // Threat model, and how each is closed:
 // - App code never returns (a busy loop in its module startup or in the
 //   method called), to stall core. On Cloudflare the runtime ends it at

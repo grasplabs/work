@@ -8,7 +8,7 @@ import { releaseArtifacts } from "./packages.ts";
 // A sealed release of an App (spec 16): the immutable manifest that pins
 // everything one version runs with, and the content-addressed artifacts it
 // names. Core seals it once per version
-// (apps/core/src/apps/versions/releases.ts) and every invocation runs from it,
+// (apps/core/src/apps/versions/sealing.ts) and every invocation runs from it,
 // never from source again: a source edit makes a new version and a new
 // manifest, never a change to a sealed one.
 //

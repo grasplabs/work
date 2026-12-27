@@ -16,9 +16,8 @@ import {
   loadDraftRelease,
   loadRelease,
   readBackRelease,
-  sealDraftRelease,
-  sealRelease,
 } from "../src/apps/versions/releases.ts";
+import { sealDraftRelease, sealRelease } from "../src/apps/versions/sealing.ts";
 import {
   appReleaseStores,
   sdkReleaseManifests,

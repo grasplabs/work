@@ -681,7 +681,7 @@ const carriedDefinitions = async (
  * bound passed, the builders busy) or one that doesn't answer within the
  * build wait: a commit never waits
  * longer on whether its code compiles, nor fails on it. A seal refuses a
- * version whose code exports one it gave no ID (apps/versions/releases.ts), so
+ * version whose code exports one it gave no ID (apps/versions/sealing.ts), so
  * the next commit gives it.
  */
 const exportedPaths = async (
@@ -719,7 +719,7 @@ const exportedPaths = async (
   } catch (error) {
     // Whatever stopped the build: the commit stands, and the next one
     // gives what this one couldn't (a seal refuses a version short of
-    // one, apps/versions/releases.ts).
+    // one, apps/versions/sealing.ts).
     log.warn("app.function_ids_unbuilt", { app, ...errorFields(error) });
     return undefined;
   }

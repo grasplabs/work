@@ -27,7 +27,7 @@ const sealCodeModule = path.join(coreDir, "dist/seal-code.js");
 
 /**
  * What decides a seal, by path from core's folder: what core inspects,
- * generates, checks, builds and packages (apps/versions/releases.ts
+ * generates, checks, builds and packages (apps/versions/sealing.ts
  * `sealDraftRelease`, and the modules it runs for that: the builds and
  * their cache, apps/versions/builds.ts, packages/build.ts and
  * apps/versions/build-cache.ts; the package builder's answers as read and their
@@ -46,6 +46,7 @@ const sealCodeModule = path.join(coreDir, "dist/seal-code.js");
  */
 export const sealCode = [
   "src/apps/versions/releases.ts",
+  "src/apps/versions/sealing.ts",
   "src/apps/versions/inspection.ts",
   "src/apps/versions/host-modules.ts",
   "src/bindings/bound-workflows.ts",

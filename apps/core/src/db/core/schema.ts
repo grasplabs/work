@@ -1595,7 +1595,7 @@ export const appVersions = sqliteTable(
 
 /**
  * The sealed release of an App version of spec 8's layout (spec 16;
- * src/apps/versions/releases.ts): its manifest's canonical text, which pins the
+ * src/apps/versions/sealing.ts): its manifest's canonical text, which pins the
  * version's source tree, schema, contracts, runtime and artifacts, and the
  * SHA-256 of that text. Written once, by the seal, and never changed: a
  * seal of the same version with another manifest is refused. Its trust
@@ -1705,7 +1705,7 @@ export const sdkReleasePins = sqliteTable(
 /**
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
- * sealed, apps/versions/releases.ts) and a workflow version's (`resource_id`
+ * sealed, apps/versions/sealing.ts) and a workflow version's (`resource_id`
  * the workflow resource's, recorded as it is published, workflows/versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
@@ -1741,7 +1741,7 @@ export const sdkResourceBindings = sqliteTable(
 
 /**
  * The store each sealed App release reads and writes, which only the host
- * chose as it sealed the release (apps/versions/releases.ts), with the hash of
+ * chose as it sealed the release (apps/versions/sealing.ts), with the hash of
  * the schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
@@ -3533,7 +3533,7 @@ export const businessStores = sqliteTable("business_stores", {
    * its object is closed, only while no sealed release binds the store,
    * and while set (for `storeClosingMs`) no seal binds it and no version
    * bound to it is made current (data-stores/data-stores.ts,
-   * apps/versions/releases.ts, apps/apps.ts). Cleared, by its owner alone, if
+   * apps/versions/sealing.ts, apps/apps.ts). Cleared, by its owner alone, if
    * the close is refused; a deletion finished sets `deletedAt`.
    */
   closingAt: timestamp("closing_at"),

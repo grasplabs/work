@@ -204,7 +204,7 @@ export interface FrameCode {
    * The code of each of `kit`'s files the App's modules load, by its name,
    * as this release has it: archived as the build's frame opens, so it
    * loads after this release too (`archiveKitFiles`); a release seals
-   * each as an artifact of its own (apps/versions/releases.ts). A preview's
+   * each as an artifact of its own (apps/versions/sealing.ts). A preview's
    * `kit` names more files than it loads; those it doesn't are this release's.
    */
   kitCode: Record<string, string>;
@@ -217,7 +217,7 @@ export interface FrameCode {
 }
 
 /**
- * A build as a release seals it (apps/versions/releases.ts): each App module by
+ * A build as a release seals it (apps/versions/sealing.ts): each App module by
  * the SHA-256 of its bytes, which the release keeps as an artifact of its
  * own, as it keeps each kit file the build loads; and what its page
  * loads as it starts (`preloadAddresses`), which its document asks for
@@ -233,7 +233,7 @@ export type ArtifactCode = Omit<SealedPages, "preload">;
 
 /**
  * Where a release keeps its pages' build among its artifacts
- * (apps/versions/releases.ts): named by its artifact, what an admin approves
+ * (apps/versions/sealing.ts): named by its artifact, what an admin approves
  * and what its frame's scope is, so whoever reads the manifest, as every open
  * does, knows which build the pages are without reading them; and each of its
  * App modules, by its address.
