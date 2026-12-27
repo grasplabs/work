@@ -9,7 +9,7 @@ import { AiProvidersSettings } from "../settings/ai-providers.tsx";
 import { SpendCard } from "../settings/ai-spend.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 
-// Settings › Organization AI, for admins: the organization's own AI provider
+// Settings › AI & spend, for admins: the organization's own AI provider
 // keys, the models its calls use (settings/ai-providers.tsx), and what they
 // cost this month (settings/ai-spend.tsx). Only the organization's admins
 // change it, as core checks on every call.

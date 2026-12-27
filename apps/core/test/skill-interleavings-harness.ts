@@ -22,7 +22,7 @@ import {
   saveOwnSkill,
   shareOwnSkill,
   waitingShares,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { actingFor } from "./contexts.ts";
 import { createIdp } from "./fake-idp.ts";

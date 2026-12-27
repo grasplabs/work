@@ -11,13 +11,13 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { ChannelConversation } from "../src/channels/conversation.ts";
 import { inertOn } from "../src/channels/inert.ts";
-import { channelConversation } from "../src/durable-objects.ts";
 import {
   decideDependency,
   packagesDecidedNote,
 } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { channelWorkspaceId } from "../src/personal-workspace.ts";
+import { channelConversation } from "../src/platform/durable-objects.ts";
+import { channelWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {

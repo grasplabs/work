@@ -1,8 +1,7 @@
-import { canConnect, canSignInAgain } from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { ConnectionWorkflow } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 

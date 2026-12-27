@@ -27,7 +27,7 @@ import { exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { ConnectionBinding } from "../connections/binding.ts";
-import { requireOfferedUse } from "../connections/connections.ts";
+import { requireOfferedUse } from "../connections/offered.ts";
 import { mailboxesFor } from "../connections/shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "../connections/tool-classes.ts";
 import { authorize, grantedPermissions } from "../permissions/permissions.ts";
@@ -157,7 +157,7 @@ const capabilityFor = async (
         : { toolClass: classed.toolClass }),
       // For every caller: a refusal marks a connection for reconnecting
       // only for a right of a class on, which connecting again gives
-      // (connect's tokens.ts `markIfGrantLacks`).
+      // (connect's credentials/tokens.ts `markIfGrantLacks`).
       classesOn: await classesOn(env),
     }
   );
@@ -238,7 +238,7 @@ export const signedUngrantedCall = async (
 };
 
 /**
- * Signs the capability for a call of a person's own Home (home-calls.ts),
+ * Signs the capability for a call of a person's own Home (home/calls.ts),
  * checked here again whoever asks: only through a connection that is
  * active, offered and that person's own, never a shared one. `press` is
  * false for a lookup, which must be a tool whose class reads and is signed

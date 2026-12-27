@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { StaffAccessSection } from "./staff-access.tsx";
 
-// Settings › Workspace › Grasp support access against core's org settings as
+// Settings › Company › Grasp support access against core's org settings as
 // the page reaches them over RPC (the boundary from the web app), faked:
 // a change is kept, and the page's next read answers with it, so what the
 // page shows after is what core holds.
@@ -122,7 +122,7 @@ const stands = () => ({
 
 const text = (): string => document.body.textContent ?? "";
 
-describe("Settings › Workspace › Grasp support access", () => {
+describe("Settings › Company › Grasp support access", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();

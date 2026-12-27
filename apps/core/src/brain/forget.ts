@@ -12,7 +12,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { brainRecords } from "../db/core/schema.ts";
 import { retriedBatch } from "../db/d1.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";

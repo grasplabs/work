@@ -28,10 +28,10 @@ import {
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
 } from "../src/brain/source-readers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { readableSources, brainVersionRead } from "../src/history-access.ts";
 import worker from "../src/index.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { says } from "./agent-chat.ts";
 import { objectsHolding, tablesHolding } from "./brain-traces.ts";
 import {

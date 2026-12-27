@@ -22,7 +22,7 @@ import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   eventSourceCounts,
@@ -32,8 +32,8 @@ import {
   workflowResources,
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
 
 // Event sources (GRA-1560): where an outside system sends events into the
 // deployment, one per sender ("Stripe", "Shop system"), each an admin's

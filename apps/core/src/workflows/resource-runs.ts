@@ -49,7 +49,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { activeMember, memberMayAct } from "../auth/membership-sql.ts";
 import { holdsWorkflowSql } from "../brain/run-access.ts";
@@ -82,7 +82,6 @@ import {
   settle,
   unadmitted,
 } from "./host.ts";
-import type { RunStep } from "./host.ts";
 import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
 import type { QuotaAttempt } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
@@ -95,6 +94,7 @@ import {
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
+import type { RunStep } from "./run-kind.ts";
 import { sourcesOf } from "./run-view.ts";
 import { unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
@@ -1686,7 +1686,7 @@ const sendTermination = async (env: Env, runId: string): Promise<void> => {
  * Stops run `row`, which hasn't ended, as `actor` asks, audited under
  * them: whoever asks has been decided already (`terminateResourceRun`, a
  * builder's; a page's cancel, page-workflows.ts, the run's person's; a
- * lookup's, teammate-lookup.ts, of the run it started itself).
+ * lookup's, teammates/lookup.ts, of the run it started itself).
  * See `terminateResourceRun` for how a run still starting is ended.
  */
 export const stopResourceRun = async (

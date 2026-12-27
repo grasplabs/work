@@ -13,14 +13,13 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   auditedBatch,
   coreOutbox,
   drainLogged,
   drainMaxBatches,
   outboxedEvent,
-} from "../src/audit-outbox.ts";
+} from "../src/audit/outbox.ts";
 import {
   handOverNotes,
   loneNotesPerDrain,
@@ -40,13 +39,14 @@ import type {
   SourceRef,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   brainHandOvers,
   personErasures,
   runBrainVersions,
 } from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
 import { brainDefaultId } from "../src/workflows/resource-authority.ts";
@@ -56,7 +56,8 @@ import {
   recordRunVersions,
 } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
-import { sourcesAs, textOf } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import { sourcesAs } from "./brain-surfaces/sources.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { storedGrant } from "./stored-grants.ts";

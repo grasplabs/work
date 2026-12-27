@@ -35,7 +35,7 @@ import { and, asc, count, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import { brainRecords, workflowResources } from "../db/core/schema.ts";
 import { inList, notNullFailed, statementsWithin } from "../db/d1.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
@@ -221,7 +221,7 @@ export interface OnboardingHeld {
   sources: ReadonlySet<string>;
   /**
    * Its teams a value may be for: the roster's, by the ids the admin gave
-   * them, and the kickoff's (brain/rpc.ts `kickoffTeamsOf`).
+   * them, and the kickoff's (brain/onboarding-facts.ts `kickoffTeamsOf`).
    */
   teams: ReadonlySet<string>;
 }
@@ -588,7 +588,7 @@ export interface HeldRecords {
   statements: Statement[];
   /**
    * Its team records, before they take their counts and stakeholders:
-   * brain/rpc.ts gives every team its own (`teamsOf`), once a kickoff
+   * brain/workspace.ts gives every team its own (`teamsOf`), once a kickoff
    * team that joins one reads as it.
    */
   teams: Team[];

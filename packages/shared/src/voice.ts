@@ -1,18 +1,18 @@
 // Grasp's voice: saying a line (speech synthesis) and hearing a person
 // (live transcription), each behind an interface so the provider behind it
 // can be swapped, as the on-prem profile swaps platform services. Core's
-// implementation goes through the model gateway (core's src/models.ts):
-// what is said or heard is interview content, judged by the same rules as
-// any model call.
+// implementation goes through the model gateway (core's
+// src/models/voice/gateway.ts): what is said or heard is interview content,
+// judged by the same rules as any model call.
 //
 // Each goes to the provider and model the platform's settings name
 // (@grasp-os/shared/platform-ai), with Grasp's own key, which connect
 // holds: ElevenLabs says lines, Mistral writes down what is heard.
 //
-// Speech is core's src/speech.ts, said for the onboarding's pages at
-// `POST /api/speech` (core's src/onboarding/speech.ts). Live transcription
-// is core's src/transcription.ts, which the page reaches over a WebSocket
-// on its own origin, `GET /api/transcription` (core's
+// Speech is core's src/models/voice/speech.ts, said for the onboarding's pages
+// at `POST /api/speech` (core's src/onboarding/speech.ts). Live transcription
+// is core's src/models/voice/transcription.ts, which the page reaches over a
+// WebSocket on its own origin, `GET /api/transcription` (core's
 // src/onboarding/transcription.ts): no provider token or host ever reaches
 // the browser.
 

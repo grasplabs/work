@@ -1,6 +1,5 @@
-// Apart from connect.ts, which re-exports them: the web app reads these in
-// its addresses before a page loads, without the rest of the connector
-// layer's schemas.
+// Apart from connector-catalog.ts: the web app reads these in its addresses
+// before a page loads, without the catalog's schemas.
 
 /**
  * Grasp's kinds of app, in the order the Integrations page lists them. Each

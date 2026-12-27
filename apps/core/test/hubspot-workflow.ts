@@ -3,7 +3,7 @@
 // admin snapshot and Integrations read of the workflows that use a
 // connection.
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";

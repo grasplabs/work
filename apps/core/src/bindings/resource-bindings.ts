@@ -22,7 +22,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { loadRelease } from "../app-releases.ts";
 import { appFor, findApp } from "../apps.ts";
 import { shownTeamsOf } from "../brain/grant-teams.ts";
-import { personOf } from "../connections/connections.ts";
+import { personOf } from "../connections/person.ts";
 import {
   apps,
   bindingApprovals,
@@ -33,7 +33,7 @@ import {
 // than D1's 100 bound parameters.
 import { inList } from "../db/d1.ts";
 import type { BoundResource, ResourceBindings } from "../function-host.ts";
-import { bindingKey, bindingSpendOf } from "../model-spend.ts";
+import { bindingKey, bindingSpendOf } from "../models/spend.ts";
 import {
   approvalOf,
   declarationOfApp,
@@ -472,7 +472,7 @@ export const requireHeldBinding = async (
  * The model approvals that serve the Apps' current versions, by App name
  * and alias (at most `bindingSpendListed`, and whether more are), each
  * with what its requests spent in `month`: for admins to read
- * (models-rpc.ts), who core checks. Spend is read by App and alias
+ * (models/rpc.ts), who core checks. Spend is read by App and alias
  * (`bindingKey`), never the approval's row, so approving the alias again
  * keeps it.
  */

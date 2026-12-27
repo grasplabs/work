@@ -25,7 +25,7 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { appHost } from "../durable-objects.ts";
+import { appHost } from "../platform/durable-objects.ts";
 
 // Telling an App's open pages that someone's access to it may have
 // dropped (spec 11.4). Our own writes that can take a role in an App away
@@ -568,11 +568,11 @@ export const retryAccessRevocations = async (env: Env): Promise<number> => {
  * for every App (a null `app_id`, expanded later), for `userIds`
  * (everyone, when `null`), once `left` holds when the statement runs. A
  * team can reach an App in more ways than whom it is shared with: as its
- * owner's or an admin's, rows a table's team rule shows (store-rules.ts),
+ * owner's or an admin's, rows a table's team rule shows (data-stores/rules.ts),
  * what a Brain grant recalled of the team (app-access.ts), a shared
  * connection whose audience is the team (app-provenance.ts); so every App
  * looks again, as for an admin's demotion. The one way a team left
- * revokes: the directory's (directory-teams.ts) and Better Auth's
+ * revokes: the directory's (directory/teams.ts) and Better Auth's
  * endpoints alike (`teamAccessMayHaveDropped`).
  */
 export const teamLeftRevocations = (

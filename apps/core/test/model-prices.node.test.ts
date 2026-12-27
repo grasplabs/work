@@ -1,12 +1,12 @@
 import type { Usage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseModelRef } from "../src/model-catalog.ts";
+import { parseModelRef } from "../src/models/catalog.ts";
 import {
   frozenListNanos,
   listPricesOf,
   usageCost,
-} from "../src/model-prices.ts";
+} from "../src/models/prices.ts";
 
 // What a model request cost at list prices: pi's `calculateCost` over the
 // provider's usage, with the tier pi's catalog leaves out. Pure

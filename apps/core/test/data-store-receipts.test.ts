@@ -10,18 +10,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import {
   defaultMaxAttempts,
   UnconfirmedDeliveryError,
-} from "../src/outbox-delivery.ts";
+} from "../src/platform/outbox-delivery.ts";
 import type {
   OutboxConsumer,
   OutboxConsumers,
   OutboxEntry,
-} from "../src/outbox-delivery.ts";
-import { StoreHost } from "../src/store-host.ts";
+} from "../src/platform/outbox-delivery.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { gatedConsumer } from "./gated-consumer.ts";
 import { seedResourceRun } from "./runs.ts";
@@ -41,9 +41,9 @@ const builder: Acting = {
   staff: false,
 };
 
-// A business store's receipts and outbox (data-store.ts), from the threat
-// model in its header: what a mutation's attempts rely on to commit once,
-// never late or stale, and to tell others what they committed exactly
+// A business store's receipts and outbox (data-stores/data-store.ts), from the
+// threat model in its header: what a mutation's attempts rely on to commit
+// once, never late or stale, and to tell others what they committed exactly
 // once. Each test makes stores of its own.
 
 const dayMs = 24 * 60 * 60 * 1000;

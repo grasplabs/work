@@ -16,7 +16,7 @@ import {
   signedUngrantedCall,
 } from "../../bindings/bindings.ts";
 import { requireHeldBinding } from "../../bindings/resource-bindings.ts";
-import { conversation } from "../../durable-objects.ts";
+import { conversation } from "../../platform/durable-objects.ts";
 
 // A person deciding a call that waits for them, from their own session:
 // confirming a held action (pending-actions.ts) or resolving a call of
@@ -144,7 +144,7 @@ export const reauthorizedCapability = async (
   // is paid, decided only while the person still uses that connection so, by
   // the same rule as the call itself.
   if (call.permissionId === null) {
-    // One the person pressed on their own Home (home-calls.ts), whose
+    // One the person pressed on their own Home (home/calls.ts), whose
     // answer was lost, is theirs to settle through that connection alone.
     const { capability } =
       call.context.type === "home"

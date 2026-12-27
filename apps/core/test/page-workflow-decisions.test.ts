@@ -27,7 +27,6 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { startOfCompanyDay } from "../src/organization/company-day.ts";
 import {
@@ -35,7 +34,8 @@ import {
   requestPermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,

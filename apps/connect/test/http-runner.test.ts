@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { releaseManifest } from "../src/bundled-connectors.ts";
-import runner from "../src/http-runner.ts";
+import runner from "../src/calls/http-runner.ts";
+import { releaseManifest } from "../src/connectors/bundled-connectors.ts";
 
 const read = (expiresAt: number) => {
   const name = "boards.items.list";

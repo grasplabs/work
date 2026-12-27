@@ -1,16 +1,14 @@
-import {
-  catalogSourceSchema,
-  connectionAccessMax,
-} from "@grasp-os/shared/connect";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import { connectionAccessMax } from "@grasp-os/shared/connections";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import { drizzle } from "drizzle-orm/d1";
 
 import { hiddenConnectors } from "../db/core/schema.ts";
 import { connectionAccessOf } from "./owners.ts";
 
 // Which catalog entries an admin hid (`hidden_connectors`), and which
-// connections are to one: what hiding stops is in connections.ts. A module
-// of its own, so the Brain's sync (brain/sync.ts) and the workflows' events
+// connections are to one: what hiding stops is in offered.ts. A module
+// of its own, so the Brain's sync (brain/sync/) and the workflows' events
 // (workflows/connector-events.ts) ask it without importing the connections.
 
 /** A catalog entry's key, as the audit log names it. */

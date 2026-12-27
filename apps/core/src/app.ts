@@ -17,11 +17,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import { eraseStorelessAppMemories } from "./brain/app-erasure.ts";
-import { CoreObject } from "./durable-objects.ts";
 import { stillAdmin } from "./organization/admin.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+import { CoreObject } from "./platform/durable-objects.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 
 // An App's host object: one per App, which every connection of every
 // person to the App ends at, so what it counts can't be skipped by opening

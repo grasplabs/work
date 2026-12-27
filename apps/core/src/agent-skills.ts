@@ -43,7 +43,7 @@ import { markPrivateRead } from "./private-reads.ts";
 // needs a connection or tool the agent doesn't hold now (`heldBy`) is
 // never listed, selected or read. Agents
 // only read: writing, sharing and approving a skill are a person's, on
-// their own session (skill-shares.ts). Each call is audited and shown in
+// their own session (skills/shares.ts). Each call is audited and shown in
 // the chat, by count or version, never a skill's text.
 
 /** One account at a time, after tool choices and class restrictions.

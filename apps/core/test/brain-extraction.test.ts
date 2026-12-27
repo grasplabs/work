@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { addSource, workBrain } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { answeringProvider } from "./model-provider.ts";

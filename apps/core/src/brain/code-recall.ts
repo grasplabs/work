@@ -19,7 +19,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
-import { appendAuditEvent, auditedIdOf } from "../audit-outbox.ts";
+import { appendAuditEvent, auditedIdOf } from "../audit/outbox.ts";
 import { permissions } from "../db/core/schema.ts";
 import { authorize } from "../permissions/permissions.ts";
 import { inHostBrainWords, inHostWords } from "./audited.ts";

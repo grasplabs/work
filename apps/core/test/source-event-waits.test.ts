@@ -31,10 +31,10 @@ import {
   waitsPerDelivery,
 } from "../src/workflows/event-waits.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import { eventIdOf } from "../src/workflows/run-events.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -48,7 +48,7 @@ import {
 } from "../src/workflows/sealed-run.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { engineOfTest } from "./run-host.ts";

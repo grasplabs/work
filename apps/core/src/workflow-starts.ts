@@ -31,7 +31,7 @@ import { z } from "zod";
 import { chatAgentId } from "./agent-scope.ts";
 import { heldBy, outsideHeld, readableWorkflows } from "./app-provenance.ts";
 import { appRoleSql } from "./app-roles-sql.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedWhere } from "./audit/outbox.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
@@ -55,8 +55,8 @@ import {
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions/permissions.ts";
+import { conversation } from "./platform/durable-objects.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
 import { frozenParams } from "./workflow-params.ts";

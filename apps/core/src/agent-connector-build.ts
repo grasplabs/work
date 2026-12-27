@@ -21,12 +21,12 @@ import type {
   ClientConnectorFromSpecAnswer,
 } from "@grasp-os/shared/client-connectors";
 import {
-  clientConnectorIdSchema,
   specSchemeMaxLength,
   specSchemePattern,
   specUrlMaxLength,
   toolReaches,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import type { DraftCheck } from "@grasp-os/shared/drafts";
 import { isRecord } from "@grasp-os/shared/json";
 import { requireBuilder } from "@grasp-os/shared/roles";
@@ -49,8 +49,8 @@ import {
   writeConnectorDraft,
 } from "./connections/client-connectors.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { conversation } from "./durable-objects.ts";
 import { filesOfObject } from "./object-drafts.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // The company's own connectors for a chat's code, in a chat that builds
 // (agent-apis.ts `buildingApiNames`): `await tools.connectorBuildList()`.

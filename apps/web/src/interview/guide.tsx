@@ -9,7 +9,7 @@ import type { RefObject } from "react";
 
 import { isStill, wait } from "../onboarding/pixel-cursor.tsx";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { inLab } from "./api.ts";
+import { inLab, interviewRecorder } from "./api.ts";
 import { startLight } from "./guide-light.ts";
 import {
   guideDone,
@@ -28,7 +28,6 @@ import {
 } from "./loop.ts";
 import { hangUp, reachMic } from "./mic.ts";
 import { StephenOrb } from "./orb.tsx";
-import { primeRecording } from "./research-audio.ts";
 import {
   prepare,
   prepareSentences,
@@ -93,7 +92,7 @@ const pressReady = (): void => {
   // once the conversation opens a moment later, where the browser may no longer allow it. So is
   // the audio a research recording they agreed to runs in.
   unlockAudio();
-  primeRecording();
+  interviewRecorder().prime();
   if (progressNow().mode === "talk") {
     void reachMic();
   }

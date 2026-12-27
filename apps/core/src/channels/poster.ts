@@ -1,4 +1,4 @@
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { PostableCard } from "chat";
 
 import { countSignal } from "./signals.ts";

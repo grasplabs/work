@@ -14,7 +14,7 @@ import {
   confirmDecision,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { workflowDraft, editWorkflowDraft } from "../src/workflow-editor.ts";
 import {
@@ -387,7 +387,7 @@ describe("a run followed over the session API", () => {
   });
 
   it("tells a page that followed the run across its object's reset of what changed meanwhile, as its socket opens again", async () => {
-    // The pause before the Worker opens the socket again (upstream.ts),
+    // The pause before the Worker opens the socket again (rpc/upstream.ts),
     // its jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

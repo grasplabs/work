@@ -24,21 +24,21 @@ import type { Wake } from "./wakes.ts";
 
 // A step using the organization's key waits when the provider refuses
 // that key, enforces a rate or spending limit, or reports an explicit
-// overload (Anthropic 529). It stays on its bound model (host.ts,
+// overload (Anthropic 529). It stays on its bound model (step-waits.ts,
 // `keyRound`). A plain outage or lost reply fails the step.
 //
 // - What the run shows: a row per held step, from its first failed call
 //   until it runs again: the provider, what it showed last, and since
 //   when (`aiWaitsOf`). Never which key or what the provider said.
 // - What ends the wait: replacing a key wakes every held run at once
-//   (`wakeAiWaits`, from ai-providers.ts), through the wakes core already
-//   owes runs (wakes.ts), sent again by the per-minute repair until the
+//   (`wakeAiWaits`, from models/ai-providers.ts), through the wakes core
+//   already owes runs (wakes.ts), sent again by the per-minute repair until the
 //   engine takes them. A provider that answers again, or lifts its limit,
 //   is found by the run's timed tries, a minute first, doubling up to 15
 //   minutes. A wake only makes the step try again: the provider's answer
 //   decides.
 // - A wait permits another send only when every request was provably
-//   unbilled (models.ts, `provablyUnbilled`). Otherwise the send stays
+//   unbilled (models/models.ts, `provablyUnbilled`). Otherwise the send stays
 //   recorded across attempts and replays (sealed-run.ts, `#sent`).
 // - A forged or stray wake of its type costs the run one try.
 // - A row of a run that ended (cancelled, or failed past its hold) is

@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { PendingAction } from "@grasp-os/shared/connect";
 import { utf8Bytes } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -1697,7 +1697,8 @@ describe(
         says("It needs connecting again.")
       );
       await chat.ask("Find the mail.");
-      // The provider refused the grant (connect's tokens.ts `markDead`).
+      // The provider refused the grant (connect's credentials/tokens.ts
+      // `markDead`).
       await connectDb()
         .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
         .bind(mail.id)

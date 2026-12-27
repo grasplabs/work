@@ -1,6 +1,6 @@
 import { emptyDefinition, readDefinition } from "@grasp-os/runtime/definition";
 import type { AppVersion } from "@grasp-os/shared/apps";
-import type { LiveVersion, Version } from "@grasp-os/shared/drafts";
+import type { LiveVersion, SubjectVersion } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type {
   GrantReview,
@@ -28,9 +28,9 @@ import {
 } from "../src/apps.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { filesOf } from "../src/drafts.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { publish } from "../src/publish.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import {
   definitionInput,
   sourceParts,
@@ -202,11 +202,13 @@ export const pastAccessRecheck = async <T>(
 type Builder = Pick<Awaited<ReturnType<typeof signedInApi>>, "api">;
 
 /** The App versions among `versions`, as `versions.list` answers every kind's. */
-export const appVersionsOf = (versions: readonly Version[]): AppVersion[] =>
+export const appVersionsOf = (
+  versions: readonly SubjectVersion[]
+): AppVersion[] =>
   versions.flatMap((version) => ("app" in version ? [version] : []));
 
 /** `version` as an App's version, which `versions.get` of an App answers. */
-export const appVersionOf = (version: Version): AppVersion => {
+export const appVersionOf = (version: SubjectVersion): AppVersion => {
   if (!("app" in version)) {
     throw new Error("Not an App's version");
   }

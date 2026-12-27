@@ -65,7 +65,7 @@ const kindsWithoutColon = <const K extends string>(
 // `connected`: what agents read through a shared connection, readable by
 // whoever its audience holds now (`connection` readers, GRA-1831),
 // keyed under the connection's ID; in the shared store alone.
-// `sync`: an item Brain sync copied from where it lives (brain/sync.ts,
+// `sync`: an item Brain sync copied from where it lives (brain/sync/,
 // GRA-1758), keyed under its connection: its owner's alone in their own
 // store, in the connection's group, or read by the item's own readers in
 // the shared store.

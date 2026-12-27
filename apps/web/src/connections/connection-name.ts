@@ -1,4 +1,4 @@
-import type { OfferedCatalog } from "@grasp-os/shared/connect";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 
 // How a page names a connection for whoever grants access to it: by its
 // integration, as the catalog names it, and its account. The same address

@@ -18,8 +18,8 @@ import {
   outboxedEventWhere,
   outboxedIfChanged,
   storedEvent,
-} from "../audit-outbox.ts";
-import { activeMember } from "../auth/auth.ts";
+} from "../audit/outbox.ts";
+import { activeMember } from "../auth/membership-sql.ts";
 import {
   brainGapStates,
   brainRecords,

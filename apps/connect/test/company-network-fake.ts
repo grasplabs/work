@@ -1,7 +1,7 @@
 /**
  * A system inside the client's own network, as connect's tests reach it
- * through the company network (src/company-network.ts): a server in Node
- * on a loopback address, which the tests' `COMPANY_NETWORK` binding, a
+ * through the company network (src/network/company-network.ts): a server in
+ * Node on a loopback address, which the tests' `COMPANY_NETWORK` binding, a
  * workerd network that allows only that address, leads to, as an on-prem
  * install's does. It plays an ERP with a REST API (the sample ERP
  * connector's, test/fixtures/sample-erp-connector.ts) and an MCP server

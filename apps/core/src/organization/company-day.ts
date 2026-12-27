@@ -138,3 +138,22 @@ export const workingDayAfter = (date: string, count: number): string => {
   }
   return day.toISOString().slice(0, 10);
 };
+
+/**
+ * The start of the organization's today, tomorrow and the day after, in
+ * its time zone, around `now`; and the zone.
+ */
+export const daysAround = async (env: Env, now: Date) => {
+  const day = 24 * 60 * 60 * 1000;
+  const { midnights, timeZone } = await companyMidnightsBetween(
+    env.DB,
+    new Date(now.getTime() - 2 * day),
+    new Date(now.getTime() + 3 * day)
+  );
+  const today = midnights.findLast((start) => start <= now);
+  const [tomorrow, after] = midnights.filter((start) => start > now);
+  if (today === undefined || tomorrow === undefined || after === undefined) {
+    throw new Error("The organization's days could not be read");
+  }
+  return { today, tomorrow, after, timeZone };
+};

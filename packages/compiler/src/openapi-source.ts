@@ -1,7 +1,7 @@
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { jsonSchemaOf, ruledDeclaration } from "@grasp-os/runtime/connector";
 import type { HttpMethod } from "@grasp-os/runtime/connector/names";
-import type { ToolReach } from "@grasp-os/shared/connect";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
 
 import { readSpec } from "./openapi.ts";
 import type { Spec, SpecAuth, SpecOperation, SpecReading } from "./openapi.ts";

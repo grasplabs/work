@@ -16,7 +16,7 @@ import type {
   ClientConnectorFromSpecAnswer,
   ClientConnectorId,
 } from "@grasp-os/shared/client-connectors";
-import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { draftCheckMaxProblems, draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheck, DraftProblem } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";
@@ -26,7 +26,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { memberOf } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import { activeMember } from "../auth/membership-sql.ts";
@@ -36,10 +36,10 @@ import { eraseDraft } from "../draft-erasures.ts";
 import { targetTypes } from "../draft-store.ts";
 import type { ChatWriter, Live } from "../draft-store.ts";
 import type { DraftKind } from "../drafts.ts";
-import { connectorDraft } from "../durable-objects.ts";
 import { filesOfObject, writeToObject } from "../object-drafts.ts";
 import type { Drafted } from "../object-drafts.ts";
-import { pathCollisions } from "../path-collisions.ts";
+import { connectorDraft } from "../platform/durable-objects.ts";
+import { pathCollisions } from "../platform/path-collisions.ts";
 import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 
 // A client's own connector, built in Grasp for a system no catalogue

@@ -31,7 +31,7 @@ import type { Release } from "../app-releases.ts";
 import { findApp } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
 import { shownTeamsOf, unreadableTeam } from "../brain/grant-teams.ts";
-import { personOf } from "../connections/connections.ts";
+import { personOf } from "../connections/person.ts";
 import {
   bindingApprovals,
   permissions,
@@ -39,7 +39,7 @@ import {
   teams,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { asksOf } from "../decision-asks.ts";
+import { asksOf } from "../decisions/asks.ts";
 import type { PinnedBinding } from "../workflow-definition-checks.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { outsideTypesOf } from "../workflows/event-waits.ts";
@@ -74,7 +74,7 @@ import type { OrgReads } from "./targets.ts";
 //   one, and the admin names them as they approve it (checked as any
 //   approval is).
 //   Whom the workflow's live version asks is told beside it
-//   (decision-asks.ts), never chosen for them.
+//   (decisions/asks.ts), never chosen for them.
 // - A long or slow read: a connector's candidates are the contracts
 //   connect lists for each of the subject's own connection grants (a
 //   connector's read from its server), each checked before it is
@@ -240,7 +240,10 @@ const unapprovedOf = async (
   }
 };
 
-/** `subject`'s own active permissions on objects of `type`, oldest first. */
+/**
+ * `subject`'s own active permissions on objects of `type`, always in the same
+ * order.
+ */
 const heldOf = async (
   env: Env,
   subject: BindingSubject,
@@ -534,6 +537,11 @@ const cannotLoad = (error: unknown): error is CodedError =>
   isExpectedError(error) &&
   (outOfForce(error.code) || error.code.startsWith("version."));
 
+/** Caller fields needed to list connections visible to them. */
+type OfferCaller = Pick<Identity, "userId" | "role" | "staff"> & {
+  email?: string;
+};
+
 /**
  * The offers for App `app`'s waiting bindings of its live `release`, each
  * checked as its adapter binds it (`appTargetServes`): a model the
@@ -542,11 +550,6 @@ const cannotLoad = (error: unknown): error is CodedError =>
  * its own read (`everyKind`) its own connection permissions (with
  * connection account name and resource scope), the declared contract each.
  */
-/** Caller fields needed to list connections visible to them. */
-type OfferCaller = Pick<Identity, "userId" | "role" | "staff"> & {
-  email?: string;
-};
-
 const appOffers = (
   env: Env,
   by: OfferCaller,

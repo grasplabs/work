@@ -11,6 +11,12 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## The SDK's own type files are in folders
+
+Surface: 1b1c219ba1960a80
+
+- Existing pages need no edits: every import path of the SDK and the kit stays the same.
+
 ## Types an App never names are tidied
 
 Surface: 77c54844127b11b5

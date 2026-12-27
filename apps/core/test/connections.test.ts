@@ -1,4 +1,5 @@
-import { connectErrors, installStatePrefix } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { installStatePrefix } from "@grasp-os/shared/connections";
 import {
   readRelayRequest,
   relayStateValid,
@@ -9,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { requireOfferedUse } from "../src/connections/connections.ts";
+import { requireOfferedUse } from "../src/connections/offered.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { consoleLines } from "./console-lines.ts";

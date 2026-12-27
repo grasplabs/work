@@ -39,16 +39,16 @@ import {
 } from "../src/app-notifications.ts";
 import type { Release } from "../src/app-releases.ts";
 import { setConnectionAudience } from "../src/connections/audiences.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Invocation } from "../src/function-host.ts";
 import {
   listNotifications,
   waitingNotifications,
 } from "../src/organization/notifications.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";

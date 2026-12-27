@@ -1,4 +1,4 @@
-import { chatPlatformName as placeName } from "@grasp-os/shared/chat";
+import { chatPlatformName as placeName } from "@grasp-os/shared/chat-platforms";
 import type {
   StephenPlaceSetting,
   StephenReach,

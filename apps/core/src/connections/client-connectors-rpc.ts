@@ -5,9 +5,9 @@ import type {
   ClientConnectorsApi,
 } from "@grasp-os/shared/client-connectors";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import {
   createClientConnector,
   createClientConnectorFromSpec,

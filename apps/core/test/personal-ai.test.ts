@@ -5,7 +5,7 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { personalChatChoice } from "../src/personal-ai.ts";
+import { personalChatChoice } from "../src/models/personal-ai.ts";
 import { adminCommands } from "./admin-command.ts";
 import { aiProvidersControlUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";

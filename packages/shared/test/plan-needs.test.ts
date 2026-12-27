@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { unmetNeeds } from "../src/chat.ts";
-import type { ChatPlanNeed } from "../src/chat.ts";
+import { unmetNeeds } from "../src/chat-plans.ts";
+import type { ChatPlanNeed } from "../src/chat-plans.ts";
 
 /** A plan of one workflow that needs `needs`. */
 const planNeeding = (...needs: ChatPlanNeed[]) => ({

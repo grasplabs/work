@@ -1,7 +1,5 @@
-import type {
-  ConnectionAudience,
-  ConnectionsApi,
-} from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import type { ConnectionsApi } from "@grasp-os/shared/connections-api";
 import { env } from "cloudflare:workers";
 
 // Choosing who may use a shared connection in a test as an admin

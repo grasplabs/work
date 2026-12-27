@@ -67,7 +67,7 @@ export interface TargetCall {
  * The names each method of a host's targets gives its parameters, in
  * order (`input` for one destructured), by the class that declares it,
  * then the method. Generated from their source before it's bundled, as a
- * minified bundle renames parameters (core's build-rpc-params.ts).
+ * minified bundle renames parameters (core's generate-rpc-params.ts).
  */
 export type ParamNames = Readonly<
   Record<string, Readonly<Record<string, readonly string[]>>>

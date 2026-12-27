@@ -27,7 +27,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Release } from "./app-releases.ts";
 import { appFor } from "./apps.ts";
-import { outboxedWhere } from "./audit-outbox.ts";
+import { outboxedWhere } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   boundWorkflowsOf,
@@ -36,7 +36,7 @@ import {
 import type { VersionEventContract } from "./bindings/bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { appHost } from "./durable-objects.ts";
+import { appHost } from "./platform/durable-objects.ts";
 import { liveWorkflow, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
 import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
@@ -47,7 +47,7 @@ import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
 // follows it; a run keeps the version it started on). The App never
 // owns the workflow nor gains its grants. A binding is part of the App's
 // version: a builder binds a workflow in the App's draft (`bindWorkflow`,
-// agent-builds.ts), which declares what the App relies on of it and
+// app-draft-changes.ts), which declares what the App relies on of it and
 // records the workflow in its binding in the draft's definition
 // (`bindings.workflows.<alias>.workflow`),
 // and publishing the draft binds it, in the batch that makes the version
@@ -147,7 +147,7 @@ const bindableWorkflow = async (
  * The events, listen tasks and decisions the live version of workflow
  * `id` has, for `by`, who may bind it (`bindableWorkflow`), and the
  * workflow: what a draft declares and records when they bind it there
- * (`bindWorkflow`, agent-builds.ts).
+ * (`bindWorkflow`, app-draft-changes.ts).
  */
 export const bindableContract = async (
   env: Env,

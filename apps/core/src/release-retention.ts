@@ -14,10 +14,10 @@ import {
   outboxedEventWhere,
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { sweptBoth } from "./cleanup.ts";
-import type { Swept } from "./cleanup.ts";
+import { sweptBoth } from "./clock/cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import {
   appReleaseStores,
   apps,

@@ -22,7 +22,7 @@ import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
 
 // The evaluation of extraction against a real model (GRA-1992), on
-// request only: scripts/brain-eval-extraction.ts says how to run it and
+// request only: scripts/evals/brain-eval-extraction.ts says how to run it and
 // scores what it prints (vite.brain-eval-extraction.config.ts). It runs
 // the set through core's real extraction (brain-extraction-eval.ts): the
 // read and the check, with their real prompts, through core's model

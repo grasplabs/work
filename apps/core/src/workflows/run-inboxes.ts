@@ -14,8 +14,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { runInboxes } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
-import { mailInbox } from "../mail.ts";
+import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { mailInbox } from "../platform/mail.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import type { CallingRun } from "./resource-authority.ts";
 

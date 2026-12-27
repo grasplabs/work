@@ -9,10 +9,10 @@ import type {
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
 
-import { workflowAsks } from "../decision-asks.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { workflowAsks } from "../decisions/asks.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { approveBinding, listBindings, revokeBinding } from "./approvals.ts";
 import { pendingBindings, pendingBindingsOf } from "./requests.ts";
 import { reviewAppBindings } from "./resource-bindings.ts";

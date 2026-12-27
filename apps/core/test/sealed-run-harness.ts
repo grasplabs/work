@@ -1,7 +1,7 @@
 import { kitModuleName } from "@grasp-os/compiler";
 import { v } from "@grasp-os/runtime/app";
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -30,9 +30,9 @@ import { setWorkflowParams } from "../src/workflow-params.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,

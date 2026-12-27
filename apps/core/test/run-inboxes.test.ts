@@ -13,7 +13,7 @@ import {
   emailReplyData,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import {
   ensureReleaseContract,
@@ -22,11 +22,11 @@ import {
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { inboxAt } from "../src/workflows/run-inboxes.ts";
+import type { HostHooks } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,

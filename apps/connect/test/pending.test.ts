@@ -1,11 +1,8 @@
 import { connectErrors } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectResult,
-  HeldCall,
-  PendingAction,
-} from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { fromBase64Url, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import type { HeldCall, PendingAction } from "@grasp-os/shared/held-actions";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
@@ -14,12 +11,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  connections,
-  idempotentCalls,
-  pendingActions,
-} from "../src/db/schema.ts";
-import { hashCall } from "../src/idempotency.ts";
+import { hashCall } from "../src/calls/idempotency.ts";
 import {
   declineChatActions,
   declineUnwaited,
@@ -27,7 +19,12 @@ import {
   heldFor as heldRowFor,
   take,
   takeToSend,
-} from "../src/pending.ts";
+} from "../src/calls/pending.ts";
+import {
+  connections,
+  idempotentCalls,
+  pendingActions,
+} from "../src/db/schema.ts";
 import {
   addConnection,
   agentFor,
@@ -452,7 +449,7 @@ describe("a side effect from chat", () => {
   it("isn't held for someone whose erasure began as it was asked, on a shared connection too", async () => {
     const anna = someone();
     const connectionId = await addConnection();
-    // Their erasure began (connect's person-erasure.ts marks it first)
+    // Their erasure began (connect's erasure/person-erasure.ts marks it first)
     // while the call was on its way: nothing is held for them.
     await env.DB.prepare(
       "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"

@@ -1,9 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { connectionAudienceSchema } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  SharedSyncPlaces,
-} from "@grasp-os/shared/connect";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
+import { connectionAudienceSchema } from "@grasp-os/shared/connection-audience";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -14,19 +12,19 @@ import {
 } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import {
   connectionAudienceOf,
   requireAcknowledged,
 } from "../connections/audiences.ts";
-import { hideUnpickedPlaces } from "./sync.ts";
+import { hideUnpickedPlaces } from "./sync/dropped-places.ts";
 
 // The places of a shared connection an admin picks to sync into the Brain
 // (GRA-1758, GRA-1759): its connector's shared drives or SharePoint
 // libraries, as connect lists what the connected account can see, and
 // which of them are picked. Connect keeps the picks, refuses a read of any
 // other place, and audits every change and refusal it sees (apps/connect's
-// sync.ts); core lets only the company's admins ask, and records the
+// sync/sync.ts); core lets only the company's admins ask, and records the
 // refusal of anyone else, which connect never sees. Who may read what a
 // picked place brings is the connection's audience
 // (connections/audiences.ts), not the source's permissions (GRA-2207): so
@@ -128,10 +126,10 @@ export const readSyncPlaces = async (
  * connection and the places, refuses (`sync.picks_changed`) when the
  * picks held are no longer `from`, and records the change in the audit
  * log. Then, before it answers, every place no longer picked is hidden in
- * the Brain at once (brain/sync.ts `hideUnpickedPlaces`), so the admin's
- * save is never answered while an un-picked place can still be read; by
- * the version of the picks connect answers, so an older save's hide that
- * lands after a newer one's drops nothing the newer one picks.
+ * the Brain at once (brain/sync/dropped-places.ts `hideUnpickedPlaces`), so the
+ * admin's save is never answered while an un-picked place can still be read; by
+ * the version of the picks connect answers, so an older save's hide that lands
+ * after a newer one's drops nothing the newer one picks.
  */
 export const pickSyncPlaces = async (
   env: Env,

@@ -12,8 +12,8 @@ import {
   permissions,
   stoppedConnections,
 } from "../db/core/schema.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 
 // What a connection's kept events are for (event-waits.ts), and deleting
 // the personal connections' ones that lost their use, with their

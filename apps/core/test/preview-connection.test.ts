@@ -1,6 +1,6 @@
-import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
+import type { PreviewRefresh } from "@grasp-os/shared/previews";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";

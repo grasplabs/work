@@ -1,5 +1,5 @@
 import { v } from "@grasp-os/runtime/app";
-import { specListSchema } from "@grasp-os/shared/connect";
+import { specListSchema } from "@grasp-os/shared/connector-specs";
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
 

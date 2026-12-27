@@ -14,13 +14,13 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { emailHashOf } from "../src/auth/erased-people.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { TeammatesRpc } from "../src/teammates-rpc.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { TeammatesRpc } from "../src/teammates/rpc.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { newSource, newTeam } from "./brain-leaks-harness.ts";
+import { interruptedDb } from "./d1-faults.ts";
 import { answeringProvider } from "./model-provider.ts";
-import { interruptedDb } from "./racing-db.ts";
 import { person } from "./sealed-apps.ts";
 import { answerFor, reviewed, setup, work } from "./teammate-review.ts";
 

@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
+import type { HeldAppCall } from "@grasp-os/shared/chat-held";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
@@ -23,16 +24,16 @@ import type { Member } from "./auth/identity.ts";
 import { requireActs } from "./channels/stephen-reach.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
-import { conversation } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions/permissions.ts";
+import { conversation } from "./platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "./personal-workspace.ts";
+} from "./platform/personal-workspace.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
-// something only its person may read, or read from outside
+// something only its person may read, or what someone else may have written
 // (private-reads.ts, `mustConfirmForOthers`), held for that person
 // (GRA-1843; the threat model is on the issue): an App's data is read by
 // its members, so what the chat read could reach them, and what others

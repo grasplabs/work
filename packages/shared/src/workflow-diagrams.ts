@@ -1,4 +1,4 @@
-import type { CatalogSource } from "./connect.ts";
+import type { CatalogSource } from "./connector-catalog.ts";
 import type { Public } from "./teammates.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 import type { RunAiProviderWait } from "./workflows.ts";

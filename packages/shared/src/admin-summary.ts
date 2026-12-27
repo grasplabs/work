@@ -4,7 +4,7 @@ import type { Need } from "./admin/onboarding-admin.ts";
 import { onboardingStages } from "./onboarding-summary.ts";
 
 // What the admin reads of every client for its sidebar and its Inbox
-// (core's admin-summary.ts): how each one stands, in counts and dates
+// (core's staff/summary.ts): how each one stands, in counts and dates
 // only. No person, no name of a team, a workflow or an app, nothing
 // anyone wrote: the admin holds no client data, and this keeps it so, as
 // the onboarding summary does (`onboarding-summary.ts`). Only the admin

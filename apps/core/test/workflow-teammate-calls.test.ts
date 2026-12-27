@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { workflowDraft, editWorkflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -18,11 +18,11 @@ import { soulsAsConsole, soulsSince } from "./admin-snapshot-read.ts";
 import { newTeam } from "./admin-teams.ts";
 import { connectBefore, pausedReply, setObjectEnv } from "./agent-chat.ts";
 import { newSource } from "./brain-leaks-harness.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
-import { steppedDb } from "./racing-db.ts";
 import { memoryOfTest, moduleOf, ranAs } from "./sealed-run-harness.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {

@@ -3,11 +3,11 @@ import type { AskModel, Embedders, ModelReply } from "@grasp-os/brain/contract";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { deadline } from "@grasp-os/shared/deadline";
 
-import { embedInBulk, embedderModel } from "../embedder.ts";
-import { parseModelRef } from "../model-catalog.ts";
-import { whyFailed } from "../model-failures.ts";
-import type { WhyFailed } from "../model-failures.ts";
-import { defaultModelOf, modelSettings, models } from "../models.ts";
+import { parseModelRef } from "../models/catalog.ts";
+import { embedInBulk, embedderModel } from "../models/embedder.ts";
+import { whyFailed } from "../models/failures.ts";
+import type { WhyFailed } from "../models/failures.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
 
 /**
  * Room past the call's own time for the gateway's deadline: the call's
@@ -70,7 +70,7 @@ export const askModel =
     try {
       const { text, model } = await models(env).call({
         model: defaultModelOf(await modelSettings(env)),
-        // A check asks the quick model to think little: the cheaper call.
+        // A check asks the model to think little: the cheaper call.
         ...(role === "quick" ? { effort: "low" as const } : {}),
         system,
         input,

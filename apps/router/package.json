@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "node ../../scripts/wrangler-deploy.ts",
+    "deploy": "node ../../scripts/deploy/wrangler-deploy.ts",
     "typegen": "wrangler types --include-runtime=false"
   },
   "dependencies": {

@@ -1,7 +1,5 @@
-import type {
-  CompanyToolClass,
-  ToolClassSetting,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ToolClassSetting } from "@grasp-os/shared/tool-classes";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
   Field,

@@ -12,7 +12,7 @@ import {
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { personOf } from "../src/connections/connections.ts";
+import { personOf } from "../src/connections/person.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -132,7 +132,7 @@ const liveShared = async (connector: string): Promise<string[]> => {
 /**
  * Connects `person` to `connector` end to end: the connection's ID. The
  * company's shared connection to a connector is one account
- * (connector-providers.ts `ownAccount`), so connect refuses a second while
+ * (mcp/server-providers.ts `ownAccount`), so connect refuses a second while
  * one is live: an admin connecting it shared first disconnects the one an
  * earlier test left, so each test connects its own, whatever ran before.
  * (Not at the test's end: its sockets close in `afterEach`, before
@@ -1029,7 +1029,7 @@ describe("a connector made from a URL", slow, () => {
       ({ text }): unknown => readResult(text).returned
     );
     // A connection to a connector names no account (connect's
-    // connector-providers.ts `ownAccount`): none, open to them or not.
+    // mcp/server-providers.ts `ownAccount`): none, open to them or not.
     const closed = {
       name: "Linear",
       provider: id,
@@ -1316,7 +1316,7 @@ const failedListing = async (
 
 /**
  * Blanks just short of the mebibyte connect reads of an MCP server's
- * answer (apps/connect/src/mcp.ts), so the whole of them reaches core.
+ * answer (apps/connect/src/mcp/mcp.ts), so the whole of them reaches core.
  */
 const nearlyMiBOfBlanks = " ".repeat(1024 * 1024 - 4096);
 

@@ -2,16 +2,16 @@ import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { readDeadlineMs } from "@grasp-os/shared/http";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
+import { fileChannel } from "../../../packages/runtime/src/app/page/file-channel.ts";
 import { appsOf, blobOf, fileStates, png, upload } from "./app-files.ts";
 import { mockIdp } from "./idp.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5), uploaded through core's file
 // channel as a running page's page reaches it, attached and read through
-// the App's own functions; and, from the threat model (core's file-host.ts
-// and app-file-route.ts), every way an upload should fail: another
-// person's upload, another App's, a guessed ID, a request without the
-// App's cookie or from another site, a type or content that isn't what
+// the App's own functions; and, from the threat model (core's
+// data-stores/file-host.ts and app-file-route.ts), every way an upload should
+// fail: another person's upload, another App's, a guessed ID, a request without
+// the App's cookie or from another site, a type or content that isn't what
 // it says, a chunk that isn't the one it says, an answer lost on the way.
 
 const { openedApp } = appsOf(mockIdp());

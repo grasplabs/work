@@ -2,7 +2,7 @@ import { v } from "@grasp-os/runtime/app";
 import {
   connectorEventDayMs,
   eventListenersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   connectionIdSchema,
@@ -24,13 +24,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
+import { drainQueries, isOutboxWrite } from "../src/audit/outbox.ts";
 import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { WorkflowClock, workflowClocks } from "../src/clock/workflow-clock.ts";
 import { setConnectionAudience } from "../src/connections/audiences.ts";
-import { personOf } from "../src/connections/connections.ts";
+import { personOf } from "../src/connections/person.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { createEventSource } from "../src/event-sources.ts";
 import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
@@ -39,10 +39,10 @@ import {
   revokePermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -88,7 +88,7 @@ import {
 } from "./connector-outbox.ts";
 import type { Settlement } from "./connector-outbox.ts";
 import { countingQueries } from "./counting-queries.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   jsonWorkflowAppsOf,
@@ -525,7 +525,7 @@ const keptRowsOf = async (
 /**
  * How many disconnects of `connectionId` connect's outbox holds still: a
  * drain appends each to the log, and keeps it until what must be done
- * before it leaves is done (audit-drains.ts).
+ * before it leaves is done (clock/audit-drains.ts).
  */
 const disconnectsHeld = async (connectionId: string): Promise<number> => {
   const row = await connectDb()

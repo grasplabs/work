@@ -1,6 +1,6 @@
 // One write per call, as its last request, held at connect's egress for
-// any connector code, `fetch` around the kit's `api` too (egress.ts,
-// call-writes.ts). Threat model, each way it can fail and its test here:
+// any connector code, `fetch` around the kit's `api` too (network/egress.ts,
+// calls/call-writes.ts). Threat model, each way it can fail and its test here:
 // - a second write (a retry inside the isolate, or on purpose) goes out,
 //   and the call's "nothing was done" frees its key for a third: refused,
 //   the call of unknown outcome ("sends nothing after its write");
@@ -71,11 +71,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { endRun, openRun } from "../src/call-writes.ts";
-import type { Back } from "../src/call-writes.ts";
+import { endRun, openRun } from "../src/calls/call-writes.ts";
+import type { Back } from "../src/calls/call-writes.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import type { EgressProps } from "../src/egress.ts";
-import { callTimeoutMs } from "../src/mcp.ts";
+import { callTimeoutMs } from "../src/mcp/mcp.ts";
+import type { EgressProps } from "../src/network/egress.ts";
 import { outcome } from "./connect.ts";
 import {
   api,
@@ -219,7 +219,7 @@ const afterAdmitting = (then: () => void) => {
 };
 
 /**
- * Waits end at once: a retry's jittered wait (call-writes.ts) takes no
+ * Waits end at once: a retry's jittered wait (calls/call-writes.ts) takes no
  * time in a test. Says how often something waited.
  */
 const noWaits = () => vi.spyOn(scheduler, "wait").mockResolvedValue();

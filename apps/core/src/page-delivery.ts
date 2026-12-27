@@ -13,7 +13,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { currentVersionSql } from "./apps.ts";
 import { sdkReleaseManifests } from "./db/core/schema.ts";
-import { appHost } from "./durable-objects.ts";
+import { appHost } from "./platform/durable-objects.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import type { Revocation } from "./release-in-force.ts";
 
@@ -23,7 +23,7 @@ import type { Revocation } from "./release-in-force.ts";
 //
 // A page's build needs nobody's approval. It runs in a frame at its App's
 // own address (app-hosts.ts), with no network but that address
-// (`connect-src 'self'`, page-frame.ts and security-headers.ts), which
+// (`connect-src 'self'`, page-frame.ts and http/security-headers.ts), which
 // answers nothing of Grasp's and nothing of any other App's: it reaches
 // only its own App's functions, as the person viewing it (the address's
 // cookie), with that person's role in the App. So a page gets no more
@@ -32,8 +32,8 @@ import type { Revocation } from "./release-in-force.ts";
 // granted the App (permissions/permissions.ts). It can't send what it read
 // anywhere else: WebRTC, the one way out no directive closes, is taken from the
 // frame before the page runs, and the page can make no nested document to
-// find it, or a network, in (frame/bootstrap.ts, security-headers.ts). Nor can
-// it post it to another window: the page keeps no handle on a site that
+// find it, or a network, in (frame/bootstrap.ts, http/security-headers.ts). Nor
+// can it post it to another window: the page keeps no handle on a site that
 // opened it (its opener policy), and a message from any window but the
 // page or the frame itself never reaches a page, so another App's frame
 // beside it hears nothing overtly (two colluding Apps side by side can

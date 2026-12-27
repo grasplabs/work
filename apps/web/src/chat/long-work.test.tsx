@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import type { ChatDocumentWritten, ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {

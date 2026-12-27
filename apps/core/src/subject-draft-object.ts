@@ -1,7 +1,6 @@
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import type { SubjectKind } from "@grasp-os/shared/subject";
 
-import { wakeFor } from "./alarms.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import { DraftFollowers } from "./draft-followers.ts";
 import { DraftStore } from "./draft-store.ts";
@@ -17,8 +16,9 @@ import type {
   Who,
   Writer,
 } from "./draft-store.ts";
-import { CoreObject } from "./durable-objects.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+import { wakeFor } from "./platform/alarms.ts";
+import { CoreObject } from "./platform/durable-objects.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 
 // A subject's draft object, named `<kind>:<id>`: it holds the subject's
 // draft (draft-store.ts), which core calls having checked the caller

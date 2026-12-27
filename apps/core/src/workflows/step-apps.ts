@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
-import { catalogListing } from "../connections/connections.ts";
+import { catalogListing } from "../connections/offered.ts";
 import { connectionAccessOf } from "../connections/owners.ts";
 import {
   permissions,
@@ -21,7 +21,7 @@ import {
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { teammatesNow } from "../teammate-access.ts";
+import { teammatesNow } from "../teammates/access.ts";
 import { workflowDiagram } from "../workflow-diagram.ts";
 import type { StepApps } from "../workflow-diagram.ts";
 

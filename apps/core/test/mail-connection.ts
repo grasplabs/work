@@ -8,7 +8,7 @@
 import { compilerVersion } from "@grasp-os/compiler";
 import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
 import { classByRules, mcpServerKey } from "@grasp-os/runtime/connector";
-import type { ToolChoice } from "@grasp-os/shared/connect";
+import type { ToolChoice } from "@grasp-os/shared/connector-tools";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { z } from "zod";

@@ -9,7 +9,7 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -18,7 +18,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
 import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
@@ -35,7 +35,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // through what they may read only, what they may not taking no place in a
 // page or in whether more follow; and searches with recall itself, the
 // pack exactly what `recallAs` answers them. The permission harness
-// (brain-surfaces.ts) probes the listings with markers.
+// (brain-surfaces/) probes the listings with markers.
 
 const idp = mockIdp();
 

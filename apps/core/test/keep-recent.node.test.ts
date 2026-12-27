@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { keepRecent, readRecent } from "../src/keep-recent.ts";
+import { keepRecent, readRecent } from "../src/platform/keep-recent.ts";
 
 describe("a cache of the most recently used", () => {
   it("drops what was used least recently, never what was just asked for", () => {

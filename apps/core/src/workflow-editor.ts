@@ -17,9 +17,9 @@ import type { WorkflowDocument } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
-import { draftWatch } from "./durable-objects.ts";
 import { stateOfObject, writeToObject } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
+import { draftWatch } from "./platform/durable-objects.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";

@@ -2,7 +2,7 @@ import { recallBudgetMax } from "@grasp-os/brain/contract";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { organizationLogoPath } from "@grasp-os/shared/organization";

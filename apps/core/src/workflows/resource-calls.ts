@@ -28,12 +28,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requireStepKey, runStubCall } from "../bindings/bindings.ts";
-import {
-  captureConsentOf,
-  captureRunRead,
-} from "../connections/captures/capture.ts";
+import { captureRunRead } from "../connections/captures/capture.ts";
 import { permissions } from "../db/core/schema.ts";
-import { models } from "../models.ts";
+import { models } from "../models/models.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { writeJson } from "./bounded-json.ts";
 import {
@@ -234,14 +231,6 @@ const kindOf = {
   "grasp.files": "files",
 } as const;
 
-/**
- * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
- * it exactly as it is (exact-values.ts): a contract checks what crosses
- * it, never fills in or changes it (`workflow.call_invalid`, naming
- * `what`, never the value). Written once by the bounded writer first, so
- * a value past what a step records, or nested deeper than a value may,
- * is refused before anything walks it.
- */
 /** `value` as JSON, as much as a step records, or `workflow.call_invalid`. */
 export const boundedAnswer = (value: unknown, what: string): Json => {
   const written = writeJson(value, {
@@ -263,6 +252,14 @@ export const boundedAnswer = (value: unknown, what: string): Json => {
   return parsed.data;
 };
 
+/**
+ * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
+ * it exactly as it is (exact-values.ts): a contract checks what crosses
+ * it, never fills in or changes it (`workflow.call_invalid`, naming
+ * `what`, never the value). Written once by the bounded writer first, so
+ * a value past what a step records, or nested deeper than a value may,
+ * is refused before anything walks it.
+ */
 export const requireShape = (
   descriptor: string | undefined,
   value: unknown,
@@ -659,14 +656,8 @@ const callConnector = async (
   const connectionId = connectionIdSchema.parse(row.objectId);
   // Whatever it answers is a third party's: the run is marked before it
   // is asked, so it hands the Brain only how it ended (run-evidence.ts),
-  // kept or not, read or write. Beside it, the consent of the connection,
-  // before the call is sent: what a call under way across its item's
-  // choice to keep it again read is never kept (connections/captures/capture.ts
-  // `Read`). That never fails it.
-  const [, seen] = await Promise.all([
-    markOutsideData(env, run.runId),
-    captureConsentOf(env, connectionId, call.operation),
-  ]);
+  // kept or not, read or write.
+  await markOutsideData(env, run.runId);
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.
@@ -756,7 +747,7 @@ const callConnector = async (
     connectionId,
     call.operation,
     input,
-    { result, seen, readAt }
+    { result, readAt }
   );
   if (content === undefined) {
     return { output: answer, detail: {} };

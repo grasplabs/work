@@ -11,19 +11,22 @@ import {
 } from "@grasp-os/compiler/connector-check";
 import type { ConnectorToolsAnswer } from "@grasp-os/compiler/connector-check";
 import {
-  connectorCodeMaxLength,
   specSchemeSchema,
   specUrlSchema,
   toolReachSchema,
-} from "@grasp-os/shared/connect";
-import type { ToolReach } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { diagnosticSchema } from "../app-gate.ts";
-import { PlatformBoundError, platformRunner } from "../platform-sandbox.ts";
-import type { PlatformEnv } from "../platform-sandbox.ts";
-import { inOrderReader } from "../sandbox-session.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "../sandbox/platform-sandbox.ts";
+import type { PlatformEnv } from "../sandbox/platform-sandbox.ts";
+import { inOrderReader } from "../sandbox/session.ts";
 import { connectorBuildSchema } from "./connector-build.ts";
 
 // A connector's source checked, and its tools generated from its vendor's

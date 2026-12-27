@@ -308,6 +308,9 @@ describe(
         reads.restore();
       }
       held.resolve(null);
+      await eventually(() => {
+        expect(titlesOf(third.received.at(-1))).toStrictEqual(["Two", "One"]);
+      });
     });
   }
 );

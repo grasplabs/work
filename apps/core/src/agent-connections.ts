@@ -12,19 +12,20 @@ import {
   unknown,
 } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { companyToolClasses, connectErrors } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectResult, PendingReference } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import type {
   ActionShape,
-  ConnectionOwner,
   ConnectionTool,
-  ConnectResult,
+} from "@grasp-os/shared/connector-contracts";
+import { isExpectedError } from "@grasp-os/shared/errors";
+import type {
   HeldCall,
   HeldOutcome,
-  PendingReference,
-  ToolClass,
   UnwaitedRequest,
-} from "@grasp-os/shared/connect";
-import { isExpectedError } from "@grasp-os/shared/errors";
+} from "@grasp-os/shared/held-actions";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -33,6 +34,7 @@ import {
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import { serviceWordsOf } from "@grasp-os/shared/service-words";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -73,11 +75,7 @@ import {
 import type { AskedConnection } from "./chat-connections.ts";
 import { withFileText } from "./chat-files.ts";
 import { connectionAudienceOf, sharedFor } from "./connections/audiences.ts";
-import {
-  captureConsentOf,
-  captureRead,
-  keepsOutputOf,
-} from "./connections/captures/capture.ts";
+import { captureRead, keepsOutputOf } from "./connections/captures/capture.ts";
 import {
   connectionAccessOf,
   connectionOwnersOf,
@@ -89,7 +87,6 @@ import {
   toolKey,
   toolsClassedOn,
 } from "./connections/tool-classes.ts";
-import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization/company-day.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions/permissions.ts";
@@ -98,6 +95,10 @@ import {
   ungrantedConnection,
   ungrantedRead,
 } from "./permissions/ungranted-reads.ts";
+import {
+  channelConversation,
+  conversation,
+} from "./platform/durable-objects.ts";
 import { markPrivateRead } from "./private-reads.ts";
 import { declarationOf, searchTools } from "./tool-search.ts";
 import type {
@@ -192,7 +193,7 @@ export interface AgentCallResult {
  * with the run's stack after them. The run read them from outside (`call`
  * records the error's output as read), so the model reads them as
  * outside data, a value in the run's result whose `readFrom` names the
- * connection (code-mode.ts `describeRun`).
+ * connection (run-result.ts `describeRun`).
  * Words that are only blanks go nowhere. Any other error as it is.
  */
 const withServerWords = (error: unknown): unknown => {
@@ -1329,16 +1330,6 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
-    // The consent of the connection, for the call's capture
-    // (connections/captures/capture.ts `Read`): read before its admission, so
-    // the admission stays the last check before it is sent, and a read under
-    // way across its item's choice to keep it again is never kept. Never
-    // fails the call.
-    const consent = await captureConsentOf(
-      this.env,
-      grant.connection.connectionId,
-      request.action
-    );
     // What only reads goes on where Stephen only answers.
     const reads = shape !== undefined && onlyReads(shape);
     let sources: string[];
@@ -1450,7 +1441,6 @@ export class ConnectionsApi extends RunApi {
     waitUntil(
       captureRead(this.env, scope, connectionId, request.action, input, {
         result,
-        seen: consent,
         readAt,
       })
     );

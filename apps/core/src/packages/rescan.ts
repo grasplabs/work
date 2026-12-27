@@ -12,7 +12,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import {
   apps,
   dependencyRequests,
@@ -32,7 +32,7 @@ import { scanPackages } from "./malware.ts";
 import { buildersOf } from "./subjects.ts";
 
 // Approvals in force (`inForce`: current, or replaced but still what an
-// older release runs on) scanned again on core's clock (clock.ts): each
+// older release runs on) scanned again on core's clock (clock/clock.ts): each
 // at most every `rescanMs`, the longest unscanned first, a few a run.
 // A build asks neither source itself: it stands on the last clean scan
 // while that is at most `cleanScanMaxAgeMs` old (packages/build.ts).
@@ -67,7 +67,7 @@ export const rescanMs = cleanScanMaxAgeMs / 2;
  * Most approvals one run scans, {@link rescanConcurrency} at a time. Each
  * takes two calls of connect's and about three D1 queries, beside the
  * other quarter-hour tasks of the clock's one alarm, well inside its
- * 1,000 subrequests: 40 a run, every quarter hour, scan 480 approvals in
+ * subrequests: 40 a run, every quarter hour, scan 480 approvals in
  * force within `rescanMs`.
  */
 export const rescanBatch = 40;

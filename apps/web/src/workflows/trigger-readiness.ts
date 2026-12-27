@@ -226,7 +226,7 @@ const reasons: Readonly<Partial<Record<Readiness["is"], MessageDescriptor>>> = {
   sourceless: msg`Its webhook was deleted, so it starts nothing. Delete this, or add one on another webhook.`,
   refused: msg`Its approval was declined or withdrawn, so it starts nothing.`,
   unasked: msg`Nobody has been asked to approve it yet, so it starts nothing.`,
-  inboxless: msg`Incoming email isn't set up for this organization yet, so no email reaches it.`,
+  inboxless: msg`Incoming email isn't set up for this company yet, so no email reaches it.`,
   paused: msg`It starts nothing while the workflow is paused.`,
   unapproved: msg`Something the workflow uses still needs approval, so it starts nothing.`,
 };

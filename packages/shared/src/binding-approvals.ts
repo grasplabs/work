@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { connectorContractIdSchema } from "./connect.ts";
+import { connectorContractIdSchema } from "./connector-contracts.ts";
 import { decidersSchema, decisionLimits } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { resourceAliasPattern } from "./function-limits.ts";

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
 import { connectionRequestsOf, routineAskedIn } from "./chat-follow.ts";
 import {

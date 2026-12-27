@@ -28,9 +28,9 @@ import {
 import type { DraftFiles, DraftState } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
-import { callObject } from "./durable-objects.ts";
 import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
 import type { Drafted, MadeLive } from "./object-drafts.ts";
+import { callObject } from "./platform/durable-objects.ts";
 import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
 import { workflowKind } from "./workflow-versions.ts";

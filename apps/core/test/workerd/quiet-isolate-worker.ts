@@ -2,7 +2,7 @@ import { quietModules } from "@grasp-os/shared/quiet-isolate";
 
 // The sandbox host's quiet module on a workerd served `--verbose`, which
 // prints an isolate's uncaught errors with their message
-// (scripts/workerd-sandbox-console.test.ts): the same isolate loaded as it
+// (packages/sandbox/test/console.test.ts): the same isolate loaded as it
 // is (`/loud`, the control, showing workerd prints what it logs) and as
 // the sandbox host loads it (`/quiet`, through `quietModules`).
 

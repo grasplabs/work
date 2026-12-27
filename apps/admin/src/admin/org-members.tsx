@@ -11,7 +11,7 @@
  * access away here: the admin can't do those in a company's Grasp.
  */
 import type { MemberView } from "@grasp-os/shared/admin/admin-account";
-import type { MemberRole } from "@grasp-os/shared/admin/onboarding-admin";
+import type { Role } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -60,12 +60,10 @@ const styles = stylex.create({
 });
 
 /** A role in the platform, as the company's own Members page says it. */
-const roleWords: Record<MemberRole, string> = {
-  owner: "Owner",
+const roleWords: Record<Role, string> = {
   admin: "Admin",
   builder: "Builder",
   user: "User",
-  viewer: "Viewer",
 };
 
 /** Where someone stands, in one line with its days. */

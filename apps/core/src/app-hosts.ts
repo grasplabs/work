@@ -55,9 +55,6 @@ import { signInConfig } from "./auth/config.ts";
 import { memberFrom, memberReads, sessionPerson } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import { apps, sessions, users } from "./db/core/schema.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
-import { appHost } from "./durable-objects.ts";
-import { errorResponse } from "./errors.ts";
 import {
   bindFrameKey,
   dropFrameKey,
@@ -69,6 +66,8 @@ import {
   takeFrameOpen,
   takeFrameRenewal,
 } from "./frame-codes.ts";
+import { errorResponse } from "./http/errors.ts";
+import { inertAppPolicy, savedFilePolicy } from "./http/security-headers.ts";
 import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import {
   forgetDocument,
@@ -78,10 +77,11 @@ import {
   pageModuleResponse,
 } from "./page-frame.ts";
 import type { FrameDocument, ModuleGate } from "./page-frame.ts";
-import { RecentChecks } from "./recent-checks.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
+import { appHost } from "./platform/durable-objects.ts";
+import { RecentChecks } from "./platform/recent-checks.ts";
 import { fileStatusOf, fileStatusRead } from "./release-in-force.ts";
 import type { FileStatus, ServedFrom } from "./release-in-force.ts";
-import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
 // document a frame of the App runs in, its modules and the kit's files,

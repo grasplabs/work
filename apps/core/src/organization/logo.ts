@@ -16,15 +16,15 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
+import { routeMember } from "../audit/staff-audit.ts";
 import { identify } from "../auth/identity.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { organizations } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
-import { routeMember } from "../staff-audit.ts";
+import { errorResponse } from "../http/errors.ts";
 import { requireStillAdmin, stillAdmin, stillAdminSql } from "./admin.ts";
 
-// The organization's logo (Settings › Workspace), shown in its sidebar.
+// The organization's logo (Settings › Company), shown in its sidebar.
 //
 // How it can go wrong, and what stops it:
 // - Someone other than the organization's admins sets or removes it: a
@@ -36,7 +36,8 @@ import { requireStillAdmin, stillAdmin, stillAdminSql } from "./admin.ts";
 //   bytes alone, so there is no name or declared type to trust. SVG
 //   never. A polyglot (a PNG's header with HTML after it) is still served
 //   only as the image type core found, with `nosniff`, and opened on its
-//   own it gets a policy that runs and loads nothing (security-headers.ts).
+//   own it gets a policy that runs and loads nothing
+//   (http/security-headers.ts).
 // - A file large enough to hurt: refused past 512 KB before it is kept.
 //   So is an image whose header declares more than 4096 pixels a side,
 //   which every member's browser would decode on every page.
@@ -268,7 +269,7 @@ export const logoResponse = async (
     return notFound();
   }
   // `nosniff` and a policy that runs nothing come with every answer on
-  // this path (security-headers.ts).
+  // this path (http/security-headers.ts).
   return new Response(kept.body, {
     headers: {
       "content-type": type,

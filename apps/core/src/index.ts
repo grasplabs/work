@@ -1,12 +1,13 @@
 // What core's Worker exports, each loading its code on first use, so a
 // new isolate evaluates only what its first event needs: an object woken
-// there its own class's code (lazy-object.ts), a request what answers it
-// (entry.ts, and the routes only for a request that isn't for one of the
+// there its own class's code (platform/lazy-object.ts), a request what answers
+// it (entry.ts, and the routes only for a request that isn't for one of the
 // frontend's files), a message mail receiving. Core's bundle splits at
-// each `import()` (apps/core/bundle.ts), so this module imports nothing
-// heavier than the shells (scripts/release/startup-size.ts holds it to it).
-// oxlint-disable max-classes-per-file -- one line per class: the Worker's exports, each a shell (lazy-object.ts)
-import { lazyObject } from "./lazy-object.ts";
+// each `import()` (apps/core/build-steps/bundle.ts), so this module imports
+// nothing heavier than the shells (scripts/release/startup-size.ts holds it
+// to it).
+// oxlint-disable max-classes-per-file -- one line per class: the Worker's exports, each a shell (platform/lazy-object.ts)
+import { lazyObject } from "./platform/lazy-object.ts";
 
 export class App extends lazyObject(
   async () => await import("./app.ts"),
@@ -17,7 +18,7 @@ export class AppPreview extends lazyObject(
   "AppPreview"
 ) {}
 export class Teammate extends lazyObject(
-  async () => await import("./teammate.ts"),
+  async () => await import("./teammates/teammate.ts"),
   "Teammate"
 ) {}
 export class DraftWatch extends lazyObject(
@@ -29,19 +30,19 @@ export class ConnectorDraft extends lazyObject(
   "ConnectorDraft"
 ) {}
 export class Clock extends lazyObject(
-  async () => await import("./clock.ts"),
+  async () => await import("./clock/clock.ts"),
   "Clock"
 ) {}
 export class WorkflowClock extends lazyObject(
-  async () => await import("./workflow-clock.ts"),
+  async () => await import("./clock/workflow-clock.ts"),
   "WorkflowClock"
 ) {}
 export class AuditLog extends lazyObject(
-  async () => await import("./audit-log.ts"),
+  async () => await import("./audit/log.ts"),
   "AuditLog"
 ) {}
 export class Builtins extends lazyObject(
-  async () => await import("./builtins.ts"),
+  async () => await import("./builtins/builtins.ts"),
   "Builtins"
 ) {}
 export class Onboarding extends lazyObject(
@@ -49,7 +50,7 @@ export class Onboarding extends lazyObject(
   "Onboarding"
 ) {}
 export class DataStore extends lazyObject(
-  async () => await import("./data-store.ts"),
+  async () => await import("./data-stores/data-store.ts"),
   "DataStore"
 ) {}
 export class Embedder extends lazyObject(
@@ -100,6 +101,6 @@ export default {
     await handleEmail(message, env, ctx);
   },
   // No `scheduled`: core's maintenance runs on the client's clock, its own
-  // alarm (src/clock.ts), since a Workers for Platforms user Worker can't
+  // alarm (src/clock/clock.ts), since a Workers for Platforms user Worker can't
   // have a clock.
 } satisfies ExportedHandler<Env>;

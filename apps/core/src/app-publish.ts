@@ -13,13 +13,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { checkedDraft, planBasisOf } from "./agent-builds.ts";
-import type { DraftCheck } from "./agent-builds.ts";
 import {
   definitionPlan,
   functionIdsOf,
   refusalMessage,
 } from "./app-definition.ts";
+import { planBasisOf } from "./app-draft-changes.ts";
+import { checkedDraft } from "./app-draft-check.ts";
+import type { DraftCheck } from "./app-draft-check.ts";
 import { requireBoundFunctionsServed } from "./app-function-bindings.ts";
 import { sealedEvidence, sealedPages, sealRelease } from "./app-releases.ts";
 import { requireAppTestsPass } from "./app-tests.ts";
@@ -38,7 +39,7 @@ import {
   requireDraftContentUnrevoked,
   versionFiles,
 } from "./apps.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { appVersions } from "./db/core/schema.ts";
 import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
@@ -95,9 +96,9 @@ import { findVersion, isOutdated, readAppVersion } from "./versions.ts";
 //   (permissions/permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
 //   request names a store. Sealing binds the App's one store, keyed by the
-//   App (data-stores.ts, `appStoreFor`); a version whose release went is
-//   sealed again on that same store, or on its replacement once an admin
-//   deleted it.
+//   App (data-stores/data-stores.ts, `appStoreFor`); a version whose release
+//   went is sealed again on that same store, or on its replacement once an
+//   admin deleted it.
 
 /**
  * Builds, seals and tests `version` of `app` for `by`, then marks it
@@ -114,8 +115,8 @@ const buildRelease = async (
   // The exact code of a revoked version isn't published again.
   await requireVersionContentUnrevoked(env, app, version);
   const files = await versionFiles(env, app, version);
-  // Sealed on the App's one store (data-stores.ts `appStoreFor`, created
-  // the first time a version needs it).
+  // Sealed on the App's one store (data-stores/data-stores.ts `appStoreFor`,
+  // created the first time a version needs it).
   const { manifestHash } = await sealRelease(env, { app, version, by });
   requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
   await requireAppTestsPass(env, app, version, files);

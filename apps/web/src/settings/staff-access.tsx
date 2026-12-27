@@ -9,7 +9,7 @@ import { useSavedSwitch } from "../use-saved-switch.ts";
 import { SettingRow, SettingsGroup } from "./section.tsx";
 import { useAgentChange } from "./use-agent-change.ts";
 
-// Settings › Workspace › Grasp support access, for the company's admins:
+// Settings › Company › Grasp support access, for the company's admins:
 // whether Grasp's staff may sign in (core's auth/staff-access.ts), on until an
 // admin turns it off, and the way to what they did, the audit log with
 // only their events. Turning it off signs every staff member out at once.

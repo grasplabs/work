@@ -21,7 +21,7 @@ import {
 import { roleSchema } from "./roles.ts";
 
 // What Grasp's admin works its pages out from for one client (core's
-// admin-snapshot.ts): the prototype's staff snapshot (`StaffSnapshot` in
+// staff/snapshot.ts): the prototype's staff snapshot (`StaffSnapshot` in
 // ./admin/org-record.ts), from what core holds. For Grasp's staff only:
 // the admin asks, signed with the key both derive from the client's
 // admin call secret for this purpose alone, as it asks for the onboarding
@@ -89,7 +89,7 @@ export const adminLinkSchema = z.object({
   remindedAt: isoTime.nullable(),
   /** When they deleted their interview, while their link stays theirs. */
   deletedAt: isoTime.nullable(),
-  /** Where they stand, as core works it out (its admin-snapshot.ts). */
+  /** Where they stand, as core works it out (its staff/snapshot.ts). */
   state: z.enum([...personStates, "waiting"]),
   /**
    * Their latest mail, when it failed for good: what staff can send again
@@ -212,7 +212,7 @@ const setupReadSchema = z.object({
 
 /**
  * Who carries out a connection's actions: a native connector, or a
- * connector made from a URL or built in (connect.ts `catalogSourceSchema`).
+ * connector made from a URL or built in (`catalogSourceSchema`).
  */
 const sourceSchema = z.enum(["native", "connector"]);
 
@@ -312,8 +312,8 @@ export type AdminAppAsked = z.output<typeof adminAppAskedSchema>;
 
 /**
  * A server the company added by its address and suggested to Grasp's
- * catalog (connect's connector-suggestions.ts, GRA-2641): its name and
- * stored address, and when. Only on the public internet, and only while
+ * catalog (connect's connectors/connector-suggestions.ts, GRA-2641): its name
+ * and stored address, and when. Only on the public internet, and only while
  * suggested. Never who suggested it, its credentials or its use. The name
  * and address are what an admin typed: shown as text, never as a link
  * followed for them.
@@ -369,7 +369,7 @@ const soulDraftsSchema = z.object({
 
 /**
  * How the company's Souls fare, all of them together (core's
- * src/teammate-signals.ts): counts only, never which Soul, whose it is or
+ * src/teammates/signals.ts): counts only, never which Soul, whose it is or
  * what a draft was about, for Grasp's admin to show on the client's Setup
  * (apps/admin/src/clients/soul-signals.ts).
  */

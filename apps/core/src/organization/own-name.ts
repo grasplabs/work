@@ -5,13 +5,13 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
 import { users } from "../db/core/schema.ts";
 
 // A person's own name. Their sign-in sets it when their user is made (or,
 // for someone the directory made a member, when they first sign in:
-// auth.ts takes the sign-in's name then); Better Auth's SSO plugin leaves
+// joining.ts takes the sign-in's name then); Better Auth's SSO plugin leaves
 // it after (`overrideUserInfo` is off), so a name they give themselves
 // stays through every later sign-in, whatever the IdP calls them.
 //

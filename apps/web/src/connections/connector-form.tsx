@@ -1,14 +1,16 @@
 import {
-  addConnectorSchema,
   connectionErrors,
   connectorExistsSchema,
+} from "@grasp-os/shared/connections-api";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
+import {
+  addConnectorSchema,
   publicServerUrlSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type {
   AddConnector as AddConnectorRequest,
-  ConnectorExists,
   ServerCheck,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import {
   Alert,
   AlertAction,

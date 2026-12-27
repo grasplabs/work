@@ -1,4 +1,5 @@
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { authErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { i18n } from "@lingui/core";
@@ -29,7 +30,7 @@ const knownMessage = (code: string): string | undefined =>
   messageIn(authErrors, code);
 
 // Any other code: core's callback sends `internal.unexpected` when finishing
-// failed on Grasp's side (connections/connections.ts `errorCodeOf`).
+// failed on Grasp's side (connections/callback.ts `errorCodeOf`).
 const fallback = msg`The connection didn't finish because of a problem on Grasp's side. Try connecting again.`;
 
 /**

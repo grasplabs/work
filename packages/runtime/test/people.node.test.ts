@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { GraspClient } from "../src/app/client-core.ts";
+import { GraspClient } from "../src/app/client/client-core.ts";
 import { peopleReferences } from "../src/app/people.ts";
 import type { PeopleDirectory } from "../src/app/people.ts";
 import { GraspProvider, usePeople } from "../src/app/react.ts";

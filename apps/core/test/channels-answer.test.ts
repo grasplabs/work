@@ -7,7 +7,7 @@ import { refusalOf } from "../src/channels/answer.ts";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
-import { DeliveryMarks } from "../src/delivery-marks.ts";
+import { DeliveryMarks } from "../src/platform/delivery-marks.ts";
 import { codeStep, keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -72,7 +72,10 @@ const answersIn = async (conversation: string): Promise<string[]> => {
   );
 };
 
-/** A conversation's delivery mark (delivery-marks.ts), as far as the tests here read it. */
+/**
+ * A conversation's delivery mark (platform/delivery-marks.ts), as far as the
+ * tests here read it.
+ */
 const markSchema = z.looseObject({ at: z.number() });
 
 /**

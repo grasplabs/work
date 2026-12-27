@@ -1,11 +1,11 @@
-// @vitest-environment happy-dom
-import type { ToolClassAudience } from "@grasp-os/shared/connect";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type {
   PlaceAudience,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
 import type { StephenWeek } from "@grasp-os/shared/stephen-requests";
+// @vitest-environment happy-dom
+import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {

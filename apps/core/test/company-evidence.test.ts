@@ -24,8 +24,8 @@ import {
   readCompanyEvidence,
   toldOf,
   verifyCompanyEvidence,
-} from "../src/company-evidence.ts";
-import type { Evidence } from "../src/company-evidence.ts";
+} from "../src/home/company-evidence.ts";
+import type { Evidence } from "../src/home/company-evidence.ts";
 import { namespaceFailing, storeCallHeld } from "./brain-erasures-failing.ts";
 import {
   newSource,

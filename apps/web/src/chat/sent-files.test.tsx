@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { setImmediate } from "node:timers/promises";
 
-import { chatFilePath } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";

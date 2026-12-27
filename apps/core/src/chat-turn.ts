@@ -1,15 +1,11 @@
 import { heldNothing } from "@grasp-os/brain/skill-needs";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatFilesPerQuestionMax,
-  chatMentionsMax,
-  seedTitleOf,
-} from "@grasp-os/shared/chat";
-import type {
-  ChatChannel,
-  KeptChatMake,
-  ChatStop,
-} from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
+import type { ChatStop } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import { chatMentionsMax } from "@grasp-os/shared/chat-mentions";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
@@ -46,12 +42,12 @@ import { sameSubject } from "./chat-binding.ts";
 import { restsSchema } from "./chat-code-runs.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
-import { allInOrder } from "./in-order.ts";
-import { instructionFilesFor } from "./instruction-files.ts";
-import type { InstructionContext } from "./instruction-files.ts";
-import type { AdmittedSession } from "./models.ts";
+import type { AdmittedSession } from "./models/models.ts";
+import { quotedPromptText } from "./models/prompt-text.ts";
 import { companyDayZone } from "./organization/company-day.ts";
-import { quotedPromptText } from "./prompt-text.ts";
+import { allInOrder } from "./platform/in-order.ts";
+import { instructionFilesFor } from "./skills/instruction-files.ts";
+import type { InstructionContext } from "./skills/instruction-files.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn
@@ -422,7 +418,7 @@ const buildsIn = ({
  * that no thread others share is in. That is their own chat in Grasp, and
  * their direct message on a chat app (their one chat there, `thread`
  * null), which only a message the platform itself names one-to-one reaches
- * (`ChannelPlace` in channels/door.ts): the person and the agent alone
+ * (`ChannelPlace` in channels/door-steps.ts): the person and the agent alone
  * (GRA-1821, decided 15 November 2026: the agent there behaves as in their
  * own chat in Grasp). The chat app keeps that answer too, where its admins
  * and compliance exports read it. A chat for a thread others share
@@ -720,7 +716,7 @@ const turnSkills = async (
 
 /**
  * What the model reads this turn besides the question: the instruction
- * files of where it works (instruction-files.ts, read now, so an edit
+ * files of where it works (skills/instruction-files.ts, read now, so an edit
  * counts from the next turn), the skills it may use, from the Brain,
  * and how to answer on the chat platform it came through, if any. Each
  * read on its own, so all at once; a refusal said in this order.

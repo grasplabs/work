@@ -44,7 +44,7 @@ import {
   auditedBatch,
   outboxedIfChanged,
   outboxedWhere,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import {
   appFormSubmissions,
@@ -54,24 +54,24 @@ import {
 } from "./db/core/schema.ts";
 import { queriesPerInvocationMax } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
 import {
   backoffMs,
   defaultBudgetMs,
   defaultMaxAttempts,
-} from "./outbox-delivery.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+} from "./platform/outbox-delivery.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // A company's webhooks for an App (GRA-1208): https URLs its builders give
 // it, which Grasp POSTs the App's events to (`form_sent`, `published`,
 // `changed`). Core keeps them, queues each delivery in its outbox,
 // `app_webhook_deliveries`, in the batch of the change it reports where
-// it can, signs it, and asks connect to send it (connect's webhooks.ts);
-// the cron trigger drains it every minute. Threat model, and how each is
-// closed:
+// it can, signs it, and asks connect to send it (connect's
+// network/webhooks.ts); the cron trigger drains it every minute. Threat model,
+// and how each is closed:
 //
 // - Core reaching the internet itself: it never does. Every delivery is
 //   connect's `webhookPost`, which checks the URL again and sends it.
@@ -79,20 +79,20 @@ import type { SessionCheck } from "./session-check.ts";
 //   it is one a link could open, under its own origin (`webhookTargetOf`:
 //   https only, no userinfo, no IP address, no private network name),
 //   checked here as it is added and by connect as each delivery goes; a
-//   redirect is a failure, never followed (connect's webhooks.ts).
+//   redirect is a failure, never followed (connect's network/webhooks.ts).
 // - A forged delivery: each is signed, HMAC-SHA256 of its timestamp and
 //   body (`signedTextOf`) with the webhook's secret. The secret is made
 //   from the webhook's ID and a key of core's own (`webhookSecretOf`,
-//   derived-keys.ts), so it is never stored: shown once, to the builder
-//   who added the webhook, and never again. Rotating the auth secret
+//   platform/derived-keys.ts), so it is never stored: shown once, to the
+//   builder who added the webhook, and never again. Rotating the auth secret
 //   changes every webhook's secret.
 // - A delivery taken twice, or lost: its ID is its idempotency key, the
 //   same on every attempt; an event is queued once per webhook (`dedupe`:
 //   the audit event of a publish or version change, or the submission),
 //   and a drain holds a delivery under a lease while it sends it and
 //   settles it only while it still holds it. A failure is tried again,
-//   backing off as outbox-delivery.ts does, until `defaultMaxAttempts`;
-//   then it is given up, audited.
+//   backing off as platform/outbox-delivery.ts does, until
+//   `defaultMaxAttempts`; then it is given up, audited.
 // - Two forms taken for one, or one told twice: a submission is all of
 //   who sent it, to which function, under which key, in which run
 //   (app-webhook-queue.ts): the run is its receipt's, the time the
@@ -103,8 +103,9 @@ import type { SessionCheck } from "./session-check.ts";
 // - A form that succeeded but is never told: an action's is kept with its
 //   receipt in one write and told from there, again on every alarm until
 //   it is (action-invocation.ts); a mutation's is an intent of its commit,
-//   in its store's outbox, handed over until it is (store-outbox-
-//   consumers.ts). Neither depends on anyone reading the answer.
+//   in its store's outbox, handed over until it is
+//   (data-stores/outbox-consumers.ts). Neither depends on anyone reading the
+//   answer.
 // - An old form reaching a new receiver: a form is told only to the
 //   webhooks there as its run started, with its values only for one
 //   approved by then; a repeat answered from its receipt finds it told,
@@ -415,8 +416,8 @@ const payloadOf = (
 
 /**
  * How many deliveries one drain sends, at most: one takes three queries
- * (claim, webhook, settle), so three tenths of those D1 runs for one
- * invocation, which every task of the clock's shares.
+ * (claim, webhook, settle), so three tenths of those one invocation may
+ * make (`queriesPerInvocationMax`), which every task of the clock's shares.
  */
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 

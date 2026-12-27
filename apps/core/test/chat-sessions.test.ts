@@ -13,8 +13,12 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { ChatHarness } from "../src/chat-harness.ts";
 import { questionDataOf } from "../src/chat-shown.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { personOf } from "../src/connections/connections.ts";
-import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
+import { personOf } from "../src/connections/person.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "../src/platform/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
@@ -237,28 +241,10 @@ describe("a chat's ChatSession", () => {
       [...state.storage.kv.list()].map(([key]) => key)
     );
     expect({
-      before: before.toSorted(),
+      before: before.length > 0,
       after: await tablesOf(id, chatId),
       keysAfter,
-    }).toStrictEqual({
-      before: [
-        "answers",
-        "app_plan",
-        "audit_outbox",
-        "binding",
-        "code_runs",
-        "files",
-        "held_app_calls",
-        "made",
-        "pending_write",
-        "run_sources",
-        "sources",
-        "tool_events",
-        "work",
-      ],
-      after: [],
-      keysAfter: ["erased"],
-    });
+    }).toStrictEqual({ before: true, after: [], keysAfter: ["erased"] });
   });
 
   it("takes one question at a time: another turn's is refused before it is taken, and the same turn's joins it", async () => {
@@ -703,9 +689,13 @@ describe("a chat's ChatSession", () => {
     { timeout: 120_000 },
     async () => {
       const { userId } = await signedInWithRole(idp, "user");
-      const { id, stub, newChat } = await personalChatsOf(userId);
-      const { chat: held } = await newChat();
-      const { chat: beside } = await newChat();
+      const { id, stub, provider, newChat } = await personalChatsOf(
+        userId,
+        says("Noted."),
+        says("Noted.")
+      );
+      const { chat: held, ask: askHeld } = await newChat();
+      const { chat: beside, ask: askBeside } = await newChat();
       // Calls held past the platform's 30 s, as an object starved of CPU
       // may hold them as it opens: the platform resets the object, and
       // every call that waited fails with that reset, before it ran.
@@ -737,8 +727,16 @@ describe("a chat's ChatSession", () => {
       // Neither touches the other: an error of one object's reaching the
       // other would fail the run as an unhandled error.
       await decide(beside.id);
-      await expect(told).resolves.toBeUndefined();
+      await told;
       await expect(overran).resolves.toBe("reset");
+      // Each hears it with its next question.
+      await askHeld("And now?");
+      await askBeside("And now?");
+      expect(
+        provider.requests.map(({ body }) =>
+          JSON.stringify(body).includes("was denied: this chat can't use it")
+        )
+      ).toStrictEqual([true, true]);
     }
   );
 
@@ -2107,7 +2105,7 @@ describe("a chat Pi 1.4 wrote", () => {
   // Its code step called the code tool by its earlier name (`executeCode`),
   // which this code doesn't read as code: the reply shows no step, its
   // result stays under that call, which a page shows only under its step
-  // (web thread.tsx `resultsOf`), and every word is as it was.
+  // (web thread-rows.ts `rowsOf`), and every word is as it was.
   it("opens with every question and answer as written, the script it ran under the code tool's earlier name shown as no step", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);

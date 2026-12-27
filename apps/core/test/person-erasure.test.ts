@@ -9,17 +9,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { emailHashOf, emailKeyVersion } from "../src/auth/erased-people.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import {
-  chatSession,
-  inJurisdiction,
-  workspace,
-} from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
@@ -27,6 +22,11 @@ import {
   erasureAreas,
   erasureInventory,
 } from "../src/organization/erasure/person-erasure-inventory.ts";
+import {
+  chatSession,
+  inJurisdiction,
+  workspace,
+} from "../src/platform/durable-objects.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { readWorkflowState, readableStateOf } from "../src/workflow-state.ts";
 import { model, restartedAsTurnBegan, says } from "./agent-chat.ts";
@@ -35,7 +35,7 @@ import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { consentCode } from "./connect-providers.ts";
 import { chatIn } from "./contexts.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   aloneInTheStore,

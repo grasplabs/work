@@ -2,7 +2,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { personOf } from "../src/connections/connections.ts";
+import { personOf } from "../src/connections/person.ts";
 import {
   chatObjectOf,
   conversationIn,

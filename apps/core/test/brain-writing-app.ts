@@ -34,7 +34,7 @@ import { unique } from "./sign-in.ts";
 import { rolesOf } from "./workflow-calls.ts";
 
 // An App whose code remembers and forgets in the Brain (GRA-1883), as
-// brain-writes-code.test.ts and the leak harness (brain-surfaces.ts)
+// brain-writes-code.test.ts and the leak harness (brain-surfaces/)
 // build and call it: sealed and current, its Brain declaration bound to
 // its own grant, called as a page, an agent or Code Mode would.
 

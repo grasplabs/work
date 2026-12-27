@@ -23,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
-import { keepRecent, readRecent } from "./keep-recent.ts";
+import { keepRecent, readRecent } from "./platform/keep-recent.ts";
 import {
   buildOf,
   requireManifestFormat,

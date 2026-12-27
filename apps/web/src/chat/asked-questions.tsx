@@ -1,4 +1,4 @@
-import type { ChatAsked } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
 import { Button } from "@grasp-os/ui/components/button";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";

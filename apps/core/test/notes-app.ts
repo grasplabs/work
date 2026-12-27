@@ -8,7 +8,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { codeStep } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

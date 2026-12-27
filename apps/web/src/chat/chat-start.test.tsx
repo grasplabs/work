@@ -5,11 +5,11 @@ import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import type {
-  ChatFile,
   ChatListUpdate,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSkill } from "@grasp-os/shared/skills";

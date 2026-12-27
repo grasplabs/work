@@ -6,8 +6,8 @@ import {
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { isLocalDevRequest } from "../router-secret.ts";
+import { errorResponse } from "../http/errors.ts";
+import { isLocalDevRequest } from "../http/router-secret.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 

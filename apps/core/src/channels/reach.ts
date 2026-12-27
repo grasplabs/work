@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { channelConversations } from "../db/core/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import { isSetUp } from "./set-up.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocaleOf } from "./words.ts";

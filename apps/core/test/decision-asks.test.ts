@@ -15,7 +15,7 @@ import {
   pendingBindings,
   pendingBindingsOf,
 } from "../src/bindings/requests.ts";
-import { workflowAsks } from "../src/decision-asks.ts";
+import { workflowAsks } from "../src/decisions/asks.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -26,7 +26,7 @@ import { outcome, unique } from "./sign-in.ts";
 import { namedTeam, newTeam } from "./teams.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// Whom a workflow's live version asks to decide (decision-asks.ts), as an
+// Whom a workflow's live version asks to decide (decisions/asks.ts), as an
 // admin approving its decision is told, from its threat model: only those
 // its published definition names are told, never its draft's, nor anything
 // else of a step; only its builders and the admins are told; whether an

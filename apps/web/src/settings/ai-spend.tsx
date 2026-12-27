@@ -40,7 +40,7 @@ import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { shownModelName } from "../chat/composer.tsx";
+import { shownModelName } from "../chat/model-names.ts";
 import { formatDollars, formatShare } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -538,12 +538,12 @@ const PersonalSpendChart = ({
         aria-label={t`Your AI spend so far this month, day by day`}
         config={{
           personal: { label: t`My AI` },
-          workspace: { label: t`Workspace AI` },
+          workspace: { label: t`Your company’s AI` },
         }}
         data={points}
         height={chartHeight}
         style={styles.chart}
-        summary={t`My AI: ${personalTotal}. Workspace AI: ${workspaceTotal} so far this month.`}
+        summary={t`My AI: ${personalTotal}. Your company’s AI: ${workspaceTotal} so far this month.`}
         xKey="day"
         xLabel={t`Day`}
       >
@@ -558,7 +558,7 @@ const PersonalSpendChart = ({
     );
   }
   const dataKey = hasPersonal ? "personal" : "workspace";
-  const label = hasPersonal ? t`My AI` : t`Workspace AI`;
+  const label = hasPersonal ? t`My AI` : t`Your company’s AI`;
   const total = hasPersonal ? personalTotal : workspaceTotal;
   return (
     <ChartContainer
@@ -582,7 +582,7 @@ const PersonalSpendChart = ({
 
 /**
  * Settings › My AI › Spend: what the signed-in member spent this month on
- * their own keys (`My AI`) and on `Workspace AI`, shown separately so
+ * their own keys (`My AI`) and on `Your company’s AI`, shown separately so
  * personal billing and company usage are never combined into one figure.
  */
 export const PersonalSpendCard = ({
@@ -635,7 +635,7 @@ export const PersonalSpendCard = ({
             />
             <Stat
               change={paceOf(month.workspace.total, month.month, now, i18n)}
-              label={t`Workspace AI this month`}
+              label={t`Your company’s AI this month`}
               unstyled
               value={formatDollars(month.workspace.total)}
             />
@@ -668,8 +668,8 @@ export const PersonalSpendCard = ({
             {...stylex.props(showPersonalTable ? styles.divider : undefined)}
           >
             <Breakdown
-              ariaLabel={t`Where your Workspace AI spend went this month`}
-              heading={showPersonalTable ? t`Workspace AI` : t`Breakdown`}
+              ariaLabel={t`Where your spend on your company’s AI went this month`}
+              heading={showPersonalTable ? t`Your company’s AI` : t`Breakdown`}
               rows={workspaceRows}
               total={month.workspace.total}
             />

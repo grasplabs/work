@@ -1,5 +1,5 @@
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import { chatPlatformName } from "@grasp-os/shared/chat";
+import { chatPlatformName } from "@grasp-os/shared/chat-platforms";
 import {
   AppWindowIcon,
   CircleUserIcon,

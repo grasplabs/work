@@ -12,11 +12,11 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { teammateObject } from "../src/durable-objects.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { lookUp } from "../src/teammate-lookup.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
+import { lookUp } from "../src/teammates/lookup.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   connectBefore,
@@ -25,6 +25,7 @@ import {
   setObjectEnv,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { interruptedDb } from "./d1-faults.ts";
 import {
   cardsOf,
   drafted,
@@ -37,7 +38,6 @@ import { mockIdp } from "./idp.ts";
 import { objectSchema, settles } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
-import { interruptedDb } from "./racing-db.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 import {

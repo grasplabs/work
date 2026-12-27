@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { resolveUnknownOutcome } from "../src/connections/held-actions/unknown-outcomes.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";

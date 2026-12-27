@@ -4,11 +4,11 @@ import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 
-import { auditLog } from "../../audit-log.ts";
-import { uuidFromHash } from "../../audit-outbox.ts";
-import type { Held } from "../../audit-outbox.ts";
+import { auditLog } from "../../audit/log.ts";
+import { uuidFromHash } from "../../audit/outbox.ts";
+import type { Held } from "../../audit/outbox.ts";
 import { eraseCaptures } from "../../brain/origins.ts";
-import { closeSyncOfDisconnect } from "../../brain/sync.ts";
+import { closeSyncOfDisconnect } from "../../brain/sync/disconnects.ts";
 import { connectionAccessOf } from "../owners.ts";
 import { mayHoldCapturesOf } from "./key.ts";
 import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
@@ -17,7 +17,7 @@ import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
 // the decisions are on the issue). Connect records each disconnect that
 // stopped a connection (`connection.disconnect`, outcome `ok`) in the same
 // write as the stop. Core drains that event from connect's outbox, and
-// before the event leaves it (audit-outbox.ts, `required`) every capture
+// before the event leaves it (audit/outbox.ts, `required`) every capture
 // the Brain kept through that connection is erased from its person's own
 // store. So the erasure follows every disconnect that stopped a
 // connection: the person's own, an admin's removal of them, their
@@ -27,7 +27,7 @@ import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
 //
 // A disconnect whose erasure fails is held: it alone stays in connect's
 // outbox, to be erased by the next drain, while every other event settles
-// and the drain goes on with the rows after it (audit-outbox.ts). So a
+// and the drain goes on with the rows after it (audit/outbox.ts). So a
 // person's store that stays out of reach keeps their own erasure waiting,
 // not anyone else's events, up to the drain's own limit (`drain` there). One the Brain could never have kept
 // a capture under (an id it refuses) has none to erase: it settles, and
@@ -95,7 +95,7 @@ const eraseEach = async (
       });
     })
   );
-  // What Brain sync copied through a native connection (brain/sync.ts,
+  // What Brain sync copied through a native connection (brain/sync/,
   // GRA-1758, GRA-1719): a person's own store's copies erased, the
   // connection closed for the sync, and the shared store's copies owed,
   // before the disconnect leaves the outbox. A shared one (no person) put
@@ -231,7 +231,7 @@ const erasedEvent = async ({
 
 /**
  * What must be done with connect's events before they leave its outbox
- * (audit-outbox.ts `required`, given by audit-drains.ts): the captures of
+ * (audit/outbox.ts `required`, given by clock/audit-drains.ts): the captures of
  * every connection a disconnect among them stopped erased, and each
  * erasure that erased something recorded (`brain.capture.erased`, ids and
  * how many). A disconnect of a connection with nothing kept leaves

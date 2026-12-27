@@ -11,8 +11,8 @@ import { z } from "zod";
 
 import { signInConfig } from "../auth/config.ts";
 import { memberOf } from "../auth/identity.ts";
-import { teammateObject } from "../durable-objects.ts";
-import { live } from "../teammate-access.ts";
+import { teammateObject } from "../platform/durable-objects.ts";
+import { requireTeammate } from "../teammates/access.ts";
 import { requireRunStands } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import type { Effect, TeammateCall } from "./resource-calls.ts";
@@ -21,7 +21,7 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 // `ctx.teammates.<alias>.draft(args)` in its code, a `grasp.teammate` call to
 // its host (resource-calls.ts, `makeCall`). It gives the Soul work as a
 // colleague does on its page, through its own object's `assign`
-// (teammate.ts), as the person the run acts for.
+// (teammates/teammate.ts), as the person the run acts for.
 //
 // Threat model of this step's own, and how each is closed:
 //
@@ -36,15 +36,15 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 //   `assign` on the Soul as it writes (`workflow.teammate_may_not_read`),
 //   and again for whoever opens, lists or counts the draft: another owner or
 //   backup, or a source narrowed since, hides it (`workflowsShown` in
-//   teammate-access.ts). Not covered, as for a run's own page: what
+//   teammates/access.ts). Not covered, as for a run's own page: what
 //   somebody typed to start it, and rows of an App its role narrows. What
 //   the Soul wrote never comes back to the run.
 // - Words an editor or an outsider wrote, read as the person's own. The
 //   request keeps the workflow and the run, and its card says a workflow
 //   asked on the person's behalf, to everybody who sees it.
-// - Runs that fill a desk. Each draft counts as one of the run's model calls
-//   (`sending`: sealed-run.ts), unless the ask was refused (`tookNothing`);
-//   each trigger starts at most
+// - Runs that flood a teammate with drafts. Each draft counts as one of the
+//   run's model calls (`sending`: sealed-run.ts), unless the ask was refused
+//   (`tookNothing`); each trigger starts at most
 //   `triggeredRunsPerHour` runs an hour (runs.ts), and the Soul's owner can
 //   pause it, which stops the next draft at once.
 // - A draft asked for twice. The effect's key, the same in every attempt and
@@ -147,7 +147,7 @@ export const callTeammate = async (
   let id: string | null;
   try {
     // Before its object is asked: none is made for one that is gone.
-    await live(env, by.userId, { teammateId });
+    await requireTeammate(env, by.userId, { teammateId });
     effect.requireHolds();
     effect.sending?.();
     ({ draftId: id } = await teammateObject(env, teammateId).assign(

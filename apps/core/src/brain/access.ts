@@ -17,18 +17,17 @@ import type {
   Speaker,
 } from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
-import { owedForgetsOf } from "../connections/captures/generations.ts";
 import { connectionAccessOf } from "../connections/owners.ts";
-import { skillDeletions } from "../db/core/schema.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
-import { refusedOr } from "../refused.ts";
+import { forgottenCaptures, skillDeletions } from "../db/core/schema.ts";
+import { refusedOr } from "../http/refused.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
@@ -89,6 +88,33 @@ const readableCapturesOf = async (
       )
       .map(({ id }) => id)
   );
+};
+
+/**
+ * Of `person`'s captures through `connections`, the keys whose forgetting
+ * is recorded and whose erasure is still owed
+ * (connections/captures/forgetting.ts): withheld from every read of their own
+ * store until it is done. Only those rows, by an index that holds them alone.
+ */
+const owedForgetsOf = async (
+  env: Pick<Env, "DB">,
+  person: string,
+  connections: readonly string[]
+): Promise<string[]> => {
+  if (connections.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({ id: forgottenCaptures.sourceId })
+    .from(forgottenCaptures)
+    .where(
+      and(
+        sql`${forgottenCaptures.erasing} = 1`,
+        eq(forgottenCaptures.personId, person),
+        sql`${forgottenCaptures.connectionId} IN (SELECT value FROM json_each(${JSON.stringify(connections)}))`
+      )
+    );
+  return rows.map(({ id }) => id);
 };
 
 // A forget recorded before its erasure (connections/captures/forgetting.ts):

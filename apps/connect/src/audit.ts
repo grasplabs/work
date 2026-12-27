@@ -24,9 +24,9 @@ import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
+import { effectKeyHashOf, scopeOf } from "./calls/idempotency.ts";
+import type { CallMailbox } from "./calls/mailboxes.ts";
 import { auditOutbox } from "./db/schema.ts";
-import { effectKeyHashOf, scopeOf } from "./idempotency.ts";
-import type { CallMailbox } from "./mailboxes.ts";
 
 /**
  * Records events: stored in the outbox, in one batch with `alongside` (the
@@ -280,7 +280,7 @@ export interface CallRecord {
   /** The held action it made, or the one its person confirmed. */
   pendingActionId?: string;
   /**
-   * The mailbox a native mail tool's call named (mailboxes.ts
+   * The mailbox a native mail tool's call named (calls/mailboxes.ts
    * `mailboxOfCall`): the one it reached when the outcome is ok, the one it
    * asked for otherwise.
    */
@@ -346,7 +346,7 @@ const callerOf = (
 };
 
 /**
- * The receipt of a side effect, for a call that has one (idempotency.ts,
+ * The receipt of a side effect, for a call that has one (calls/idempotency.ts,
  * "Receipts in the audit log"): the same for every attempt of the call and
  * for its resolution.
  */

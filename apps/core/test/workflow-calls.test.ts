@@ -5,8 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import { pendingBindingsOf } from "../src/bindings/requests.ts";
 import { setConnectionAudience } from "../src/connections/audiences.ts";
-import { personOf } from "../src/connections/connections.ts";
 import { resolveUnknownOutcome } from "../src/connections/held-actions/unknown-outcomes.ts";
+import { personOf } from "../src/connections/person.ts";
 import {
   listPermissions,
   grantPermission,

@@ -175,7 +175,7 @@ export const unreachableAdmins = ({
     return domain === undefined || !domains.includes(domain);
   });
 
-// Model roles (core's src/models.ts)
+// Model roles (core's src/models/models.ts)
 
 /**
  * What core's own features ask the gateway for, rather than a model:
@@ -187,7 +187,7 @@ export const unreachableAdmins = ({
 export const modelRoles = ["quick", "careful"] as const;
 export type ModelRole = (typeof modelRoles)[number];
 
-// MAIL_FROM (core's src/mail.ts)
+// MAIL_FROM (core's src/platform/mail.ts)
 
 /**
  * `MAIL_FROM`: who the mail core sends is from, `"<name>" <<address>>`:
@@ -209,7 +209,7 @@ export const mailFromSchema = z.strictObject({
 });
 export type MailFrom = z.infer<typeof mailFromSchema>;
 
-// MAIL_INBOX (core's src/mail.ts)
+// MAIL_INBOX (core's src/platform/mail.ts)
 
 /**
  * `MAIL_INBOX`: the one address the organization receives mail at, its

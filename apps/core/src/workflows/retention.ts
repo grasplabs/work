@@ -4,10 +4,10 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch } from "../audit-outbox.ts";
+import { auditedBatch } from "../audit/outbox.ts";
 import { eraseSources, runSource } from "../brain/origins.ts";
-import { sweptBoth, sweptNothing } from "../cleanup.ts";
-import type { Swept } from "../cleanup.ts";
+import { sweptBoth, sweptNothing } from "../clock/cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   workflowResourceParams,
   workflowStartReceipts,
@@ -66,7 +66,7 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 // `removedText`), never an empty answer passed off as the run's.
 //
 // Kept, each by rules of its own, not this retention's:
-// - The audit log: it has its own retention (audit-log.ts), and its
+// - The audit log: it has its own retention (audit/log.ts), and its
 //   events of a run's steps name them as the workflow did, keys and all.
 // - What a workflow wrote elsewhere: an App's own storage, Knowledge,
 //   mail it sent.

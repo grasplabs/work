@@ -40,7 +40,7 @@ const counting = () => {
   const loader: WorkerLoader = {
     get: (name, code) => {
       // By prefix: core's Loader names each isolate with its console's
-      // owner after it (quietLoader, platform-sandbox.ts).
+      // owner after it (quietLoader, sandbox/platform-sandbox.ts).
       if (name?.startsWith(appCompilerName) === true) {
         started.compiler += 1;
       }

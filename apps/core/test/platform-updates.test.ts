@@ -10,8 +10,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { recordPlatformUpdate } from "../src/builtins/platform-updates.ts";
 import worker from "../src/index.ts";
-import { recordPlatformUpdate } from "../src/platform-updates.ts";
 import { allEvents } from "./audit-events.ts";
 
 // Platform updates: core records each version it runs as

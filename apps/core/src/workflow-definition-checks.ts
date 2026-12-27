@@ -32,7 +32,7 @@ import { z } from "zod";
 
 import type { Acting } from "./auth/identity.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./builds.ts";
-import { teammatesNow } from "./teammate-access.ts";
+import { teammatesNow } from "./teammates/access.ts";
 import type { StoredContract } from "./versions.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";

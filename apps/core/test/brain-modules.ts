@@ -1,7 +1,7 @@
 /**
  * Core callers of the Brain, through src/brain/index.ts,
  * each with the surface of the Brain's permission harness that probes
- * what it hands on (`brainSurfaces`, brain-surfaces.ts). The lint
+ * what it hands on (`brainSurfaces`, brain-surfaces/index.ts). The lint
  * config (the root vite.config.ts) lets these callers reach
  * the Brain, so no module reaches the Brain without its probes,
  * and the harness fails when one names a surface it doesn't have. Plain
@@ -15,27 +15,27 @@
  * on nothing new.
  */
 export const brainModules = {
-  "apps/core/src/instruction-files.ts": "instructions",
+  "apps/core/src/skills/instruction-files.ts": "instructions",
   // The skills' rules (GRA-1826): its own surface, each export probed.
   "apps/core/src/brain/skill-selection.ts": "skills",
   // Runs core's workBrain and expireEvents on the clock, and hands nothing
   // of them on.
-  "apps/core/src/clock.ts": "core",
+  "apps/core/src/clock/clock.ts": "core",
   // Keeps the tool calls connect audited as events with core's
   // recordEvents, which answers nothing.
   "apps/core/src/brain/call-events.ts": "core",
   // Only the company evidence and pin states probed by companyEvidenceAs
   // and companyEvidenceStatesAs.
-  "apps/core/src/company-evidence.ts": "core",
+  "apps/core/src/home/company-evidence.ts": "core",
   // The company's skill a teammate's draft follows, at the company's reach
   // alone, as core's listSkillsAs and readSkillAs answer it, whose probes
   // hold what they return: for the owner's model call, and for whoever
   // checks the draft, each read as themselves.
-  "apps/core/src/teammate-skill.ts": "core",
+  "apps/core/src/teammates/skill.ts": "core",
   // An admin's opportunities: the routines seen in activity, as core's
   // observedRoutinesOf answers them (its probe holds what it returns),
   // with their systems by catalog name, and nothing more of the Brain.
-  "apps/core/src/opportunities.ts": "core",
+  "apps/core/src/opportunities/opportunities.ts": "core",
   // Answers the staff with core's brainStaffReport, actOnBrainForStaff and
   // brainErasureForStaff, through their schemas.
   "apps/core/src/brain/report-routes.ts": "core",
@@ -73,53 +73,57 @@ export const brainModules = {
   "apps/core/src/brain/uploads.ts": "sources",
   // Forgets one of a person's own captures with core's eraseSource, once
   // core's ownCaptureKeyState says their own store holds it and core's
-  // record of the forget is written, and lets its item be kept again,
-  // recording a forget core's database lost again only by what
-  // brainErasureForStaff says of that very key: reached only through the
-  // Sources page's methods (brain/sources-rpc.ts), whose probes call each
-  // of them, the clock and a person's erasure; it answers nothing of the
-  // Brain.
+  // record of the forget is written: reached only through the Sources
+  // page's methods (brain/sources-rpc.ts), whose probes call each of them,
+  // the clock and a person's erasure; it answers nothing of the Brain.
   "apps/core/src/connections/captures/forgetting.ts": "sources",
   // Native sync's run (GRA-1758): adds what a connected system holds with
   // core's addSource, changes its readers with changeSourceReaders and
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
   // disconnect drain, and hands nothing of the Brain on.
-  "apps/core/src/brain/sync.ts": "core",
+  "apps/core/src/brain/sync/adding.ts": "core",
+  "apps/core/src/brain/sync/applying.ts": "core",
+  "apps/core/src/brain/sync/disconnects.ts": "core",
+  "apps/core/src/brain/sync/dropped-places.ts": "core",
+  "apps/core/src/brain/sync/items.ts": "core",
+  "apps/core/src/brain/sync/keys.ts": "core",
+  "apps/core/src/brain/sync/leaving.ts": "core",
+  "apps/core/src/brain/sync/placement.ts": "core",
   // A person's Home brief: reads what their chosen connections' syncs
   // kept with core's ownSyncedReaderAs, whose probe holds what it
   // returns, and hands it on only to the model call made for them and the
   // brief kept in their own Workspace object.
-  "apps/core/src/home-brief.ts": "core",
+  "apps/core/src/home/brief.ts": "core",
   // Prepares the mail cards of that brief: reads each card's own message,
   // those before it and mails the person sent with core's
   // ownSyncedReaderAs, as the brief does, and what the company knows of it
-  // through company-evidence.ts, for the same person's model call and
+  // through home/company-evidence.ts, for the same person's model call and
   // Workspace object alone.
-  "apps/core/src/home-drafts.ts": "core",
+  "apps/core/src/home/drafts.ts": "core",
   // Opens the mail one of those cards answers: the version the card cites,
   // read with core's ownSyncedReaderAs and answered to the same person
   // alone, its own words only, with sign-in codes left out.
-  "apps/core/src/home-mail-read.ts": "core",
+  "apps/core/src/home/mail-read.ts": "core",
   // Tries a new teammate on mails its person answered themselves: reads
   // those, and each again as it is written, with core's ownSyncedReaderAs
   // as the brief does, for the same person's model calls and page alone.
-  "apps/core/src/teammate-trial.ts": "core",
+  "apps/core/src/teammates/trial.ts": "core",
   // Meeting cards show a subset of recallAs's company-visible fact
   // statements, verbatim, only to the person whose calendar listed them.
-  "apps/core/src/home-meeting-prep.ts": "core",
+  "apps/core/src/home/meeting-prep.ts": "core",
   // Adds what a chat's agent read through a connection with core's
   // addSource, for the chat's person alone, and hands nothing on.
   "apps/core/src/connections/captures/capture.ts": "core",
   // Writing and sharing skills (GRA-1754): its own surface, each export
   // probed as the signed-in person.
-  "apps/core/src/skill-shares.ts": "shares",
+  "apps/core/src/skills/shares.ts": "shares",
   // Skills proposed from a person's own runs (GRA-1756): asks their own
   // store to draft one with core's proposeOwnSkill, lists theirs with
   // ownSkillProposalsAs and settles one with settleOwnSkillProposal, whose
   // probes hold what they answer; adds one with core's addOwnSkill; hands
   // on beside them only what core's own records say of the person's own
   // runs.
-  "apps/core/src/skill-proposals.ts": "core",
+  "apps/core/src/skills/proposals.ts": "core",
   // Code's recall: an App's action, a workflow's step and a chat's code;
   // and who knows about a topic, for a chat's code.
   "apps/core/src/brain/code-recall.ts": "recall",

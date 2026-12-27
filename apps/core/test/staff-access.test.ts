@@ -4,14 +4,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appendAuditEvent } from "../src/audit-outbox.ts";
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
+import { appendAuditEvent } from "../src/audit/outbox.ts";
+import { approvalContract } from "../src/builtins/release-contracts.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins/start.ts";
 import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
   grantPermission,
   listPermissions,
 } from "../src/permissions/permissions.ts";
-import { approvalContract } from "../src/release-contracts.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { mockIdp } from "./idp.ts";
 import {

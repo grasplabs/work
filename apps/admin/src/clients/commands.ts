@@ -50,7 +50,7 @@ export const commandInputSchema = z.object({
    * whether or not anything came back the first time. The admin's clock,
    * not the browser's, is the one core holds a command to, so the page says
    * how long and never when. Core counts on a command never being issued
-   * again (its src/admin-command.ts).
+   * again (its src/staff/command.ts).
    */
   givenAgoMs: z.number().nonnegative(),
   command: adminCommandSchema,

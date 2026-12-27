@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { personOf } from "../src/connections/connections.ts";
+import { personOf } from "../src/connections/person.ts";
 import { classesOn } from "../src/connections/tool-classes.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp, publishDefined } from "./apps.ts";

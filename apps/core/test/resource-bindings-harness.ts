@@ -19,7 +19,7 @@ import {
   grantPermission,
   requestPermission,
 } from "../src/permissions/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { testApp } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";

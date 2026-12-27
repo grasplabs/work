@@ -1,6 +1,6 @@
 import { appErrors } from "@grasp-os/shared/apps";
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";

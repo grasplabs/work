@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { runInSession } from "../../src/sandbox-session.ts";
-import { sessionHost } from "../../src/sandboxed.ts";
+import { sessionHost } from "../../src/sandbox/sandboxed.ts";
+import { runInSession } from "../../src/sandbox/session.ts";
 import { mockIdpWith } from "../idp.ts";
 import {
   endedRun,

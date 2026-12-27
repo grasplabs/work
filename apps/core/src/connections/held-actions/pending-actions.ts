@@ -1,14 +1,14 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatPlatform } from "@grasp-os/shared/chat";
+import type { ChatPlatform } from "@grasp-os/shared/chat-platforms";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectResult,
-  PendingAction,
-  PendingActionsApi,
-} from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
+import type {
+  PendingAction,
+  PendingActionsApi,
+} from "@grasp-os/shared/held-actions";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -27,14 +27,14 @@ import {
   channelConversation,
   conversation,
   workspace,
-} from "../../durable-objects.ts";
-import { isChannelWorkspace } from "../../personal-workspace.ts";
+} from "../../platform/durable-objects.ts";
+import { isChannelWorkspace } from "../../platform/personal-workspace.ts";
 import { isPrivateRead } from "../../private-reads.ts";
-import { CoreRpcTarget } from "../../rpc-target.ts";
-import { withPerson } from "../../session-check.ts";
-import type { SessionCheck } from "../../session-check.ts";
+import { withPerson } from "../../rpc/session-check.ts";
+import type { SessionCheck } from "../../rpc/session-check.ts";
+import { CoreRpcTarget } from "../../rpc/target.ts";
 import { requireWorkContext } from "../../work-contexts.ts";
-import { personOf } from "../connections.ts";
+import { personOf } from "../person.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 
 // Side effects that connect holds for their person (threat model R7):
@@ -490,7 +490,7 @@ const withWarnings = async (
  * What connect holds for `person`, each with its warning
  * (`withWarnings`): only what was held in Grasp, as a chat app's
  * conversation is no chat here (GRA-1919). What the Inbox lists
- * (waiting-rpc.ts); a chat's own reach it through its follow.
+ * (decisions/waiting-rpc.ts); a chat's own reach it through its follow.
  */
 export const heldInGrasp = async (
   env: Env,

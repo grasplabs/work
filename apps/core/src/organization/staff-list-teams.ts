@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { organizationId } from "../auth/membership-sql.ts";
 import { retiredTeamIds, staffListSynced, teams } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";

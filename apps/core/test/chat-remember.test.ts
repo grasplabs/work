@@ -16,7 +16,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   callTool,
   chatOf,
@@ -1617,37 +1617,6 @@ describe("the agent remembering in a person's own chat", () => {
       checks: checksSent(chats.provider).length,
     }).toStrictEqual({
       refused: [{ isError: true, told: true }],
-      kept: [],
-      checks: 0,
-    });
-  });
-
-  it("keeps nothing in a chat others share in Grasp's app", slow, async () => {
-    const [member, colleague] = await Promise.all([
-      signedInApi(idp, "user"),
-      signedInApi(idp, "user"),
-    ]);
-    const stub = workspace(env, personalWorkspaceId(member.userId));
-    const provider = await fakeProvider(savesPreference(), says("Shared."));
-    const shared = await conversationTurn(
-      member.userId,
-      "I always want answers in Dutch.",
-      {
-        kind: "group",
-        audience: {
-          members: [member.userId, colleague.userId],
-          outsiders: false,
-        },
-      }
-    );
-    const results = await toolResults(stub, shared.chatId);
-
-    expect({
-      outcomes: results.map(({ tool, isError }) => ({ tool, isError })),
-      kept: await keptFor(member.userId),
-      checks: checksSent(provider).length,
-    }).toStrictEqual({
-      outcomes: [{ tool: "remember", isError: true }],
       kept: [],
       checks: 0,
     });

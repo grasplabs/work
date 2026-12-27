@@ -1,12 +1,12 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { startConnection } from "../src/credentials/oauth.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { startConnection } from "../src/oauth.ts";
 import { connectApp, fakeApps, startApp } from "./app-provider.ts";
 import type { AppAccount } from "./app-provider.ts";
 import {

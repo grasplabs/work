@@ -54,7 +54,7 @@ export const corePort = portOf(process.env.E2E_PORT);
 
 /**
  * How many tests a stack runs at once (playwright.config.ts's `workers`),
- * locally as in CI's parts (scripts/e2e-parts.ts): one local dev server
+ * locally as in CI's parts (scripts/test-runs/e2e-parts.ts): one local dev server
  * serves every test, and more at once slow it past the tests' waits
  * (pages, live updates).
  */
@@ -86,7 +86,10 @@ export const routedCorePort = corePort + 6;
  */
 export const builderPort = corePort + 7;
 
-/** The secret the router's stand-in and core share (apps/core/src/router-secret.ts). */
+/**
+ * The secret the router's stand-in and core share
+ * (apps/core/src/http/router-secret.ts).
+ */
 export const coreRouterSecret = "e2e-router-secret";
 
 /**

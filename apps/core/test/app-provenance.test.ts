@@ -1,4 +1,4 @@
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";

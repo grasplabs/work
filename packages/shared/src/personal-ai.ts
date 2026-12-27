@@ -47,6 +47,6 @@ export interface PersonalAiApi {
   remove: (keyId: string, revision?: string) => Promise<void>;
   /** Enables or pauses Personal AI and sets the default personal model. */
   setChoice: (choice: PersonalAiChoice) => Promise<void>;
-  /** What the signed-in member spent this month on My AI and on Workspace AI. */
+  /** What the signed-in member spent this month on My AI and on the company's AI. */
   spend: () => Promise<PersonalMonthSpend>;
 }

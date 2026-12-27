@@ -1,4 +1,5 @@
-import type { ChatAppPlanned, ChatPlanStanding } from "@grasp-os/shared/chat";
+import type { ChatPlanStanding } from "@grasp-os/shared/chat";
+import type { ChatAppPlanned } from "@grasp-os/shared/chat-plans";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card, CardFooter } from "@grasp-os/ui/components/card";
 import { parseMarkdown } from "@grasp-os/ui/components/markdown";

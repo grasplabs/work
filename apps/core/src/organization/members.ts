@@ -3,7 +3,7 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import {
   disconnectPersonalMaxOwners,
   oauthFlowLifetimeMs,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -41,20 +41,20 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
+import { banStatements } from "../auth/bans.ts";
+import { signInConfig } from "../auth/config.ts";
+import { emailHashOf, erasedAddress } from "../auth/erased-people.ts";
+import { signInCodeOf } from "../auth/guest-codes.ts";
 import {
   isRemoved,
   openInvitationAt,
   organizationId,
   removedSql,
   removedUser,
-} from "../auth/auth.ts";
-import { banStatements } from "../auth/bans.ts";
-import { signInConfig } from "../auth/config.ts";
-import { emailHashOf, erasedAddress } from "../auth/erased-people.ts";
-import { signInCodeOf } from "../auth/guest-codes.ts";
+} from "../auth/membership-sql.ts";
 import { revokeChatPermissions } from "../chat-connections.ts";
-import { personOf } from "../connections/connections.ts";
+import { personOf } from "../connections/person.ts";
 import {
   channelAccounts,
   directoryPeople,
@@ -74,14 +74,14 @@ import {
 } from "../db/core/schema.ts";
 import { inList, isLastAdminRefusal, retriedBatch } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { directoryPlacementOf } from "../directory-placement.ts";
-import { directoryKinds } from "../directory-ties.ts";
-import { identityChanged } from "../identity-changes.ts";
+import { directoryPlacementOf } from "../directory/placement.ts";
+import { directoryKinds } from "../directory/ties.ts";
 import { revocationsOf, tellKept } from "../permissions/access-revocations.ts";
 import type { KeptRevocation } from "../permissions/access-revocations.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { identityChanged } from "../rpc/identity-changes.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { stillAdmin, stillAdminSql } from "./admin.ts";
 import {
   erasePerson,
@@ -210,7 +210,7 @@ const memberEntry = (
 
 /**
  * The organization's members, by name: for its admins (`listMembers`), and
- * Grasp's admin (admin-snapshot.ts). It checks no permission: its callers
+ * Grasp's admin (staff/snapshot.ts). It checks no permission: its callers
  * must have checked who is asking first.
  */
 export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
@@ -295,7 +295,7 @@ const listTeams = async (
 };
 
 /**
- * Where the daily read of each directory stands (directory-people.ts), for
+ * Where the daily read of each directory stands (directory/people.ts), for
  * admins: what an admin can act on when it fails, or goes without the
  * deleted accounts. Nothing about any person.
  */
@@ -582,7 +582,7 @@ const revokeMemberSessions = async (
 
 /**
  * Lets the directory's read decide whether `userId` is in team `teamId`
- * again (GRA-2056, directory-teams.ts): takes away the pin an admin's hand
+ * again (GRA-2056, directory/teams.ts): takes away the pin an admin's hand
  * add or removal put on the pair. The membership stays as it is until the
  * next read. Only while the admin still is one, in the same statement;
  * audited when a pin went.
@@ -626,7 +626,7 @@ const releaseTeamPin = async (
 
 /**
  * Who the directory leaves for an admin to place, and the hand pins
- * (directory-placement.ts). For admins.
+ * (directory/placement.ts). For admins.
  */
 const directoryPlacement = async (
   env: Env,
@@ -819,7 +819,7 @@ export const retryDisconnects = async (env: Env): Promise<number> => {
 
 // Invitations: people join by signing in through the organization's IdP,
 // as users, so an invitation is an admin naming the role someone gets on
-// that first sign-in (`ensureMember`, auth.ts). Grasp sends no email.
+// that first sign-in (`ensureMember`, joining.ts). Grasp sends no email.
 // They live in Better Auth's `invitations` table, whose routes stay off
 // (routes.ts): each change here is one conditional statement, audited,
 // that also requires the admin making it still to be one. Events carry

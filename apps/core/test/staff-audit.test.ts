@@ -1,7 +1,7 @@
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
-import { connectionCallbackPath } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -12,7 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { staffAudited } from "../src/staff-audit.ts";
+import { staffAudited } from "../src/audit/staff-audit.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

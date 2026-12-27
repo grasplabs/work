@@ -1,7 +1,7 @@
 /**
  * The compiler's `connector` target: a connector's source, written with
  * `@grasp-os/sdk/connector`, built into the one ES module connect loads
- * into a connector's isolate (connect's connector-isolate.ts), whose
+ * into a connector's isolate (connect's connectors/connector-isolate.ts), whose
  * fetch handler is the connector's MCP server and nothing else. It is the
  * one build of a connector: connect's build.ts builds the release's with
  * it in Node, and core a connector it generates from a URL in the

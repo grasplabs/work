@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import type { ChatMessage, ChatSoul } from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatSoul } from "@grasp-os/shared/chat-plans";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
 import { i18n } from "@lingui/core";

@@ -1,8 +1,5 @@
-import type {
-  ChatAppPlanned,
-  ChatMessage,
-  ChatPlanned,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatAppPlanned, ChatPlanned } from "@grasp-os/shared/chat-plans";
 import { useSyncExternalStore } from "react";
 
 import type { ChatSlot } from "./active-chat.ts";

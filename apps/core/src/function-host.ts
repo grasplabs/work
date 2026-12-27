@@ -96,25 +96,25 @@ import type { PeopleNotifications } from "./app-notifications.ts";
 import { answerPeople } from "./app-people.ts";
 import type { PeopleAccess } from "./app-people.ts";
 import type { InvocationOrigin } from "./bindings/resource-adapter.ts";
+import { CallTree } from "./call-tree.ts";
+import type { RunnerCall } from "./call-tree.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import { readConsistently, StoreReader } from "./data-stores/reader.ts";
+import { valueFiles } from "./data-stores/references.ts";
+import { openChannel } from "./function-channel.ts";
+import type { OpenChannel } from "./function-channel.ts";
 import {
   callMaxDepth,
   callMaxNested,
   callMaxResourceRequests,
   queryMaxReruns,
-} from "./call-limits.ts";
-import { CallTree } from "./call-tree.ts";
-import type { RunnerCall } from "./call-tree.ts";
-import type { OpenStore } from "./data-stores.ts";
-import { openChannel } from "./function-channel.ts";
-import type { OpenChannel } from "./function-channel.ts";
-import { sandboxVerdictOf } from "./sandbox-session.ts";
-import { SandboxUnavailableError } from "./sandboxed.ts";
+} from "./sandbox/call-limits.ts";
+import { SandboxUnavailableError } from "./sandbox/sandboxed.ts";
+import { sandboxVerdictOf } from "./sandbox/session.ts";
 import {
   PackageFilesUnreadError,
   PackageTextsBusyError,
 } from "./server-packages.ts";
-import { readConsistently, StoreReader } from "./store-reader.ts";
-import { valueFiles } from "./store-references.ts";
 import type { WorkflowEventSends } from "./workflow-event-sends.ts";
 
 // Core's function host (spec 7.4, 7.5, 9.2, 9.5, 32.1): runs one of an
@@ -407,7 +407,7 @@ export interface Invocation {
    * Set only by a test's own transaction (`t.run`, app-tests.ts), on a
    * test's fixture store: what it reads and writes isn't held to the
    * App's access modes or row rules. The store takes it on no other store
-   * (data-store.ts).
+   * (data-stores/data-store.ts).
    */
   readonly unrestricted?: true;
 }
@@ -532,12 +532,12 @@ const refusingUse = <E extends Error>(error: E, refused: RefusedUse): E => {
  * - The table is named only when it is one of the sealed release's
  *   (`tables`), as the store's own `details` name it.
  * - A row the rules hide isn't noted: a patch, replacement or deletion of
- *   one is answered as a missing row (`data.conflict`, store-rules.ts).
+ *   one is answered as a missing row (`data.conflict`, data-stores/rules.ts).
  *   It is a blind write by an ID that is stale or unguessable, App code
  *   learns nothing by it, and it is an everyday race when a page holds
  *   the ID of a row someone has since moved out of its person's sight.
  * - Rows a read's rules leave out, and related records of a table the
- *   caller can't read (store-queries.ts `relationsOf`), are no refusal:
+ *   caller can't read (data-stores/queries.ts `relationsOf`), are no refusal:
  *   the read answers without them, and nothing is thrown to note.
  */
 const refusedByStore = (
@@ -1960,18 +1960,6 @@ const checkedResourceResult = (
   return result;
 };
 
-/**
- * What a provider's failure becomes, from an allow-list: an outcome the
- * provider couldn't confirm (`effect.outcome_unknown`, connect's
- * `connect.outcome_unknown` included) as that, kept so nobody repeats the
- * effect under a fresh key; a binding whose grant was revoked
- * (`permission.denied`) as `permission.unavailable`; a refusal a binding's
- * adapter made in the host's words (an unavailable resource, a budget used
- * up, an effect held for its person, an item it doesn't have, arguments or
- * an answer its contract doesn't allow) as that; anything else
- * `internal.unexpected`, its cause logged. Never the provider's own code,
- * message or details (a connection's ID, the provider's status).
- */
 const busyDetailsSchema = z.object({
   retryAfterSeconds: z.int().positive().max(3600),
 });
@@ -2054,6 +2042,18 @@ const plainRefusal = (code: string | undefined): CodedError | undefined => {
   return isAdapterRefusal(code) ? functionErrors.create(code) : undefined;
 };
 
+/**
+ * What a provider's failure becomes, from an allow-list: an outcome the
+ * provider couldn't confirm (`effect.outcome_unknown`, connect's
+ * `connect.outcome_unknown` included) as that, kept so nobody repeats the
+ * effect under a fresh key; a binding whose grant was revoked
+ * (`permission.denied`) as `permission.unavailable`; a refusal a binding's
+ * adapter made in the host's words (an unavailable resource, a budget used
+ * up, an effect held for its person, an item it doesn't have, arguments or
+ * an answer its contract doesn't allow) as that; anything else
+ * `internal.unexpected`, its cause logged. Never the provider's own code,
+ * message or details (a connection's ID, the provider's status).
+ */
 const providerFailure = (error: unknown, requestId: string): Error => {
   const code = isExpectedError(error) ? error.code : undefined;
   if (code === "effect.outcome_unknown" || code === "connect.outcome_unknown") {
@@ -2818,7 +2818,7 @@ const trackedCalls = (
  * would otherwise hold its call and channel open. Nested calls share their
  * caller's invocation, so they run to the same deadline. It stops waiting,
  * not the isolate: a busy loop runs on until the CPU limit ends it
- * (sandbox.ts).
+ * (sandbox/sandbox.ts).
  */
 const untilDeadline = async <Answer>(
   work: Promise<Answer>,
@@ -4110,7 +4110,8 @@ const invocationDeadline = (asked: number): number => {
  * `file.not_found` otherwise, the same however it isn't usable. Before
  * the function runs, so a handler that returns early (an attachment that
  * is there already) can't acknowledge a file its caller can't use. What
- * a commit then writes is checked again in its transaction (file-host.ts).
+ * a commit then writes is checked again in its transaction
+ * (data-stores/file-host.ts).
  */
 const admitFiles = async (
   app: HostedApp,

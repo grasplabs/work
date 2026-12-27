@@ -6,9 +6,9 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { firstTokens } from "../src/credentials/tokens.ts";
+import { vaultFor } from "../src/credentials/vault.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { firstTokens } from "../src/tokens.ts";
-import { vaultFor } from "../src/vault.ts";
 import { agentFor, callAs } from "./connect.ts";
 
 /** How long a token is taken to be valid: Entra's and Google's last an hour. */

@@ -27,7 +27,7 @@ import { openLink, team } from "./onboarding-team.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // How much onboarding a company goes through (`onboarding.flow`, a
-// command from Grasp's admin; src/admin-command.ts tries who may give a
+// command from Grasp's admin; src/staff/command.ts tries who may give a
 // command at all). The ways the flow itself can go wrong, tried first:
 //
 // - A flow that can't work kept anyway: team leads or the interviews

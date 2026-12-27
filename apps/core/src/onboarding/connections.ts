@@ -1,17 +1,22 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ConnectWithKey, StartConnection } from "@grasp-os/shared/connect";
+import type {
+  ConnectWithKey,
+  StartConnection,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signInConfig } from "../auth/config.ts";
-import { onOrigin, personOf, tenantOf } from "../connections/connections.ts";
+import { onOrigin } from "../connections/callback.ts";
+import { personOf } from "../connections/person.ts";
+import { tenantOf } from "../connections/provider-tenant.ts";
 import {
   classesOnIn,
   consentAsked,
   readToolClasses,
   withdrawReadsChangedSince,
 } from "../connections/tool-classes.ts";
-import { startOAuthConnection } from "../oauth-relay.ts";
+import { startOAuthConnection } from "../http/oauth-relay.ts";
 
 // What the onboarding connects, from one of its steps: the admin starts a
 // flow at connect, consents at the provider, and the browser comes back

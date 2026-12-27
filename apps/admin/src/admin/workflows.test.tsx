@@ -2,11 +2,8 @@
 import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  bothTalked,
-  orders,
-} from "../../../../packages/shared/test/admin/fixtures/bakkerij.ts";
 import { act, companies, settle } from "../../test/app.tsx";
+import { bothTalked, orders } from "../../test/bakkerij.fixture.ts";
 
 // An organization's Workflows once its list is longer than a glance: it is
 // searched by name, and what it shows is counted against all of them; a

@@ -10,7 +10,7 @@ import {
   dayInWords,
   organizationTimeZone,
 } from "../src/organization/company-day.ts";
-import { trialMailsOf } from "../src/teammate-trial.ts";
+import { trialMailsOf } from "../src/teammates/trial.ts";
 import { says, steeredObjects } from "./agent-chat.ts";
 import { storeCallHeld } from "./brain-erasures-failing.ts";
 import { newSource } from "./brain-leaks-harness.ts";
@@ -24,7 +24,7 @@ import { answerFor, setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
 
 // A new teammate tried on mail its person answered themselves
-// (teammate-trial.ts). The ways it can fail:
+// (teammates/trial.ts). The ways it can fail:
 //
 // - Someone reads another person's mail by naming it, or their own from a
 //   mailbox they switched off, before the page opened or since.

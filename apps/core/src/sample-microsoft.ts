@@ -18,7 +18,7 @@ import type {
 import { searchMatches } from "./sample-search.ts";
 
 // The made-up mailbox and calendar as Microsoft's tools answer them
-// (@grasp-os/connector-microsoft-365's mail.ts and calendar.ts, whose
+// (@grasp-os/connector-microsoft-365's platform/mail.ts and calendar.ts, whose
 // defaults, order and refusals these keep): the same request gives an App's
 // draft an answer of the same shape as its live version gets.
 

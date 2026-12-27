@@ -1,10 +1,10 @@
-import type { ConnectionAudience } from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readSyncPlaces } from "../src/brain/sync-picks.ts";
-import { personOf } from "../src/connections/connections.ts";
+import { personOf } from "../src/connections/person.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectSharedGoogle } from "./brain-sync-world.ts";
 import { stephenGoogleUrl } from "./connect-providers.ts";
