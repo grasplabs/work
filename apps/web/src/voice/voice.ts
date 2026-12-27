@@ -55,7 +55,7 @@ const soundWaitMs = 8000;
 /** How near the end of a sentence has to be for an answer to wait for it, in seconds; further, it waits for the end of the word. */
 const soonSeconds = 1;
 /** Refusals that hold for the rest of the visit: the words then light up silently, without asking again. */
-const restingCodes = new Set(["speech.unavailable", "speech.limited"]);
+const restingCodes = new Set(["speech.unavailable", "speech.allowance_used"]);
 
 const readOn = (): boolean => {
   try {

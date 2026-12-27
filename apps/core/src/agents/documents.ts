@@ -99,7 +99,7 @@ export const removeAgentDocument = async (
   const { id, ownerId } = await changeableAgent(env, identity, agentId);
   const document = await readAgentDocument(env, id, documentId);
   if (document === undefined) {
-    throw agentErrors.create("agent.document_unknown");
+    throw agentErrors.create("agent.document_not_found");
   }
   const db = drizzle(env.DB);
   const [removed] = await auditedBatch(env, db, [
@@ -129,7 +129,7 @@ export const removeAgentDocument = async (
     // by another call since it was read.
     const kept = await readAgentDocument(env, id, document.id);
     throw agentErrors.create(
-      kept === undefined ? "agent.document_unknown" : "agent.unknown"
+      kept === undefined ? "agent.document_not_found" : "agent.not_found"
     );
   }
 };

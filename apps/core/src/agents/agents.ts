@@ -168,7 +168,7 @@ export const isOwnAgent = (agent: Agent, identity: Person): boolean =>
  * company's for its own admin. Anyone else is refused as they were before
  * people had agents of their own (`role.forbidden`), whatever the ID, so
  * the refusal tells nobody which IDs name an agent; another person's own
- * agent is `agent.unknown` to an admin, as an ID nobody made.
+ * agent is `agent.not_found` to an admin, as an ID nobody made.
  */
 export const changeableAgent = async (
   env: Env,
@@ -182,7 +182,7 @@ export const changeableAgent = async (
   }
   requireAdmin(identity);
   if (agent === undefined || agent.ownerId !== null) {
-    throw agentErrors.create("agent.unknown");
+    throw agentErrors.create("agent.not_found");
   }
   return agent;
 };

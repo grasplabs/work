@@ -146,7 +146,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * Who calls, read again for each call: `interview.limited` past the
+   * Who calls, read again for each call: `interview.rate_limited` past the
    * connection's calls (`connectionCallsPerMinute`), before anything is
    * looked up; `interview.sign_in` for nobody who may.
    */
@@ -158,7 +158,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     }
     this.#calls.made += 1;
     if (this.#calls.made > connectionCallsPerMinute) {
-      throw interviewErrors.create("interview.limited");
+      throw interviewErrors.create("interview.rate_limited");
     }
     const caller = await sessionCaller(this.#env, this.#headers);
     if (caller === undefined) {

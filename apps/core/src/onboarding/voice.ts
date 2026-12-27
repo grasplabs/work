@@ -495,7 +495,7 @@ export const closeVoice = async (
   const store = onboardingStore(env);
   const listener = await store.listenerOf(closing.person);
   if (listener === "limited") {
-    throw interviewErrors.create("interview.limited");
+    throw interviewErrors.create("interview.rate_limited");
   }
   if (listener !== null) {
     await settle(

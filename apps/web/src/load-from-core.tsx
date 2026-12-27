@@ -42,7 +42,7 @@ const notFoundCodes = new Set([
   "decision.not_found",
   "page.not_found",
   "agent.chat_not_found",
-  "agent.unknown",
+  "agent.not_found",
   "teammate.not_found",
 ]);
 

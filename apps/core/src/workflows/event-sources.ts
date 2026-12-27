@@ -108,7 +108,7 @@ const secretOf = async (
   `${secretPrefix}${toBase64(await sourceSecretKeyOf(env, id, generation))}`;
 
 export const sourceUnavailable = () =>
-  eventSourceErrors.create("webhook.source_unavailable");
+  eventSourceErrors.create("event_source.not_found");
 
 /** An audit entry of `by`'s `action` on source `id`. */
 export const sourceEntry = (
@@ -295,7 +295,7 @@ export const createEventSource = async (
 ): Promise<EventSourceWithSecret> => {
   requireAdmin(by);
   const { name } = eventSourceErrors.parse(
-    "webhook.source_invalid",
+    "event_source.invalid",
     eventSourceCreateSchema,
     input
   );

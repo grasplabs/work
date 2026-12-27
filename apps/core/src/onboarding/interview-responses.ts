@@ -18,7 +18,7 @@ const statusFor: Record<InterviewErrorCode, number> = {
   "interview.paused": 423,
   "interview.closed": 410,
   "interview.deleted": 410,
-  "interview.limited": 429,
+  "interview.rate_limited": 429,
   "interview.invalid": 400,
   "interview.not_participating": 403,
   "interview.notice_changed": 409,

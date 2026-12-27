@@ -383,7 +383,7 @@ export const listDeliveries = async (
   const after =
     page === undefined
       ? undefined
-      : eventSourceErrors.parse("webhook.page_invalid", pageSchema, page);
+      : eventSourceErrors.parse("event_source.page_invalid", pageSchema, page);
   const now = Date.now();
   const rows = await drizzle(env.DB)
     .select(listed)
@@ -454,7 +454,7 @@ export const readDelivery = async (
         .get()
     : undefined;
   if (row === undefined) {
-    throw eventSourceErrors.create("webhook.delivery_unavailable");
+    throw eventSourceErrors.create("event_source.delivery_not_found");
   }
   const view = viewOf(row, now);
   if (!view.payloadHeld || row.payload === null) {

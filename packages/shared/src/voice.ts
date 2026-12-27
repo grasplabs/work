@@ -177,7 +177,7 @@ export type SpeechStreamEvent =
 /** Why a line wasn't said. */
 export const speechErrors = defineErrorFamily({
   "speech.invalid": "That isn't a line the voice can say.",
-  "speech.limited":
+  "speech.allowance_used":
     "Spoken answers are used up for today. Keep reading; the voice is back tomorrow.",
   "speech.busy": "The voice is busy. Try again in a moment.",
   "speech.unavailable": "Spoken answers aren't set up for your company yet.",
@@ -243,7 +243,7 @@ export const transcriptionCloseCodes = {
 /** Why a live transcription was refused or ended. */
 export const transcriptionErrors = defineErrorFamily({
   "transcription.invalid": "That isn't something live transcription takes.",
-  "transcription.limited":
+  "transcription.allowance_used":
     "Voice input is used up for today. Type your answers; voice is back tomorrow.",
   "transcription.busy":
     "Listening is busy right now. Type your answer, or try again in a moment.",

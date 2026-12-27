@@ -1159,7 +1159,7 @@ describe("Research recordings", () => {
       );
       const resume = await post(browser, "interview", openVoice);
       await expect(resume.json()).resolves.toMatchObject({
-        code: "interview.limited",
+        code: "interview.rate_limited",
       });
       await expect(objects()).resolves.toBe(0);
     }

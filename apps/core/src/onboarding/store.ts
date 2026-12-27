@@ -479,7 +479,7 @@ export type LinkRefusal =
   | "interview.paused"
   | "interview.closed"
   | "interview.deleted"
-  | "interview.limited"
+  | "interview.rate_limited"
   | "interview.not_participating"
   | "interview.voice_not_started"
   | "interview.notice_changed"
@@ -10319,7 +10319,7 @@ export class Onboarding extends CoreObject {
       return refused("interview.not_found");
     }
     if (call && !this.#withinLimit(person.id, now)) {
-      return refused("interview.limited");
+      return refused("interview.rate_limited");
     }
     const row = this.#row();
     if (row.plan === null) {

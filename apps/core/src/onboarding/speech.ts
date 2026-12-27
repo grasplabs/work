@@ -353,7 +353,11 @@ const say = async ({
   // Only a new line costs anything, so only a new line counts against a
   // budget.
   if (listener.said >= listener.budget) {
-    return refused(429, speechErrors.create("speech.limited"), requestId);
+    return refused(
+      429,
+      speechErrors.create("speech.allowance_used"),
+      requestId
+    );
   }
   let said: Awaited<ReturnType<ReturnType<typeof platformSpeech>["speak"]>>;
   try {

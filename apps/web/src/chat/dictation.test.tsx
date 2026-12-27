@@ -332,7 +332,7 @@ describe("one dictation", () => {
   );
 
   it.each([
-    ["transcription.limited", "limited"],
+    ["transcription.allowance_used", "limited"],
     ["transcription.refused", "failed"],
   ] as const)(
     "stops when core refuses to listen (%s), letting go of the microphone and the line",
@@ -1101,7 +1101,7 @@ describe("dictating in the box", () => {
     });
     await act(async () => {
       await fake.give();
-      fake.line().options.onRefused?.("transcription.limited");
+      fake.line().options.onRefused?.("transcription.allowance_used");
     });
     const spent = {
       problem: now().hook.problem,
