@@ -7,6 +7,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { nearChunks, putVectors, repackVectors } from "../src/vectors.ts";
 import type { VectorsToPut } from "../src/vectors.ts";
 
+export { blockSize, rescoreCandidates } from "../src/vectors.ts";
+
 /** Most vectors kept in one transaction. */
 const vectorsPerPut = 256;
 

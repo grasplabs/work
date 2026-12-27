@@ -53,14 +53,11 @@ import {
 import { brainModules } from "./brain-modules.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import type { StoreCopy } from "./brain-store-copy.ts";
-import {
-  brainSurfaces,
-  membersOf,
-  recallFixture,
-  textOf,
-  twinOf,
-} from "./brain-surfaces.ts";
-import type { Probing } from "./brain-surfaces.ts";
+import { twinOf } from "./brain-surfaces/asked.ts";
+import { brainSurfaces, membersOf } from "./brain-surfaces/index.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdpWith } from "./idp.ts";
 import { between, putVector, questionVectorIn } from "./meaning-vectors.ts";
@@ -76,7 +73,7 @@ import { connectDb } from "./test-env.ts";
 // to read, and the first version of one whose readers changed: narrowed
 // away from the outsider (they could read that version, and no longer
 // can), and so widened to the holder, who may read its current version
-// but was never among the first one's readers. Then every surface (brain-surfaces.ts) is called as
+// but was never among the first one's readers. Then every surface (brain-surfaces/) is called as
 // that reader, every way it answers, and:
 //
 // - no marker may be in anything that comes back (results, "nothing

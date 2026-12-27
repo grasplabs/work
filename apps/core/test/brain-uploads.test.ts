@@ -40,7 +40,7 @@ import { returnedOf, says, toolResults } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { loseBrainReply } from "./brain-lost-reply.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
-import { textOf } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
