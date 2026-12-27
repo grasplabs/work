@@ -1,16 +1,16 @@
-import { interviewPhases } from "./interview-links.ts";
-import type { FactTag, InterviewPhase } from "./interview-turn.ts";
-import type { InterviewKind } from "./onboarding.ts";
+import { interviewPhases } from "@grasp-os/shared/interview-links";
+import type { FactTag, InterviewPhase } from "@grasp-os/shared/interview-turn";
+import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
 // Where an interview stands against Stephen's checklist, as the page tells
-// him in the conversation a few times along the way (a check-in, the web
-// app's interview/loop.ts): the minutes used, the areas of their work he
-// wrote something down for, and what is still open. He was finishing one
-// area up close and forgetting the others they named, and asked "anything
-// else?" too late or never (the owner's test, 2026-12-05). Worked out from
-// the kinds and areas of the facts alone, never from their words: no model
-// call, nothing sent but a few lines in the conversation already open, and
-// it can be tested.
+// him in the conversation a few times along the way (a check-in, loop.ts):
+// the minutes used, the areas of their work he wrote something down for,
+// and what is still open. He was finishing one area up close and
+// forgetting the others they named, and asked "anything else?" too late or
+// never (the owner's test, 2026-12-05). Worked out from the kinds and
+// areas of the facts alone, never from their words: no model call, nothing
+// sent but a few lines in the conversation already open, and it can be
+// tested.
 
 /**
  * How many open things one check-in names: the next ones, not a list to work through. Five, worded

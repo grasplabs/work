@@ -1,15 +1,11 @@
+import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  checkInNote,
-  stillOpen,
-  workAreas,
-} from "../src/interview-check-in.ts";
-import type { CheckedFact } from "../src/interview-check-in.ts";
-import type { FactTag } from "../src/interview-turn.ts";
+import { checkInNote, stillOpen, workAreas } from "./check-in.ts";
+import type { CheckedFact } from "./check-in.ts";
 
 // What an interview still misses, and the check-in that tells Stephen so
-// (src/interview-check-in.ts): pure logic, so tested on its own. The ways
+// (check-in.ts): pure logic, so tested on its own. The ways
 // it can fail, tried here:
 //
 // - Asking for what is written down, or never for what is not.

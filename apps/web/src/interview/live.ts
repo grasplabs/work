@@ -1,6 +1,4 @@
 import type { PartialOptions, VoiceConversation } from "@elevenlabs/client";
-import { checkInParts } from "@grasp-os/shared/interview-check-in";
-import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import type {
@@ -19,6 +17,8 @@ import {
   openVoice,
 } from "./api.ts";
 import type { Refused } from "./api.ts";
+import { checkInParts } from "./check-in.ts";
+import type { CheckInPart } from "./check-in.ts";
 import { beforeLeave } from "./kept.ts";
 import { micMuted } from "./mic.ts";
 import {
