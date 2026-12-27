@@ -20,7 +20,7 @@ import type { CodeRunStatus } from "../../platform/code-run-statuses.ts";
 import type { PendingWrite, PendingWriteRow } from "../held/pending-write.ts";
 import { codeLimits } from "./code-mode.ts";
 import type { codeRuntime } from "./code-mode.ts";
-import { outsideReadOf } from "./history-access.ts";
+import { outsideReadOf, untrustedBrainText } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import type { OutsideRead } from "./run-result.ts";
 import type { CodeRunAdmission, CodeRunCall } from "./scope.ts";
@@ -157,9 +157,8 @@ const outsideReadKey = "outside-read";
  */
 const contextWithheldKey = "context-withheld";
 
-// An attachment's name, text or picture can carry third-party instructions.
-// Only web search needs this distinction. Attachments have no readFrom
-// source and don't change the rules for other destinations.
+// An attachment's name, text or picture can carry someone else's
+// instructions, but has no source of its own a run's `readFrom` names.
 const attachmentReadKey = "attachment-read";
 
 /**
@@ -817,6 +816,22 @@ export class ChatCodeRuns {
 
   readAttachment(): boolean {
     return this.#storage.kv.get(attachmentReadKey) === true;
+  }
+
+  /**
+   * Whether the chat ever read what someone other than its person may have
+   * written: anything from outside (`readOutside`), a file attached to it,
+   * or an upload the Brain keeps (`untrustedBrainText`). Such text can
+   * carry instructions the person never gave, so what its agent then
+   * searches the web for or writes for others waits for them
+   * (web.ts, chat/private-reads.ts). For good.
+   */
+  readUntrusted(): boolean {
+    return (
+      this.readOutside() ||
+      this.readAttachment() ||
+      this.heldSources().some(untrustedBrainText)
+    );
   }
 
   noteAttachmentRead(): void {

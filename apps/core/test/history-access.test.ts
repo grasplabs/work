@@ -16,7 +16,7 @@ import {
   parseBrainPin,
   readableSources,
   skillReads,
-  untrustedBrainTextForWeb,
+  untrustedBrainText,
   webRead,
 } from "../src/chat/assistant/history-access.ts";
 import type { Pin } from "../src/chat/assistant/history-access.ts";
@@ -282,7 +282,7 @@ describe("Brain history pins", () => {
 
     expect({
       outside: outsideReadOf(pin),
-      untrusted: untrustedBrainTextForWeb(pin),
+      untrusted: untrustedBrainText(pin),
       companyWide: await brainReadsAreCompanyWide(env, userId, [pin]),
       readable: checked.readable,
       erased: await erasedSources(env, userId, [pin]),

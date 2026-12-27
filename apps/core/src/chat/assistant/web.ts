@@ -34,11 +34,7 @@ import { WebSearchDecided, webCheckpoint } from "../held/web-search.ts";
 import type { CodeTurn } from "./agent.ts";
 import { noteKind } from "./chat-agent.ts";
 import { resultLimits } from "./code-mode.ts";
-import {
-  brainReadsAreCompanyWide,
-  untrustedBrainTextForWeb,
-  webRead,
-} from "./history-access.ts";
+import { brainReadsAreCompanyWide, webRead } from "./history-access.ts";
 import {
   admitEffect,
   auditAgentCall,
@@ -507,9 +503,7 @@ export const webFor = async (
             asked.length > 0 &&
             !held &&
             !groundedQueries(asked, latest) &&
-            (reads.readOutside() ||
-              reads.readAttachment() ||
-              reads.heldSources().some(untrustedBrainTextForWeb)) &&
+            reads.readUntrusted() &&
             !(await brainReadsAreCompanyWide(
               env,
               scope.personId,
