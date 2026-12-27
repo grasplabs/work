@@ -1,8 +1,8 @@
 import type { Card, Starter } from "@grasp-os/shared/teammates";
 
-import { ofTeammate, useKept } from "./kept.ts";
 import { listsToReplace, priceTrouble } from "./price-trouble.ts";
 import type { Asked } from "./sending.ts";
+import { ofTeammate, useKept } from "./unsent-drafts.ts";
 
 // A request as it is being written in the place of one that went before it,
 // kept until it is sent.

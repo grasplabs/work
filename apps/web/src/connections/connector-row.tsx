@@ -38,7 +38,6 @@ import { needingLine } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
 import { runStyles } from "./connector-row-styles.ts";
-import { fixOf } from "./fix.ts";
 import {
   aboutOf,
   isNotOffered,
@@ -46,6 +45,7 @@ import {
 } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
+import { fixOf } from "./reconnect-options.ts";
 
 // A connector on the Connectors page as one calm row, the skills library's (brain/skill-row.tsx):
 // its mark, its name and one line of what it is for (or why it is recommended, or which of its

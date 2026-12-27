@@ -92,7 +92,7 @@ import { InviteTrigger } from "../settings/invite-trigger.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
-import { LeftBehind } from "../teammates/left-behind.tsx";
+import { LeftBehind } from "../teammates/orphaned-teammates-note.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useNarrow } from "../use-narrow.ts";

@@ -12,12 +12,12 @@ import type { ReactNode } from "react";
 
 import { layout } from "../home/home-mail-styles.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
-import type { Writer } from "./checking.tsx";
-import { Foot, NothingYet } from "./foot.tsx";
+import type { Writer } from "./draft-review.tsx";
 import { look } from "./look-styles.ts";
-import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { page as pageStyles } from "./page-styles.ts";
 import { useSending } from "./sending.ts";
+import { OnItsWay, useUnder } from "./sent-request.tsx";
+import { Foot, NothingYet } from "./work-foot.tsx";
 import { RequestRows } from "./work-rows.tsx";
 import { WorkTop } from "./work-top.tsx";
 

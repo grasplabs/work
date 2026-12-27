@@ -35,7 +35,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import { restsOnKind } from "./rests-on.ts";
+import { restsOnKind } from "./evidence-kind.ts";
 
 // A piece of work's Knowledge tab (prototype `inside-knowledge.tsx`, at
 // `30e1e9f0`): what Grasp knows about it in its own sentences

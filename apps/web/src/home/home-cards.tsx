@@ -8,7 +8,7 @@ import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
 import type { useMailStack } from "./home-mail-stack.ts";
 import { MailTray } from "./home-mail-tray.tsx";
-import { useHeldAfterMoves } from "./home-moves.ts";
+import { useHeldAfterMoves } from "./home-press-guard.ts";
 import { homeStyles } from "./home-styles.ts";
 import { useSettledScroll } from "./use-settled-scroll.ts";
 

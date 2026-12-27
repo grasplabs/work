@@ -8,12 +8,12 @@ import { useLingui } from "@lingui/react/macro";
 import { formatDate } from "../format.ts";
 import type { App, AppConnection } from "./app/model.ts";
 import { rollUp } from "./app/state.ts";
-import { fixOf } from "./fix.ts";
 import { sentenceOf } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { reliedOnLapsed, workflowsOf } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 import type { MarkSize } from "./provider-mark.tsx";
+import { fixOf } from "./reconnect-options.ts";
 import { appToolsOf } from "./tool-choices.ts";
 
 // An integration as its app parts draw it (app/, #2503's library

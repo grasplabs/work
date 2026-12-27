@@ -39,7 +39,9 @@ import { poses } from "../onboarding/field/poses.ts";
 import { finishKept, skipsToEnd, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { NotKept, useFinish } from "../onboarding/last-screen.tsx";
+import { smoothly } from "../onboarding/screen-transition.ts";
 import { todayInUtc } from "../onboarding/send-plan.ts";
+import { draftsChanged } from "../onboarding/setup-drafts.ts";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
 import {
   finishedAt,
@@ -60,10 +62,8 @@ import type {
   SetupPath,
   SetupStep,
 } from "../onboarding/setup.ts";
-import { smoothly } from "../onboarding/smoothly.ts";
 import { StepVoice } from "../onboarding/step-voice.tsx";
 import { unsavedIn } from "../onboarding/unsaved.ts";
-import { draftsChanged } from "../onboarding/visit.ts";
 import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
 import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 import { useCore } from "../use-core.ts";

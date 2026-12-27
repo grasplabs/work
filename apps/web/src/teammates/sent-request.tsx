@@ -9,12 +9,12 @@ import type { ReactNode } from "react";
 
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { useCore } from "../use-core.ts";
-import { Anew } from "./anew.tsx";
-import { useAnew } from "./begun.ts";
-import type { Writer } from "./checking.tsx";
 import { Writing } from "./draft-body.tsx";
+import type { Writer } from "./draft-review.tsx";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
+import { useAnew } from "./request-draft.ts";
+import { Anew } from "./rewrite-request.tsx";
 import { letGo, send } from "./sending.ts";
 import type { Sending } from "./sending.ts";
 import { Asked, Head } from "./work.tsx";

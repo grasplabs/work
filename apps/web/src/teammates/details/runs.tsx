@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { look } from "../look-styles.ts";
 import { Failed } from "../parts.tsx";
-import { Running } from "../running.tsx";
+import { Running } from "../pause-toggle.tsx";
 import { useChange } from "../use-change.ts";
 import { keyOf, profileOf } from "./profile.ts";
 import { section } from "./section-styles.ts";

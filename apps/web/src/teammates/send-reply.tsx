@@ -9,12 +9,12 @@ import { Link } from "@tanstack/react-router";
 
 import { codeText } from "../error-words.ts";
 import { Why } from "../why-tooltip.tsx";
-import { ofTeammate, useKept } from "./kept.ts";
 import { useMailboxes } from "./mailboxes.ts";
 import type { Without } from "./mailboxes.ts";
 import type { Message } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import type { Words } from "./undo-draft.ts";
+import { ofTeammate, useKept } from "./unsent-drafts.ts";
 
 // Sending a reply that was checked from the person's own mailbox: from
 // which, why it waits, and what stands in its place where there is none.

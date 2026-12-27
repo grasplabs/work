@@ -63,8 +63,8 @@ import { PageWithPanel } from "../frame/page-panel.tsx";
 import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
 import { tabOn } from "../test-core.ts";
-import { forget } from "./kept.ts";
 import { tellDesks, waitingMs, writingMs } from "./sync.ts";
+import { forget } from "./unsent-drafts.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of

@@ -24,7 +24,6 @@ import { useTabShown } from "../use-tab-shown.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { cardIn, HomeCards } from "./home-cards.tsx";
 import { HomeConnectSuite } from "./home-connect-suite.tsx";
-import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDone } from "./home-done.tsx";
 import { HomeGone, useGoneItem } from "./home-gone.tsx";
@@ -39,11 +38,12 @@ import { repliesUnderWay } from "./home-mail-kept.ts";
 import { isMail, mailSlot, slotOf, useMailStack } from "./home-mail-stack.ts";
 import type { Landing } from "./home-mail-stack.ts";
 import { mailToggle } from "./home-mail-tray.tsx";
-import { atRest } from "./home-moves.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
+import { atRest } from "./home-press-guard.ts";
 import { useSendGrace } from "./home-send-grace.ts";
 import type { SentReply } from "./home-send-grace.ts";
 import { homeStyles } from "./home-styles.ts";
+import { HomeCorner } from "./home-toolbar.tsx";
 import { paneOf } from "./use-settled-scroll.ts";
 import { useStaysBeside } from "./use-stays-beside.ts";
 
@@ -56,7 +56,7 @@ import { useStaysBeside } from "./use-stays-beside.ts";
 // card the person settles, puts off or marks done stays where it was for a
 // while, saying what became of it, while Home reads again
 // (home-departed.ts). Look again and Tune Home stand at the page's corner,
-// beside the chat's button (home-corner.tsx).
+// beside the chat's button (home-toolbar.tsx).
 // A card under the list offers the work suites the person can connect, until
 // one is connected or they dismiss it (home-connect-suite.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`),

@@ -29,7 +29,7 @@ await Promise.all([
   import("./chat/drafts.ts"),
   import("./onboarding/kept.ts"),
   import("./pages/app-addresses.ts"),
-  import("./teammates/kept.ts"),
+  import("./teammates/unsent-drafts.ts"),
   import("./test-core.ts"),
 ]);
 
@@ -40,7 +40,7 @@ const page = async () => {
   const drafts = await import("./chat/drafts.ts");
   const kept = await import("./onboarding/kept.ts");
   const addresses = await import("./pages/app-addresses.ts");
-  const teammates = await import("./teammates/kept.ts");
+  const teammates = await import("./teammates/unsent-drafts.ts");
   const { coreStandIn } = await import("./test-core.ts");
   return { connection, drafts, kept, addresses, teammates, coreStandIn };
 };

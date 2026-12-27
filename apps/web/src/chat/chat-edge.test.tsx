@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
-import { HomeCorner } from "../home/home-corner.tsx";
+import { HomeCorner } from "../home/home-toolbar.tsx";
 import { coreStandIn } from "../test-core.ts";
 import {
   closeChat,

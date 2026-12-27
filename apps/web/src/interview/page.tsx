@@ -25,7 +25,7 @@ import {
   remindLater,
   withdrawInterview,
 } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions, Page, Words } from "./calm-screen.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { besideQuery, Conversation } from "./conversation.tsx";

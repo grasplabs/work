@@ -57,7 +57,7 @@ import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { ownTimeZone } from "../workflows/schedule.ts";
 import { Asks } from "./asks.tsx";
-import { Folded } from "./folded.tsx";
+import { Folded } from "./collapsible-text.tsx";
 import { Failed } from "./parts.tsx";
 import { dayText, nextDayText, whenText } from "./routine-when.ts";
 import { tellDesks, useReadAgain } from "./sync.ts";

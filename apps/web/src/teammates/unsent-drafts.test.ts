@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
-import { forget, keep, keptAs, ofTeammate } from "./kept.ts";
+import { forget, keep, keptAs, ofTeammate } from "./unsent-drafts.ts";
 
 // What is half written goes with the customer it was for, whose address the
 // form keeps as it was typed.

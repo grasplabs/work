@@ -5,9 +5,9 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { usePagePanelShown } from "../frame/page-panel.tsx";
-import type { Before } from "./begun.ts";
 import { Composer } from "./composer.tsx";
 import { look } from "./look-styles.ts";
+import type { Before } from "./request-draft.ts";
 
 const styles = stylex.create({
   root: { gap: space["2"], padding: space["2"] },

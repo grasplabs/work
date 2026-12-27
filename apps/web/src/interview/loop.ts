@@ -16,8 +16,6 @@ import type { Refused } from "./api.ts";
 import { checkInMinutes, checkInNote } from "./check-in.ts";
 import type { CheckInPart } from "./check-in.ts";
 import { secondsLeft } from "./countdown.tsx";
-import { openEar } from "./ear.ts";
-import type { Ear } from "./ear.ts";
 import {
   approveWhenKept,
   holdDraft,
@@ -55,6 +53,8 @@ import {
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
+import { openEar } from "./speech-listener.ts";
+import type { Ear } from "./speech-listener.ts";
 import { setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import { leadsIn, summaryChars } from "./summary-words.ts";
