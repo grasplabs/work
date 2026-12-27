@@ -510,41 +510,11 @@ export const drawnWorks = sqliteTable("drawn_works", {
 /**
  * The pieces of work the company asked to hear more people about
  * (GRA-1253, `brain.askMorePeople`): whoever is asked about a piece of
- * work next is asked about these first. Who asked is the audit log's,
- * never kept here.
+ * work next is asked about these first. Who asked is in the logs (the
+ * audit log and `events`), never kept here.
  */
 export const moreVoices = sqliteTable("more_voices", {
   work: text().primaryKey(),
-  at: text().notNull(),
-});
-
-/**
- * How the company's admin settled a piece of work told two ways that
- * nobody could explain: both ways kept, or which way holds, the way most
- * told it (`first`) or the other. Apart from the drawing, so drawing it
- * again keeps it; it goes with the piece of work.
- */
-export const settledWorks = sqliteTable("settled_works", {
-  work: text().primaryKey(),
-  holds: text({ enum: ["both", "first", "other"] }).notNull(),
-  at: text().notNull(),
-});
-
-/**
- * The pieces of work whose step told two ways the brain's intake checked
- * five or more people behind, each way (GRA-1084, drawing-support.ts),
- * and the drawing it checked: the review shows that difference only while
- * that drawing stands, and only as it was checked, the two ways with every
- * name the roster had then taken out (`way`, `other`), so a name changed
- * on the roster since never brings one back. Goes with the piece of work.
- */
-export const checkedDifferences = sqliteTable("checked_differences", {
-  work: text().primaryKey(),
-  drawnAt: text("drawn_at").notNull(),
-  /** The step as one way tells it, names taken out. */
-  way: text().notNull(),
-  /** The other way, names taken out. */
-  other: text().notNull(),
   at: text().notNull(),
 });
 

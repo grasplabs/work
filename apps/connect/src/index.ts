@@ -183,7 +183,8 @@ import {
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
 import { modelFetch, modelSocket } from "./model-transport.ts";
-import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
+import { npmAdvisories } from "./npm-advisories.ts";
+import { npmMetadata } from "./npm-metadata.ts";
 import {
   abandonFlow,
   flowReturn,
@@ -197,6 +198,7 @@ import {
   startConnection,
 } from "./oauth.ts";
 import { offeredActions } from "./offered-actions.ts";
+import { npmMalwareReports } from "./osv.ts";
 import {
   listAllUnknownOutcomes,
   listUnknownOutcomes,
@@ -578,9 +580,10 @@ export default class Connect
     return await flowReturn(this.env, request);
   }
 
-  // The npm registry (src/npm.ts): a package's metadata, its advisories
-  // and malware reports, for core to resolve and review. Public data;
-  // nothing here is a client's.
+  // The npm registry: a package's metadata (src/npm-metadata.ts), its
+  // advisories (src/npm-advisories.ts) and malware reports (src/osv.ts),
+  // for core to resolve and review. Public data; nothing here is a
+  // client's.
 
   // RPC exposes prototype methods only, so these can't be static.
   // oxlint-disable-next-line class-methods-use-this
