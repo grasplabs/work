@@ -22,7 +22,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { syncForStaff } from "../src/brain/sync.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { pickSyncPlaces } from "../src/sync-picks.ts";

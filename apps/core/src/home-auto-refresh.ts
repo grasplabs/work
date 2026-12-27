@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { standing } from "./auth/membership-sql.ts";
 import { daysAround } from "./company-day.ts";
-import { memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
 import {

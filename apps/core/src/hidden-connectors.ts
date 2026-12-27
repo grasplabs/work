@@ -9,7 +9,7 @@ import { connectionAccessOf } from "./connection-owners.ts";
 import { hiddenConnectors } from "./db/core/schema.ts";
 
 // Which catalog entries an admin hid (`hidden_connectors`), and which
-// connections are to one: what hiding stops is in connections.ts. A module
+// connections are to one: what hiding stops is in offered-connections.ts. A module
 // of its own, so the Brain's sync (brain/sync.ts) and the workflows' events
 // (workflows/connector-events.ts) ask it without importing the connections.
 

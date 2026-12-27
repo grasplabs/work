@@ -69,7 +69,7 @@ import {
 import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
