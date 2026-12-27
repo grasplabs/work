@@ -16842,7 +16842,6 @@ msgstr "Meer over deze koppelingen"
 msgid "More about this section"
 msgstr "Meer over dit onderdeel"
 
-#: src/frame/setting-row.tsx
 #: src/settings/section.tsx
 msgid "More about this setting"
 msgstr "Meer over deze instelling"
