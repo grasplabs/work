@@ -11,7 +11,7 @@ import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import type { DirectoryEntry } from "@grasp-os/shared/deployer";
 import { adminCallSecretOf } from "@grasp-os/shared/deployer/admin-call";
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { toHex } from "@grasp-os/shared/encoding";
@@ -42,7 +42,7 @@ export const adminCaller = async (
   env: Env,
   organizations: readonly DirectoryEntry[]
 ): Promise<AdminCaller | null> => {
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   if (domain === null) {
     return null;
   }

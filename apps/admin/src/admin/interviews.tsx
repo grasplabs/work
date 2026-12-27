@@ -66,7 +66,7 @@ import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
 import type { Funnel } from "./admin-interviews.ts";
 import { funnelOf, talkedByDay } from "./admin-interviews.ts";
-import { organizationOf } from "./admin-organization.ts";
+import { orgChartOf } from "./admin-organization.ts";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandButton } from "./commands.tsx";
@@ -315,7 +315,7 @@ export const InterviewTeams = ({
   /** Each person's title, by their id, as the company's list has it. */
   titles: ReadonlyMap<string, string>;
 }) => {
-  const chart = organizationOf(view);
+  const chart = orgChartOf(view);
   const open = chart.teams.find((each) => each.view.team.id === team);
   if (open !== undefined) {
     return (
