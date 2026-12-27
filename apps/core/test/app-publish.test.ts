@@ -6,9 +6,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { activateVersion, appKind, findApp } from "../src/apps/apps.ts";
+import { appKind, findApp } from "../src/apps/apps.ts";
 import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { addMember, removeMember } from "../src/apps/members.ts";
+import { activateVersion } from "../src/apps/versions/activation.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";

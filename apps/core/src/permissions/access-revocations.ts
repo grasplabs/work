@@ -126,12 +126,12 @@ const keepForLater = async (
 
 /**
  * Tells `app`'s host that another of its versions was made current
- * (apps/apps.ts, `activateVersion`), once that committed, so the pages that
- * follow its version read it again (apps/pages/rpc.ts, `watchVersion`); tried
- * again after `retryDelaysMs` while the host can't be reached. A host that
- * restarted meanwhile let go of every connection, and each looks again
- * as it follows anew, reading the version then. One that still can't be
- * reached gets a revocation for everyone, kept for the clock
+ * (apps/versions/activation.ts, `activateVersion`), once that committed, so
+ * the pages that follow its version read it again (apps/pages/rpc.ts,
+ * `watchVersion`); tried again after `retryDelaysMs` while the host can't be
+ * reached. A host that restarted meanwhile let go of every connection, and
+ * each looks again as it follows anew, reading the version then. One that
+ * still can't be reached gets a revocation for everyone, kept for the clock
  * (`keepForLater`): the looks it causes read the version too, so no page
  * misses it. Never throws: the version is current already.
  */

@@ -1563,10 +1563,9 @@ export const appVersions = sqliteTable(
     /**
      * What people call it, `YY.MM.N` as the platform's releases are
      * (@grasp-os/shared/release-id): given in the statement that first
-     * makes it live (apps/apps.ts, `activateVersion`), so only a version that
-     * went live has one and the count has no gaps. Null for a version never
-     * live. The integer `version`
-     * stays its ID.
+     * makes it live (apps/versions/activation.ts, `activateVersion`), so only
+     * a version that went live has one and the count has no gaps. Null for a
+     * version never live. The integer `version` stays its ID.
      */
     label: text(),
     /**
@@ -4910,7 +4909,7 @@ export const appWorkflowBindings = sqliteTable(
     /**
      * What the App's live version declares of the workflow under the
      * alias (its events, listen tasks and decisions), as canonical JSON,
-     * set each time an App version is made live (apps/apps.ts,
+     * set each time an App version is made live (apps/versions/activation.ts,
      * `activateVersion`); null while it declares nothing, none is live,
      * or the App was restored and made none live since (apps/status.ts).
      * What a workflow's publish checks its version against

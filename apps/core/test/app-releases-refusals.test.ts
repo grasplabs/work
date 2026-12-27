@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import {
   appKind,
-  commitDraft,
   createApp,
   draftDefinition,
   nextVersion,
@@ -13,6 +12,7 @@ import {
 import { filesOf } from "../src/apps/drafts/drafts.ts";
 import { draftDataModel } from "../src/apps/drafts/review.ts";
 import { inspectAppCode } from "../src/apps/versions/builds.ts";
+import { commitDraft } from "../src/apps/versions/commit.ts";
 import { sealRelease } from "../src/apps/versions/releases.ts";
 import { deleteStore, openStore } from "../src/data-stores/data-stores.ts";
 import {
