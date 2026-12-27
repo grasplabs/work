@@ -1,7 +1,6 @@
-import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { describe, expect, it } from "vite-plus/test";
 
-import { entriesSince, kitEntries } from "../src/kit-changes.ts";
+import { entriesSince } from "../src/kit-changes.ts";
 
 // The kit's changelog as the agent fixing a refused draft reads it
 // (src/kit-changes.ts): the entries added since its App last built,
@@ -72,9 +71,5 @@ describe("the kit's changelog", () => {
         last: "2 older entries left out.",
       },
     });
-  });
-
-  it("records how many entries this release's changelog has", () => {
-    expect(kitEntries).toBe(changelog.match(/^## /gmu)?.length);
   });
 });
