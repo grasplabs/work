@@ -19,12 +19,12 @@ import { markupAllowed } from "./markup.ts";
 /* oxlint-disable typescript/unbound-method, typescript/prefer-for-of, eslint/prefer-destructuring -- every browser method is taken unbound as this script starts and called through the `apply` taken then, arrays are read by index, and promises go on by the `then` taken then (`onSettled`), never `await`: a method, `Function.prototype.call`, an array's iterator and a promise's `then` are the page's, or another frame's of this address, to replace by then (see the top) */
 
 // The script that starts an App's page in its frame, before any code of
-// the page's (core's apps/pages/frame.ts serves it, inline, in every frame's
-// document and in the App's address's page that forgets): checked as
-// TypeScript, and bundled by core's build into one function expression
-// called at once (build-frame-bootstrap.ts), so none of what it keeps is
-// a binding of the window's global scope. What core says of the document
-// it reads from the document's `#page` JSON, once.
+// the page's (core's apps/pages/frame/document.ts serves it, inline, in every
+// frame's document and in the App's address's page that forgets): checked as
+// TypeScript, and bundled by core's build into one function expression called
+// at once (build-frame-bootstrap.ts), so none of what it keeps is a binding
+// of the window's global scope. What core says of the document it reads from
+// the document's `#page` JSON, once.
 //
 // The page's code shares this realm and runs after it. So every
 // intrinsic it uses once the page runs is taken as it starts and called
@@ -303,8 +303,8 @@ import { markupAllowed } from "./markup.ts";
 // spell some other way, and nothing relies on them.
 
 /**
- * What core said of this document (apps/pages/frame.ts): of the App's address's
- * page that forgets, only that, and Grasp's origin to tell.
+ * What core said of this document (apps/pages/frame/document.ts): of the
+ * App's address's page that forgets, only that, and Grasp's origin to tell.
  */
 interface ForgetConfig {
   readonly forget: true;
@@ -312,7 +312,7 @@ interface ForgetConfig {
 }
 
 /**
- * What core said of a frame's document (apps/pages/frame.ts
+ * What core said of a frame's document (apps/pages/frame/document.ts
  * `pageFrameResponse`).
  */
 interface FrameConfig {
@@ -1393,7 +1393,7 @@ const load = new URLSearchParams(location.search).get("load");
 // the value its open handed this script alone (`binding`, which the
 // entry shows): no code of the page's finds it in the document after.
 const pageScript = document.querySelector("#page");
-// SAFETY: core writes it (apps/pages/frame.ts), as `ForgetConfig` or
+// SAFETY: core writes it (apps/pages/frame/document.ts), as `ForgetConfig` or
 // `FrameConfig` say.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
 const pageConfig = JSON.parse(pageScript?.textContent ?? "") as

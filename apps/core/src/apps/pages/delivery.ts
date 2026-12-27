@@ -23,30 +23,28 @@ import type { Revocation } from "../versions/release-in-force.ts";
 //
 // A page's build needs nobody's approval. It runs in a frame at its App's
 // own address (hosts.ts), with no network but that address
-// (`connect-src 'self'`, frame.ts and http/security-headers.ts), which
-// answers nothing of Grasp's and nothing of any other App's: it reaches
+// (`connect-src 'self'`, frame/document.ts and http/security-headers.ts),
+// which answers nothing of Grasp's and nothing of any other App's: it reaches
 // only its own App's functions, as the person viewing it (the address's
-// cookie), with that person's role in the App. So a page gets no more
-// than its viewer may already read through the App's functions, and the
-// App's functions get no more than the connections and resources an admin
-// granted the App (permissions/permissions.ts). It can't send what it read
-// anywhere else: WebRTC, the one way out no directive closes, is taken from the
-// frame before the page runs, and the page can make no nested document to
-// find it, or a network, in (frame/bootstrap.ts, http/security-headers.ts). Nor
-// can it post it to another window: the page keeps no handle on a site that
-// opened it (its opener policy), and a message from any window but the
+// cookie), with that person's role in the App. So a page gets no more than
+// its viewer may already read through the App's functions, and the App's
+// functions get no more than the connections and resources an admin granted
+// the App (permissions/permissions.ts). It can't send what it read anywhere
+// else: WebRTC, the one way out no directive closes, is taken from the frame
+// before the page runs, and the page can make no nested document to find it,
+// or a network, in (apps/core/frame/bootstrap.ts, http/security-headers.ts).
+// Nor can it post it to another window: the page keeps no handle on a site
+// that opened it (its opener policy), and a message from any window but the
 // page or the frame itself never reaches a page, so another App's frame
-// beside it hears nothing overtly (two colluding Apps side by side can
-// still signal through what the tab shares, such as its history's
-// length, and pass it on only through the second App's own grants). The
-// one way out its App declares, a link to its own listed sites, opens
-// only once the person confirmed it with the whole URL shown
-// (links.ts). What a
-// page puts on the clipboard (a copy behind a click) or in a drag can
-// carry data the person doesn't see, but only if the person then pastes
-// or drops it elsewhere themselves: accepted, as no browser offers a
-// block that keeps copying usable. Every call it makes is the person's
-// and recorded as such.
+// beside it hears nothing overtly (two colluding Apps side by side can still
+// signal through what the tab shares, such as its history's length, and pass
+// it on only through the second App's own grants). The one way out its App
+// declares, a link to its own listed sites, opens only once the person
+// confirmed it with the whole URL shown (links.ts). What a page puts on the
+// clipboard (a copy behind a click) or in a drag can carry data the person
+// doesn't see, but only if the person then pastes or drops it elsewhere
+// themselves: accepted, as no browser offers a block that keeps copying
+// usable. Every call it makes is the person's and recorded as such.
 //
 // What the gate still refuses, read on every call and every push:
 //
@@ -72,7 +70,7 @@ import type { Revocation } from "../versions/release-in-force.ts";
 // - Code other than the build running in the frame: HTML from the App's
 //   server that the page renders, a module from a string, eval. The
 //   frame's document runs its build's modules and nothing else, by its
-//   own policy (frame.ts).
+//   own policy (frame/document.ts).
 
 /**
  * One build of an App's page as core handed it out: its hash, and the

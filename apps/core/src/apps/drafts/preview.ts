@@ -50,15 +50,15 @@ import {
 import type { AppAnswer } from "../../platform/plain-data.ts";
 import { watcherHandlers } from "../../rpc/socket-watchers.ts";
 import { appKind } from "../apps.ts";
+import { dropManifestListing } from "../pages/frame/modules.ts";
+import type { GoneFile } from "../pages/frame/modules.ts";
+import { frameKey } from "../pages/frame/staged.ts";
 import {
   deletePreviewBuilds,
-  dropManifestListing,
-  frameKey,
   deletePreviewModules,
   isFrameStaged,
   packageAssetNames,
-} from "../pages/frame.ts";
-import type { GoneFile } from "../pages/frame.ts";
+} from "../pages/frame/staging.ts";
 import { generatedSamples } from "../picture-samples.ts";
 import type { SamplesAsked } from "../picture-samples.ts";
 import { withStages } from "../versions/build-stages.ts";
@@ -1627,8 +1627,8 @@ export class AppPreview extends CoreObject {
   /**
    * Lets go of the frame of the build kept when it lists `gone`, one of
    * its App modules or package files, gone or not as core staged it
-   * (apps/pages/frame.ts `dropManifestListing`): its manifest goes, so the next
-   * open builds the draft as it is again, the draft unchanged.
+   * (apps/pages/frame/modules.ts `dropManifestListing`): its manifest goes,
+   * so the next open builds the draft as it is again, the draft unchanged.
    */
   async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();
@@ -1856,13 +1856,13 @@ export class AppPreview extends CoreObject {
    * refused change: the last good build, staged again from the draft it
    * was built from (preview-results.ts `keptFrom`), at its own revision,
    * once its frame is no longer staged: trusted to load the files of its
-   * packages only so long (apps/pages/frame.ts `isFrameStaged`), and let go of
-   * once one of them was found gone (`dropKeptFrame`); with none, the
-   * App's version that `draft` is over (`base`, none for an App with no
-   * version), built as a draft that changes nothing is (`#gateNow`).
-   * Either whatever its gate finds, as it is, files and definition, never
-   * the draft's now, and no verdict of it: the gate's answer stays the
-   * draft's, whatever building it throws (logged). Its time is on `line`
+   * packages only so long (apps/pages/frame/staging.ts `isFrameStaged`), and
+   * let go of once one of them was found gone (`dropKeptFrame`); with none,
+   * the App's version that `draft` is over (`base`, none for an App with no
+   * version), built as a draft that changes nothing is (`#gateNow`). Either
+   * whatever its gate finds, as it is, files and definition, never the
+   * draft's now, and no verdict of it: the gate's answer stays the draft's,
+   * whatever building it throws (logged). Its time is on `line`
    * (`versionMs`), its stages on a line of their own.
    */
   async #keepVersion(

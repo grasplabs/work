@@ -12,8 +12,8 @@ import {
   sealedChunkPath,
   sealedPagesPath,
   preloadAddresses,
-} from "../src/apps/pages/frame.ts";
-import type { FrameCode } from "../src/apps/pages/frame.ts";
+} from "../src/apps/pages/frame/builds.ts";
+import type { FrameCode } from "../src/apps/pages/frame/builds.ts";
 import {
   inspectAppCode,
   buildAppTests,

@@ -15,11 +15,11 @@ import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 
 // An App's pages run in a sandboxed frame in the frontend (apps/web), at
 // the App's own address (./app-addresses.ts): a document core serves for
-// one build (core's apps/pages/frame.ts), which runs that build's modules and
-// nothing else, and calls its App's server at that address itself
-// (@grasp-os/runtime's frame-link.ts). Core checks the person's session
-// and role on every call; the frame asks Grasp's page only for what is
-// the page's alone (its bridge).
+// one build (core's apps/pages/frame/document.ts), which runs that build's
+// modules and nothing else, and calls its App's server at that address itself
+// (@grasp-os/runtime's frame-link.ts). Core checks the person's session and
+// role on every call; the frame asks Grasp's page only for what is the page's
+// alone (its bridge).
 
 /**
  * Whether code gets an App's data now: `open`; `revoked` once an admin
@@ -72,7 +72,8 @@ const stageValue = z.string().min(1).max(128);
 /**
  * The frame's `ready`, as the page reads it: `supported` is false when the
  * browser doesn't enforce what keeps a page from making a document of
- * its own (core's apps/pages/frame.ts), and the frame then starts nothing.
+ * its own (core's apps/pages/frame/document.ts), and the frame then starts
+ * nothing.
  */
 export const pageReadySchema = z.strictObject({
   type: z.literal(pageFrameReady),

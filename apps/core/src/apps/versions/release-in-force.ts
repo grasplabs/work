@@ -129,15 +129,15 @@ export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
 export type FileStatus = "revoked" | "unheld" | "moved" | "served";
 
 /**
- * What a frame's file is served as of (apps/pages/frame.ts): the package graph
- * its build is of, none for a published build's own module, whose
- * release's graphs stand for it (`releaseRevocationSql`); for a file a
- * release keeps among its artifacts (a published build's module or
- * package file), its SHA-256 and the generation of the artifact it is
- * read from; and for a published build's package file that is no module
- * (`asset`), which its address names by its SHA-256 alone, the path of
- * the release's page build it is served for (`pages`) and a GLOB pattern
- * of the paths a release keeps such a file at, of its type (`paths`).
+ * What a frame's file is served as of (apps/pages/frame/modules.ts): the
+ * package graph its build is of, none for a published build's own module,
+ * whose release's graphs stand for it (`releaseRevocationSql`); for a file a
+ * release keeps among its artifacts (a published build's module or package
+ * file), its SHA-256 and the generation of the artifact it is read from; and
+ * for a published build's package file that is no module (`asset`), which its
+ * address names by its SHA-256 alone, the path of the release's page build it
+ * is served for (`pages`) and a GLOB pattern of the paths a release keeps
+ * such a file at, of its type (`paths`).
  */
 export interface ServedFrom {
   readonly graph?: string;
