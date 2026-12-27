@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { activeMember, organizationId } from "./auth/membership-sql.ts";
 
 // Who may use an App now, as SQL: what admits a start by the App
 // (workflow-starts.ts) and what keeps the result of a run an App started

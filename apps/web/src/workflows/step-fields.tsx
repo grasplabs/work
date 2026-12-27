@@ -24,11 +24,13 @@ import type { KeyboardEvent, ReactNode } from "react";
 
 import { conditionIn } from "./conditions.ts";
 import { ActionFields } from "./connected-action.tsx";
+import { expressionOf } from "./draft-document.ts";
 import { EarlyEndField } from "./early-end-field.tsx";
 import { EventField, EventMatch } from "./event-field.tsx";
 import { FieldParts } from "./field-parts.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
+import { endsBefore } from "./never-runs.ts";
 import { OutputFields } from "./output-fields.tsx";
 import { askedIn, PeopleField } from "./people-field.tsx";
 import type { Caret } from "./readable-data.ts";
@@ -42,7 +44,6 @@ import {
 } from "./value-editor.tsx";
 import type { OnValue } from "./value-editor.tsx";
 import type { WorkflowActionCall } from "./workflow-actions.ts";
-import { endsBefore, expressionOf } from "./workflow-edit.ts";
 
 // The fields of a step's panel, each kept as text while it is typed and
 // written as its step has it once it is left (step-inspector.tsx). A field
@@ -69,6 +70,12 @@ const styles = stylex.create({
 
 /** A step as the draft holds it. */
 export type StepRecord = Readonly<Record<string, unknown>>;
+
+/** An unchecked draft can name a property inherited from Object. */
+export const ownKind = <T,>(
+  kinds: Record<string, T>,
+  kind: string
+): T | undefined => (Object.hasOwn(kinds, kind) ? kinds[kind] : undefined);
 
 /** `value` as a record, or none. */
 export const recordOf = (value: unknown): Record<string, unknown> | undefined =>

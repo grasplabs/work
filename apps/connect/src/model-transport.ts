@@ -550,7 +550,7 @@ const closeEnd = (socket: WebSocket, code: number): void => {
 
 /**
  * Opens a realtime WebSocket of a model call core's gateway decided (a
- * listening or a line said, core's models.ts) to the provider, with
+ * listening or a line said, core's model-voice.ts) to the provider, with
  * Grasp's key, and
  * relays it: the upgrade carries its grant (`aiGrantHeader`) and the
  * placeholder where the key goes, to the provider's own realtime URL.

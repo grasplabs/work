@@ -26,7 +26,7 @@ import { interviewed } from "./onboarding-state.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// The company brain's workspace (`brain.read`, brain/rpc.ts), assembled
+// The company brain's workspace (`brain.read`, brain/workspace.ts), assembled
 // from what core holds: the onboarding (the kickoff, who works where)
 // and the connections. Each is put in here as the product puts it in:
 // staff bring in the kickoff, the admin gives the roster. The model

@@ -1,7 +1,7 @@
 // The marks the product draws itself, other companies' own, in one module
 // for the whole app: the makers of the models a question names, Anthropic
 // and OpenAI (`makerMarks`: the model selector in the box to ask in,
-// chat/composer.tsx), and the browsers, AI providers and chat apps Settings
+// chat/model-picker.tsx), and the browsers, AI providers and chat apps Settings
 // marks (each exported on its own, picked there by id). A connector's mark
 // is in connections/brands.ts. Each is picked only by an id that is exactly
 // its own: the first part of a model's ID, its AI provider's

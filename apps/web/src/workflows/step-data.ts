@@ -2,20 +2,15 @@ import { isRecord } from "@grasp-os/shared/json";
 
 import { calculationIn } from "./calculations.ts";
 import { namesApart, recordName } from "./canvas/step-words.ts";
+import { stepAncestors, stepRecordsOf, stepWithId } from "./draft-document.ts";
+import { expressionShape, templateReads } from "./expression-reads.ts";
 import { readablesAt, readDocument } from "./readable-data.ts";
 import type { Readable, ReadableSource } from "./readable-data.ts";
 import { shapeOfSchema } from "./sample-values.ts";
 import type { SampleShape } from "./sample-values.ts";
+import { emailReplyContract } from "./step-bindings.ts";
 import { noneCalled } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
-import {
-  emailReplyContract,
-  expressionShape,
-  stepAncestors,
-  stepRecordsOf,
-  stepWithId,
-  templateReads,
-} from "./workflow-edit.ts";
 
 // The data a step's controls offer where it stands: what readable-data.ts
 // lists, with what a control needs to write a read that passes core's typed

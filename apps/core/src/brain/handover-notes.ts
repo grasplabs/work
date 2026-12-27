@@ -85,7 +85,7 @@ export const handOverProducers = {
     target: "onboarding_drawing",
   },
   // An opinion of the company's, as the onboarding decides it stands
-  // (onboarding/store.ts `#noteOpinions`): what five or more people across
+  // (onboarding/opinions.ts `#note`): what five or more people across
   // the company say, never a team's nor a person's (GRA-1987).
   opinion: {
     actions: ["onboarding.opinion.brain_source"],
@@ -199,7 +199,7 @@ const noted = async (
 
 /**
  * How many notes one drain tries alone, at most (`handOverNotes`): a tenth
- * of the queries D1 runs for one invocation, which every task of the
+ * of the queries one invocation may make, which every task of the
  * clock's shares, so a drain's tries alone leave nine tenths to the rest.
  * Beside them a drain makes three queries a batch (take, note, settle): at
  * the clock's 50 batches, 250 at the very most for core's outbox. The same

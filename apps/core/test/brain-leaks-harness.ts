@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   listVersionsAs,
@@ -354,13 +354,11 @@ export const readingSurfaces = new Set([
   "store repeatedSources",
   "store listAbout",
   "store listVersions",
-  "store recall",
   "store find",
   "store counterparts",
   "store readVersion",
   "store readCurrent",
   "store currentVersionRefs",
-  "store searchVectors",
   "store readMemories",
   "store readableMemories",
   "store findEntities",
@@ -391,7 +389,6 @@ export const recallSurfaces = new Set([
   "core recallConversationAs",
   "core recallOwnedAs",
   "core recallPassagesAs",
-  "store recall",
   "store find",
   "recall recallFor",
   "recall whoKnowsFor",

@@ -5,7 +5,6 @@ import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import { z } from "zod";
 
 import { accessEpochOf } from "./access-epoch.ts";
-import { packAcross } from "./across.ts";
 import { bucketUnder, countingWrites, keptUntilSettled } from "./bucket.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { readCard } from "./cards.ts";
@@ -61,7 +60,6 @@ import {
   readerSchema,
   findRequestSchema,
   recallOutcomeSchema,
-  recallRequestSchema,
   restoringNow,
   retireRequestSchema,
   retireWrittenRequestSchema,
@@ -80,10 +78,8 @@ import {
   storeKindOf,
   storeUnsupported,
   vectorModelNameOf,
-  vectorModelSchema,
-  vectorSearchSchema,
+  vectorCentreSchema,
   writtenRequestSchema,
-  vectorsToPutSchema,
   versionChangeRequestSchema,
   versionListRequestSchema,
   versionRequestSchema,
@@ -165,7 +161,6 @@ import type {
   WriterErased,
   RecallOutcome,
   RecallRequest,
-  Pack,
   RestoreStatus,
   SourceErased,
   SourceErasure,
@@ -182,9 +177,6 @@ import type {
   SourceVersion,
   SourceVersionRef,
   StaffActionOutcome,
-  VectorSearch,
-  VectorsFound,
-  VectorsToPut,
   VersionList,
   VersionListRequest,
   VersionRequest,
@@ -317,13 +309,7 @@ import {
   receiptAt,
 } from "./sources.ts";
 import type { SourcesStore } from "./sources.ts";
-import {
-  putVectors,
-  compactTails,
-  repackDue,
-  repackVectors,
-  searchVectors,
-} from "./vectors.ts";
+import { compactTails, repackDue, repackVectors } from "./vectors.ts";
 import { readVersionChange } from "./version-change.ts";
 import {
   markWordsCurrentIfEmpty,
@@ -1374,34 +1360,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return read(withheld.size === 0 ? undefined : withheld);
   }
 
-  /** A pack of what the reader may read for the question, within its budget. */
-  async recall(request: RecallRequest): Promise<Pack> {
-    const asked = checked(recallRequestSchema, request);
-    this.#mayRead(asked.reader);
-    const readable = await this.#readable();
-    this.#countWithoutMeaning(asked);
-    if (!readable) {
-      countOutcome(this.#recallCounts, asked.mode, true);
-      return packAcross(asked.question, asked.budget.tokens, [
-        nothingFound(asked),
-      ]);
-    }
-    await this.#wakeForModel(asked);
-    const result = packAcross(asked.question, asked.budget.tokens, [
-      await this.#find(asked),
-    ]);
-    countOutcome(
-      this.#recallCounts,
-      asked.mode,
-      result.items.length === 0 && result.memories.length === 0,
-      result.truncated
-    );
-    return result;
-  }
-
   /**
-   * What `recall` finds, before it is packed (across.ts `packAcross`),
-   * each way counted as `recall` counts it.
+   * What the reader may read for the question, before the host packs it
+   * (across.ts `packAcross`), each way counted.
    */
   async find(request: FindRequest): Promise<Finding> {
     const asked = checked(findRequestSchema, request);
@@ -2298,10 +2259,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       tickAt,
       {
         model,
-        centre: checked(
-          vectorModelSchema.shape.centre.optional(),
-          embedders.centre
-        ),
+        centre: checked(vectorCentreSchema.optional(), embedders.centre),
         embed: async (request) => await embedders.embed(request),
       },
       tokens,
@@ -2924,34 +2882,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * Keeps vectors of current chunks as their codes, in one transaction;
-   * none in a store that never kept anything, which has no chunks.
-   */
-  async putVectors(request: VectorsToPut): Promise<void> {
-    const vectors = checked(vectorsToPutSchema, request);
-    await this.#changing(async () => {
-      await this.#ready();
-      if (!this.#schema) {
-        return;
-      }
-      this.ctx.storage.transactionSync(() => {
-        putVectors(this.ctx.storage.sql, vectors);
-      });
-    });
-  }
-
-  /** What the reader may read of current chunks, nearest the vector first. */
-  async searchVectors(request: VectorSearch): Promise<VectorsFound> {
-    const asked = checked(vectorSearchSchema, request);
-    this.#mayRead(asked.reader);
-    return (await this.#readable())
-      ? await this.#searchRanges((withheld) =>
-          searchVectors(this.ctx.storage.sql, asked, withheld)
-        )
-      : { chunks: [] };
-  }
-
-  /**
    * Starts an export of the company's Brain (exports.ts), or answers with
    * the one being written. A person's own store refuses: its person's
    * export is `startOwnExport`.
@@ -3243,14 +3173,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     await this.#ready();
     return restoreStatus(this.ctx.storage.sql, asked);
-  }
-
-  /** Repacks one block holding removed codes: true when more are left. */
-  async repackVectors(): Promise<boolean> {
-    return await this.#changing(async () => {
-      await this.#ready();
-      return this.#schema && this.#repackOne() === "more";
-    });
   }
 
   /** Adds memories and the entities they name (remember.ts). */

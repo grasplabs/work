@@ -26,6 +26,7 @@ import { identifierSubjectOf } from "../src/people.ts";
 import { shared } from "./entity-helpers.ts";
 import { exportSettled } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -313,7 +314,7 @@ const reads = async (w: World): Promise<string> => {
     store.findEntities({ reader, identifier: email(w.annaLocal) }),
     store.findEntities({ reader, identifier: email(w.doraLocal) }),
     store.findEntities({ reader, kind: "person" }),
-    store.recall({
+    recallFrom(store, {
       question: `${w.annaName} ${w.doraName} ${w.bobName}`,
       reader,
       budget: { tokens: 4000 },
@@ -641,7 +642,11 @@ const doraLeft = async (w: LateWorld): Promise<string[]> => {
       store.readEntityNames({ entity: w.dora.card, reader }),
       store.findEntities({ reader, name: w.dora.name }),
       store.findEntities({ reader, kind: "person" }),
-      store.recall({ question: w.dora.name, reader, budget: { tokens: 4000 } }),
+      recallFrom(store, {
+        question: w.dora.name,
+        reader,
+        budget: { tokens: 4000 },
+      }),
     ])
   );
   const raw = await runInDurableObject(shared(), (_instance, state) =>
@@ -701,7 +706,7 @@ const herLeft = async (w: LateWorld): Promise<string[]> => {
       store.findEntities({ reader, name: w.name }),
       store.findEntities({ reader, identifier: email(w.local) }),
       store.findEntities({ reader, kind: "person" }),
-      store.recall({ question: w.name, reader, budget: { tokens: 4000 } }),
+      recallFrom(store, { question: w.name, reader, budget: { tokens: 4000 } }),
     ])
   );
   const raw = await runInDurableObject(shared(), (_instance, state) =>
