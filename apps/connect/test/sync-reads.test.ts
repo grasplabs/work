@@ -21,11 +21,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  maxDeliveryAttempts,
-  pollIntervalMs,
-  syncFailedLimit,
-} from "../src/events.ts";
+import { maxDeliveryAttempts } from "../src/event-outbox.ts";
+import { pollIntervalMs, syncFailedLimit } from "../src/event-polling.ts";
 import { syncIndex } from "../src/sync-index.ts";
 import {
   auditEvents,
@@ -58,13 +55,13 @@ import { fakeProviders } from "./oauth-provider.ts";
 const host = "api.pipedrive.com";
 const type = "sample-pipedrive/deals";
 
-/** Longer than connect's read lease of two minutes (events.ts). */
+/** Longer than connect's read lease of two minutes (event-sources.ts). */
 const leaseOutrun = 3 * 60_000;
 
-/** The longest a sync's source waits while its polls find nothing new (events.ts). */
+/** The longest a sync's source waits while its polls find nothing new (event-polling.ts). */
 const quietMaxWait = 15 * 60_000;
 
-/** How long a sync's source told failing waits between reads (events.ts). */
+/** How long a sync's source told failing waits between reads (event-polling.ts). */
 const day = 24 * 60 * 60_000;
 
 interface Deal {

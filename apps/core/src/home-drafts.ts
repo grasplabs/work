@@ -142,7 +142,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 //   no other word (`writingHabitsOf`).
 // - A time nobody is free at: a draft may name only times the person's own
 //   calendars left free as it was made (`isOffered`).
-// - Two runs at once: a claim on each card (workspace.ts
+// - Two runs at once: a claim on each card (home-store.ts
 //   `claimHomeCards`). One that dies leaves a claim that lapses.
 // - A card that can't be prepared, time after time: each run by itself that
 //   fails says when (`failed_at`), and the next takes the others first

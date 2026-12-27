@@ -38,7 +38,7 @@ import type {
 // either replay what came before a position: while a source has none (its
 // prime failing, or its history ID or page token gone), what comes isn't
 // reported. Priming is tried again within five minutes, and a late one is
-// recorded (`connection.events.primed_late`, events.ts).
+// recorded (`connection.events.primed_late`, event-polling.ts).
 //
 // A mailbox is its address, as the connector's Gmail tools take it: the
 // one a permission names, or, for a permission on the whole connection,
