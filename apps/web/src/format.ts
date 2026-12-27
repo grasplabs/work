@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { EventTime } from "./chat/held-drafts.ts";
+import type { EventTime } from "./chat/approvals/held-drafts.ts";
 
 /**
  * A list as the page's language joins it: "a, b and c", "a, b und c".

@@ -15,9 +15,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 
+import { ExactText } from "../chat/approvals/held-writes.tsx";
+import { withQuote } from "../chat/composer/quote.ts";
 import { useAskInChat } from "../chat/global-chat.tsx";
-import { ExactText } from "../chat/held-writes.tsx";
-import { withQuote } from "../chat/quote.ts";
 import { codeText } from "../error-words.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";

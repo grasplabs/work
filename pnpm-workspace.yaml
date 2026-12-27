@@ -300,7 +300,7 @@ catalog:
   # Flags beside the languages and a provider's region in Settings
   # (frame/flag.tsx), as the reference draws them.
   country-flag-icons: 1.6.20
-  # A chat's full emoji grid (chat/emoji-grid.tsx): an unstyled picker, and
+  # A chat's full emoji grid (chat/thread/emoji-grid.tsx): an unstyled picker, and
   # every emoji with its names in the page's languages, which the web build
   # bundles: the picker's own default fetches them from a CDN.
   frimousse: 0.4.0

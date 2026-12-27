@@ -1877,7 +1877,7 @@ export interface ChatStop {
 /**
  * What of a chat waits for its person, by kind. A new kind is one more
  * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
- * page (waiting-for-you.tsx).
+ * page (chat/approvals/waiting-for-you.tsx).
  */
 export interface ChatWaitingKinds {
   webSearch: Pick<WebSearchRequest, "queries" | "freshness"> & { id: string };

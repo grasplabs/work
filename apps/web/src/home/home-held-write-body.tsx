@@ -19,12 +19,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { SummaryList } from "../chat/approval-parts.tsx";
-import { draftOf } from "../chat/held-drafts.ts";
-import type { HeldDraft } from "../chat/held-drafts.ts";
-import { cutItems, cutOf, summaryOf } from "../chat/held-summary.ts";
-import type { Summary } from "../chat/held-summary.ts";
-import { HeldWriteDetails, useShown } from "../chat/held-writes.tsx";
+import { SummaryList } from "../chat/approvals/approval-parts.tsx";
+import { draftOf } from "../chat/approvals/held-drafts.ts";
+import type { HeldDraft } from "../chat/approvals/held-drafts.ts";
+import { cutItems, cutOf, summaryOf } from "../chat/approvals/held-summary.ts";
+import type { Summary } from "../chat/approvals/held-summary.ts";
+import { HeldWriteDetails, useShown } from "../chat/approvals/held-writes.tsx";
 import {
   formatDate,
   formatDateTime,

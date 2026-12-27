@@ -30,7 +30,7 @@ describe("ranking a pull request's complexity", () => {
     expect(
       assess([
         changed("apps/core/src/chat-messages.ts", 20),
-        changed("apps/web/src/chat/thread.tsx", 20),
+        changed("apps/web/src/chat/thread/thread.tsx", 20),
       ]).complexity
     ).toBe("Medium");
   });

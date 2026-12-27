@@ -31,7 +31,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { failureMessage } from "../chat/failure.ts";
+import { failureMessage } from "../chat/thread/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { submitOnPaste } from "../settings/paste-key.tsx";

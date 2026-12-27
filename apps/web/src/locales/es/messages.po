@@ -152,7 +152,7 @@ msgstr "{ai, select, tool {Una herramienta de IA, según el equipo} builtIn {Con
 msgid "{all, plural, one {The one link is out.} other {All # links are out.}}"
 msgstr "{all, plural, one {El único enlace ha salido.} other {Los # enlaces han salido.}}"
 
-#: src/chat/chat-chart-series.tsx
+#: src/chat/charts/chart-series.tsx
 msgid "{all}, from {first} to {last}."
 msgstr "{all}, de {first} a {last}."
 
@@ -217,7 +217,7 @@ msgstr "{approvals, plural, one {Todavía necesita # aprobación de un administr
 msgid "{approvals, plural, one {It still needs # approval, which you can give.} other {It still needs # approvals, which you can give.}}"
 msgstr "{approvals, plural, one {Todavía necesita # aprobación, que puedes dar tú.} other {Todavía necesita # aprobaciones, que puedes dar tú.}}"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
 msgstr "{archivedCount, plural, one {# chat} other {# chats}}"
 
@@ -317,7 +317,7 @@ msgstr "{column}, fila {number}"
 msgid "{company} asks everyone for a conversation with {who}, our AI interviewer ({minutes} min at most)."
 msgstr "{company} pide a todo el mundo una conversación con {who}, nuestro entrevistador de IA (máx. {minutes} min)."
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 #: src/home/home-mail-body.tsx
 msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
@@ -326,11 +326,11 @@ msgstr "{connection} ({tool})"
 msgid "{connection} never confirmed this. Check there, then say whether it happened."
 msgstr "{connection} no lo ha confirmado. Compruébalo allí y di si ocurrió."
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "{connection}, {resource}"
 msgstr "{connection}, {resource}"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
@@ -379,7 +379,7 @@ msgstr "{count, plural, one {{names} va el {on}.} other {{names} van el {on}.}}"
 msgid "{count, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
 msgstr "{count, plural, one {{readers} lee lo que devuelve: si lo eliminas, ese paso quedará roto hasta que se cambie.} other {{readers} leen lo que devuelve: si lo eliminas, quedarán rotos hasta que se cambien.}}"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "{count, plural, one {# archived chat} other {# archived chats}}"
 msgstr "{count, plural, one {# chat archivado} other {# chats archivados}}"
 
@@ -391,7 +391,7 @@ msgstr "{count, plural, one {# vinculación} other {# vinculaciones}}"
 msgid "{count, plural, one {# blocker} other {# blockers}}"
 msgstr "{count, plural, one {# bloqueo} other {# bloqueos}}"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "{count, plural, one {# call} other {# calls}}"
 msgstr "{count, plural, one {# llamada} other {# llamadas}}"
 
@@ -403,7 +403,7 @@ msgstr "{count, plural, one {# celda elegida: de {from} a {to}, filas {top} a {b
 msgid "{count, plural, one {# change to its data} other {# changes to its data}}"
 msgstr "{count, plural, one {# cambio en sus datos} other {# cambios en sus datos}}"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "{count, plural, one {# chat found} other {# chats found}}"
 msgstr "{count, plural, one {# chat encontrado} other {# chats encontrados}}"
 
@@ -467,7 +467,7 @@ msgstr "{count, plural, one {# objetivo} other {# objetivos}}"
 msgid "{count, plural, one {# handover} other {# handovers}}"
 msgstr "{count, plural, one {# traspaso} other {# traspasos}}"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# elemento} other {# elementos}}"
 
@@ -495,7 +495,7 @@ msgstr "{count, plural, one {# línea más} other {# líneas más}}"
 msgid "{count, plural, one {# more row} other {# more rows}}"
 msgstr "{count, plural, one {# fila más} other {# filas más}}"
 
-#: src/chat/subject-bar.tsx
+#: src/chat/composer/subject-bar.tsx
 msgid "{count, plural, one {# more thing this chat worked on} other {# more things this chat worked on}}"
 msgstr "{count, plural, one {# elemento más en el que trabajó este chat} other {# elementos más en los que trabajó este chat}}"
 
@@ -515,7 +515,7 @@ msgstr "{count, plural, one {# de estas aún no es una dirección completa.} oth
 msgid "{count, plural, one {# other file} other {# other files}}"
 msgstr "{count, plural, one {# otro archivo} other {# otros archivos}}"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "{count, plural, one {# package} other {# packages}}"
 msgstr "{count, plural, one {# paquete} other {# paquetes}}"
 
@@ -560,7 +560,7 @@ msgid "{count, plural, one {# question still open} other {# questions still open
 msgstr "{count, plural, one {# pregunta aún pendiente} other {# preguntas aún pendientes}}"
 
 #. The small button in the chat's box that goes back to the questions Grasp asked, once the person chose to type instead.
-#: src/chat/asked-questions.tsx
+#: src/chat/composer/asked-questions.tsx
 msgid "{count, plural, one {# question} other {# questions}}"
 msgstr "{count, plural, one {# pregunta} other {# preguntas}}"
 
@@ -585,7 +585,7 @@ msgstr "{count, plural, one {# respuesta está lista para que la revises} other 
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
 msgstr "{count, plural, one {# app solicitada} other {# apps solicitadas}}"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# resultado} other {# resultados}}"
@@ -674,11 +674,11 @@ msgstr "{count, plural, one {Es posible que una acción se ejecute sin un sí} o
 msgid "{count, plural, one {An answer won’t change what happens} other {# answers won’t change what happens}}"
 msgstr "{count, plural, one {Una respuesta no influye en lo que ocurre} other {# respuestas no influyen en lo que ocurre}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "{count, plural, one {Asked you a question} other {Asked you # questions}}"
 msgstr "{count, plural, one {Te hizo una pregunta} other {Te hizo # preguntas}}"
 
-#: src/chat/asked-questions.tsx
+#: src/chat/composer/asked-questions.tsx
 msgid "{count, plural, one {Back to the question} other {Back to the # questions}}"
 msgstr "{count, plural, one {Volver a la pregunta} other {Volver a las # preguntas}}"
 
@@ -714,20 +714,20 @@ msgstr "{count, plural, one {Omitió # evento que no encajaba con el conector de
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Una vez más} other {Hasta # veces más}}"
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Abrir una página web en {where}} other {Abrir páginas web en {where}}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "{count, plural, one {Read # file by itself} other {Read # files, each by itself}}"
 msgstr "{count, plural, one {# archivo leído por separado} other {# archivos leídos, cada uno por separado}}"
 
 #. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
 msgstr "{count, plural, one {Leyendo {first}, {second} y # más} other {Leyendo {first}, {second} y # más}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "{count, plural, one {Reading # file by itself} other {Reading # files, each by itself}}"
 msgstr "{count, plural, one {Leyendo # archivo por separado} other {Leyendo # archivos, cada uno por separado}}"
 
@@ -751,7 +751,7 @@ msgstr "{count, plural, one {Mostrar # página} other {Mostrar las # páginas}}"
 msgid "{count, plural, one {Show # unchanged line} other {Show # unchanged lines}}"
 msgstr "{count, plural, one {Mostrar # línea sin cambios} other {Mostrar # líneas sin cambios}}"
 
-#: src/chat/web-sources.tsx
+#: src/chat/thread/web-sources.tsx
 msgid "{count, plural, one {Source (#)} other {Sources (#)}}"
 msgstr "{count, plural, one {Fuente (#)} other {Fuentes (#)}}"
 
@@ -779,11 +779,11 @@ msgstr "{count, plural, one {Subir # archivo} other {Subir # archivos}}"
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
 msgstr "{count, plural, one {Usada por # flujo de trabajo} other {Usada por # flujos de trabajo}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "{count, plural, one {Writing # file} other {Writing # files}}"
 msgstr "{count, plural, one {Escribiendo # archivo} other {Escribiendo # archivos}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {Se escribió # archivo} other {Se escribieron # archivos}}"
 
@@ -1202,7 +1202,7 @@ msgstr "{liveLabel} está activa"
 msgid "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
 msgstr "{mailed, plural, one {{teams, plural, one {Tu recordatorio llegó a {people} persona en # equipo.} other {Tu recordatorio llegó a {people} persona en # equipos.}}} other {{teams, plural, one {Tu recordatorio llegó a {people} personas en # equipo.} other {Tu recordatorio llegó a {people} personas en # equipos.}}}}"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 msgid "{make}: {what}"
 msgstr "{make}: {what}"
 
@@ -1322,21 +1322,21 @@ msgstr "{more, plural, one {{words} y # más} other {{words} y # más}}"
 msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# archivo más} other {# archivos más}}"
 
-#: src/chat/app-plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
 #: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# más} other {# más}}"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
 msgstr "{more, plural, one {Y # más. Escribe para encontrarlo.} other {Y # más. Escribe para encontrarlos.}}"
 
-#: src/chat/approvals.tsx
+#: src/chat/approvals/approvals.tsx
 #: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {y # más} other {y # más}}"
 
-#: src/chat/reply-card.tsx
+#: src/chat/cards/reply-card.tsx
 msgid "{more, plural, one {Reading {names} and # more} other {Reading {names} and # more}}"
 msgstr "{more, plural, one {Leyendo {names} y # más} other {Leyendo {names} y # más}}"
 
@@ -1394,7 +1394,7 @@ msgstr "{name} ya tiene esta petición."
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "Lo aprobó {name}. Pídele que mire en sus correos enviados."
 
-#: src/chat/soul-asks.tsx
+#: src/chat/thread/soul-asks.tsx
 msgid "{name} asks"
 msgstr "{name} pregunta"
 
@@ -1414,7 +1414,7 @@ msgstr "{name} puede proponer horas hasta el {date}."
 msgid "{name} can use it in a chat with you, as far as its settings allow."
 msgstr "{name} puede usarlo en un chat contigo, hasta donde permitan sus ajustes."
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "{name} can use this in replies to {address}"
 msgstr "{name} puede usar esto en respuestas a {address}"
 
@@ -1548,7 +1548,7 @@ msgstr "{name} vale {value}, así que «{step}» va a No."
 msgid "{name} is {value}, so “{step}” goes to Yes."
 msgstr "{name} vale {value}, así que «{step}» va a Sí."
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 msgid "{name} is already added"
 msgstr "{name} ya está añadido"
 
@@ -1556,7 +1556,7 @@ msgstr "{name} ya está añadido"
 msgid "{name} is approved"
 msgstr "{name} está aprobado"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
 msgstr "{name} está conectado"
@@ -1589,7 +1589,7 @@ msgstr "{name} está borrado."
 msgid "{name} is filled in"
 msgstr "Se ha rellenado {name}"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 msgid "{name} is hidden from the catalog"
 msgstr "{name} está oculto en el catálogo"
 
@@ -1680,7 +1680,7 @@ msgstr "{name} está escribiendo. {ownerName} lo revisará."
 msgid "{name} is writing…"
 msgstr "{name} está escribiendo…"
 
-#: src/chat/soul-card.tsx
+#: src/chat/cards/soul-card.tsx
 #: src/home/home-item-text.ts
 msgid "{name} is yours now"
 msgstr "{name} ahora es tuyo"
@@ -1693,7 +1693,7 @@ msgstr "{name} aún no está en la página de inicio de sesión."
 msgid "{name} it is. What should {name} do for you?"
 msgstr "Pues {name}. ¿Qué debe hacer {name} por ti?"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "{name} keeps to this from now on."
 msgstr "{name} lo tendrá en cuenta a partir de ahora."
 
@@ -1826,7 +1826,7 @@ msgstr "{name}: {value}, {share}"
 msgid "{name}: {why}"
 msgstr "{name}: {why}"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 #: src/workflows/canvas/step-list.tsx
 msgid "{name}: {words}"
 msgstr "{name}: {words}"
@@ -1940,7 +1940,7 @@ msgstr "{owner} puede responder"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} añade los horarios"
 
-#: src/chat/reply-card.tsx
+#: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
@@ -2035,7 +2035,7 @@ msgstr "{questions, plural, one {# pregunta} other {# preguntas}}"
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# equipo en silencio} other {# equipos en silencio}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "{read} of {count} files read"
 msgstr "{read} de {count} archivos leídos"
 
@@ -2137,19 +2137,19 @@ msgstr "{share} de {source}"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {Se muestra # conector} other {Se muestran # conectores}}"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "{shown} · Company"
 msgstr "{shown} · Empresa"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "{shown} · My AI"
 msgstr "{shown} · Mi IA"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "{shown} (My AI)"
 msgstr "{shown} (Mi IA)"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "{shown} (your company’s AI)"
 msgstr "{shown} (IA de tu empresa)"
 
@@ -2428,11 +2428,11 @@ msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
 
 #. Connections the page cannot name, last in “Read from {sources}”.
-#: src/chat/sources.tsx
+#: src/chat/thread/sources.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {una conexión} other {# conexiones}}"
 
-#: src/chat/sources.tsx
+#: src/chat/thread/sources.tsx
 msgctxt "a standalone chip listing an unnamed source under an answer"
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {una conexión} other {# conexiones}}"
@@ -2513,8 +2513,8 @@ msgstr "{waiting, plural, one {Menú del flujo de trabajo, tienes # decisión pe
 msgid "{went, plural, one {# link sent.} other {# links sent.}}"
 msgstr "{went, plural, one {# enlace enviado.} other {# enlaces enviados.}}"
 
-#: src/chat/approval-card.tsx
-#: src/chat/request-card.tsx
+#: src/chat/approvals/approval-card.tsx
+#: src/chat/approvals/request-card.tsx
 msgid "{what}, {place} of {total}"
 msgstr "{what}, {place} de {total}"
 
@@ -2580,7 +2580,7 @@ msgstr "<0>{label}</0>: {held}"
 msgid "<0><1>Connect your mailbox</1></0> to send this."
 msgstr "<0><1>Conecta tu buzón</1></0> para enviarlo."
 
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 msgid "<0>Not sent.</0> {why}"
 msgstr "<0>No enviado.</0> {why}"
 
@@ -2637,7 +2637,7 @@ msgstr "Un paquete de código que usa esta aplicación resultó ser dañino y ah
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "A connection"
 msgstr "Una conexión"
 
@@ -2824,7 +2824,7 @@ msgstr "Se crea un archivo nuevo en una unidad compartida"
 msgid "A new record starts as"
 msgstr "Un registro nuevo empieza como"
 
-#: src/chat/soul-card.tsx
+#: src/chat/cards/soul-card.tsx
 msgid "A new Soul: {name}"
 msgstr "Un nuevo Soul: {name}"
 
@@ -2867,7 +2867,7 @@ msgstr "Un número, opcional"
 msgid "A page was refused the App's data"
 msgstr "Se negaron los datos de la aplicación a una página"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "A page your team opens"
 msgstr "Una página que abre tu equipo"
 
@@ -2876,7 +2876,7 @@ msgid "A paused workflow starts no new runs until it is resumed."
 msgstr "Un flujo en pausa no inicia nuevas ejecuciones hasta que lo reanudes."
 
 #. Under a step of an answer that stopped because someone turned off a permission it used.
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "A permission this step used was turned off while it ran."
 msgstr "Se desactivó un permiso que usaba este paso mientras se ejecutaba."
 
@@ -3087,7 +3087,7 @@ msgctxt "what a decision is about, as its workflow run passed it"
 msgid "About"
 msgstr "Sobre"
 
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/saved-memory.tsx
 msgid "About {about}: {statement}"
 msgstr "Sobre {about}: {statement}"
 
@@ -3099,7 +3099,7 @@ msgstr "Sobre {aboutShown}"
 msgid "About {ending} by the end of the month"
 msgstr "Unos {ending} a final de mes"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "About {label}"
 msgstr "Acerca de {label}"
 
@@ -3129,7 +3129,7 @@ msgstr "Unas dos semanas después cerramos, cuando haya hablado con casi todos."
 msgid "About two weeks later we wrap up, once I’ve heard from each of them."
 msgstr "Unas dos semanas después cerramos, cuando haya hablado con cada uno."
 
-#: src/chat/quoted.tsx
+#: src/chat/composer/quoted.tsx
 msgid "About:"
 msgstr "Sobre:"
 
@@ -3156,7 +3156,7 @@ msgid "Accepted"
 msgstr "Aceptada"
 
 #: src/apps/app-settings.tsx
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -3178,7 +3178,7 @@ msgstr "Acceso"
 msgid "Access and ownership"
 msgstr "Acceso y propiedad"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "Access ends when you delete this chat. You still confirm what Grasp sends or changes."
 msgstr "El acceso termina cuando eliminas este chat. Sigues confirmando lo que Grasp envía o cambia."
 
@@ -3316,7 +3316,7 @@ msgstr "Actúa en tu nombre"
 msgid "Actually, let’s start now"
 msgstr "Mejor empecemos ahora"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 #: src/drafts/share-access.tsx
 #: src/onboarding/leads-step.tsx
 #: src/onboarding/people-add.tsx
@@ -3346,7 +3346,7 @@ msgctxt "add a memory"
 msgid "Add"
 msgstr "Añadir"
 
-#: src/chat/ask-offer.tsx
+#: src/chat/composer/ask-offer.tsx
 msgctxt "adds a question to the draft in the chat's box"
 msgid "Add"
 msgstr "Añadir"
@@ -3355,7 +3355,7 @@ msgstr "Añadir"
 msgid "Add {model} to favourites"
 msgstr "Añadir {model} a favoritos"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 msgid "Add {name} as a custom MCP server"
 msgstr "Añadir {name} como servidor MCP personalizado"
 
@@ -3383,7 +3383,7 @@ msgstr "Añadir una conexión"
 msgid "Add a connector"
 msgstr "Añadir un conector"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/add-connector.tsx
 msgid "Add a custom MCP"
 msgstr "Añadir un MCP propio"
@@ -3412,7 +3412,7 @@ msgstr "Añadir un objetivo"
 msgid "Add a logo"
 msgstr "Añadir un logo"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Add a mention"
 msgstr "Añadir una mención"
 
@@ -3524,7 +3524,7 @@ msgstr "Añadir otra lista de precios"
 msgid "Add another way"
 msgstr "Añadir otra forma"
 
-#: src/chat/draft-people.tsx
+#: src/chat/approvals/draft-people.tsx
 msgid "Add at least one recipient."
 msgstr "Añade al menos un destinatario."
 
@@ -3561,7 +3561,7 @@ msgstr "Añadir campo"
 msgid "Add files"
 msgstr "Añadir archivos"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Add files or photos"
 msgstr "Añadir archivos o fotos"
 
@@ -3587,7 +3587,7 @@ msgstr "Añádela a la aplicación que registraste, como su URL de redirección.
 msgid "Add item"
 msgstr "Añadir elemento"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/add-connector.tsx
 msgid "Add MCP"
 msgstr "Añadir MCP"
@@ -3621,8 +3621,8 @@ msgstr "Añade personas o equipos"
 msgid "Add realistic test data to the App, a few records for each table, so I can try it."
 msgstr "Añade datos de prueba realistas a la App, unos pocos registros por tabla, para que pueda probarla."
 
-#: src/chat/call-head.tsx
-#: src/chat/draft-people.tsx
+#: src/chat/approvals/call-head.tsx
+#: src/chat/approvals/draft-people.tsx
 #: src/home/home-mail-envelope.tsx
 msgid "Add recipient"
 msgstr "Añadir destinatario"
@@ -3678,7 +3678,7 @@ msgstr "Añadir paso después"
 msgid "Add step before"
 msgstr "Añadir paso antes"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Add task"
 msgstr "Añadir tarea"
 
@@ -3710,7 +3710,7 @@ msgstr "Añade el servidor solo si confías en esta dirección para entregársel
 msgid "Add to {name}"
 msgstr "Añadir a {name}"
 
-#: src/chat/ask-offer.tsx
+#: src/chat/composer/ask-offer.tsx
 msgid "Add to draft: {name}"
 msgstr "Añadir al borrador: {name}"
 
@@ -3778,7 +3778,7 @@ msgctxt "a record was added"
 msgid "Added"
 msgstr "Añadido"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgctxt "how a held call stands"
 msgid "Added"
 msgstr "Añadido"
@@ -3789,7 +3789,7 @@ msgctxt "note property: what a source added"
 msgid "Added"
 msgstr "Aporta"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 msgid "Added {name}"
 msgstr "Se ha añadido {name}"
 
@@ -4084,7 +4084,7 @@ msgctxt "skills"
 msgid "All"
 msgstr "Todas"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgctxt "what to mention"
 msgid "All"
 msgstr "Todo"
@@ -4093,7 +4093,7 @@ msgstr "Todo"
 msgid "All apps"
 msgstr "Todas las apps"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "All chats"
 msgstr "Todos los chats"
 
@@ -4145,7 +4145,7 @@ msgstr "Todo el trabajo de {name} desaparece también. No se puede deshacer."
 msgid "All workflows"
 msgstr "Todos los workflows"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Allow"
 msgstr "Permitir"
@@ -4155,11 +4155,11 @@ msgctxt "let a workflow's trigger start it"
 msgid "Allow"
 msgstr "Permitir"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "Allow {app} in this chat"
 msgstr "Permitir {app} en este chat"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 #: src/connections/app/words.ts
 msgid "Allow {name}"
 msgstr "Permitir {name}"
@@ -4214,12 +4214,12 @@ msgstr "Ya están aquí, por si te refieres a una de estas"
 msgid "Already in this workflow"
 msgstr "Ya en este flujo de trabajo"
 
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/saved-memory.tsx
 msgid "Already removed"
 msgstr "Ya eliminado"
 
 #. On a small tray over the chat's box, which holds the person's own draft: a question they pressed on the page, to add to what they typed with Add beside it. {name} is the question or a card's title.
-#: src/chat/ask-offer.tsx
+#: src/chat/composer/ask-offer.tsx
 msgid "Also ask: {name}"
 msgstr "Preguntar también: {name}"
 
@@ -4240,7 +4240,7 @@ msgstr "Liberar también su nombre, para que un nuevo flujo de trabajo pueda usa
 msgid "Also record my conversation (optional)"
 msgstr "Grabar también mi conversación (opcional)"
 
-#: src/chat/subject-bar.tsx
+#: src/chat/composer/subject-bar.tsx
 msgid "Also worked on"
 msgstr "También trabajó en"
 
@@ -4343,7 +4343,7 @@ msgstr "Un importe, opcional"
 msgid "An amount that's missing counts as 0."
 msgstr "Un importe que falta cuenta como 0."
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgctxt "a held write's App, unnamed"
 msgid "an app"
 msgstr "una aplicación"
@@ -4365,7 +4365,7 @@ msgstr "Una app ya no es tuya. Desactívala y guarda."
 msgid "An App read the company's people"
 msgstr "Una aplicación leyó las personas de la empresa"
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "an app that was removed"
 msgstr "una aplicación que se eliminó"
 
@@ -4574,7 +4574,7 @@ msgid "Another workflow has this name, or a deleted workflow still holds it. Cho
 msgstr "Otro flujo de trabajo tiene este nombre, o un flujo de trabajo eliminado todavía lo ocupa. Elige otro nombre."
 
 #: src/brain/brain.ts
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 #: src/home/home-decision-body.tsx
 msgid "Answer"
 msgstr "Respuesta"
@@ -4584,7 +4584,7 @@ msgctxt "a sample answer in a test"
 msgid "Answer"
 msgstr "Respuesta"
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Answer actions"
 msgstr "Acciones de la respuesta"
 
@@ -4673,7 +4673,7 @@ msgid "Answering"
 msgstr "Respondiendo"
 
 #. The chosen model couldn't take the question (its provider refused or was busy), so another of the organization's models answers it; {model} is that model's name.
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 msgid "Answering with {model} instead."
 msgstr "Responde {model} en su lugar."
 
@@ -4751,7 +4751,7 @@ msgstr "Los nuevos accesos requieren la aprobación de un administrador antes de
 msgid "Apart from what {name} was told, nothing about this was found in your company. Are the facts right?"
 msgstr "Aparte de lo que se le dijo a {name}, no se ha encontrado nada sobre esto en tu empresa. ¿Son correctos los datos?"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "API key (HTTP header)"
 msgstr "Clave de API (cabecera HTTP)"
@@ -4807,7 +4807,7 @@ msgstr "Respuestas a candidatos"
 msgid "Applications and systems across teams"
 msgstr "Aplicaciones y sistemas de todos los equipos"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 msgid "Apply"
 msgstr "Aplicar"
 
@@ -4828,9 +4828,9 @@ msgstr "Aprobaciones"
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/app-plan-card.tsx
-#: src/chat/approval-parts.tsx
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/approvals/package-requests.tsx
+#: src/chat/cards/app-plan-card.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Approve"
 msgstr "Aprobar"
@@ -4876,7 +4876,7 @@ msgstr "Apruébalo en la página del flujo"
 msgid "Approve permission for {alias}"
 msgstr "Aprobar el permiso para {alias}"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Approve the packages for {subject}"
 msgstr "Aprobar los paquetes para {subject}"
 
@@ -4885,8 +4885,8 @@ msgid "Approve what {name} reaches"
 msgstr "Aprobar a qué accede {name}"
 
 #: src/apps/app-webhooks.tsx
-#: src/chat/app-plan-card.tsx
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/cards/app-plan-card.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-mail-words.ts
 msgid "Approved"
@@ -5018,7 +5018,7 @@ msgstr "Al aprobarla, sustituye la skill {name} del equipo {team} para sus miemb
 #: src/activity/audit-log.tsx
 #: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
@@ -5081,8 +5081,8 @@ msgstr "Aguamarina"
 
 #: src/apps/app-settings.tsx
 #: src/apps/app-status.tsx
-#: src/chat/chat-window.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/chat-window.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Archive"
 msgstr "Archivar"
 
@@ -5098,7 +5098,7 @@ msgstr "Archivar y dejar fuera de línea"
 msgid "Archive it in its settings first."
 msgstr "Primero archívala en Ajustes."
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "Archived"
 msgstr "Archivados"
 
@@ -5113,7 +5113,7 @@ msgstr "Archivada"
 msgid "Archived a chat"
 msgstr "Archivó un chat"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "Archived chats"
 msgstr "Chats archivados"
 
@@ -5130,7 +5130,7 @@ msgstr "Archivada: nadie abre sus páginas y nada se ejecuta, hasta que un cread
 msgid "Archiving takes this App offline, stops its triggers and cancels unfinished runs."
 msgstr "Al archivar esta aplicación, se desconecta, se detienen sus disparadores y se cancelan las ejecuciones pendientes."
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Area"
 msgstr "Área"
 
@@ -5150,7 +5150,7 @@ msgstr "Las flechas lo mueven, Mayús para un paso más largo, Fin lo acopla jun
 msgid "Article"
 msgstr "Artículo"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "As"
 msgstr "Como"
 
@@ -5191,7 +5191,7 @@ msgstr "Preguntar"
 msgid "Ask {name} for a draft"
 msgstr "Pedir un borrador a {name}"
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 msgid "Ask {owner}"
 msgstr "Preguntar a {owner}"
 
@@ -5223,12 +5223,12 @@ msgstr "Pedir a un Soul"
 msgid "Ask about sales calls and deals"
 msgstr "Pregunta sobre llamadas de ventas y negocios"
 
-#: src/chat/quote-selection.tsx
+#: src/chat/thread/quote-selection.tsx
 msgid "Ask about this"
 msgstr "Pregunta sobre esto"
 
-#: src/chat/talk-bubble.tsx
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/talk-bubble.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Ask again"
 msgstr "Volver a preguntar"
 
@@ -5352,7 +5352,7 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Pregunta"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asked {soul}"
 msgstr "Se preguntó a {soul}"
 
@@ -5424,7 +5424,7 @@ msgstr "Pedido por el flujo «{name}» en {where} el {date} a las {time}."
 msgid "Asked for"
 msgstr "Solicitado"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Asked for <0>{asked}</0>"
 msgstr "Pedido el <0>{asked}</0>"
 
@@ -5444,7 +5444,7 @@ msgstr "Pidió una app que aún no se ofrece"
 msgid "asked for by the agent, in their chat"
 msgstr "pedido por el agente, en su chat"
 
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 msgid "Asked from another chat"
 msgstr "Pedido desde otro chat"
 
@@ -5492,7 +5492,7 @@ msgstr "Pidió al agente que arreglara una ejecución"
 msgid "Asked the Brain who knows about something"
 msgstr "Preguntó al Cerebro quién sabe de algo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asked to connect {binding}"
 msgstr "Se pidió conectar {binding}"
 
@@ -5516,11 +5516,11 @@ msgstr "Pidió enviar, editar o eliminar un mensaje de una app de chat como el b
 msgid "Asked to share a skill with the company"
 msgstr "Pidió compartir una skill con la empresa"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asked what to keep"
 msgstr "Preguntó qué recordar"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asked you about {list}"
 msgstr "Te preguntó sobre {list}"
 
@@ -5529,15 +5529,15 @@ msgstr "Te preguntó sobre {list}"
 msgid "Asking"
 msgstr "Preguntando"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "Preguntando a {soul}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asking to connect {binding}"
 msgstr "Pidiendo conectar {binding}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Asking what to keep"
 msgstr "Preguntando qué recordar"
 
@@ -5624,7 +5624,7 @@ msgstr "Archivo adjunto"
 msgid "Attaches files from"
 msgstr "Adjunta archivos de"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Attachment"
 msgstr "Archivo adjunto"
 
@@ -5688,7 +5688,7 @@ msgstr "Esperando aprobación"
 #: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
@@ -5794,16 +5794,16 @@ msgstr "Suplente"
 msgid "Bad"
 msgstr "Mal"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Balanced for most work"
 msgstr "Equilibrado para la mayoría del trabajo"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Bars"
 msgstr "Barras"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 msgctxt "an email's field"
@@ -6002,7 +6002,7 @@ msgstr "Recuperó un chat archivado"
 msgid "Brought changes from a connected system into the Brain"
 msgstr "Llevó al Cerebro los cambios de un sistema conectado"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Browse all"
 msgstr "Ver todas"
 
@@ -6015,7 +6015,7 @@ msgstr "Bruselas"
 msgid "Budget for AI set"
 msgstr "Presupuesto para IA fijado"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgctxt "change the app directly"
 msgid "Build"
 msgstr "Crear"
@@ -6064,8 +6064,8 @@ msgstr "Crea formularios y analiza los envíos"
 msgid "Build interactive demos and see how they perform"
 msgstr "Crea demos interactivas y analiza su rendimiento"
 
-#: src/chat/build-progress.tsx
-#: src/chat/plan-card.tsx
+#: src/chat/cards/build-progress.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Build it"
 msgstr "Constrúyelo"
 
@@ -6089,7 +6089,7 @@ msgstr "Creador"
 msgid "Builders"
 msgstr "Creadores"
 
-#: src/chat/subject-bar.tsx
+#: src/chat/composer/subject-bar.tsx
 msgid "Building…"
 msgstr "Construyendo…"
 
@@ -6299,14 +6299,14 @@ msgstr "No se puede ejecutar hasta que un administrador apruebe lo que usa"
 #: src/brain/organize-spaces-dialog.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/upload-files-dialog.tsx
-#: src/chat/answer-words.tsx
-#: src/chat/brain-questions.tsx
-#: src/chat/call-foot.tsx
-#: src/chat/chat-window.tsx
-#: src/chat/connection-requests.tsx
-#: src/chat/connector-proposal-card.tsx
-#: src/chat/delete-chat-dialog.tsx
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/brain-questions.tsx
+#: src/chat/approvals/call-foot.tsx
+#: src/chat/approvals/connection-requests.tsx
+#: src/chat/approvals/package-requests.tsx
+#: src/chat/cards/connector-proposal-card.tsx
+#: src/chat/list/chat-window.tsx
+#: src/chat/list/delete-chat-dialog.tsx
+#: src/chat/thread/answer-words.tsx
 #: src/connections/add-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/ui-words.tsx
@@ -6346,19 +6346,19 @@ msgstr "Cancelar"
 msgid "Cancel dictation"
 msgstr "Cancelar el dictado"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Cancel the package request for {subject}"
 msgstr "Cancelar la solicitud de paquetes para {subject}"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "Cancel: {name}"
 msgstr "Cancelar: {name}"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 msgid "Cancel: {what}"
 msgstr "Cancelar: {what}"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Cancelled"
 msgstr "Cancelado"
 
@@ -6412,7 +6412,7 @@ msgctxt "an alert in an answer"
 msgid "Caution"
 msgstr "Precaución"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 msgctxt "an email's field"
@@ -6439,7 +6439,7 @@ msgctxt "one change in a file"
 msgid "Change"
 msgstr "Cambio"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Change “{name}”"
 msgstr "Cambiar «{name}»"
 
@@ -6505,7 +6505,7 @@ msgstr "Cambiar responsable"
 msgid "Change picture"
 msgstr "Cambiar la imagen"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Change plan"
 msgstr "Cambiar el plan"
 
@@ -6704,7 +6704,7 @@ msgstr "Cambió los proveedores de IA"
 msgid "Changed the answer to: {question}"
 msgstr "Respuesta cambiada: {question}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Changed the app's definition"
 msgstr "Se ha cambiado la definición de la app"
 
@@ -6846,11 +6846,11 @@ msgstr "Cambiando"
 msgid "Changing it here couldn't load. Reload the page to try again."
 msgstr "No se ha podido cargar la edición aquí. Vuelve a cargar la página para intentarlo de nuevo."
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Changing the app's definition"
 msgstr "Cambiando la definición de la app"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Chart type"
 msgstr "Tipo de gráfico"
 
@@ -6898,7 +6898,7 @@ msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "chat grasp"
 msgstr "chat grasp"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "Chat name"
 msgstr "Nombre del chat"
 
@@ -6907,7 +6907,7 @@ msgstr "Nombre del chat"
 msgid "Chat with {name}"
 msgstr "Chatear con {name}"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 #: src/frame/app-sidebar.tsx
 msgid "Chats"
 msgstr "Chats"
@@ -7033,11 +7033,11 @@ msgstr "Comprueba el sonido"
 msgid "Check your topics and save again."
 msgstr "Revisa tus temas y guarda de nuevo."
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checked {app} in the catalog"
 msgstr "{app} comprobado en el catálogo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checked a connected app"
 msgstr "App conectada consultada"
 
@@ -7045,15 +7045,15 @@ msgstr "App conectada consultada"
 msgid "Checked a run's call against its review"
 msgstr "Comprobó la llamada de una ejecución con su revisión"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checked connected apps"
 msgstr "Apps conectadas consultadas"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checked drafts"
 msgstr "Borradores consultados"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checked routines"
 msgstr "Rutinas consultadas"
 
@@ -7065,19 +7065,19 @@ msgstr "Comprobó la cadena del registro de auditoría"
 msgid "Checking"
 msgstr "Comprobando"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checking {app} in the catalog"
 msgstr "Comprobando {app} en el catálogo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checking a connected app"
 msgstr "Consultando una app conectada"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checking connected apps"
 msgstr "Consultando apps conectadas"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checking drafts"
 msgstr "Consultando borradores"
 
@@ -7089,12 +7089,12 @@ msgstr "Comprobando…"
 msgid "Checking on your export…"
 msgstr "Comprobando tu exportación…"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Checking routines"
 msgstr "Consultando rutinas"
 
 #. Grasp checks the App it changed (its types, lint and preview) before its turn ends.
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 msgid "Checking the app…"
 msgstr "Comprobando la app…"
 
@@ -7453,7 +7453,7 @@ msgid "Clock in, request time off, and look up colleagues"
 msgstr "Ficha, pide vacaciones y busca a compañeros"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 #: src/chat/picture-view.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
@@ -7500,7 +7500,7 @@ msgid "Close this question without an answer?"
 msgstr "¿Cerrar esta pregunta sin respuesta?"
 
 #: src/brain/gap-actions.tsx
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 msgid "Close without an answer"
 msgstr "Cerrar sin respuesta"
 
@@ -7628,7 +7628,7 @@ msgid "Company"
 msgstr "Empresa"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 msgctxt "a skill's audience"
 msgid "Company"
 msgstr "Empresa"
@@ -7812,8 +7812,8 @@ msgid "Confirmed. Carry on."
 msgstr "Confirmado. Continúa."
 
 #: src/apps/resource-bindings.tsx
-#: src/chat/connector-proposal-card.tsx
-#: src/chat/plan-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
+#: src/chat/cards/plan-card.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/connections/request-app-dialog.tsx
@@ -7849,11 +7849,11 @@ msgstr "Conectar {app}"
 msgid "Connect {connector} to use this skill."
 msgstr "Conecta {connector} para usar esta skill."
 
-#: src/chat/build-progress.tsx
+#: src/chat/cards/build-progress.tsx
 msgid "Connect {missing} first"
 msgstr "Conecta primero {missing}"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
@@ -8069,7 +8069,7 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Connection"
 msgstr "Conexión"
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "Connection requests"
 msgstr "Solicitudes de conexión"
 
@@ -8109,7 +8109,7 @@ msgstr "Servicio de conexiones"
 msgid "Connector"
 msgstr "Conector"
 
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/connections/integrations-skeleton.tsx
 #: src/frame/app-sidebar.tsx
@@ -8131,7 +8131,7 @@ msgid "Connects with sign-in details"
 msgstr "Se conecta con datos de inicio de sesión"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
-#: src/chat/working-words.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Considering"
 msgstr "Considerando"
 
@@ -8193,7 +8193,7 @@ msgstr "Contexto usado"
 msgid "Continue"
 msgstr "Continuar"
 
-#: src/chat/cut-off.tsx
+#: src/chat/thread/cut-off.tsx
 msgctxt "pick up an answer cut off"
 msgid "Continue"
 msgstr "Continuar"
@@ -8251,9 +8251,9 @@ msgstr "Conversaciones, documentos y conexiones"
 msgid "Copenhagen"
 msgstr "Copenhague"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 #: src/chat/chat-more.tsx
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -8306,7 +8306,7 @@ msgstr "Copiado. Envíalo desde tu propio correo."
 msgid "Copies"
 msgstr "Copias"
 
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 #: src/teammates/checking.tsx
 #: src/workflows/autosave.tsx
@@ -8333,11 +8333,11 @@ msgstr "Copiar de todos modos"
 msgid "Copy as Markdown"
 msgstr "Copiar como Markdown"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Copy chart"
 msgstr "Copiar gráfico"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Copy data"
 msgstr "Copiar datos"
 
@@ -8381,7 +8381,7 @@ msgstr "Copiar solo el texto"
 msgid "Copy the address"
 msgstr "Copiar la dirección"
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Copy the answer"
 msgstr "Copiar la respuesta"
 
@@ -8421,7 +8421,7 @@ msgstr "Copiar la URL de {name}"
 msgid "Copy this version before marking it done."
 msgstr "Copia primero esta versión. Después márcala como terminada."
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 msgid "Copy: {name}"
 msgstr "Copiar: {name}"
 
@@ -8429,7 +8429,7 @@ msgstr "Copiar: {name}"
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/copy.ts
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
@@ -8583,7 +8583,7 @@ msgstr "No se pudo borrar"
 msgid "Couldn't erase an upload from the Brain"
 msgstr "No se pudo borrar un archivo subido del Cerebro"
 
-#: src/chat/more-chats.tsx
+#: src/chat/list/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "No se pudieron cargar más. Vuelve a intentarlo"
 
@@ -8627,7 +8627,7 @@ msgstr "No se pudo dejar de compartir"
 msgid "Couldn't upload"
 msgstr "No se pudo subir"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 #: src/teammates/routines.tsx
 msgid "Create"
 msgstr "Crear"
@@ -8661,11 +8661,11 @@ msgstr "Crea contenido para ganar visibilidad en la búsqueda con IA"
 msgid "Create documents, send them for signature, and track them"
 msgstr "Crea documentos, envíalos a firmar y haz su seguimiento"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Create event"
 msgstr "Crear evento"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Create issue"
 msgstr "Crear incidencia"
 
@@ -8701,7 +8701,7 @@ msgstr "Crea, revisa y actualiza diseños del equipo"
 msgid "Create, share, and analyze product demos"
 msgstr "Crea, comparte y analiza demos de producto"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgctxt "how a held call stands"
 msgid "Created"
 msgstr "Creado"
@@ -8742,7 +8742,7 @@ msgstr "Creado por ti. Se abre para ti, los administradores y quienes tengan acc
 msgid "Created the company's own connector"
 msgstr "Creó el conector propio de la empresa"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "Critical"
 msgstr "Crítico"
@@ -8939,7 +8939,7 @@ msgctxt "steps of a workflow that choose its way"
 msgid "Decide what happens next"
 msgstr "Decidir qué pasa después"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Decided"
 msgstr "Decidido"
 
@@ -8966,9 +8966,9 @@ msgid "Decision not found"
 msgstr "Decisión no encontrada"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/routine-request.tsx
-#: src/chat/secret-request-card.tsx
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/routine-request.tsx
+#: src/chat/approvals/secret-request-card.tsx
+#: src/chat/approvals/web-search-request.tsx
 #: src/home/home-mail-compose.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -9091,11 +9091,11 @@ msgstr "retraso esperar pausa pausar"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/source-upload.tsx
+#: src/chat/approvals/routine-request.tsx
 #: src/chat/chat-more.tsx
-#: src/chat/chat-window.tsx
-#: src/chat/delete-chat-dialog.tsx
-#: src/chat/routine-request.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/chat-window.tsx
+#: src/chat/list/delete-chat-dialog.tsx
+#: src/chat/list/sidebar-chats.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
@@ -9112,11 +9112,11 @@ msgctxt "delete a workflow"
 msgid "Delete"
 msgstr "Eliminar"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Delete “{name}”"
 msgstr "Eliminar «{name}»"
 
-#: src/chat/delete-chat-dialog.tsx
+#: src/chat/list/delete-chat-dialog.tsx
 msgid "Delete “{title}”?"
 msgstr "¿Eliminar «{title}»?"
 
@@ -9398,7 +9398,7 @@ msgstr "Descrito en las entrevistas del equipo."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Descrito, pero no visto: {toldOnly}."
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgid "Description"
 msgstr "Descripción"
 
@@ -9434,7 +9434,7 @@ msgid "Detail of the event"
 msgstr "Dato del evento"
 
 #: src/activity/audit-event.tsx
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -9466,7 +9466,7 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Detalles"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
 msgstr "Detalles · {more} más"
@@ -9485,12 +9485,12 @@ msgstr "Detalles de {name}"
 msgid "Details they see"
 msgstr "Datos que ven"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Detalles: {name}"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
 msgstr "Detalles: {name}, {more} más"
@@ -9508,32 +9508,32 @@ msgstr "Dispositivos"
 msgid "Diagram"
 msgstr "Diagrama"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 #: src/frame/ui-words.tsx
 msgid "Dictate"
 msgstr "Dictar"
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Dictation isn't set up here yet."
 msgstr "El dictado aún no está configurado aquí."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Dictation stopped because the message box went off screen. What you said is kept."
 msgstr "El dictado se ha detenido porque el cuadro de mensaje ha dejado de verse. Lo que has dicho se conserva."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Dictation stopped because the microphone was disconnected. What you said is kept."
 msgstr "El dictado se ha detenido porque el micrófono se ha desconectado. Lo que has dicho se conserva."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Dictation stopped because you left this tab. What you said is kept."
 msgstr "El dictado se ha detenido porque has salido de esta pestaña. Lo que has dicho se conserva."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Dictation stopped because you went to another page. What you said is kept."
 msgstr "El dictado se ha detenido porque has ido a otra página. Lo que has dicho se conserva."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Dictation stopped. What you said is kept."
 msgstr "El dictado se ha detenido. Lo que has dicho se conserva."
 
@@ -9636,7 +9636,7 @@ msgstr "No inició un flujo de trabajo desde un correo"
 
 #. Beside a step of an answer that failed, quietly; the answer itself says what to do next.
 #: src/apps/release-controls.tsx
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Didn't work"
 msgstr "No funcionó"
 
@@ -9794,7 +9794,7 @@ msgstr "Hacer"
 msgid "Do something for me every day"
 msgstr "Haz algo por mí cada día"
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Hacer algo fuera de Grasp"
 
@@ -9807,12 +9807,12 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Documento"
 
-#: src/chat/document-card.tsx
+#: src/chat/cards/document-card.tsx
 msgctxt "what Grasp wrote for the person to keep"
 msgid "Document"
 msgstr "Documento"
 
-#: src/chat/document-card.tsx
+#: src/chat/cards/document-card.tsx
 msgid "Document: {title}"
 msgstr "Documento: {title}"
 
@@ -9846,7 +9846,7 @@ msgctxt "a rule about text"
 msgid "doesn't contain"
 msgstr "no contiene"
 
-#: src/chat/ask-offer.tsx
+#: src/chat/composer/ask-offer.tsx
 msgid "Don't add it"
 msgstr "No añadir"
 
@@ -9881,7 +9881,7 @@ msgid "done"
 msgstr "hecho"
 
 #: src/apps/blueprints.tsx
-#: src/chat/task-steps.tsx
+#: src/chat/thread/task-steps.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9969,7 +9969,7 @@ msgstr "Hecho: {label}"
 msgid "Done. Nothing from our first conversation was kept."
 msgstr "Listo. No se ha conservado nada de nuestra primera conversación."
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Donut"
 msgstr "Anillo"
 
@@ -9999,14 +9999,14 @@ msgid "Download {path}"
 msgstr "Descargar {path}"
 
 #: src/brain/note-actions.tsx
+#: src/chat/cards/document-card.tsx
 #: src/chat/chat-more.tsx
-#: src/chat/document-card.tsx
 msgid "Download as Markdown"
 msgstr "Descargar como Markdown"
 
 #: src/brain/note-actions.tsx
+#: src/chat/cards/document-card.tsx
 #: src/chat/chat-more.tsx
-#: src/chat/document-card.tsx
 msgid "Download as PDF"
 msgstr "Descargar como PDF"
 
@@ -10037,8 +10037,8 @@ msgstr "Descargó la exportación de su propio Cerebro"
 #: src/apps/app-tiles.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
-#: src/chat/approval-parts.tsx
-#: src/chat/call-head.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/approvals/call-head.tsx
 #: src/drafts/status-badge.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
@@ -10174,7 +10174,7 @@ msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Redactar: «{title}»"
 
-#: src/chat/chat-chart.tsx
+#: src/chat/charts/chart.tsx
 msgid "Drawing chart…"
 msgstr "Dibujando el gráfico…"
 
@@ -10248,12 +10248,12 @@ msgstr "Descartó un evento que ningún flujo de trabajo pudo recibir"
 msgid "Dublin"
 msgstr "Dublín"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgctxt "a task's field"
 msgid "Due"
 msgstr "Vencimiento"
 
-#: src/chat/call-head.tsx
+#: src/chat/approvals/call-head.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Due {due}"
 msgstr "Vence el {due}"
@@ -10334,7 +10334,7 @@ msgstr "Cada uso de esta herramienta le cuesta dinero a tu empresa, así que no 
 msgid "Each use of this tool now costs money. Turn it on to be asked each time."
 msgstr "Cada uso de esta herramienta cuesta dinero ahora. Actívala para que te pregunte cada vez."
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgctxt "older chats"
 msgid "Earlier"
 msgstr "Anteriores"
@@ -10343,11 +10343,11 @@ msgstr "Anteriores"
 msgid "Earlier agreements don’t grant training permission unless you explicitly chose it."
 msgstr "Los acuerdos anteriores no conceden permiso para el entrenamiento, salvo que lo hayas elegido explícitamente."
 
-#: src/chat/thread-older.tsx
+#: src/chat/thread/thread-older.tsx
 msgid "Earlier messages"
 msgstr "Mensajes anteriores"
 
-#: src/chat/thread-older.tsx
+#: src/chat/thread/thread-older.tsx
 msgid "Earlier messages didn't load. Try again"
 msgstr "No se cargaron los mensajes anteriores. Inténtalo de nuevo"
 
@@ -10358,7 +10358,7 @@ msgstr "Versiones anteriores"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 #: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 msgid "Edit"
@@ -10423,19 +10423,19 @@ msgstr "Editar tu mensaje: {words}"
 msgid "Edit, personalize, and analyze interactive product demos"
 msgstr "Edita, personaliza y analiza demos de producto interactivas"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Edited {path}"
 msgstr "Se editó {path}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Edited a workflow"
 msgstr "Se editó un flujo de trabajo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Editing {path}"
 msgstr "Editando {path}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Editing a workflow"
 msgstr "Editando un flujo de trabajo"
 
@@ -10562,7 +10562,7 @@ msgctxt "an accent colour"
 msgid "Emerald"
 msgstr "Esmeralda"
 
-#: src/chat/emoji-grid.tsx
+#: src/chat/thread/emoji-grid.tsx
 msgid "Emoji"
 msgstr "Emoji"
 
@@ -10687,7 +10687,7 @@ msgstr "Introduce un nombre para este endpoint."
 msgid "Enter a name of up to 100 characters on one line, with at least one letter or digit."
 msgstr "Escribe un nombre de hasta 100 caracteres en una línea, con al menos una letra o un número."
 
-#: src/chat/draft-people.tsx
+#: src/chat/approvals/draft-people.tsx
 #: src/error-words.ts
 #: src/teammates/mailing.tsx
 msgid "Enter a valid email address."
@@ -11145,7 +11145,7 @@ msgstr "Todos en {team} podrán usar {label} en sus propios chats, con todo lo q
 msgid "Everyone in the company"
 msgstr "Todos en la empresa"
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 msgid "Everyone in the company reads your answer, with your name."
 msgstr "Todos en la empresa leen tu respuesta, con tu nombre."
 
@@ -11284,16 +11284,16 @@ msgstr "Coincidencia exacta"
 msgid "Exactly as it’s written here."
 msgstr "Exactamente como está escrito aquí."
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 #: src/home/home-mail-body.tsx
 msgid "Exactly what Grasp sends"
 msgstr "Exactamente lo que envía Grasp"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Exactly what was sent"
 msgstr "Exactamente lo que se envió"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Exactly what will be sent"
 msgstr "Exactamente lo que se enviará"
 
@@ -11319,23 +11319,23 @@ msgctxt "what the Brain remembers about something"
 msgid "Expertise"
 msgstr "Experiencia"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Expired"
 msgstr "Caducado"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Expires at midnight"
 msgstr "Caduca a medianoche"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Expires on {date} at {time}"
 msgstr "Caduca el {date} a las {time}"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Expires today at {time}"
 msgstr "Caduca hoy a las {time}"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Expires tomorrow at {time}"
 msgstr "Caduca mañana a las {time}"
 
@@ -11408,7 +11408,7 @@ msgstr "Exportó el registro de auditoría"
 msgid "Exporting"
 msgstr "Exportando"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Muy alto"
@@ -12009,11 +12009,11 @@ msgstr "Nota al pie {number}"
 msgid "For {contact}"
 msgstr "Para {contact}"
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 msgid "For {owner}"
 msgstr "Para {owner}"
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 msgid "For {owner}, who was asked"
 msgstr "Para {owner}, a quien ya se preguntó"
 
@@ -12025,7 +12025,7 @@ msgstr "Para la última pregunta de {who}"
 msgid "For a set time"
 msgstr "Durante un tiempo fijo"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "For all of {name}’s replies"
 msgstr "Para todas las respuestas de {name}"
 
@@ -12102,7 +12102,7 @@ msgid "For when the main model's provider is down"
 msgstr "Para cuando el proveedor del modelo principal no responda"
 
 #: src/brain/memory-document.tsx
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "Forget"
 msgstr "Olvidar"
 
@@ -12127,7 +12127,7 @@ msgid "Forgot something? Add it"
 msgstr "¿Olvidaste algo? Añádelo"
 
 #. Before something Grasp had remembered about the person's work, once they pressed Undo: it is out of Grasp's memory.
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/saved-memory.tsx
 msgid "Forgotten"
 msgstr "Olvidado"
 
@@ -12181,7 +12181,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Frecuencia"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/send-lines.tsx
 msgctxt "an email's field"
@@ -12198,7 +12198,7 @@ msgctxt "who sent a sample reply"
 msgid "From"
 msgstr "De"
 
-#: src/chat/chat-chart-points.tsx
+#: src/chat/charts/chart-points.tsx
 msgid "From {first} to {last}. Highest: {highest}. Lowest: {lowest}."
 msgstr "De {first} a {last}. Máximo: {highest}. Mínimo: {lowest}."
 
@@ -12551,7 +12551,7 @@ msgid "Go to {target}"
 msgstr "Ir a {target}"
 
 #. The rail of short lines beside a long chat, one for each question; the arrow keys go along them, and a press goes to the one chosen.
-#: src/chat/question-rail.tsx
+#: src/chat/thread/question-rail.tsx
 msgid "Go to a question"
 msgstr "Ir a una pregunta"
 
@@ -12569,7 +12569,7 @@ msgid "Go to Grasp"
 msgstr "Ir a Grasp"
 
 #. On the rail of questions beside a long chat, the one chosen now; {question} is its words.
-#: src/chat/question-rail.tsx
+#: src/chat/thread/question-rail.tsx
 msgid "Go to: {question}"
 msgstr "Ir a: {question}"
 
@@ -12747,8 +12747,8 @@ msgstr "Grasp ya tiene un conector para este sitio web: {name}."
 msgid "Grasp already has a connector for this website."
 msgstr "Grasp ya tiene un conector para este sitio web."
 
-#: src/chat/asked-questions-card.tsx
-#: src/chat/soul-asks.tsx
+#: src/chat/composer/asked-questions-card.tsx
+#: src/chat/thread/soul-asks.tsx
 msgid "Grasp asks"
 msgstr "Grasp pregunta"
 
@@ -12780,7 +12780,7 @@ msgstr "Grasp puede buscar y leer, pero nunca enviar, crear ni editar nada."
 msgid "Grasp can’t add files here, as you wrote the last message yourself. Remove the files, or send it from your mailbox."
 msgstr "Grasp no puede añadir archivos aquí porque el último mensaje lo escribiste tú. Quita los archivos o envíalo desde tu buzón."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Grasp can't be reached right now."
 msgstr "Ahora mismo no se puede acceder a Grasp."
 
@@ -12939,7 +12939,7 @@ msgstr "Grasp no pudo comprobar ahora si estos paquetes de código contienen có
 msgid "Grasp couldn't check this account just now, so nothing changed. Try again in a moment."
 msgstr "Grasp no ha podido comprobar esta cuenta ahora mismo, así que no ha cambiado nada. Vuelve a intentarlo en un momento."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Grasp couldn't check this chat just now."
 msgstr "Grasp no ha podido comprobar este chat ahora mismo."
 
@@ -12980,7 +12980,7 @@ msgstr "Grasp no ha podido terminar de comprobar tus cambios. Inténtalo de nuev
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp no ha podido terminar de iniciar tu sesión con la cuenta de tu empresa. Vuelve a iniciar sesión y contacta con el soporte de Grasp si sigue pasando."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Grasp couldn't get an answer from the AI model."
 msgstr "Grasp no ha podido obtener una respuesta del modelo de IA."
 
@@ -13045,7 +13045,7 @@ msgid "Grasp couldn’t rewrite this text safely. Try a different instruction."
 msgstr "Grasp no pudo reformular el texto de forma segura. Prueba con otra instrucción."
 
 #. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Grasp couldn't run this step right now."
 msgstr "Grasp no pudo ejecutar este paso ahora mismo."
 
@@ -13129,7 +13129,7 @@ msgstr "Grasp lo está construyendo. Tarda uno o dos minutos."
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp está ocupado un momento. Tu entrevista se abrirá sola enseguida."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Grasp is getting too many requests."
 msgstr "Grasp está recibiendo demasiadas solicitudes."
 
@@ -13165,7 +13165,7 @@ msgstr "Grasp todavía está trabajando en ello."
 msgid "Grasp is still working on it…"
 msgstr "Grasp sigue trabajando en ello…"
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Grasp is taking longer than usual."
 msgstr "Grasp está tardando más de lo normal."
 
@@ -13480,7 +13480,7 @@ msgctxt "apps laid out as tiles"
 msgid "Grid"
 msgstr "Cuadrícula"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Grouped bars"
 msgstr "Barras agrupadas"
 
@@ -13494,7 +13494,7 @@ msgstr "Invitado"
 msgid "Guest accounts can't sign in here. Sign in with your work account."
 msgstr "Las cuentas de invitado no pueden iniciar sesión aquí. Inicia sesión con tu cuenta de trabajo."
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgctxt "an event's guests"
 msgid "Guests"
 msgstr "Invitados"
@@ -13507,7 +13507,7 @@ msgstr "Los invitados inician sesión con un código que reciben por correo, y G
 msgid "Had the Brain forget a record"
 msgstr "Hizo que el Cerebro olvidara un registro"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Haha"
 msgstr "Jaja"
 
@@ -13543,7 +13543,7 @@ msgstr "Minutos de trabajo que las personas dedicaron a esta ejecución, incluid
 msgid "Hands-on minutes the same work takes people without the workflow."
 msgstr "Minutos de trabajo que las personas necesitan para lo mismo sin el flujo de trabajo."
 
-#: src/chat/call-head.tsx
+#: src/chat/approvals/call-head.tsx
 msgid "Has a warning"
 msgstr "Tiene una advertencia"
 
@@ -13632,7 +13632,7 @@ msgstr "Ayúdame a escribir un presupuesto"
 msgid "Helsinki"
 msgstr "Helsinki"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Here's what Grasp will make"
 msgstr "Esto es lo que hará Grasp"
 
@@ -13699,11 +13699,11 @@ msgstr "Ocultar columna"
 msgid "Hide events"
 msgstr "Ocultar eventos"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Hide exactly what was sent"
 msgstr "Ocultar exactamente lo que se envió"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Hide exactly what will be sent"
 msgstr "Ocultar exactamente lo que se enviará"
 
@@ -13732,12 +13732,12 @@ msgstr "Ocultar esta sugerencia"
 msgid "Hide what {name} received"
 msgstr "Ocultar lo que recibió {name}"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "High"
 msgstr "Alto"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "High"
 msgstr "Alto"
@@ -13817,7 +13817,7 @@ msgstr "Horas aún desconocidas"
 msgid "How {about} is compared"
 msgstr "Cómo se compara {about}"
 
-#: src/chat/soul-card.tsx
+#: src/chat/cards/soul-card.tsx
 #: src/teammates/details/playbook.tsx
 msgid "How {name} works"
 msgstr "Cómo trabaja {name}"
@@ -13852,7 +13852,7 @@ msgstr "Cómo se comporta Grasp"
 msgid "How Grasp writes and works for you — tone, language, formatting. Private to you."
 msgstr "Cómo escribe y trabaja Grasp para ti: tono, idioma, formato. Solo tú lo ves."
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "How hard it thinks"
 msgstr "Cuánto piensa"
 
@@ -14308,13 +14308,13 @@ msgstr "Explica en Markdown cuándo usar la skill y enumera los pasos."
 msgid "In one chat only, for {requester}"
 msgstr "Solo en un chat, para {requester}"
 
-#: src/chat/note-card.tsx
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/note-card.tsx
+#: src/chat/cards/saved-memory.tsx
 #: src/teammates/lesson.tsx
 msgid "In place of: {replaced}"
 msgstr "En lugar de: {replaced}"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 #: src/settings/erasures.tsx
 msgid "In progress"
 msgstr "En curso"
@@ -14387,7 +14387,7 @@ msgctxt "a badge's dot"
 msgid "Info"
 msgstr "Info"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "Info"
 msgstr "Info"
@@ -14837,7 +14837,7 @@ msgstr "Se ejecuta en tu nombre, una vez aprobado."
 msgid "It runs as you, once it's published and approved."
 msgstr "Se ejecuta en tu nombre, una vez publicado y aprobado."
 
-#: src/chat/approval-card.tsx
+#: src/chat/approvals/approval-card.tsx
 msgid "It runs once the rest is decided."
 msgstr "Se ejecuta cuando se decida el resto."
 
@@ -15038,7 +15038,7 @@ msgstr "Su versión actual y los flujos de trabajo que usa, en un archivo para g
 msgid "Its data"
 msgstr "Sus datos"
 
-#: src/chat/app-plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
 msgid "its data model"
 msgstr "su modelo de datos"
 
@@ -15050,11 +15050,11 @@ msgstr "Sus datos, en JSON"
 msgid "Its definition to keep or move, and a blueprint others can start from."
 msgstr "Su definición para guardarla o moverla, y una plantilla desde la que otros pueden empezar."
 
-#: src/chat/approval-card.tsx
+#: src/chat/approvals/approval-card.tsx
 msgid "Its details are withheld, so you can only cancel this request."
 msgstr "Se han ocultado los detalles. Solo puedes cancelar esta solicitud."
 
-#: src/chat/approval-card.tsx
+#: src/chat/approvals/approval-card.tsx
 msgid "Its details can't be shown right now, so you can only cancel this request."
 msgstr "Ahora no se pueden mostrar los detalles. Solo puedes cancelar esta solicitud."
 
@@ -15074,7 +15074,7 @@ msgstr "Su enlace"
 msgid "Its live version has no parameters."
 msgstr "Su versión activa no tiene parámetros."
 
-#: src/chat/delete-chat-dialog.tsx
+#: src/chat/list/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "Sus mensajes se eliminan para siempre y se rechaza cada cambio que su agente retiene para ti. Lo que hizo el agente queda en el registro de auditoría."
 
@@ -15259,7 +15259,7 @@ msgstr "Conservada"
 msgid "Kept a table or field a new version of an App left out"
 msgstr "Conservó una tabla o un campo que una nueva versión de una aplicación omitió"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "Kept about them"
 msgstr "Lo que recuerda de esta persona"
 
@@ -15291,11 +15291,11 @@ msgstr "Mantenido a mano en {team} desde el {date}."
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Mantenido a mano fuera de {team} desde el {date}."
 
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/secret-request-card.tsx
 msgid "Kept out of chat — encrypted directly in Grasp Connect"
 msgstr "Queda fuera del chat — se cifra directamente en Grasp Connect"
 
-#: src/chat/ask-offer.tsx
+#: src/chat/composer/ask-offer.tsx
 msgid "Kept out of your draft, to add to it: {question}"
 msgstr "Fuera de tu borrador, para añadirlo: {question}"
 
@@ -15391,9 +15391,9 @@ msgstr "Conocimiento"
 msgid "Known"
 msgstr "Conocido"
 
-#: src/chat/chat-chart-parts.tsx
-#: src/chat/chat-chart-points.tsx
-#: src/chat/chat-chart-series.tsx
+#: src/chat/charts/chart-parts.tsx
+#: src/chat/charts/chart-points.tsx
+#: src/chat/charts/chart-series.tsx
 msgid "Label"
 msgstr "Etiqueta"
 
@@ -15419,7 +15419,7 @@ msgstr "Idioma: {name}"
 msgid "Larger than {limit}"
 msgstr "Más de {limit}"
 
-#: src/chat/chat-chart-parts.tsx
+#: src/chat/charts/chart-parts.tsx
 msgid "Largest: {largest}. Smallest: {smallest}."
 msgstr "Mayor: {largest}. Menor: {smallest}."
 
@@ -15437,7 +15437,7 @@ msgstr "Últimos 30 días"
 msgid "Last 7 days"
 msgstr "Últimos 7 días"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgctxt "chats from the past week"
 msgid "Last 7 days"
 msgstr "Últimos 7 días"
@@ -15705,7 +15705,7 @@ msgstr "¿Levantar la retención legal {hold} de la versión {label}?"
 msgid "Light"
 msgstr "Claro"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Like"
 msgstr "Me gusta"
 
@@ -15722,7 +15722,7 @@ msgstr "Línea después"
 msgid "Line before"
 msgstr "Línea antes"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Lines"
 msgstr "Líneas"
 
@@ -15928,7 +15928,7 @@ msgstr "Cargado"
 #: ../research/client/pages.tsx
 #: src/brain/forget.tsx
 #: src/brain/learned-section.tsx
-#: src/chat/pinned-souls.tsx
+#: src/chat/list/pinned-souls.tsx
 #: src/frame/ui-words.tsx
 msgid "Loading"
 msgstr "Cargando"
@@ -15941,7 +15941,7 @@ msgstr "Cargando {many}"
 msgid "Loading connectors"
 msgstr "Cargando los conectores"
 
-#: src/chat/thread-older.tsx
+#: src/chat/thread/thread-older.tsx
 msgid "Loading earlier messages…"
 msgstr "Cargando mensajes anteriores…"
 
@@ -15953,7 +15953,7 @@ msgstr "Cargando modelos…"
 msgid "Loading more {many}"
 msgstr "Cargando más {many}"
 
-#: src/chat/more-chats.tsx
+#: src/chat/list/more-chats.tsx
 msgid "Loading more chats"
 msgstr "Cargando más chats"
 
@@ -15990,7 +15990,7 @@ msgstr "Cargando tus apps…"
 msgid "Loading your results…"
 msgstr "Cargando tus resultados…"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Loading your skills…"
 msgstr "Cargando tus skills…"
 
@@ -15999,7 +15999,7 @@ msgid "Loading your Souls…"
 msgstr "Cargando tus Souls…"
 
 #: src/activity/audit-log.tsx
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 #: src/drafts/publish-popover.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
@@ -16220,11 +16220,11 @@ msgstr "Consultó el acceso que quitar a mano"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Consultó los archivos subidos compartidos con un equipo o con todos"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Looked at this chat"
 msgstr "Se consultó este chat"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Looked for a skill"
 msgstr "Se buscó una skill"
 
@@ -16232,7 +16232,7 @@ msgstr "Se buscó una skill"
 msgid "Looked for an app's MCP server by its website"
 msgstr "Buscó el servidor MCP de una app por su sitio web"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Looked in the brain"
 msgstr "Se consultó el cerebro"
 
@@ -16244,7 +16244,7 @@ msgstr "Consultado en tus aplicaciones"
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Consultó si algo se borró del Cerebro"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Looking"
 msgstr "Mirando"
 
@@ -16253,7 +16253,7 @@ msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Buscando"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Looking for a skill"
 msgstr "Buscando una skill"
 
@@ -16271,16 +16271,16 @@ msgctxt "a workflow step that repeats"
 msgid "Loop"
 msgstr "Bucle"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Love"
 msgstr "Me encanta"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "Low"
 msgstr "Bajo"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Low"
 msgstr "Bajo"
@@ -16362,7 +16362,7 @@ msgstr "Principal"
 msgid "Main model"
 msgstr "Modelo principal"
 
-#: src/chat/soul-card.tsx
+#: src/chat/cards/soul-card.tsx
 msgid "Make {name}"
 msgstr "Crear a {name}"
 
@@ -16382,7 +16382,7 @@ msgstr "¿Crear un nuevo secreto para {name}?"
 msgid "Make admin"
 msgstr "Hacer administrador"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Make changes directly"
 msgstr "Aplicar cambios directamente"
 
@@ -16599,7 +16599,7 @@ msgstr "Marketing"
 msgid "Matched a directory group to a team"
 msgstr "Asoció un grupo del directorio a un equipo"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Máximo"
@@ -16613,7 +16613,7 @@ msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Quizás"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Medio"
@@ -16662,11 +16662,11 @@ msgctxt "one thing the Brain remembers"
 msgid "Memory"
 msgstr "Recuerdo"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "mention"
 msgstr "mención"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Mention"
 msgstr "Mencionar"
 
@@ -16679,11 +16679,11 @@ msgstr "Mencionadas"
 msgid "Mermaid diagram"
 msgstr "Diagrama de Mermaid"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgid "Message"
 msgstr "Mensaje"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgctxt "an email's field"
 msgid "Message"
 msgstr "Mensaje"
@@ -16698,7 +16698,7 @@ msgstr "Mensaje"
 msgid "Message {name}…"
 msgstr "Escribe a {name}…"
 
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/frame/ui-words.tsx
 msgid "Message actions"
 msgstr "Acciones del mensaje"
@@ -16725,7 +16725,7 @@ msgid "Message text"
 msgstr "Texto del mensaje"
 
 #: src/chat/chat-body.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 msgid "Messages"
 msgstr "Mensajes"
 
@@ -16802,15 +16802,15 @@ msgstr "Modelo"
 msgid "Model call"
 msgstr "Llamada al modelo"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
 msgstr "Modelo: {name}, razonamiento {effort, select, low {bajo} medium {medio} high {alto} xhigh {muy alto} other {máximo}}. Cambiar de modelo o de razonamiento"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "Model: {name}. Change model"
 msgstr "Modelo: {name}. Cambiar de modelo"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgid "Models"
 msgstr "Modelos"
 
@@ -16818,7 +16818,7 @@ msgstr "Modelos"
 msgid "Models didn't load."
 msgstr "No se cargaron los modelos."
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "Moderate"
 msgstr "Moderado"
@@ -16855,7 +16855,7 @@ msgid "Months without this day are skipped."
 msgstr "Los meses sin este día se omiten."
 
 #: src/apps/app-workspace.tsx
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "More"
@@ -16910,7 +16910,7 @@ msgstr "Más conectores"
 msgid "More direct"
 msgstr "Más directo"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "More emoji"
 msgstr "Más emojis"
 
@@ -16988,7 +16988,7 @@ msgstr "Se encontró más de lo que cabe: esto es lo mejor."
 msgid "More was sent than is shown above. Read exactly what was sent."
 msgstr "Se envió más de lo que se muestra arriba. Lee exactamente lo que se envió."
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "More will be sent than is shown above. Read exactly what will be sent before you confirm."
 msgstr "Se enviará más de lo que se muestra arriba. Lee exactamente lo que se enviará antes de confirmar."
 
@@ -17026,7 +17026,7 @@ msgstr "Casi siempre son las cosas pequeñas las que se acumulan y acaban marcan
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Casi siempre son las cosas pequeñas las que se acumulan y acaban marcando la mayor diferencia. Mientras tanto, Grasp es todo tuyo."
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Most thorough, slowest"
 msgstr "El más minucioso, el más lento"
@@ -17091,7 +17091,7 @@ msgid "Moved old entries out of the audit trail"
 msgstr "Sacó entradas antiguas del registro de auditoría"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
-#: src/chat/working-words.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Mulling it over"
 msgstr "Dándole vueltas"
 
@@ -17108,7 +17108,7 @@ msgstr "Silenciar"
 msgid "Mute your microphone for a moment."
 msgstr "Silencia tu micrófono un momento."
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/ai-spend.tsx
 #: src/settings/personal-ai.tsx
@@ -17124,8 +17124,8 @@ msgstr "Mi IA está desactivada para tu empresa, por lo que tus chats están en 
 msgid "My AI is disabled for your company. Contact Grasp support to enable it."
 msgstr "Mi IA está desactivada para tu empresa. Ponte en contacto con el soporte de Grasp para activarla."
 
+#: src/chat/composer/no-provider-box.tsx
 #: src/chat/global-chat.tsx
-#: src/chat/no-provider-box.tsx
 msgid "My AI is unavailable. Check Settings › My AI."
 msgstr "Mi IA no está disponible. Revisa Ajustes › Mi IA."
 
@@ -17171,7 +17171,7 @@ msgstr "Yo"
 #: src/apps/field-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 #: src/connections/connector-form.tsx
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -17298,7 +17298,7 @@ msgstr "¿Necesitas un descanso? Haz clic en mí para hacer una pausa. Cuando vu
 msgid "Needs {connections}"
 msgstr "Necesita {connections}"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Needs {name} connected"
 msgstr "Necesita {name} conectado"
 
@@ -17389,7 +17389,7 @@ msgstr "Nuevo objetivo del consejo"
 
 #: src/chat/chat-more.tsx
 #: src/chat/chat-panel.tsx
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 #: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nuevo chat"
@@ -17426,7 +17426,7 @@ msgstr "Opción nueva"
 msgid "New owner"
 msgstr "Nuevo responsable"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 #: src/teammates/routines.tsx
 #: src/teammates/soul-page.tsx
 msgid "New routine"
@@ -17434,7 +17434,7 @@ msgstr "Nueva rutina"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "New skill"
 msgstr "Nueva skill"
 
@@ -17577,8 +17577,8 @@ msgstr "Buen intento. Espero uno que dirías delante de un cliente."
 
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
-#: src/chat/approval-parts.tsx
-#: src/chat/asked-questions-card.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/composer/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
@@ -17656,7 +17656,7 @@ msgstr "Ninguna app de aquí coincide con este filtro."
 msgid "No apps match your search"
 msgstr "Ninguna app coincide con tu búsqueda"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "No archived chats."
 msgstr "No hay chats archivados."
 
@@ -17676,11 +17676,11 @@ msgstr "Ningún proceso de negocio"
 msgid "No changes are kept for this record."
 msgstr "No se guardan cambios de este registro."
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "No chat has that."
 msgstr "Ningún chat contiene eso."
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "No chats here yet."
 msgstr "Aún no hay chats aquí."
 
@@ -17745,7 +17745,7 @@ msgstr "Ningún correo falló. Una dirección que no funcione aparecerá aquí, 
 msgid "No email to this person failed."
 msgstr "No ha fallado ningún correo a esta persona."
 
-#: src/chat/emoji-grid.tsx
+#: src/chat/thread/emoji-grid.tsx
 msgid "No emoji found."
 msgstr "No se encontró ningún emoji."
 
@@ -17852,7 +17852,7 @@ msgstr "Ya no se considera cierto desde el {ended}"
 msgid "No longer offered"
 msgstr "Ya no se ofrece"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "No longer: {replaced}"
 msgstr "Ya no: {replaced}"
 
@@ -17860,7 +17860,7 @@ msgstr "Ya no: {replaced}"
 msgid "No matches"
 msgstr "Sin coincidencias"
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "No microphone was found."
 msgstr "No se ha encontrado ningún micrófono."
 
@@ -18049,12 +18049,12 @@ msgstr "Sin firma"
 msgid "No skill is called or described as “{searched}”."
 msgstr "Ninguna skill se llama ni se describe como «{searched}»."
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "No skills match “{query}”"
 msgstr "Ninguna skill coincide con «{query}»"
 
 #: src/brain/skills-page.tsx
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "No skills yet"
 msgstr "Aún no hay skills"
 
@@ -18401,7 +18401,7 @@ msgstr "No siempre se ejecuta"
 msgid "not an email address"
 msgstr "no es una dirección de correo"
 
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 msgid "Not answered"
 msgstr "Sin responder"
 
@@ -18463,7 +18463,7 @@ msgctxt "apps a workflow could work in"
 msgid "Not connected yet"
 msgstr "Aún sin conectar"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/invitations.tsx
 msgid "Not copied"
@@ -18475,7 +18475,7 @@ msgstr "No copiado"
 msgid "Not deleted"
 msgstr "No eliminado"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Not done"
 msgstr "No realizado"
 
@@ -18646,7 +18646,7 @@ msgstr "No enviado"
 msgid "Not sent: {title}"
 msgstr "No enviado: {title}"
 
-#: src/chat/use-ask.ts
+#: src/chat/composer/use-ask.ts
 msgid "Not sent. {why}"
 msgstr "No enviado. {why}"
 
@@ -18795,7 +18795,7 @@ msgstr "Anotó una pregunta hecha en una app de chat, para guardarla en el Cereb
 msgid "Noted a question asked in a chat, to keep in its person's own Brain"
 msgstr "Anotó una pregunta hecha en un chat, para guardarla en el Cerebro propio de la persona"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgctxt "an event's or a task's field"
 msgid "Notes"
 msgstr "Notas"
@@ -18872,7 +18872,7 @@ msgstr "Nada de esta lista coincide."
 msgid "Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here."
 msgstr "Aún no hay nada dibujado. Cuéntale a Grasp en el chat cómo funciona este trabajo y sus pasos aparecerán aquí."
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "Nothing is kept about them yet."
 msgstr "Aún no hay nada recordado de esta persona."
 
@@ -18896,7 +18896,7 @@ msgstr "No se comparte nada hasta que lo hayas revisado y aprobado."
 msgid "Nothing is shared with you yet."
 msgstr "Todavía no se ha compartido nada contigo."
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Nothing matches “{query}”"
 msgstr "Nada coincide con «{query}»"
 
@@ -18980,7 +18980,7 @@ msgstr "Todavía no hay nada que copiar al Cerebro"
 msgid "Nothing to insert matches."
 msgstr "No hay datos que coincidan."
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Nothing to mention here yet"
 msgstr "Aquí aún no hay nada que mencionar"
 
@@ -19099,7 +19099,7 @@ msgctxt "a kind of value"
 msgid "Number"
 msgstr "Número"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (inicio de sesión con cuenta)"
@@ -19126,11 +19126,11 @@ msgstr "Desactivado: el equipo de Grasp no puede iniciar sesión y las sesiones 
 msgid "Off · nothing is allowed yet"
 msgstr "Desactivado · todavía no se permite nada"
 
-#: src/chat/no-provider-box.tsx
+#: src/chat/composer/no-provider-box.tsx
 msgid "Off until an AI provider is connected"
 msgstr "Apagado hasta conectar un proveedor de IA"
 
-#: src/chat/no-provider-box.tsx
+#: src/chat/composer/no-provider-box.tsx
 msgid "Off until an AI provider is connected. Go to AI providers."
 msgstr "Apagado hasta conectar un proveedor de IA. Ir a proveedores de IA."
 
@@ -19200,7 +19200,7 @@ msgstr "Con eventos {type} de {name}"
 msgid "On {type} events from a deleted webhook"
 msgstr "Con eventos {type} de un webhook eliminado"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 #: src/home/home-mail-body.tsx
 msgid "On {where}"
 msgstr "En {where}"
@@ -19360,7 +19360,7 @@ msgstr "Datos iniciales de una ejecución reciente"
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Una regla para {app}, aplicada a todas las conexiones de tu empresa."
 
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "Only"
 msgstr "Solo"
 
@@ -19566,8 +19566,8 @@ msgstr "Solo tus propios chats pueden usarla. Tus datos siguen siendo privados p
 msgid "Only your own runs show here."
 msgstr "Aquí solo ves tus propias ejecuciones."
 
-#: src/chat/connector-proposal-card.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/cards/connector-proposal-card.tsx
+#: src/chat/list/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/home/home-notice-body.tsx
 #: src/teammates/soul-page.tsx
@@ -19609,9 +19609,9 @@ msgstr "Abrir"
 msgid "Open {app}"
 msgstr "Abrir {app}"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
+#: src/chat/cards/soul-card.tsx
 #: src/chat/picture-view.tsx
-#: src/chat/soul-card.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-draft-body.tsx
@@ -19629,7 +19629,7 @@ msgstr "Abrir el chat de {name}"
 msgid "Open {name}’s page"
 msgstr "Abrir la página de {name}"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Open {soul}'s chat"
 msgstr "Abrir el chat de {soul}"
 
@@ -19645,11 +19645,11 @@ msgstr "¿Abrir un enlace fuera de Grasp?"
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Abre un chat anterior para reutilizar esta solicitud o pídele a Grasp que la convierta en un flujo de trabajo."
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "Open a web page"
 msgstr "Abrir una página web"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Open app"
 msgstr "Abrir app"
 
@@ -19683,7 +19683,7 @@ msgstr "Abrir conectores"
 msgid "Open Connectors"
 msgstr "Abrir Conectores"
 
-#: src/chat/answer-words.tsx
+#: src/chat/thread/answer-words.tsx
 msgid "Open external link?"
 msgstr "¿Abrir enlace externo?"
 
@@ -19700,7 +19700,7 @@ msgstr "Abrir a página completa"
 msgid "Open in {calendarApp}"
 msgstr "Abrir en {calendarApp}"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 msgid "Open in {name}"
 msgstr "Abrir en {name}"
 
@@ -19734,7 +19734,7 @@ msgstr "Ábrelo en un móvil u ordenador con micrófono, en un lugar tranquilo. 
 msgid "Open it to them"
 msgstr "Abrirla para ellos"
 
-#: src/chat/answer-words.tsx
+#: src/chat/thread/answer-words.tsx
 msgid "Open link"
 msgstr "Abrir enlace"
 
@@ -19742,7 +19742,7 @@ msgstr "Abrir enlace"
 msgid "Open Live"
 msgstr "Abrir En vivo"
 
-#: src/chat/answer-words.tsx
+#: src/chat/thread/answer-words.tsx
 msgid "Open mail app"
 msgstr "Abrir la aplicación de correo"
 
@@ -19750,7 +19750,7 @@ msgstr "Abrir la aplicación de correo"
 msgid "Open Publish to see what’s holding it up."
 msgstr "Abre «Publicar» para ver qué falta."
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Open questions"
 msgstr "Preguntas abiertas"
@@ -19779,7 +19779,7 @@ msgstr "Abrir la aprobación"
 msgid "Open the connection"
 msgstr "Abrir la conexión"
 
-#: src/chat/document-card.tsx
+#: src/chat/cards/document-card.tsx
 msgid "Open the document: {title}"
 msgstr "Abrir el documento: {title}"
 
@@ -19846,7 +19846,7 @@ msgstr "Abrir la versión {version}"
 msgid "Open What it may use"
 msgstr "Abrir Lo que puede usar"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Abrir flujo de trabajo"
@@ -19950,7 +19950,7 @@ msgctxt "between two rules"
 msgid "or"
 msgstr "o"
 
-#: src/chat/soul-card.tsx
+#: src/chat/cards/soul-card.tsx
 msgid "Or say in the chat what should be different."
 msgstr "O di en el chat qué debería ser distinto."
 
@@ -20060,7 +20060,7 @@ msgstr "Nuestra primera conversación se ha eliminado. Todavía estoy borrando l
 msgid "Outcome"
 msgstr "Resultado"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Outcome unknown"
 msgstr "Resultado desconocido"
 
@@ -20131,19 +20131,19 @@ msgstr "Es responsable de"
 msgid "Package"
 msgstr "Paquete"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Package graph hash"
 msgstr "Hash del grafo de paquetes"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Package requests"
 msgstr "Solicitudes de paquetes"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Packages"
 msgstr "Paquetes"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Packages for {subject}"
 msgstr "Paquetes para {subject}"
 
@@ -20233,7 +20233,7 @@ msgstr "Una parte de esta app solo funciona en vivo."
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
 msgstr "Parte de lo que se envió aparece recortado arriba. Muéstralo todo, o exactamente lo que se envió, antes de decir que no ocurrió."
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Part of what will be sent is cut short above. Show it all, or exactly what will be sent, to confirm."
 msgstr "Parte de lo que se enviará aparece recortado arriba. Muéstralo todo, o exactamente lo que se enviará, para confirmar."
 
@@ -20253,15 +20253,15 @@ msgstr "Pasajes"
 msgid "Passing it on"
 msgstr "Traspaso"
 
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/web-search-request.tsx
 msgid "Past day"
 msgstr "Últimas 24 horas"
 
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/web-search-request.tsx
 msgid "Past month"
 msgstr "Último mes"
 
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/web-search-request.tsx
 msgid "Past week"
 msgstr "Última semana"
 
@@ -20434,7 +20434,7 @@ msgid "people"
 msgstr "personas"
 
 #: src/activity/audit-log.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
 #: src/settings/team-members-dialog.tsx
@@ -20562,7 +20562,7 @@ msgstr "Persona o ID"
 msgid "Person or ID: {name}"
 msgstr "Persona o ID: {name}"
 
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/secret-request-card.tsx
 msgid "Personal"
 msgstr "Personal"
 
@@ -20670,7 +20670,7 @@ msgid "Pieces of work"
 msgstr "Tareas"
 
 #: src/apps/app-tiles.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Pin"
 msgstr "Fijar"
 
@@ -20678,7 +20678,7 @@ msgstr "Fijar"
 msgid "Pin {name}"
 msgstr "Fijar {name}"
 
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Pin chat"
 msgstr "Fijar chat"
 
@@ -20702,7 +20702,7 @@ msgstr "Fijados"
 msgid "Pinned {name}"
 msgstr "{name} fijado"
 
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Pinned {title}"
 msgstr "{title} fijado"
 
@@ -20739,9 +20739,9 @@ msgid "Plan"
 msgstr "Plan"
 
 #: src/apps/app-plan-view.tsx
-#: src/chat/app-plan-card.tsx
-#: src/chat/composer.tsx
-#: src/chat/plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
+#: src/chat/cards/plan-card.tsx
+#: src/chat/composer/composer.tsx
 msgctxt "what Grasp will build, before it builds it"
 msgid "Plan"
 msgstr "Plan"
@@ -20774,7 +20774,7 @@ msgstr "Planifica tu día con tareas y calendario"
 msgid "Plan, add, and complete tasks"
 msgstr "Planifica, añade y completa tareas"
 
-#: src/chat/app-plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
 msgid "Plan: {title}"
 msgstr "Plan: {title}"
 
@@ -20824,7 +20824,7 @@ msgid "Policies, procedures, work instructions."
 msgstr "Políticas, procedimientos, instrucciones de trabajo."
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
-#: src/chat/working-words.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Pondering"
 msgstr "Meditando"
 
@@ -20874,7 +20874,7 @@ msgstr "Preparó una decisión para su revisión"
 msgid "Prepared a Soul’s draft"
 msgstr "Se preparó el borrador de un Soul"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Prepared custom MCP {name}"
 msgstr "Preparado MCP personalizado {name}"
 
@@ -20882,7 +20882,7 @@ msgstr "Preparado MCP personalizado {name}"
 msgid "Prepared on {date}"
 msgstr "Preparado el {date}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Preparing custom MCP {name}"
 msgstr "Preparando MCP personalizado {name}"
 
@@ -20912,7 +20912,7 @@ msgstr "Mantén pulsado: {words}"
 msgid "Press Enter to add it."
 msgstr "Pulsa Intro para añadirlo."
 
-#: src/chat/draft-people.tsx
+#: src/chat/approvals/draft-people.tsx
 msgid "Press Enter to add this recipient."
 msgstr "Pulsa Intro para añadir a este destinatario."
 
@@ -21020,7 +21020,7 @@ msgstr "Privacidad"
 msgid "Private bookmark"
 msgstr "Marcador privado"
 
-#: src/chat/connector-proposal-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Private company network"
 msgstr "Red privada de la empresa"
@@ -21088,7 +21088,7 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Propuestas"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Proposed a routine"
 msgstr "Rutina propuesta"
 
@@ -21104,7 +21104,7 @@ msgstr "Instrucciones propuestas"
 msgid "Proposed packages"
 msgstr "Propuso paquetes"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Proposing a routine"
 msgstr "Proponiendo una rutina"
 
@@ -21261,7 +21261,7 @@ msgid "Put off until later: {title}"
 msgstr "Pospuesto para más tarde: {title}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
-#: src/chat/working-words.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Puzzling it out"
 msgstr "Atando cabos"
 
@@ -21311,11 +21311,11 @@ msgstr "Preguntas"
 msgid "Questions Stephen couldn't answer"
 msgstr "Preguntas que Stephen no pudo responder"
 
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 msgid "Queued"
 msgstr "En cola"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Quickest answer"
 msgstr "La respuesta más rápida"
@@ -21345,7 +21345,7 @@ msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "raise error fail end"
 msgstr "error fallo fallar detener fin"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Ran a code step"
 msgstr "Ejecutó un paso de código"
 
@@ -21357,7 +21357,7 @@ msgstr "Ejecutó un paso de un flujo de trabajo"
 msgid "Ran a workflow"
 msgstr "Ejecutó un flujo de trabajo"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Ranking"
 msgstr "Clasificación"
 
@@ -21377,8 +21377,8 @@ msgstr "Puntuación bruta"
 msgid "Reached through your company network at {address}."
 msgstr "Accesible a través de la red de tu empresa en {address}."
 
-#: src/chat/reactions.tsx
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/reactions.tsx
+#: src/chat/thread/talk-bubble.tsx
 msgid "React"
 msgstr "Reaccionar"
 
@@ -21394,11 +21394,11 @@ msgstr "Lectura"
 msgid "Read “{asked}” as {item} {times}"
 msgstr "“{asked}” leído como {item} {times}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read {path}"
 msgstr "Se leyó {path}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read {path} in the docs"
 msgstr "Se leyó {path} en la documentación"
 
@@ -21412,7 +21412,7 @@ msgstr "Leer y preguntar"
 msgid "Read & ask · {count} off"
 msgstr "Leer y preguntar · {count, plural, one {# desactivada} other {# desactivadas}}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read a draft"
 msgstr "Se leyó un borrador"
 
@@ -21424,7 +21424,7 @@ msgstr "Leer un archivo"
 msgid "Read a PDF or text file, or save text."
 msgstr "Lee un PDF o archivo de texto, o guarda texto."
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read a skill"
 msgstr "Se leyó una skill"
 
@@ -21432,7 +21432,7 @@ msgstr "Se leyó una skill"
 msgid "Read a snapshot of the company"
 msgstr "Leyó una instantánea de la empresa"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read a web page"
 msgstr "Leyó una página web"
 
@@ -21476,7 +21476,7 @@ msgstr "Leyó entidades del Cerebro"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "Leyó las llamadas de resultado desconocido de todos"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read files, each by itself"
 msgstr "Archivos leídos, cada uno por separado"
 
@@ -21493,7 +21493,7 @@ msgid "Read from {name} on {readOn}"
 msgstr "Leído de {name} el {readOn}"
 
 #. The outside systems a step of the answer read from; {sources} is their names, as a list.
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Read from {sources}"
 msgstr "Leído de {sources}"
 
@@ -21601,7 +21601,7 @@ msgstr "Leyó las personas del directorio"
 msgid "Read the HR system for the onboarding"
 msgstr "Leyó el sistema de RR. HH. para el onboarding"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Read the last answer"
 msgstr "Última respuesta leída"
 
@@ -21638,7 +21638,7 @@ msgid "Read what this interview is for and agree to take part first."
 msgstr "Lee primero para qué es esta entrevista y acepta participar."
 
 #. Grasp reads a file the person attached; {file} is its name.
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 msgid "Reading {file}"
 msgstr "Leyendo {file}"
 
@@ -21646,36 +21646,36 @@ msgstr "Leyendo {file}"
 msgid "Reading {name}"
 msgstr "Leyendo {name}"
 
-#: src/chat/reply-card.tsx
+#: src/chat/cards/reply-card.tsx
 msgid "Reading {names}"
 msgstr "Leyendo {names}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading {path}"
 msgstr "Leyendo {path}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading {path} in the docs"
 msgstr "Leyendo {path} en la documentación"
 
 #. Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Reading {sources}"
 msgstr "Leyendo {sources}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading a draft"
 msgstr "Leyendo un borrador"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading a skill"
 msgstr "Leyendo una skill"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading a web page"
 msgstr "Leyendo una página web"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading files, each by itself"
 msgstr "Leyendo archivos, cada uno por separado"
 
@@ -21691,7 +21691,7 @@ msgstr "La lectura ha fallado una y otra vez, así que tus disparadores ahí no 
 msgid "Reading the instructions…"
 msgstr "Leyendo las instrucciones…"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Reading the last answer"
 msgstr "Leyendo la última respuesta"
 
@@ -21781,7 +21781,7 @@ msgstr "Listo para revisar: {subject}"
 msgid "Ready-made Souls"
 msgstr "Souls listos para usar"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Reasoning"
 msgstr "Razonamiento"
 
@@ -21832,7 +21832,7 @@ msgctxt "setup"
 msgid "Recommended"
 msgstr "Recomendado"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Reconnecting to Grasp…"
 msgstr "Volviendo a conectar con Grasp…"
 
@@ -21957,7 +21957,7 @@ msgid "Reference for support"
 msgstr "Referencia para soporte"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
-#: src/chat/working-words.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Reflecting"
 msgstr "Reflexionando"
 
@@ -21965,7 +21965,7 @@ msgstr "Reflexionando"
 msgid "Refresh"
 msgstr "Actualizar"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Refused"
 msgstr "Rechazado"
 
@@ -21997,7 +21997,7 @@ msgstr "Rechazó un evento para un flujo de trabajo"
 msgid "Refused to start a run"
 msgstr "Se negó a iniciar una ejecución"
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Registry"
 msgstr "Registro"
 
@@ -22034,7 +22034,7 @@ msgid "Reload spaces"
 msgstr "Volver a cargar los espacios"
 
 #. Before something Grasp saved to its memory from this chat, such as “The month closes on the fifth.”, with Undo after it.
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/saved-memory.tsx
 msgid "Remembered"
 msgstr "Recordado"
 
@@ -22119,7 +22119,7 @@ msgstr "Quitar {name} de los modelos de reserva"
 msgid "Remove {name}?"
 msgstr "¿Quitar a {name}?"
 
-#: src/chat/draft-people.tsx
+#: src/chat/approvals/draft-people.tsx
 msgid "Remove {person}"
 msgstr "Quitar a {person}"
 
@@ -22229,7 +22229,7 @@ msgstr "Quitar el índice {indexName}"
 msgid "Remove the logo"
 msgstr "Quitar el logo"
 
-#: src/chat/quoted.tsx
+#: src/chat/composer/quoted.tsx
 msgid "Remove the quote"
 msgstr "Quitar la cita"
 
@@ -22269,7 +22269,7 @@ msgstr "Quitar esta regla"
 msgid "Remove your message: {words}"
 msgstr "Quitar tu mensaje: {words}"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Remove your reaction, {name}"
 msgstr "Quitar tu reacción, {name}"
 
@@ -22375,8 +22375,8 @@ msgid "Removing"
 msgstr "Eliminando"
 
 #: src/chat/chat-more.tsx
-#: src/chat/chat-window.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/chat-window.tsx
+#: src/chat/list/sidebar-chats.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/teams.tsx
@@ -22387,7 +22387,7 @@ msgstr "Cambiar nombre"
 msgid "Rename {name}"
 msgstr "Cambiar el nombre de {name}"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "Rename chat"
 msgstr "Cambiar el nombre del chat"
 
@@ -22411,7 +22411,7 @@ msgstr "Cambió el nombre de un flujo de trabajo"
 msgid "Renamed the company"
 msgstr "Cambió el nombre de la empresa"
 
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Renamed to {name}"
 msgstr "Nombre cambiado a {name}"
 
@@ -22458,7 +22458,7 @@ msgstr "Sustituyó la clave de un proveedor de IA"
 msgid "Replies {replies}, chats and routines {chats}"
 msgstr "Respuestas {replies}, chats y rutinas {chats}"
 
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/home/home-mail-compose.tsx
 msgid "Reply"
 msgstr "Responder"
@@ -22472,7 +22472,7 @@ msgctxt "a sample answer in a test"
 msgid "Reply received"
 msgstr "Respuesta recibida"
 
-#: src/chat/reply-draft.tsx
+#: src/chat/cards/reply-draft.tsx
 #: src/teammates/on-its-way.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
@@ -22507,8 +22507,8 @@ msgstr "Solicitar una app"
 msgid "Request app"
 msgstr "Solicitar app"
 
-#: src/chat/routine-request.tsx
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/routine-request.tsx
+#: src/chat/approvals/secret-request-card.tsx
 msgid "Request declined"
 msgstr "Solicitud rechazada"
 
@@ -22713,7 +22713,7 @@ msgstr "Restauró un borrador"
 msgid "Restored an App"
 msgstr "Restauró una aplicación"
 
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/saved-memory.tsx
 msgid "Restored: {replaced}"
 msgstr "Restaurado: {replaced}"
 
@@ -22778,7 +22778,7 @@ msgstr "Retiró una aprobación de paquetes que sustituyó otra posterior"
 msgid "Retiring"
 msgstr "Retirándose"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "Retried"
 msgstr "Reintentado"
 
@@ -22786,9 +22786,9 @@ msgstr "Reintentado"
 msgid "Retry uploading {name}"
 msgstr "Volver a subir {name}"
 
-#: src/chat/app-plan-card.tsx
-#: src/chat/connector-proposal-card.tsx
-#: src/chat/plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
+#: src/chat/cards/connector-proposal-card.tsx
+#: src/chat/cards/plan-card.tsx
 #: src/home/home-decision-body.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Review"
@@ -22838,8 +22838,8 @@ msgstr "Respuestas a reseñas"
 msgid "Review the plan in chat."
 msgstr "Revisa el plan en el chat."
 
-#: src/chat/app-plan-card.tsx
-#: src/chat/plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Review the plan: {title}"
 msgstr "Revisar el plan: {title}"
 
@@ -22847,7 +22847,7 @@ msgstr "Revisar el plan: {title}"
 msgid "Review the request"
 msgstr "Revisar la solicitud"
 
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/web-search-request.tsx
 msgid "Review web search"
 msgstr "Revisar la búsqueda web"
 
@@ -23062,23 +23062,23 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Routine"
 msgstr "Rutina"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Routine changed: {title} · {when}"
 msgstr "Rutina cambiada: {title} · {when}"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Routine created: {title} · {when}"
 msgstr "Rutina creada: {title} · {when}"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Routine deleted: {title}"
 msgstr "Rutina eliminada: {title}"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Routine switched off: {title}"
 msgstr "Rutina desactivada: {title}"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Routine switched on: {title} · {when}"
 msgstr "Rutina activada: {title} · {when}"
 
@@ -23147,7 +23147,7 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Ejecución"
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "Run an action in {name}"
 msgstr "Ejecutar una acción en {name}"
 
@@ -23245,7 +23245,7 @@ msgctxt "workflow status"
 msgid "Running"
 msgstr "En marcha"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Running a code step"
 msgstr "Ejecutando un paso de código"
 
@@ -23292,7 +23292,7 @@ msgstr "Ejecuciones y pruebas"
 msgid "Runs more than once, with the same answer each time: {repeated}."
 msgstr "Se ejecuta más de una vez, siempre con la misma respuesta: {repeated}."
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Runs on its own"
 msgstr "Funciona por sí solo"
 
@@ -23436,7 +23436,7 @@ msgstr "Archivo de ejemplo. El paso que lo lee proporciona el texto."
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
@@ -23496,7 +23496,7 @@ msgstr "Guarda o cancela la evaluación que estás editando para seguir la versi
 msgid "Save privately"
 msgstr "Guardar en privado"
 
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/secret-request-card.tsx
 msgid "Save securely"
 msgstr "Guardar de forma segura"
 
@@ -23591,7 +23591,7 @@ msgstr "Resultados guardados"
 msgid "Saved the company's groups of teams"
 msgstr "Guardó los grupos de equipos de la empresa"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Saved to memory"
 msgstr "Guardado en la memoria"
 
@@ -23608,7 +23608,7 @@ msgctxt "a setting saving"
 msgid "Saving"
 msgstr "Guardando"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Saving to memory"
 msgstr "Guardando en la memoria"
 
@@ -23775,7 +23775,7 @@ msgstr "Buscar por nombre, equipo o correo"
 msgid "Search calls, summaries, and follow-up tasks"
 msgstr "Busca llamadas, resúmenes y tareas de seguimiento"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 #: src/frame/ui-words.tsx
 msgid "Search chats"
 msgstr "Buscar chats"
@@ -23794,7 +23794,7 @@ msgstr "Buscar datos"
 msgid "Search data…"
 msgstr "Buscar datos…"
 
-#: src/chat/search-short-line.tsx
+#: src/chat/list/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
 msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats que ya no necesites para liberar espacio."
 
@@ -23802,7 +23802,7 @@ msgstr "La búsqueda no incluye tus mensajes más recientes. Elimina los chats q
 msgid "Search email, draft replies, and see inbox statistics"
 msgstr "Busca correos, redacta borradores de respuesta y consulta estadísticas del buzón"
 
-#: src/chat/emoji-grid.tsx
+#: src/chat/thread/emoji-grid.tsx
 msgid "Search emoji"
 msgstr "Buscar emoji"
 
@@ -23931,7 +23931,7 @@ msgstr "Buscar en el archivo"
 msgid "Search the Brain"
 msgstr "Buscar en el cerebro"
 
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/web-search-request.tsx
 msgid "Search the web"
 msgstr "Buscar en la web"
 
@@ -24003,7 +24003,7 @@ msgstr "Busca, escribe y organiza documentos y tareas"
 msgid "Search, write, and organize the team's knowledge base"
 msgstr "Busca, escribe y organiza la base de conocimiento del equipo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched connected apps"
 msgstr "Se buscó en las apps conectadas"
 
@@ -24011,7 +24011,7 @@ msgstr "Se buscó en las apps conectadas"
 msgid "Searched live, nothing kept."
 msgstr "Se busca en directo, no se guarda nada."
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched the app's files for {text}"
 msgstr "Se ha buscado {text} en los archivos de la app"
 
@@ -24019,19 +24019,19 @@ msgstr "Se ha buscado {text} en los archivos de la app"
 msgid "Searched the audit trail"
 msgstr "Buscó en el registro de auditoría"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched the brain"
 msgstr "Se buscó en el cerebro"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched the brain for {query}"
 msgstr "Se buscó {query} en el cerebro"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched the brain for your question"
 msgstr "Se buscó tu pregunta en el cerebro"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched the docs for {query}"
 msgstr "Se buscó {query} en la documentación"
 
@@ -24043,7 +24043,7 @@ msgstr "Se buscó en los primeros {count}. Muestra más para seguir buscando."
 msgid "Searched the web"
 msgstr "Se buscó en la web"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searched the web for {query}"
 msgstr "Se buscó {query} en Internet"
 
@@ -24052,23 +24052,23 @@ msgctxt "a list fetching results"
 msgid "Searching"
 msgstr "Buscando"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching connected apps"
 msgstr "Buscando en las apps conectadas"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching the app's files for {text}"
 msgstr "Buscando {text} en los archivos de la app"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching the brain"
 msgstr "Buscando en el cerebro"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching the brain for {query}"
 msgstr "Buscando {query} en el cerebro"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching the brain for your question"
 msgstr "Buscando tu pregunta en el cerebro"
 
@@ -24076,11 +24076,11 @@ msgstr "Buscando tu pregunta en el cerebro"
 msgid "Searching the Brain…"
 msgstr "Buscando en el cerebro…"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching the docs for {query}"
 msgstr "Buscando {query} en la documentación"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Searching the web for {query}"
 msgstr "Buscando {query} en Internet"
 
@@ -24248,7 +24248,7 @@ msgstr "Solo equipos elegidos, sin acciones"
 
 #: src/apps/app-plan-view.tsx
 #: src/brain/interview-links.tsx
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 #: src/interview/rating.tsx
 msgid "Send"
 msgstr "Enviar"
@@ -24284,7 +24284,7 @@ msgstr "Enviar de nuevo"
 msgid "Send an email in a step before this one, with “Address for replies” as who it replies to."
 msgstr "Envía un correo en un paso anterior a este, con «Dirección para respuestas» como destino de las respuestas."
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 #: src/frame/ui-words.tsx
 msgid "Send answer"
 msgstr "Enviar respuesta"
@@ -24322,11 +24322,11 @@ msgstr "Enviar enlaces"
 msgid "Send mail and messages to others"
 msgstr "Enviar correo y mensajes a otras personas"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Send message"
 msgstr "Enviar mensaje"
 
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 msgid "Send now"
 msgstr "Enviar ahora"
 
@@ -24433,7 +24433,7 @@ msgstr "Registros sensibles"
 msgid "Sent"
 msgstr "Enviado"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgctxt "how a held call stands"
 msgid "Sent"
 msgstr "Enviado"
@@ -24500,7 +24500,7 @@ msgstr "Tu respuesta se ha enviado: {title}"
 msgid "Separate no reply from declined"
 msgstr "Separar sin respuesta de rechazado"
 
-#: src/chat/chat-chart-series.tsx
+#: src/chat/charts/chart-series.tsx
 msgid "Series shown"
 msgstr "Series visibles"
 
@@ -24678,7 +24678,7 @@ msgctxt "a part of the month's spend"
 msgid "Share"
 msgstr "Proporción"
 
-#: src/chat/chat-chart-parts.tsx
+#: src/chat/charts/chart-parts.tsx
 msgctxt "Part of a whole, in percent"
 msgid "Share"
 msgstr "Proporción"
@@ -24729,7 +24729,7 @@ msgid "Share…"
 msgstr "Compartir…"
 
 #: src/apps/resource-bindings.tsx
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/secret-request-card.tsx
 msgid "Shared"
 msgstr "Compartida"
 
@@ -24822,7 +24822,7 @@ msgstr "¿Debe {name} hacerlo siempre así?"
 msgid "Show"
 msgstr "Mostrar"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Show {rest} more"
 msgstr "Mostrar {rest} más"
 
@@ -24836,8 +24836,8 @@ msgctxt "shows a hidden opportunity again for every admin, named for it"
 msgid "Show again: “{title}”"
 msgstr "Volver a mostrar: «{title}»"
 
-#: src/chat/long-words.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
+#: src/chat/thread/long-words.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -24849,7 +24849,7 @@ msgstr "Mostrar todo"
 msgid "Show all {count}"
 msgstr "Mostrar los {count}"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Show all {count} lines ({characters} characters)"
 msgstr "Mostrar las {count} líneas ({characters} caracteres)"
 
@@ -24889,11 +24889,11 @@ msgstr "Mostrar eventos"
 msgid "Show every row"
 msgstr "Mostrar todas las filas"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Show exactly what was sent"
 msgstr "Mostrar exactamente lo que se envió"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 msgid "Show exactly what will be sent"
 msgstr "Mostrar exactamente lo que se enviará"
 
@@ -24913,9 +24913,9 @@ msgstr "Mostrar niveles ocultos"
 msgid "Show key"
 msgstr "Mostrar clave"
 
-#: src/chat/approval-parts.tsx
-#: src/chat/held-writes.tsx
-#: src/chat/long-words.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/approvals/held-writes.tsx
+#: src/chat/thread/long-words.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
@@ -24938,7 +24938,7 @@ msgstr "Enséñame qué escribirías a mis tres últimos correos que son para ti
 #: src/brain/memories-show-more.tsx
 #: src/brain/shared-uploads.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
@@ -25285,7 +25285,7 @@ msgid "Skill: {name}"
 msgstr "Skill: {name}"
 
 #: src/brain/skills-page.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 #: src/connections/app-page.tsx
 #: src/connections/app/skills.tsx
 msgid "Skills"
@@ -25382,7 +25382,7 @@ msgstr "Algunas de sus conexiones todavía se están desconectando. Grasp termin
 msgid "Some of them couldn't be searched."
 msgstr "No se ha podido buscar en algunas de ellas."
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Some of this couldn't be loaded."
 msgstr "No se pudo cargar una parte."
 
@@ -25426,7 +25426,7 @@ msgstr "Alguien lo cambió mientras tanto. Vuelve a mirar su historial y luego i
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Alguien cambió estos datos al mismo tiempo. Vuelve a intentarlo."
 
-#: src/chat/soul-card.tsx
+#: src/chat/cards/soul-card.tsx
 msgid "Someone checks each mail to people outside the company."
 msgstr "Alguien revisa cada correo a personas de fuera de la empresa."
 
@@ -25592,7 +25592,7 @@ msgstr "Hay algo que corregir antes"
 msgid "Something went wrong, so the answer stopped."
 msgstr "Algo ha fallado, así que la respuesta se ha detenido."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -25643,7 +25643,7 @@ msgstr "Ordena mis correos no leídos de Gmail según lo que requiere mi atenci�
 #: src/activity/audit-entry.ts
 #: src/activity/audit-event.tsx
 #: src/apps/app-data.tsx
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Soul"
 msgstr "Soul"
 
@@ -25680,7 +25680,7 @@ msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Fuente"
 
-#: src/chat/web-sources.tsx
+#: src/chat/thread/web-sources.tsx
 msgid "Source {number}: {title}"
 msgstr "Fuente {number}: {title}"
 
@@ -25699,8 +25699,8 @@ msgstr "Encuentra, revisa y sigue a candidatos"
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/chat/soul-bar.tsx
-#: src/chat/sources.tsx
-#: src/chat/web-sources.tsx
+#: src/chat/thread/sources.tsx
+#: src/chat/thread/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Sources"
 msgstr "Fuentes"
@@ -25818,7 +25818,7 @@ msgstr "Brote"
 msgid "Stack frames"
 msgstr "Marcos de pila"
 
-#: src/chat/chat-chart-frame.tsx
+#: src/chat/charts/chart-frame.tsx
 msgid "Stacked bars"
 msgstr "Barras apiladas"
 
@@ -25849,7 +25849,7 @@ msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Inicio"
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "¿Iniciar {name}?"
@@ -26055,7 +26055,7 @@ msgstr "Ahora Stephen no responde a nadie en aplicaciones de chat."
 msgid "Stephen in chat apps"
 msgstr "Stephen en aplicaciones de chat"
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Stephen is still answering one of your conversations."
 msgstr "Stephen todavía está respondiendo en una de tus conversaciones."
 
@@ -26087,7 +26087,7 @@ msgstr "Stephen, el entrevistador de IA de Grasp, te pregunta cómo funciona tu 
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, el entrevistador de IA de Grasp, mantiene una conversación hablada sobre el trabajo de alguien y anota los hechos que descubre. Ves esos hechos a medida que avanza y puedes corregirlos."
 
-#: src/chat/task-steps.tsx
+#: src/chat/thread/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-steps.tsx
 msgid "Steps"
@@ -26209,7 +26209,7 @@ msgctxt "a run someone stopped before its end"
 msgid "stopped"
 msgstr "detenida"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 #: src/home/home-item-details.ts
 #: src/workflows/canvas/step-card.tsx
 #: src/workflows/trigger-readiness.ts
@@ -26273,7 +26273,7 @@ msgstr "Guardada de forma cifrada. Solo se muestran los últimos cuatro caracter
 msgid "Subject"
 msgstr "Asunto"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/teammates/send-lines.tsx
 #: src/workflows/kind-parts.tsx
@@ -26460,7 +26460,7 @@ msgstr "Cambiar de empresa"
 msgid "Switch languages anytime."
 msgstr "Cambia de idioma cuando quieras."
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Switch modes with <0>{shortcut}</0>"
 msgstr "Cambia de modo con <0>{shortcut}</0>"
 
@@ -26468,19 +26468,19 @@ msgstr "Cambia de modo con <0>{shortcut}</0>"
 msgid "Switch now"
 msgstr "Cambiar ahora"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Switch off"
 msgstr "Desactivar"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Switch off “{name}”"
 msgstr "Desactivar «{name}»"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Switch on"
 msgstr "Activar"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Switch on “{name}”"
 msgstr "Activar «{name}»"
 
@@ -26586,7 +26586,7 @@ msgstr "Quita un archivo de esta ejecución."
 msgid "Takes one path or another, by a rule."
 msgstr "Toma un camino u otro según una regla."
 
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
 msgid "Takes out"
 msgstr "Quita"
 
@@ -26598,7 +26598,7 @@ msgstr "Sigue la primera ruta que coincida"
 msgid "Takes this path when"
 msgstr "Sigue esta ruta cuando"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Taking a step"
 msgstr "Dando un paso"
 
@@ -26664,7 +26664,7 @@ msgstr "Mandarina"
 msgid "Target design agreed"
 msgstr "Diseño objetivo acordado"
 
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 msgid "Task"
 msgstr "Tarea"
 
@@ -26681,7 +26681,7 @@ msgstr "Tareas"
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/brain/upload-files-dialog.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 #: src/interview/role.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
@@ -26985,7 +26985,7 @@ msgstr "Gracias, {name}."
 msgid "Thank you. Want to say why?"
 msgstr "Gracias. ¿Quieres decir por qué?"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Thanks"
 msgstr "Gracias"
 
@@ -27222,7 +27222,7 @@ msgstr "El modelo de IA dio una respuesta que Grasp no pudo usar. Vuelve a inten
 msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 msgstr "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo dentro de unos minutos, o pide a un administrador que revise el límite de gasto si sigue pasando."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "The AI model is busy."
 msgstr "El modelo de IA está ocupado."
 
@@ -27238,7 +27238,7 @@ msgstr "El modelo de IA no responde ahora mismo."
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
 msgstr "El modelo de IA no responde, probablemente por una caída en su servicio. Vuelve a intentarlo más tarde."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "The AI model isn't responding."
 msgstr "El modelo de IA no responde."
 
@@ -27250,7 +27250,7 @@ msgstr "El modelo de IA no responde. Vuelve a intentarlo en un momento."
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
 msgstr "El modelo de IA rechazó esta solicitud. Cambia lo que se pide, o avisa a un administrador si sigue pasando."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "The AI model took too long to answer."
 msgstr "El modelo de IA tardó demasiado en responder."
 
@@ -27263,16 +27263,16 @@ msgid "The AI model won't answer this. Try asking it differently."
 msgstr "El modelo de IA no quiere responder a esto. Prueba a preguntarlo de otra forma."
 
 #: src/chat/chat-markdown.ts
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "The answer reached its length limit."
 msgstr "La respuesta llegó a su longitud máxima."
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "The answer reached its length limit. A lower thinking level leaves more room."
 msgstr "La respuesta llegó a su longitud máxima. Un nivel de razonamiento más bajo deja más espacio."
 
-#: src/chat/cut-off.tsx
-#: src/chat/failure.ts
+#: src/chat/thread/cut-off.tsx
+#: src/chat/thread/failure.ts
 msgid "The answer was cut off."
 msgstr "La respuesta se cortó."
 
@@ -27292,7 +27292,7 @@ msgstr "La App ha cambiado mientras tanto. Vuelve a comprobar qué hace este cam
 msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
 msgstr "La app ha cambiado desde que se escribió este plan. Revisa qué ha cambiado y vuelve a aprobar el plan."
 
-#: src/chat/app-plan-card.tsx
+#: src/chat/cards/app-plan-card.tsx
 msgid "The app changed since this plan: {files}."
 msgstr "La app ha cambiado desde este plan: {files}."
 
@@ -27300,7 +27300,7 @@ msgstr "La app ha cambiado desde este plan: {files}."
 msgid "The App changed since this preview opened. Reload the page."
 msgstr "La aplicación cambió desde que se abrió esta vista previa. Vuelve a cargar la página."
 
-#: src/chat/approvals.tsx
+#: src/chat/approvals/approvals.tsx
 msgid "The app changes waiting for you can't be shown right now."
 msgstr "Ahora no se pueden mostrar los cambios de la app que esperan tu respuesta."
 
@@ -27504,7 +27504,7 @@ msgstr "Los cambios todavía no pasan sus comprobaciones. Pide a Grasp en el cha
 msgid "The chat adds indexes as it writes the App’s queries."
 msgstr "El chat añade índices mientras escribe las consultas de la App."
 
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "The chat couldn't be archived. Try again."
 msgstr "No se pudo archivar el chat. Inténtalo de nuevo."
 
@@ -27513,7 +27513,7 @@ msgid "The chat couldn't be exported. Try again."
 msgstr "No se pudo exportar el chat. Vuelve a intentarlo."
 
 #: src/chat/chat-more.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "The chat couldn't be renamed. Try again."
 msgstr "No se pudo cambiar el nombre del chat. Inténtalo de nuevo."
 
@@ -27731,7 +27731,7 @@ msgstr "el campo sin nombre"
 msgid "The file wasn't saved. Try again."
 msgstr "El archivo no se guardó. Vuelve a intentarlo."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "The file's text couldn't be read just now."
 msgstr "Ahora no se ha podido leer el texto del archivo."
 
@@ -27751,7 +27751,7 @@ msgstr "El filtro oculta apps llamadas «{asked}»: elige Cualquier estado."
 msgid "The first answer decides. Whoever a run is for can't answer it."
 msgstr "La primera respuesta decide. La persona para la que es una ejecución no puede responder."
 
-#: src/chat/skill-preview-dialog.tsx
+#: src/chat/composer/skill-preview-dialog.tsx
 msgid "The full instructions can't be opened here. Grasp follows them when you use the skill."
 msgstr "Las instrucciones completas no se pueden abrir aquí. Grasp las sigue cuando usas la skill."
 
@@ -28557,8 +28557,8 @@ msgstr "Se ha quitado a esta persona, pero algunas de sus conexiones personales 
 msgid "Think along in a chat"
 msgstr "Pensar contigo en un chat"
 
-#: src/chat/thread.tsx
-#: src/chat/working-words.tsx
+#: src/chat/thread/thread.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Thinking"
 msgstr "Pensando"
 
@@ -28572,12 +28572,12 @@ msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Razonamiento"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks it through first"
 msgstr "Lo piensa a fondo primero"
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks longer, slower"
 msgstr "Piensa más tiempo, más lento"
@@ -28977,11 +28977,11 @@ msgstr "Esta cuenta de chat está vinculada a otra persona. Esa persona debe des
 msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Este chat se ha hecho demasiado largo. Empieza un chat nuevo para continuar."
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Este chat ha leído información privada, y esto podría compartirla con otros."
 
-#: src/chat/web-search-request.tsx
+#: src/chat/approvals/web-search-request.tsx
 msgid "This chat includes restricted information and outside content. Check what Grasp will send to the search provider."
 msgstr "Este chat contiene información restringida y contenido externo. Revisa lo que Grasp enviará al proveedor de búsqueda."
 
@@ -28997,16 +28997,16 @@ msgstr "Este chat está lleno. Empieza uno nuevo para continuar."
 msgid "This chat no longer exists."
 msgstr "Este chat ya no existe."
 
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/secret-request-card.tsx
 msgid "This chat read external content. Check the service and the request before sharing any details."
 msgstr "Este chat ha leído contenido externo. Comprueba el servicio y la solicitud antes de compartir datos."
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 #: src/home/home-held-write-body.tsx
 msgid "This chat read private data: this may send it out"
 msgstr "Este chat leyó datos privados: esto puede enviarlos fuera"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "This chat read private information or content from others. Check each value."
 msgstr "Este chat ha leído información privada o contenido de otras personas. Revisa cada valor."
 
@@ -29102,13 +29102,13 @@ msgstr "Esta conversación es para {name}."
 msgid "This correction was already saved in a different form. Make the correction again."
 msgstr "Esta corrección ya se guardó de otra forma. Vuelve a hacer la corrección."
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 #: src/home/home-held-write-body.tsx
 msgid "This costs your company money."
 msgstr "Esto le cuesta dinero a tu empresa."
 
 #: src/brain/note-actions.tsx
-#: src/chat/document-card.tsx
+#: src/chat/cards/document-card.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "No se ha podido exportar. Vuelve a intentarlo."
 
@@ -29238,8 +29238,8 @@ msgstr "Este evento no registró nada más."
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Esta exportación no se puede restaurar aquí. Una restauración necesita un Cerebro vacío, una exportación de esta empresa y que no haya otra restauración en curso."
 
-#: src/chat/asked-questions-card.tsx
-#: src/chat/secret-request-card.tsx
+#: src/chat/approvals/secret-request-card.tsx
+#: src/chat/composer/asked-questions-card.tsx
 msgid "This field will be visible in chat."
 msgstr "Este campo será visible en el chat."
 
@@ -29361,7 +29361,7 @@ msgstr "Es un buen momento para darme algo de contexto. Un documento de procesos
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "Es un archivo de Office antiguo. Guárdalo como .docx, .xlsx o PDF y vuelve a añadirlo."
 
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-question.tsx
 msgid "This is answered once you decide on the change."
 msgstr "Esto se responderá en cuanto decidas sobre el cambio."
 
@@ -29566,7 +29566,7 @@ msgstr "Esto ya no funciona: se retiró su acceso o el modelo de IA ya no está 
 msgid "This only needs a connection."
 msgstr "Esto solo necesita una conexión."
 
-#: src/chat/answer-words.tsx
+#: src/chat/thread/answer-words.tsx
 msgid "This opens your mail app."
 msgstr "Esto abre tu aplicación de correo."
 
@@ -29682,7 +29682,7 @@ msgstr "Esta pregunta ya no está abierta. Vuelve a cargar la página."
 msgid "This ran by itself and cost $5 so far, so it was stopped."
 msgstr "Esto se ejecutaba solo y ya ha costado 5 $, así que se ha detenido."
 
-#: src/chat/draft-people.tsx
+#: src/chat/approvals/draft-people.tsx
 msgid "This recipient is already on the list."
 msgstr "Este destinatario ya está en la lista."
 
@@ -29963,7 +29963,7 @@ msgid "This step never runs"
 msgstr "Este paso nunca se ejecuta"
 
 #. Under a step of an answer that ran past its time.
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "This step took too long, so Grasp stopped it."
 msgstr "Este paso tardó demasiado, así que Grasp lo detuvo."
 
@@ -30047,7 +30047,7 @@ msgstr "Este texto se ha eliminado porque aquello en lo que se basaba ya no est�
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "Esto tardó demasiado y se detuvo. Puede que algunos cambios ya se hayan guardado."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "This took too long to reach Grasp."
 msgstr "Esto tardó demasiado en llegar a Grasp."
 
@@ -30250,12 +30250,12 @@ msgctxt "a model's thinking, over"
 msgid "Thought"
 msgstr "Pensado"
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Pensó"
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Thought for {time}"
 msgstr "Pensó durante {time}"
 
@@ -30342,7 +30342,7 @@ msgstr "Consejo"
 msgid "Title"
 msgstr "Título"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 msgctxt "an event's or a task's field"
 msgid "Title"
 msgstr "Título"
@@ -30355,7 +30355,7 @@ msgstr "Título de la decisión"
 msgid "To"
 msgstr "Hasta"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-mail-envelope.tsx
 #: src/teammates/composer.tsx
@@ -30378,11 +30378,11 @@ msgstr "Para {contact}"
 msgid "To {contact} · Outside the company"
 msgstr "Para {contact} · Fuera de la empresa"
 
-#: src/chat/call-head.tsx
+#: src/chat/approvals/call-head.tsx
 msgid "To {first}"
 msgstr "Para {first}"
 
-#: src/chat/call-head.tsx
+#: src/chat/approvals/call-head.tsx
 msgid "To {first} +{others}"
 msgstr "Para {first} +{others}"
 
@@ -30435,7 +30435,7 @@ msgctxt "a day tile"
 msgid "Today"
 msgstr "Hoy"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgctxt "chats from today"
 msgid "Today"
 msgstr "Hoy"
@@ -30445,12 +30445,12 @@ msgctxt "the workflows' runs of today, laid out in time"
 msgid "Today"
 msgstr "Hoy"
 
-#: src/chat/web-sources.tsx
+#: src/chat/thread/web-sources.tsx
 msgctxt "when a web page was published"
 msgid "Today"
 msgstr "Hoy"
 
-#: src/chat/talk-bubble.tsx
+#: src/chat/thread/talk-bubble.tsx
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Hoy {time}"
@@ -30543,7 +30543,7 @@ msgstr "Duró {took}"
 msgid "Took a reply to a run's email"
 msgstr "Recibió una respuesta al correo de una ejecución"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Took a step"
 msgstr "Dio un paso"
 
@@ -30578,7 +30578,7 @@ msgstr "Herramienta"
 
 #: ../research/client/results.tsx
 #: src/brain/brain.ts
-#: src/chat/connection-requests.tsx
+#: src/chat/approvals/connection-requests.tsx
 msgid "Tools"
 msgstr "Herramientas"
 
@@ -30595,13 +30595,13 @@ msgstr "Herramientas aún sin cargar"
 msgid "Tools used here"
 msgstr "Herramientas usadas aquí"
 
-#: src/chat/chat-chart-parts.tsx
-#: src/chat/chat-chart-series.tsx
-#: src/chat/package-requests.tsx
+#: src/chat/approvals/package-requests.tsx
+#: src/chat/charts/chart-parts.tsx
+#: src/chat/charts/chart-series.tsx
 msgid "Total"
 msgstr "Total"
 
-#: src/chat/chat-chart-series.tsx
+#: src/chat/charts/chart-series.tsx
 msgid "Total {sum}"
 msgstr "Total {sum}"
 
@@ -30609,7 +30609,7 @@ msgstr "Total {sum}"
 msgid "Total cost"
 msgstr "Coste total"
 
-#: src/chat/chat-chart-parts.tsx
+#: src/chat/charts/chart-parts.tsx
 msgid "Total: {total}. Largest: {largest}. Smallest: {smallest}."
 msgstr "Total: {total}. Mayor: {largest}. Menor: {smallest}."
 
@@ -30772,13 +30772,13 @@ msgstr "Prueba con un PDF más pequeño con texto seleccionable o usa un archivo
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
+#: src/chat/cards/note-card.tsx
 #: src/chat/chat-body.tsx
+#: src/chat/composer/mention-panel.tsx
+#: src/chat/composer/models-unavailable.tsx
 #: src/chat/connect-ai-provider.tsx
-#: src/chat/mention-panel.tsx
-#: src/chat/models-unavailable.tsx
-#: src/chat/note-card.tsx
-#: src/chat/thread-answer.tsx
-#: src/chat/thread-question.tsx
+#: src/chat/thread/thread-answer.tsx
+#: src/chat/thread/thread-question.tsx
 #: src/connections/connection-tools.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
@@ -30841,7 +30841,7 @@ msgstr "intentar capturar fallo error reintentar try catch"
 msgid "Try in chat"
 msgstr "Probar en el chat"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Try it first. Share it when it's ready."
 msgstr "Pruébalo primero. Compártelo cuando esté listo."
 
@@ -30865,7 +30865,7 @@ msgstr "Prueba con otras palabras o borra la búsqueda."
 msgid "Try the other path"
 msgstr "Probar la otra ruta"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "Try the search again"
 msgstr "Volver a buscar"
 
@@ -31032,7 +31032,7 @@ msgstr "Escribe un importe, como 100,00, y una moneda, como EUR."
 msgid "Type an email address."
 msgstr "Escribe una dirección de correo."
 
-#: src/chat/asked-questions-card.tsx
+#: src/chat/composer/asked-questions-card.tsx
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Prefiero escribir"
@@ -31041,7 +31041,7 @@ msgstr "Prefiero escribir"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Escribe el nombre exacto de la App eliminada para borrar sus datos."
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Type to find the ones not shown."
 msgstr "Escribe para encontrar el resto."
 
@@ -31053,7 +31053,7 @@ msgstr "Escribe tu respuesta…"
 msgid "Type: {type}"
 msgstr "Tipo: {type}"
 
-#: src/chat/chat-window.tsx
+#: src/chat/list/chat-window.tsx
 msgid "Unarchive"
 msgstr "Desarchivar"
 
@@ -31066,8 +31066,8 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Según tu acuerdo anterior, también puedes eliminar solo el audio. Esto pone fin definitivamente a la entrevista. La transcripción se conserva hasta que elimines la entrevista o venza el plazo de conservación."
 
 #: src/brain/memory-document.tsx
-#: src/chat/note-card.tsx
-#: src/chat/saved-memory.tsx
+#: src/chat/cards/note-card.tsx
+#: src/chat/cards/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/organization-logo.ts
@@ -31112,7 +31112,7 @@ msgstr "Deshacer el olvido: {statement}"
 msgid "Undo rewrite"
 msgstr "Deshacer la reformulación"
 
-#: src/chat/call-foot.tsx
+#: src/chat/approvals/call-foot.tsx
 msgid "Undo your changes: {name}"
 msgstr "Deshacer tus cambios: {name}"
 
@@ -31178,7 +31178,7 @@ msgid "Unmute"
 msgstr "Activar micrófono"
 
 #: src/apps/app-tiles.tsx
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 msgid "Unpin"
 msgstr "Desfijar"
@@ -31187,7 +31187,7 @@ msgstr "Desfijar"
 msgid "Unpin {name}"
 msgstr "Desfijar {name}"
 
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Unpin chat"
 msgstr "Desfijar chat"
 
@@ -31199,7 +31199,7 @@ msgstr "Desfijar de la barra lateral"
 msgid "Unpinned {name}"
 msgstr "{name} desfijado"
 
-#: src/chat/sidebar-chats.tsx
+#: src/chat/list/sidebar-chats.tsx
 msgid "Unpinned {title}"
 msgstr "{title} desfijado"
 
@@ -31264,7 +31264,7 @@ msgstr "Hasta {maxSize}"
 msgid "Up to {most}."
 msgstr "Hasta {most}."
 
-#: src/chat/approval-calls.ts
+#: src/chat/approvals/approval-calls.ts
 msgid "Update {name}"
 msgstr "Actualizar {name}"
 
@@ -31423,7 +31423,7 @@ msgstr "Usar Mi IA"
 msgid "Use recent inputs"
 msgstr "Usar datos iniciales recientes"
 
-#: src/chat/skill-preview-dialog.tsx
+#: src/chat/composer/skill-preview-dialog.tsx
 msgid "Use skill"
 msgstr "Usar skill"
 
@@ -31468,7 +31468,7 @@ msgid "Use your private link anytime to delete your interview. We keep no statis
 msgstr "Usa tu enlace privado en cualquier momento para eliminar tu entrevista. Si lo haces, no guardamos estadísticas. Lee nuestra <0>página de privacidad</0>."
 
 #. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Used {name}"
 msgstr "Usó {name}"
 
@@ -31476,7 +31476,7 @@ msgstr "Usó {name}"
 msgid "Used a connected tool"
 msgstr "Usó una herramienta conectada"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Used a connection"
 msgstr "Se usó una conexión"
 
@@ -31484,11 +31484,11 @@ msgstr "Se usó una conexión"
 msgid "Used a fallback model"
 msgstr "Usó un modelo de reserva"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Used a workflow"
 msgstr "Se usó un flujo de trabajo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Used an app"
 msgstr "Se ha usado una app"
 
@@ -31576,8 +31576,8 @@ msgstr "UTC"
 msgid "v{version}"
 msgstr "v{version}"
 
-#: src/chat/chat-chart-parts.tsx
-#: src/chat/chat-chart-points.tsx
+#: src/chat/charts/chart-parts.tsx
+#: src/chat/charts/chart-points.tsx
 #: src/workflows/kept-state.tsx
 msgid "Value"
 msgstr "Valor"
@@ -31671,7 +31671,7 @@ msgstr "versión {version}"
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/source-inspector.tsx
 #: src/brain/source-search.tsx
-#: src/chat/skill-preview-dialog.tsx
+#: src/chat/composer/skill-preview-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/workflows/resource-runs.tsx
@@ -31757,7 +31757,7 @@ msgid "Viewed something as Grasp staff"
 msgstr "Vio algo como personal de Grasp"
 
 #. On a small label over the chat's box: the App or workflow open beside the chat, which Grasp is told with each question until the person takes the label away. {name} is its name.
-#: src/chat/subject-bar.tsx
+#: src/chat/composer/subject-bar.tsx
 msgid "Viewing {name}"
 msgstr "Viendo {name}"
 
@@ -31963,10 +31963,10 @@ msgstr "A la espera de la aprobación para usar esta App."
 msgid "Waiting for more voices"
 msgstr "Esperando más voces"
 
-#: src/chat/answer-steps.tsx
-#: src/chat/chat-window.tsx
-#: src/chat/sidebar-chats.tsx
-#: src/chat/task-steps.tsx
+#: src/chat/list/chat-window.tsx
+#: src/chat/list/sidebar-chats.tsx
+#: src/chat/thread/answer-steps.tsx
+#: src/chat/thread/task-steps.tsx
 #: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
@@ -32318,7 +32318,7 @@ msgstr "Lo que {name} ya sabe"
 msgid "What {name} can do"
 msgstr "Lo que {name} puede hacer"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "What {name} keeps about {address}"
 msgstr "Lo que {name} recuerda de {address}"
 
@@ -32423,7 +32423,7 @@ msgstr "Lo que estorba"
 msgid "What Grasp could take on"
 msgstr "Lo que Grasp podría asumir"
 
-#: src/chat/answer-steps.tsx
+#: src/chat/thread/answer-steps.tsx
 msgid "What Grasp did"
 msgstr "Lo que hizo Grasp"
 
@@ -32570,8 +32570,8 @@ msgstr "En qué se basa"
 msgid "What it returned"
 msgstr "Qué devolvió"
 
-#: src/chat/approval-parts.tsx
-#: src/chat/call-body.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/approvals/call-body.tsx
 msgid "What it sends"
 msgstr "Lo que envía"
 
@@ -32809,7 +32809,7 @@ msgstr "Lo que esto enviaría cambió desde que lo viste. Vuelve a mirarlo y lue
 msgid "What to look for"
 msgstr "Qué buscar"
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "What to mention"
 msgstr "Qué mencionar"
 
@@ -32850,7 +32850,7 @@ msgstr "lo que se dijo"
 msgid "What was said"
 msgstr "Lo que se dijo"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "What was said in a chat stays, and can still be used. Deleting that chat removes it there."
 msgstr "Lo que se dijo en un chat se conserva y se puede seguir usando. Al eliminar ese chat, desaparece de ahí."
 
@@ -32953,7 +32953,7 @@ msgstr "Sea cual sea el fallo"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
-#: src/chat/routine-request.tsx
+#: src/chat/approvals/routine-request.tsx
 #: src/teammates/routines.tsx
 msgid "When"
 msgstr "Cuándo"
@@ -33055,7 +33055,7 @@ msgctxt "a meeting's place"
 msgid "Where"
 msgstr "Dónde"
 
-#: src/chat/call-body.tsx
+#: src/chat/approvals/call-body.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an event's place"
 msgid "Where"
@@ -33085,12 +33085,12 @@ msgstr "Adónde va el tiempo"
 msgid "Where the work passes on"
 msgstr "Dónde pasa el trabajo"
 
-#: src/chat/held-writes.tsx
+#: src/chat/approvals/held-writes.tsx
 #: src/home/home-held-write-body.tsx
 msgid "Where this came from couldn't be checked: look at it closely before you confirm it"
 msgstr "No se pudo comprobar de dónde viene esto: revísalo bien antes de confirmarlo"
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "Where this came from couldn't be checked. Look at it closely before you approve it."
 msgstr "No se pudo comprobar de dónde viene esto. Revísalo bien antes de aprobarlo."
 
@@ -33296,7 +33296,7 @@ msgstr "Quién decide"
 msgid "Who does it"
 msgstr "Quién lo hace"
 
-#: src/chat/plan-card.tsx
+#: src/chat/cards/plan-card.tsx
 msgid "Who gets it"
 msgstr "Quién lo recibe"
 
@@ -33399,7 +33399,7 @@ msgstr "Deseos"
 msgid "With {name} these files are too long together. Leave it out or use a shorter one."
 msgstr "Con {name}, estos archivos son demasiado largos juntos. Quítalo o usa uno más corto."
 
-#: src/chat/approval-parts.tsx
+#: src/chat/approvals/approval-parts.tsx
 msgid "With {parts}"
 msgstr "Con {parts}"
 
@@ -33580,15 +33580,15 @@ msgstr "Trabaja con proyectos, tareas y registros de tiempo"
 msgid "Work with records, tables, and automations"
 msgstr "Trabaja con registros, tablas y automatizaciones"
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Worked"
 msgstr "Trabajo realizado"
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Worked for {time}"
 msgstr "Trabajo realizado en {time}"
 
-#: src/chat/subject-bar.tsx
+#: src/chat/composer/subject-bar.tsx
 msgid "Worked on <0><1>{name}</1></0>"
 msgstr "Trabajó en <0><1>{name}</1></0>"
 
@@ -33653,7 +33653,7 @@ msgid "Workflow runs"
 msgstr "Ejecuciones de flujos de trabajo"
 
 #: src/brain/goals-editor.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
@@ -33711,7 +33711,7 @@ msgid "Working · key ends in {last}"
 msgstr "Funciona · la clave termina en {last}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
-#: src/chat/working-words.tsx
+#: src/chat/thread/working-words.tsx
 msgid "Working it out"
 msgstr "Dándole forma"
 
@@ -33724,7 +33724,7 @@ msgstr "Luz de trabajo"
 msgid "Working on"
 msgstr "En curso"
 
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 #: src/chat/use-creation-chat.ts
 msgid "Working on it"
 msgstr "Trabajando en ello"
@@ -33753,7 +33753,7 @@ msgstr "Se ejecutaría en producción. No se ha llamado en esta prueba."
 msgid "Would run live. Not called in this test. Sample answer: {answer}"
 msgstr "Se ejecutaría en producción. No se ha llamado en esta prueba. Respuesta de ejemplo: {answer}"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Wow"
 msgstr "Guau"
 
@@ -33761,7 +33761,7 @@ msgstr "Guau"
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"
 msgstr "Escribe un resumen de una página sobre nuestro mayor cliente a partir de los documentos que guardamos sobre él"
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Write a plan before changing the app"
 msgstr "Escribir un plan antes de modificar la app"
 
@@ -33773,7 +33773,7 @@ msgstr "Escribe un breve informe de salud de nuestra última versión: errores n
 msgid "Write a whole number above 0, such as 3."
 msgstr "Escribe un número entero mayor que 0, como 3."
 
-#: src/chat/answer-words.tsx
+#: src/chat/thread/answer-words.tsx
 msgid "Write an email?"
 msgstr "¿Escribir un correo?"
 
@@ -33852,7 +33852,7 @@ msgstr "Escribe un correo que alguien revisa antes."
 msgid "Writes quotes from your prices"
 msgstr "Escribe presupuestos con tus precios"
 
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Escribiendo"
 
@@ -33861,11 +33861,11 @@ msgctxt "a text being written"
 msgid "Writing"
 msgstr "Escribiendo"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Writing {file}"
 msgstr "Escribiendo {file}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Writing a code step"
 msgstr "Escribiendo un paso de código"
 
@@ -33873,8 +33873,8 @@ msgstr "Escribiendo un paso de código"
 msgid "Writing it down"
 msgstr "Escribiéndolo"
 
-#: src/chat/reply-card.tsx
-#: src/chat/tool-lines.ts
+#: src/chat/cards/reply-card.tsx
+#: src/chat/thread/tool-lines.ts
 msgid "Writing the reply"
 msgstr "Escribiendo la respuesta"
 
@@ -33905,11 +33905,11 @@ msgstr "Escrito por {name}"
 msgid "Written in a document"
 msgstr "Escrito en un documento"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Wrote {file}"
 msgstr "Se escribió {file}"
 
-#: src/chat/tool-lines.ts
+#: src/chat/thread/tool-lines.ts
 msgid "Wrote the reply"
 msgstr "Respuesta escrita"
 
@@ -33919,8 +33919,8 @@ msgstr "Escribió lo que un flujo de trabajo guarda entre sus ejecuciones"
 
 #: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
-#: src/chat/approval-parts.tsx
-#: src/chat/asked-questions-card.tsx
+#: src/chat/approvals/approval-parts.tsx
+#: src/chat/composer/asked-questions-card.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/path-control.tsx
@@ -33972,11 +33972,11 @@ msgstr "Sí o no, opcional"
 msgid "Yes, always"
 msgstr "Sí, siempre"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "Yes, keep it"
 msgstr "Sí, recordarlo"
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "Yes, take it out"
 msgstr "Sí, quitarlo"
 
@@ -33996,7 +33996,7 @@ msgstr "Sí: no ha cambiado y enlaza con el evento anterior."
 msgid "Yesterday"
 msgstr "Ayer"
 
-#: src/chat/web-sources.tsx
+#: src/chat/thread/web-sources.tsx
 msgctxt "when a web page was published"
 msgid "Yesterday"
 msgstr "Ayer"
@@ -34072,7 +34072,7 @@ msgstr "Tú pediste"
 msgid "You can also set this up later in Settings."
 msgstr "También puedes configurarlo más tarde en Ajustes."
 
-#: src/answer-pause.tsx
+#: src/chat/approvals/answer-pause.tsx
 msgid "You can answer this in a moment."
 msgstr "Podrás responder a esto en un momento."
 
@@ -34308,7 +34308,7 @@ msgstr "Ya no tienes acceso a Grasp."
 msgid "You requested this procedure in three private chats."
 msgstr "Has solicitado este procedimiento en tres chats privados."
 
-#: src/chat/note-card.tsx
+#: src/chat/cards/note-card.tsx
 msgid "You said: {quote}"
 msgstr "Dijiste: {quote}"
 
@@ -34342,7 +34342,7 @@ msgstr "Ya has hablado con Stephen. No hay nada que recordarte."
 msgid "You typed “{typed}”."
 msgstr "Escribiste «{typed}»."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "You were signed out."
 msgstr "Tu sesión se había cerrado."
 
@@ -34370,7 +34370,7 @@ msgstr "Tú, {when}"
 msgid "You’ll read their background and facts after you agree to take part."
 msgstr "Cuando aceptes participar, verás su historia y los datos de su perfil."
 
-#: src/chat/answer-words.tsx
+#: src/chat/thread/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "Vas a visitar un sitio web externo."
 
@@ -34410,7 +34410,7 @@ msgstr "Has pedido estos pasos en tres chats. Revisa el skill sugerido."
 msgid "You've created the most workflows one person can, deleted ones included."
 msgstr "Has creado el máximo de flujos de trabajo que puede crear una persona, contando los eliminados."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "You've dictated as much as you can today."
 msgstr "Hoy ya has dictado todo lo que puedes."
 
@@ -34447,7 +34447,7 @@ msgid "Your admins are setting up Grasp. This page opens it for you once they’
 msgstr "Tus administradores están configurando Grasp. Esta página te lo abre en cuanto terminen."
 
 #. The AI provider asked Grasp to wait before asking again (its rate limit); Grasp waits, then asks again by itself. {time} is how long, written short (12s, 2m).
-#: src/chat/thread.tsx
+#: src/chat/thread/thread.tsx
 msgid "Your AI provider is busy. Trying again in {time}."
 msgstr "Tu proveedor de IA está saturado. Nuevo intento en {time}."
 
@@ -34463,7 +34463,7 @@ msgstr "Tu configuración de IA ha cambiado desde que Grasp empezó esta respues
 msgid "Your AI spend so far this month, day by day"
 msgstr "Tu gasto de IA en lo que va de mes, día a día"
 
-#: src/chat/brain-questions.tsx
+#: src/chat/approvals/brain-questions.tsx
 #: src/home/home-mail-compose.tsx
 msgid "Your answer"
 msgstr "Tu respuesta"
@@ -34510,7 +34510,7 @@ msgstr "Tu navegador ha bloqueado el micrófono."
 msgid "Your browser blocked the microphone. Allow it for this site in your browser’s address bar or settings, then try again."
 msgstr "Tu navegador ha bloqueado el micrófono. Permítelo para este sitio en la barra de direcciones o en los ajustes del navegador y vuelve a intentarlo."
 
-#: src/chat/dictation.ts
+#: src/chat/composer/dictation.ts
 msgid "Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate."
 msgstr "Tu navegador no deja que Grasp use el micrófono. Permítelo en los ajustes del navegador para dictar."
 
@@ -34668,7 +34668,7 @@ msgstr "Tu empresa usa Grasp AI."
 msgid "Your company's address at {under}."
 msgstr "La dirección de tu empresa en {under}."
 
-#: src/chat/model-picker.tsx
+#: src/chat/composer/model-picker.tsx
 #: src/settings/ai-spend.tsx
 msgid "Your company’s AI"
 msgstr "IA de tu empresa"
@@ -34681,7 +34681,7 @@ msgstr "La cuenta de IA de tu empresa ha llegado a su límite. Un administrador 
 msgid "Your company's AI account is at its limit. Ask your IT team to raise it."
 msgstr "La cuenta de IA de tu empresa ha alcanzado su límite. Pide a tu equipo de TI que lo aumente."
 
-#: src/chat/thread-answer.tsx
+#: src/chat/thread/thread-answer.tsx
 msgid "Your company's AI key was refused."
 msgstr "Se ha rechazado la clave de IA de tu empresa."
 
@@ -34718,7 +34718,7 @@ msgstr "El inicio de sesión de tu empresa necesita primero tu consentimiento. V
 msgid "Your company’s sign-in records it, like every sign-in."
 msgstr "El inicio de sesión de tu empresa lo registra, como cada inicio de sesión."
 
-#: src/chat/why-not-sent.ts
+#: src/chat/composer/why-not-sent.ts
 msgid "Your conversations are being deleted."
 msgstr "Tus conversaciones se están eliminando."
 
@@ -34903,7 +34903,7 @@ msgstr "Tus claves de proveedor se quedan guardadas, así que puedes volver cuan
 msgid "Your provider refused your My AI key. Replace it in Settings › My AI. Your company’s key was not used."
 msgstr "Tu proveedor rechazó tu clave de Mi IA. Sustitúyela en Ajustes › Mi IA. No se usó la clave de tu empresa."
 
-#: src/chat/composer.tsx
+#: src/chat/composer/composer.tsx
 msgid "Your question"
 msgstr "Tu pregunta"
 
@@ -34911,11 +34911,11 @@ msgstr "Tu pregunta"
 msgid "Your quote template, perhaps?"
 msgstr "¿Tu plantilla de presupuesto, quizá?"
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Your reaction wasn't saved. Try again."
 msgstr "Tu reacción no se guardó. Inténtalo de nuevo."
 
-#: src/chat/reactions.tsx
+#: src/chat/thread/reactions.tsx
 msgid "Your reaction, {name}"
 msgstr "Tu reacción, {name}"
 
@@ -34982,7 +34982,7 @@ msgstr "Tu inicio de sesión, que cambia tu administrador"
 msgid "Your sign-up didn’t reach Grasp Research. Check your connection and try again."
 msgstr "Tu inscripción no ha llegado a Grasp Research. Comprueba tu conexión y vuelve a intentarlo."
 
-#: src/chat/mention-panel.tsx
+#: src/chat/composer/mention-panel.tsx
 msgid "Your skills couldn't be loaded."
 msgstr "No se pudieron cargar tus skills."
 
@@ -35080,7 +35080,7 @@ msgid "Your work map"
 msgstr "Tu mapa de trabajo"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/chat/mentions.tsx
+#: src/chat/composer/mentions.tsx
 msgid "Yours"
 msgstr "Tuyos"
 

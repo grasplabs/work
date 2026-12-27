@@ -55,7 +55,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { draftKeyOf } from "../chat/drafts.ts";
+import { draftKeyOf } from "../chat/composer/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreTimeoutError } from "../core.ts";

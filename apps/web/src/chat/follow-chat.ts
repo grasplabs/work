@@ -28,7 +28,7 @@ import { failureText } from "../error-words.ts";
 // connection, which connects again when it drops. After a drop, the watch starts
 // again after the last message this page has, so nothing is missed or
 // shown twice; a reload starts from the first. The person's list of chats
-// is followed the same way (chat-list.ts).
+// is followed the same way (chat/list/chat-list.ts).
 
 /** A chat as the page shows it, put together from its updates. */
 export interface ChatView {

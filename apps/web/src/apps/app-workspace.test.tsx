@@ -74,7 +74,7 @@ import {
   forgetActiveChats,
   setActiveChat,
 } from "../chat/active-chat.ts";
-import { forgetPlans } from "../chat/app-plan.ts";
+import { forgetPlans } from "../chat/cards/app-plan.ts";
 import {
   closeChat,
   expandChat,
@@ -135,7 +135,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // loads, before any hook or test runs, so none of the time one is given goes
 // to it, however busy the machine is.
 await Promise.all([
-  import("../chat/thread.tsx"),
+  import("../chat/thread/thread.tsx"),
   import("./app-plan-view.tsx"),
   loadAppCode(),
 ]);

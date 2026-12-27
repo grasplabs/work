@@ -46,7 +46,7 @@ const outsideTextNames: Record<"tools" | "account", string> = {
  * read (an App's answer, the Brain's copy) reads to the model: named by
  * what carried it, never `connection <id>` first, which names a
  * connection the run read itself, as the person's "Read from" lists them
- * (apps/web's step-result.ts). Where the platform can't name the
+ * (apps/web's chat/thread/step-result.ts). Where the platform can't name the
  * connection, it still says it came from outside.
  */
 const carriedNames: Record<"app" | "brain", (from: string) => string> = {

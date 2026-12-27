@@ -20,7 +20,7 @@ import { useState } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { openChat } from "../chat/chat-layout.ts";
-import { readChoice, resolveChoice } from "../chat/model-choice.ts";
+import { readChoice, resolveChoice } from "../chat/composer/model-choice.ts";
 import type { Session } from "../core.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useSavedSwitch } from "../use-saved-switch.ts";

@@ -13,8 +13,8 @@ import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
-import { useChatRemovalRevision, useListedChat } from "./chat-list.ts";
-import type { SourceName } from "./sources.tsx";
+import { useChatRemovalRevision, useListedChat } from "./list/chat-list.ts";
+import type { SourceName } from "./thread/sources.tsx";
 
 // What Grasp's one chat names beside its conversation (global-chat.tsx):
 // the open chat's summary, for its title and its menu, and where answers
