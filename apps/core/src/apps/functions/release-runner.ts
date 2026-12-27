@@ -38,16 +38,16 @@ import type { OpenStore } from "../../data-stores/data-stores.ts";
 import { derivedHmacKey } from "../../platform/derived-keys.ts";
 import { packageRoomWaitMs } from "../../platform/load-slots.ts";
 import {
-  envelopeModule,
-  envelopeSource,
-} from "../../sandbox/isolate-envelope.ts";
-import { sandbox } from "../../sandbox/sandbox.ts";
-import {
   refsOf,
   SandboxUnavailableError,
   sessionHost,
   storedOnHost,
-} from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import {
+  envelopeModule,
+  envelopeSource,
+} from "../../sandbox/isolate-envelope.ts";
+import { sandbox } from "../../sandbox/isolate-settings.ts";
 import {
   capability,
   runInSession,
@@ -1081,7 +1081,7 @@ const inLoader = async (
 /**
  * Runs `call` in a sandbox session on-prem, whose modules go with each
  * call: its packages' files stored on the sandbox host first, only those
- * it lacks (sandbox/sandboxed.ts `storedOnHost`), and named in the call by
+ * it lacks (sandbox/host-client.ts `storedOnHost`), and named in the call by
  * their SHA-256. What storing them threw is core's: a file gone or changed, or
  * the sandbox host refusing (`packageFilesFailure`).
  */

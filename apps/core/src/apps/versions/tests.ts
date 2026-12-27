@@ -52,14 +52,14 @@ import type { OpenStore } from "../../data-stores/data-stores.ts";
 import type { SchemaIds } from "../../data-stores/schema-changes.ts";
 import { appTestFixtures } from "../../db/core/schema.ts";
 import { Subscription } from "../../rpc/subscription.ts";
-import { sandbox } from "../../sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
   storedOnHost,
-} from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import { sandbox } from "../../sandbox/isolate-settings.ts";
 import {
   capability,
   noPlaceOf,
@@ -2252,7 +2252,7 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // stored on the sandbox host and named in its call (sandbox/host-client.ts
   // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];
