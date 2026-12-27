@@ -49,6 +49,7 @@ import { writeWorkflowState } from "../workflow-state.ts";
 import { AttemptHost } from "./attempt-host.ts";
 import type { AttemptCalls } from "./attempt-host.ts";
 import { writeJson } from "./bounded-json.ts";
+import { callInvalid } from "./call-receipts.ts";
 import { eventTypeKey, matchAttribute } from "./event-envelopes.ts";
 import { matchHashOf } from "./event-matches.ts";
 import type { EventMatchValue } from "./event-matches.ts";
@@ -61,27 +62,7 @@ import {
   takeFixtureDecision,
 } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
-import {
-  forIsolate,
-  isCoreMarker,
-  settle,
-  staleAttempt,
-  unbilledAiWaitOf,
-} from "./host.ts";
-import type {
-  DecisionsKept,
-  DecisionWait,
-  EventWaitPlan,
-  HostControls,
-  HostedRun,
-  HostStepUse,
-  RetryDecision,
-  RetryOffer,
-  RunKind,
-  StepAttempt,
-  StepLimits,
-  WaitLength,
-} from "./host.ts";
+import { forIsolate, settle, staleAttempt } from "./host.ts";
 import type { AttemptAdmission } from "./quotas.ts";
 import { requireCallAuthority, runAuthority } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
@@ -89,7 +70,6 @@ import { makeCall } from "./resource-calls.ts";
 import type { BuiltCall, Effect } from "./resource-calls.ts";
 import {
   askDeciders,
-  callInvalid,
   candidateDecision,
   checkCandidateDecision,
   decisionRunOf,
@@ -111,9 +91,24 @@ import {
   requireOwnEvidenceReadable,
 } from "./resource-reads.ts";
 import { inboxOf } from "./run-inboxes.ts";
+import type {
+  DecisionsKept,
+  DecisionWait,
+  EventWaitPlan,
+  HostControls,
+  HostedRun,
+  HostStepUse,
+  RetryDecision,
+  RetryOffer,
+  RunKind,
+  StepAttempt,
+  StepLimits,
+  WaitLength,
+} from "./run-kind.ts";
 import { sealedMainModules } from "./sealed-isolate.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
 import { engineStepOf } from "./sealed-steps.ts";
+import { isCoreMarker, unbilledAiWaitOf } from "./step-waits.ts";
 import { tookNothing } from "./teammate-calls.ts";
 
 // What a run of a sealed build of a generated JSON workflow may do on the
@@ -231,7 +226,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   the run's object across activations (run-object.ts, `modelSendsIn`),
 //   so a replay spends nothing its earlier activations spent; each call is
 //   one of its lineage's host calls; its attempts are admitted as its
-//   activation says (resource-runs.ts, `sealedActivation`): an independent
+//   activation says (resource-runs.ts, `runActivation`): an independent
 //   run's as its workflow's (`workflow-resource:<id>`) in its account's
 //   lineage, a test run's as its own, a run an App's test started against
 //   its test's own admission, which counts nothing of the organization's.
@@ -366,7 +361,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   past it here got past the SDK), no marker of core's in it
 //   (`#stateChecked`); anything else is tampering: the host holds them to
 //   the build, never to the isolate. It is written only as the host
-//   records the step (host.ts, `RunKind.stepRecording`): after the host's
+//   records the step (run-kind.ts, `RunKind.stepRecording`): after the host's
 //   last check of the attempt, its lease held, so never by an attempt
 //   that failed, was refused, caught or held, nor by a failed retry
 //   round. It writes under the step's idempotency key, the same on every
@@ -462,19 +457,6 @@ export interface HostedResourceRun {
   state: Readonly<Record<string, Json>>;
   /** When it was admitted, in ms. */
   createdAt: number;
-  /**
-   * For a run a trigger started in another run's lineage: its root and
-   * its depth under it, as its row pins them. Unset, the run is its own
-   * root, at 0.
-   */
-  rootRunId?: string;
-  depth?: number;
-  /**
-   * When its lineage's root was admitted, in ms, as the root's row says:
-   * no wait of the run's outlasts the lineage's age from then. Unset, the
-   * run is its own root: `createdAt`.
-   */
-  lineageStartedAt?: number;
   /** Its sealed build, verified. */
   build: LoadedBuild;
   /** What its calls go by: its principal, invoker and frozen bindings. */
@@ -680,21 +662,21 @@ const stepNameOf = (step: string): StepName | undefined => {
   };
 };
 
-/** A step of the sealed table, as run in the run of its task `path` names. */
+/** A step of the sealed table, as run in the run of its task `count` names. */
 interface ResolvedStep extends SealedStep {
   /**
    * Which run of its task it is, for a task inside a loop's items (`[n]`,
    * from 0); none for any other, which runs once.
    */
-  readonly path: readonly number[];
+  readonly count?: number;
 }
 
 /**
- * Where task `id` runs in run `path` of it: `id`, then `@<n>` inside a
+ * Where task `id` runs in run `count` of it: `id`, then `@<n>` inside a
  * loop's items. One place per run of a task.
  */
-const placeOf = (id: string, path: readonly number[]): string =>
-  path.length === 0 ? id : `${id}@${path.join("/")}`;
+const placeOf = (id: string, count?: number): string =>
+  count === undefined ? id : `${id}@${count}`;
 
 /** What an event wait's enter step records, with a match: the value it matches. */
 const matchRecordSchema = z.strictObject({ key: z.json() });
@@ -1119,10 +1101,10 @@ const recordable = (value: unknown): boolean => {
   );
 };
 
-/** A task that keeps something in its workflow's state, and what. */
 /** A `call` task. */
 type CallTask = Extract<SealedTask, { kind: "call" }>;
 
+/** A task that keeps something in its workflow's state, and what. */
 interface Keeps {
   readonly task: CallTask;
   readonly kept: NonNullable<CallTask["state"]>;
@@ -1697,7 +1679,7 @@ class SealedRun implements SealedRunKind {
     if (!inLoop && name.count > 0) {
       return undefined;
     }
-    return { ...sealed, path: inLoop ? [name.count] : [] };
+    return inLoop ? { ...sealed, count: name.count } : sealed;
   }
 
   /**
@@ -1708,8 +1690,7 @@ class SealedRun implements SealedRunKind {
    * now. So its runs go in increasing order, none repeated, and a run's
    * steps stay bounded by its tasks and the run's own step ceiling.
    */
-  #runRefusal({ task, kind, path }: ResolvedStep): string | undefined {
-    const [count] = path;
+  #runRefusal({ task, kind, count }: ResolvedStep): string | undefined {
     if (task === undefined || count === undefined) {
       return undefined;
     }
@@ -1732,7 +1713,7 @@ class SealedRun implements SealedRunKind {
     use: HostStepUse,
     time: number | undefined
   ): boolean {
-    const { task, kind, path } = sealed;
+    const { task, kind, count } = sealed;
     const sleeps = kind === "task" && task !== undefined && sleepsOf(task);
     const listens = kind === "task" && isEventWait(task);
     if (use === "do") {
@@ -1747,7 +1728,7 @@ class SealedRun implements SealedRunKind {
     return (
       sleeps &&
       task !== undefined &&
-      this.#sleepsAs(task, placeOf(task.id, path), use, time)
+      this.#sleepsAs(task, placeOf(task.id, count), use, time)
     );
   }
 
@@ -2186,7 +2167,7 @@ class SealedRun implements SealedRunKind {
     if (sealed?.kind === undefined || task === undefined) {
       return;
     }
-    const place = placeOf(task.id, sealed.path);
+    const place = placeOf(task.id, sealed.count);
     if (isDecisionTask(task)) {
       this.#decisionEnded(place, sealed.kind, outcome.value);
       return;
@@ -2301,7 +2282,7 @@ class SealedRun implements SealedRunKind {
     const prepared =
       sealed?.task === undefined
         ? undefined
-        : this.#preparedIds.get(placeOf(sealed.task.id, sealed.path));
+        : this.#preparedIds.get(placeOf(sealed.task.id, sealed.count));
     if (prepared === undefined || wait.decision !== prepared) {
       return tampering(
         `Step "${step}" waits only for the decision its task prepared.`
@@ -2370,7 +2351,7 @@ class SealedRun implements SealedRunKind {
     // With a match, only an event core handed the run for exactly the
     // value its enter step recorded, which carries that match
     // (event-waits.ts): no other event of its binding and types.
-    const key = this.#matchKeys.get(placeOf(task.id, sealed.path));
+    const key = this.#matchKeys.get(placeOf(task.id, sealed.count));
     if (key === undefined) {
       throw new Error(`Step "${step}" matches nothing its enter step recorded`);
     }
@@ -2647,7 +2628,7 @@ class SealedRun implements SealedRunKind {
       return await refuse(`Step "${attempt.step}" makes its call once.`);
     }
     this.#called.add(attempt);
-    return { task, place: placeOf(task.id, sealed.path) };
+    return { task, place: placeOf(task.id, sealed.count) };
   }
 
   /**
@@ -2725,12 +2706,10 @@ class SealedRun implements SealedRunKind {
           this.#env,
           fixtureRunOf(this.run),
           task.id,
-          // Kept by its step's name with its key decoded (`review:task@0`),
-          // as its test finds a loop item's decision by the indices after
-          // `@` (`respond`'s `at`). The table admitted the name, and only
-          // its one canonical encoding (`stepNameOf`), so decoding keeps
-          // one decision per step.
-          decodeURIComponent(attempt.step),
+          // Its step's name, by which its test finds a loop item's
+          // decision (`respond`'s `at`): the table admitted it, in its one
+          // form (`stepNameOf`).
+          attempt.step,
           built,
           this.#host.now()
         );
@@ -3027,7 +3006,7 @@ class SealedRun implements SealedRunKind {
           return await makeCall(this.#env, calling, task.id, built, effect);
         } catch (error) {
           // Its connection paused, or its vendor asking to wait: the step
-          // waits that long before it runs again (host.ts,
+          // waits that long before it runs again (step-waits.ts,
           // `throttledMarker`), a wait the isolate never hears of. It is
           // this failure's own: an attempt makes its call once (`#called`),
           // and settles with the host's own failure of it, whatever its

@@ -1,7 +1,7 @@
 {
   "name": "@grasp-os/gateway",
   "private": true,
-  "description": "The gateway in Grasp's account: each placed client's core reaches its own connect, and sends its mail, through it",
+  "description": "The gateway in Grasp's account: each placed client's core reaches its own connect, sends its mail and builds its packages through it",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

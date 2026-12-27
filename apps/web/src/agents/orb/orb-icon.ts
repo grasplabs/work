@@ -1,8 +1,9 @@
+import { stephen } from "@grasp-os/souls/design";
 import { filledMark } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 
-import { orbColours } from "./palette.ts";
+import { orbColours, stephensPalette } from "./palette.ts";
 import type { AgentPalette } from "./palette.ts";
 
 /**
@@ -31,60 +32,47 @@ export const orbIcon: IconData = [
   ],
 ];
 
+/** Stephen's head: wider than high, and softly round. */
+const HEAD =
+  "M12 2.2C19 2.2 24 6.6 24 12.3C24 18.4 19 21.8 12 21.8C5 21.8 0 18.4 0 12.3C0 6.6 5 2.2 12 2.2Z";
+
 /**
- * The card's Orb at token size. Damsko scopes each gradient to its SVG. It
- * says its palette (`data-orb`), so the pill it stands in takes its colour
- * (styles.css), in the box too, where Damsko draws the pill.
+ * An agent's head at token size, with Stephen's form. Damsko scopes each
+ * gradient to its SVG. It says its palette (`data-orb`), so the pill it
+ * stands in takes its colour (styles.css), in the box too, where Damsko
+ * draws the pill.
  */
 const makeMiniOrb = (palette: AgentPalette): IconData => {
-  const colour = orbColours[palette];
+  const [light, middle, deep] =
+    palette === stephensPalette
+      ? ([stephen.colours[1], stephen.colours[2], stephen.colours[3]] as const)
+      : ([
+          `color-mix(in oklab, ${orbColours[palette]}, #fff 45%)`,
+          orbColours[palette],
+          `color-mix(in oklab, ${orbColours[palette]}, ${colors.brandInk} 30%)`,
+        ] as const);
+  const eye = {
+    y: "9.4",
+    width: "3.8",
+    height: "5.4",
+    rx: "1.9",
+    fill: colors.primaryForegroundOnColor,
+  };
   return filledMark([
     [
       "linearGradient",
       {
-        x1: "8",
-        y1: "0",
-        x2: "16",
-        y2: "24",
-        stops: `0 ${colors.primaryForegroundOnColor};0.36 ${colour};0.58 ${colour};1 ${colors.brandInk}`,
+        x1: "17",
+        y1: "2",
+        x2: "7",
+        y2: "22",
+        stops: `0 ${light};0.5 ${middle};1 ${deep}`,
       },
     ],
-    [
-      "circle",
-      { cx: "12", cy: "12", r: "12", fill: colour, "data-orb": palette },
-    ],
-    [
-      "circle",
-      {
-        cx: "12",
-        cy: "12",
-        r: "12",
-        fill: "url(#gradient)",
-        fillOpacity: "0.32",
-      },
-    ],
-    [
-      "rect",
-      {
-        x: "7",
-        y: "7",
-        width: "3.5",
-        height: "9",
-        rx: "1.75",
-        fill: colors.primaryForegroundOnColor,
-      },
-    ],
-    [
-      "rect",
-      {
-        x: "13.5",
-        y: "7",
-        width: "3.5",
-        height: "9",
-        rx: "1.75",
-        fill: colors.primaryForegroundOnColor,
-      },
-    ],
+    ["path", { d: HEAD, fill: orbColours[palette], "data-orb": palette }],
+    ["path", { d: HEAD, fill: "url(#gradient)" }],
+    ["rect", { x: "5.6", ...eye }],
+    ["rect", { x: "14.6", ...eye }],
   ]);
 };
 

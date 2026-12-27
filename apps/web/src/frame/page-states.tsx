@@ -31,7 +31,7 @@ import type { CoreReach } from "../core-connection.ts";
 import { isUnplannedText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import { useCoreReach } from "../use-core-reach.ts";
 import { useCore } from "../use-core.ts";
 import { CalmPage, CalmSkeleton } from "./calm-page.tsx";
@@ -224,9 +224,16 @@ const GoToChat = () => (
 const isIconData = (icon: StateIcon): icon is IconData => Array.isArray(icon);
 
 /** What wasn't found, over its title: its icon, or the picture of no page here. */
-const LostMedia = ({ icon }: { icon: StateIcon | undefined }) => {
+const LostMedia = ({
+  icon,
+  whole,
+}: {
+  icon: StateIcon | undefined;
+  /** It stands for the whole page. */
+  whole: boolean;
+}) => {
   if (icon === undefined) {
-    return <StephenEmpty />;
+    return <EmptySoul mood="lost" size={whole ? "lg" : "md"} />;
   }
   if (isIconData(icon)) {
     return <EmptyMedia icon={icon} />;
@@ -258,7 +265,7 @@ export const NotFoundState = ({
     // a page that keeps its own frame.
     <Empty {...(heading === "h1" ? { size: "lg" as const } : {})}>
       <EmptyHeader>
-        <LostMedia icon={icon} />
+        <LostMedia icon={icon} whole={heading === "h1"} />
         <EmptyTitle level={levels[heading]}>
           {title ?? t`This page is not here`}
         </EmptyTitle>

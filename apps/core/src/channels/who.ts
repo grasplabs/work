@@ -1,16 +1,13 @@
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import {
-  directoryProviderId,
-  providerIds,
-  signInConfig,
-} from "../auth/config.ts";
+import { signInConfig } from "../auth/config.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { accounts } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
+import { entra, entraPersonOf, namingAccount } from "../directory-ties.ts";
 import { entraDirectoryOf } from "../onboarding/directory.ts";
 import { mayComeIn } from "../onboarding/gate.ts";
 import { personOnChannel } from "./accounts.ts";
@@ -35,34 +32,22 @@ export type Writer =
    * the directory knows them, as they never signed in.
    */
   | { kind: "member"; userId: string; fromDirectory: boolean }
-  /** Someone Grasp knew who is no longer a member. */
+  /** Someone an admin removed, or the directory suspended. */
   | { kind: "removed" }
-  /** Someone Grasp doesn't know on this platform. */
+  /**
+   * Someone Grasp doesn't know on this platform, or who signed in and is no
+   * member yet.
+   */
   | { kind: "unknown" };
 
 /** The Teams sender whose Entra object id is `oid`. */
 const teamsWriter = async (env: Env, oid: string): Promise<Writer> => {
-  const signedIn = sql`${accounts.providerId} = ${providerIds.entra}`;
-  const [row] = await drizzle(env.DB)
-    .select({
-      userId: accounts.userId,
-      active: sql<number>`${memberMayAct(accounts.userId)}`,
-      signedIn: sql<number>`${signedIn}`,
-    })
-    .from(accounts)
-    .where(
-      and(
-        eq(accounts.oid, oid),
-        inArray(accounts.providerId, [providerIds.entra, directoryProviderId])
-      )
-    )
-    .orderBy(sql`${memberMayAct(accounts.userId)} DESC`, sql`${signedIn} DESC`)
-    .limit(1);
-  if (row === undefined) {
+  const person = await entraPersonOf(env, oid);
+  if (person === null || person.standing === "none") {
     return { kind: "unknown" };
   }
-  return row.active === 1
-    ? { kind: "member", userId: row.userId, fromDirectory: row.signedIn !== 1 }
+  return person.standing === "member"
+    ? { kind: "member", userId: person.userId, fromDirectory: !person.signedIn }
     : { kind: "removed" };
 };
 
@@ -129,17 +114,29 @@ export const teamsMembers = async (
   if (oids.length === 0) {
     return new Map();
   }
+  // In whatever case a sign-in kept it, as `teamsWriter` knows them.
+  const oid = sql<string>`lower(${accounts.oid})`;
   const rows = await drizzle(env.DB)
-    .select({ oid: accounts.oid, userId: accounts.userId })
+    .select({ oid, userId: accounts.userId })
     .from(accounts)
     .where(
       and(
-        inList(accounts.oid, oids),
-        eq(accounts.providerId, providerIds.entra),
+        inList(
+          oid,
+          oids.map((each) => each.toLowerCase())
+        ),
+        namingAccount(entra),
         memberMayAct(accounts.userId)
       )
-    );
+    )
+    // Of two under one object id, who signed in, as for a sender
+    // (`entraPersonOf`): the last one stays in the map.
+    .orderBy(sql`${accounts.providerId} = ${entra.signInProvider}`);
+  const members = new Map(rows.map((row) => [row.oid, row.userId]));
   return new Map(
-    rows.flatMap(({ oid, userId }) => (oid === null ? [] : [[oid, userId]]))
+    oids.flatMap((each) => {
+      const userId = members.get(each.toLowerCase());
+      return userId === undefined ? [] : [[each, userId]];
+    })
   );
 };

@@ -151,4 +151,123 @@ describe(readChatNames, () => {
       })
     ).resolves.toStrictEqual({});
   });
+
+  it("includes in chatApps only active offered connections the person can reach", async () => {
+    const core = {
+      withSession: async <T>(
+        action: (at: {
+          connections: {
+            list: () => Promise<ListedConnection[]>;
+            catalog: () => Promise<OfferedCatalog>;
+          };
+        }) => Promise<T>
+      ): Promise<T> =>
+        await action({
+          connections: {
+            list: async () =>
+              await Promise.resolve([
+                listed("own-ok", "hubspot", {
+                  source: "connector",
+                  scope: "personal",
+                  ownerUserId: "me",
+                }),
+                listed("reauth", "linear", {
+                  source: "connector",
+                  scope: "personal",
+                  ownerUserId: "me",
+                  status: "needs_reauth",
+                }),
+                listed("other-team", "slack", {
+                  source: "connector",
+                  scope: "shared",
+                }),
+                listed("my-team", "salesforce", {
+                  source: "connector",
+                  scope: "shared",
+                  inAudience: true,
+                }),
+                listed("dir", "microsoft-directory", {
+                  source: "native",
+                  scope: "shared",
+                  inAudience: true,
+                }),
+                listed("hidden", "jira", {
+                  source: "connector",
+                  scope: "personal",
+                  ownerUserId: "me",
+                }),
+              ]),
+            catalog: async () =>
+              await Promise.resolve({
+                entries: [
+                  ...catalog.entries,
+                  {
+                    source: "connector",
+                    id: "hubspot",
+                    name: "HubSpot",
+                    categories: [],
+                    toolCount: 1,
+                    logo: null,
+                    group: "Other",
+                    auth: "managed",
+                    offered: true,
+                  },
+                  {
+                    source: "connector",
+                    id: "linear",
+                    name: "Linear",
+                    categories: [],
+                    toolCount: 1,
+                    logo: null,
+                    group: "Other",
+                    auth: "managed",
+                    offered: true,
+                  },
+                  {
+                    source: "connector",
+                    id: "slack",
+                    name: "Slack",
+                    categories: [],
+                    toolCount: 1,
+                    logo: null,
+                    group: "Other",
+                    auth: "managed",
+                    offered: true,
+                  },
+                  {
+                    source: "connector",
+                    id: "salesforce",
+                    name: "Salesforce",
+                    categories: [],
+                    toolCount: 1,
+                    logo: null,
+                    group: "Other",
+                    auth: "managed",
+                    offered: true,
+                  },
+                  {
+                    source: "connector",
+                    id: "jira",
+                    name: "Jira",
+                    categories: [],
+                    toolCount: 1,
+                    logo: null,
+                    group: "Other",
+                    auth: "managed",
+                    offered: false,
+                  },
+                ],
+              }),
+          },
+        }),
+    };
+    // SAFETY: stand-in for core's session in unit test
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const read = await readChatNames(core as never);
+    expect(
+      read.state === "ready"
+        ? read.data.chatApps.map(({ provider }) => provider)
+        : read.state
+    ).toStrictEqual(["hubspot", "salesforce"]);
+  });
 });

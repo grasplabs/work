@@ -822,9 +822,9 @@ export const PosturePermissions = ({
     >
       <div data-slot="permissions-head" {...stylex.props(styles.head)}>
         <div {...stylex.props(styles.headWords)}>
-          <h3 id={titleId} {...stylex.props(styles.title)}>
+          <h2 id={titleId} {...stylex.props(styles.title)}>
             {words.mayDo}
-          </h3>
+          </h2>
           {line === undefined ? null : (
             <p {...stylex.props(styles.line)}>{line}</p>
           )}

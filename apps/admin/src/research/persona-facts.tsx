@@ -44,6 +44,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
+import { matches } from "../admin/search-words.ts";
 import { plural, whole } from "../admin/words.ts";
 
 export const topicWords: Record<PersonaTopic, string> = {
@@ -196,15 +197,6 @@ export interface Findable {
   text: string;
 }
 
-const wordsOf = (query: string) =>
-  query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-
-/** Whether the fact holds every word of the search. */
-const matches = (fact: string, words: string[]) => {
-  const text = fact.toLocaleLowerCase();
-  return words.every((word) => text.includes(word));
-};
-
 /**
  * A search over facts filed in topics. It opens the topics that hold what it
  * found; staff can still open and close topics while it runs, and clearing it
@@ -233,12 +225,11 @@ export const useFactSearch = () => {
     setOpen: searching ? setSearched : setBrowsing,
     search: (next: string, facts: readonly Findable[]) => {
       setQuery(next);
-      const words = wordsOf(next);
-      if (words.length === 0) {
+      if (next.trim() === "") {
         setFound(null);
         return;
       }
-      const hits = facts.filter((fact) => matches(fact.text, words));
+      const hits = facts.filter((fact) => matches(next, [fact.text]));
       setFound(hits.map((fact) => fact.key));
       setSearched([...new Set(hits.map((fact) => fact.section))]);
     },

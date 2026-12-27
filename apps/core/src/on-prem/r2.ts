@@ -211,6 +211,7 @@ const rangeFieldsOf = (value: unknown): Range | undefined =>
       }
     : undefined;
 
+/** Its own, as this file is served unbundled (scripts/workerd-r2.ts). */
 const base64Bytes = (text: string): Uint8Array =>
   Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
 

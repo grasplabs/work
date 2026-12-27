@@ -479,7 +479,7 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
     });
   });
 
-  it("is made again for another package builder, the approval the same", async () => {
+  it("is made again for another package builder, with no new approval", async () => {
     const server = await maths();
     const fixture = await appWith(packagedFiles(server), "Sums");
     await approved(fixture, [server]);
@@ -489,14 +489,29 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
       await draftSealKey(env, { app, ...(await sealOf(app, draft)) });
     const before = await keyNow();
     const same = await keyNow();
+    const sealed = await draftRelease(env, app, draft);
     await setBuilder({ version: "another" });
     const after = await keyNow();
+    const { resealed, inspections } = await withSandbox(
+      {},
+      async (sandbox) => ({
+        resealed: await draftRelease(env, app, draft),
+        inspections: sandbox.inspections(),
+      })
+    );
 
     // Its packages' files are another builder's: a seal of the one before
     // names files this one never made.
-    expect({ same: same === before, another: after === before }).toStrictEqual({
+    expect({
+      same: same === before,
+      another: after === before,
+      resealed: resealed?.manifestHash,
+      inspections,
+    }).toStrictEqual({
       same: true,
       another: false,
+      resealed: sealed?.manifestHash,
+      inspections: 1,
     });
   });
 });

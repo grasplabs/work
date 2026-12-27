@@ -1,6 +1,7 @@
 // Sound as live transcription takes it (prototype `lib/pcm.ts`): numbers
 // of 16 bits, 16,000 of them a second, low byte first. Pure, so it is
-// tested; the ear (ear.ts) feeds it what the microphone's tap gives.
+// tested; a chat's dictation (chat/dictation-mic.ts) feeds it what the
+// microphone's tap gives.
 
 /** How many numbers a second live transcription listens at. */
 export const transcriptionRate = 16_000;
@@ -42,19 +43,6 @@ export const resampler = (
     }
     return out.subarray(0, made);
   };
-};
-
-/** Several batches of sound as one. */
-export const joined = (batches: readonly Int16Array[]): Int16Array => {
-  const all = new Int16Array(
-    batches.reduce((sum, batch) => sum + batch.length, 0)
-  );
-  let at = 0;
-  for (const batch of batches) {
-    all.set(batch, at);
-    at += batch.length;
-  }
-  return all;
 };
 
 /** Sound as bytes, low byte first, whatever the device keeps them as. */

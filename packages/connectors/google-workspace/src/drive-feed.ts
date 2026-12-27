@@ -1,4 +1,4 @@
-import { ToolError, v } from "@grasp-os/sdk/connector";
+import { codeOf, restart, ToolError, v } from "@grasp-os/sdk/connector";
 import type {
   Api,
   brainItem,
@@ -122,10 +122,6 @@ const Checkpoint = v.union(
 );
 type Position = Infer<typeof Checkpoint>;
 
-/** Starts a new listing: the checkpoint isn't one to go on from. */
-export const restart = (why: string): ToolError =>
-  new ToolError(why, { code: "restart" });
-
 /**
  * The position `checkpoint` names: one it can't read, or doesn't recognise
  * as one mode's whole checkpoint (an empty or a mixed one), starts over.
@@ -143,10 +139,6 @@ const checkpointPosition = (checkpoint: string): Position => {
   }
   return checked.value;
 };
-
-/** The code of a ToolError, if `error` is one. */
-export const codeOf = (error: unknown): string | undefined =>
-  error instanceof ToolError ? error.details?.code : undefined;
 
 /**
  * `read`'s answer, where it sent a page token this sync kept (`token`):

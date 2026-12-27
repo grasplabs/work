@@ -19,13 +19,11 @@ import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import type { StatementKind } from "@grasp-os/shared/brain";
 import { brainRecordSchema } from "@grasp-os/shared/brain-records";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   erasedFact,
   factRevision,
   interviewProgressSchema,
   isErased,
-  onlyForAsking,
   participationNotice,
   readBackOrder,
   sharedWithTeam,
@@ -45,8 +43,15 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
 import type { ReviewTotals } from "@grasp-os/shared/interview-review";
+import {
+  admissionKey,
+  bringsBack,
+  goesOnFromKept,
+  receiptOf,
+  revisionKey,
+} from "@grasp-os/shared/interview-saves";
+import type { SavingPage } from "@grasp-os/shared/interview-saves";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
-import { canonicalJson } from "@grasp-os/shared/json";
 import {
   isVisionShared,
   kickoffErrors,
@@ -69,17 +74,14 @@ import {
 } from "@grasp-os/shared/onboarding";
 import type {
   Agreements,
-  Difference,
   InterviewKind,
   InterviewLocale,
   FailedMail,
   LinkToSend,
-  OnboardingReview,
   MailHeld,
   OnboardingView,
   Plan,
   Roster,
-  SettleChoice,
 } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
@@ -125,11 +127,7 @@ import type {
   StephenSetup,
   StephenSetupView,
 } from "@grasp-os/shared/onboarding-staff";
-import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
-import type {
-  AdminDeckView,
-  OpportunityDeck,
-} from "@grasp-os/shared/opportunity-deck";
+import type { AdminDeckView } from "@grasp-os/shared/opportunity-deck";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import {
   and,
@@ -142,7 +140,6 @@ import {
   isNotNull,
   isNull,
   like,
-  lt,
   lte,
   ne,
   not,
@@ -154,13 +151,11 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { companyNameIn } from "../company-name.ts";
-import { organizations, personErasures } from "../db/core/schema.ts";
+import { organizationName } from "../company-name.ts";
+import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
 import type { Verification } from "../db/onboarding/schema.ts";
@@ -168,7 +163,6 @@ import {
   approvals,
   askedAbout,
   moreVoices,
-  auditOutbox,
   brainClaims,
   brainDrawings,
   brainInterviews,
@@ -193,21 +187,12 @@ import {
   links,
   mailOutbox,
   onboarding,
-  opinionBackers,
-  opinionCandidates,
-  opinionInputs,
-  opinionPeople,
   participations,
   people,
   readbacks,
   teamCoLeads,
   teamCounts,
   teams,
-  checkedDifferences,
-  settledWorks,
-  usage,
-  voiceConversations,
-  voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
 import { CoreObject, withOwnObject } from "../durable-objects.ts";
@@ -222,15 +207,14 @@ import {
   dropMailAbout,
   mailAbout,
   mailsByAbout,
-  mailState,
   mailWaitsForLimit,
   releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
-import type { MailState, MailToQueue } from "../mail-outbox.ts";
+import type { MailState } from "../mail-outbox.ts";
 import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
-import { platformAi } from "../platform-ai.ts";
+import { ObjectOutbox } from "../object-outbox.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
   checkedOwnCounts,
@@ -244,21 +228,11 @@ import type {
   OwnCount,
   TeamIntake,
 } from "./brain-intake.ts";
-import {
-  candidateId,
-  candidateInputOf,
-  companyMayHaveOpinions,
-  companyOpinions,
-  givenUpPrefix,
-  OpinionTeamError,
-  opinionChecks,
-  mergeInputOf,
-  opinionBackersMin,
-  teamCandidates,
-} from "./company-opinions.ts";
-import type { CandidateBrief } from "./company-opinions.ts";
+import { opinionChecks } from "./company-opinions.ts";
 import { companyTeamsText } from "./company-teams.ts";
 import type { CompanyTeam } from "./company-teams.ts";
+import { OnboardingDeck } from "./deck.ts";
+import type { DeckMaker } from "./deck.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
@@ -271,13 +245,15 @@ import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
   contextOf,
-  kickoffBrief,
   storedAnswersSchema,
   storedReadingSchema,
 } from "./kickoff.ts";
 import { linkMail, reminderMail, updateMail } from "./mail-text.ts";
+import { OnboardingOpinions } from "./opinions.ts";
+import type { StandingOpinion } from "./opinions.ts";
 import type { Proposer } from "./proposals.ts";
 import { referralOf, referred } from "./referral.ts";
+import { drawNextMs, drawRetryMs } from "./retries.ts";
 import {
   agreementsIn,
   closesOn,
@@ -296,8 +272,10 @@ import type { FallingSource, SourceRemover } from "./sources-fall.ts";
 import { interviewBrief, setupView } from "./stephen-setup.ts";
 import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
-import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
+import { assignWork, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
+import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
+import type { ListeningRefusal, UsageRow } from "./usage.ts";
 import { drawWork, heldFor, knownOf } from "./work-drawing.ts";
 import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 
@@ -350,7 +328,6 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 /** The one store of a deployment, by the name it is reached under. */
 const storeName = onboardingStoreName;
 
-/** The deployment's onboarding store. */
 /**
  * The KV key of how often something was erased from what the onboarding
  * holds (`#purged`: the kickoff deleted, `deleteKickoff`): what anything
@@ -380,21 +357,6 @@ const queuedKey = "forget_lines_queued";
 const kickoffChangesKey = "kickoff_changes";
 
 /**
- * The KV keys of the opportunity deck (`@grasp-os/shared/opportunity-deck`):
- * the last one put together, the staff member's ask the alarm owes (by
- * email, since when, the purge mark it began at, and when the alarm began
- * putting it together), why the last attempt was held back, the
- * fingerprint of what the last one was made from (`deckView`), and how
- * many were asked today. A purge, and any erasure it may rest on, drops
- * all but the count (`#forgetDeck`).
- */
-const deckKey = "opportunity_deck";
-const deckOwedKey = "opportunity_deck_owed";
-const deckHeldKey = "opportunity_deck_held";
-const deckSourcesKey = "opportunity_deck_sources";
-const deckAsksKey = "opportunity_deck_asks";
-
-/**
  * The day's mail limit the gateway last said it held the outbox's mail to
  * (mail.ts, `capped`), for the admin's notice; absent while it said none.
  */
@@ -406,38 +368,6 @@ const mailLimitKey = "mail_limit";
  * (`noteMailFlow`): the admin's paused notice.
  */
 const mailStoppedKey = "mail_stopped";
-
-/** The deck's ask, as the alarm owes it (`deckOwedKey`). */
-const deckOwedSchema = z.strictObject({
-  email: z.string(),
-  since: z.string(),
-  mark: z.int(),
-  /** When the alarm began putting it together; none before it did. */
-  started: z.string().nullable().default(null),
-});
-
-/** How many decks were asked for on `day` (`deckAsksKey`). */
-const deckAsksSchema = z.strictObject({ day: z.string(), count: z.int() });
-
-/**
- * The most decks asked for in a day: each is up to a dozen calls of the
- * map's model on Grasp's key (opportunity-deck.ts), and nothing else
- * bounds how often staff ask.
- */
-const decksPerDay = 3;
-
-/**
- * The longest one alarm runs, as Cloudflare cuts an alarm handler off
- * (15 minutes of wall time), and a minute: a deck begun longer ago and not
- * done was cut off, by that or a restart (`deckNext`).
- */
-const deckAttemptMs = 16 * 60 * 1000;
-
-/** Why the last deck was held back (`deckHeldKey`). */
-const deckHeldSchema = z.strictObject({
-  at: z.string(),
-  reasons: z.array(z.string()),
-});
 
 /**
  * What core gives the store for what it can't import, its modules reading
@@ -460,13 +390,6 @@ export interface OnboardingHooks {
     now: string
   ) => Promise<void>;
 }
-
-/** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
-export type DeckMaker = (
-  email: string
-) => Promise<
-  { deck: OpportunityDeck; sources: string } | { heldBack: string[] }
->;
 
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
@@ -507,7 +430,7 @@ const rosterConfirmedSchema = z.object({
 
 /**
  * What the new Brain was last given of the company's teams: under which of
- * its ids (`rosterBrainIdKey`), the key of that change (a count that only
+ * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
  * confirmed save gives the Brain the teams afresh.
@@ -560,58 +483,6 @@ const waits = (id: string, known: Set<string>, waited: Set<string>) =>
 
 /** Most calls one link makes in a minute: a person talks far slower. */
 const linkCallsPerMinute = 60;
-
-/**
- * Why no live conversation was held (`reserveListening`): one of the
- * link's still live, all the deployment's conversations held, the link's
- * holds not yet settled, or the day's listening spent.
- */
-export type ListeningRefusal = "elsewhere" | "busy" | "closing" | "spent";
-
-/**
- * How a live conversation is counted in the onboarding's use: its own
- * kind, never Stephen's voice alone, as the agent listens, answers and
- * speaks.
- */
-const conversationTook = {
-  purpose: "interviews",
-  model: "conversation",
-} as const satisfies Took;
-
-/**
- * How long a conversation held but not yet named at ElevenLabs counts as
- * still opening: longer than core waits on ElevenLabs as it opens one
- * (voice.ts, 10 s).
- */
-const openingSeconds = 60;
-
-// Even a call whose page disappeared needs a final duration. The alarm
-// keeps only when to ask, by hold. The row owns the call and user.
-const closingPrefix = "voice_closing:";
-const checkCloseMs = 60_000;
-
-/**
- * How long a missing conversation's token could still join it. Only
- * after that, while the call could still be live, can a missing reply
- * distinguish a failed join from a call the provider no longer keeps.
- */
-const unjoinedSeconds = 10 * 60;
-
-/**
- * How long a held conversation may still run, from when it was held: its
- * token may join it until `unjoinedSeconds`, and it runs the longest a
- * conversation does from then. Until ElevenLabs reports it over, it counts
- * as live that long (`reserveListening`): core never learns when it was
- * joined.
- */
-const liveSeconds = unjoinedSeconds + platformAi.agent.maxConversationSeconds;
-
-/** By then even a last-minute join has run as long as it can. */
-const settleBy = (at: string): number => Date.parse(at) + liveSeconds * 1000;
-
-/** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
-const secondsBefore = (time: number, seconds: number): string =>
-  new Date(time - seconds * 1000).toISOString();
 
 /** Why someone's interview refused a request (interview-rpc.ts). */
 export type LinkRefusal =
@@ -670,24 +541,6 @@ const acted = <T>(work: LinkWork, answer: LinkAnswer<T>): LinkActed<T> => ({
 /** Each fact's revision as saved, by its id (`interviews.revisions`). */
 const revisionsSchema = z.record(z.string(), z.string());
 
-/** A fact at a revision, as approvals are looked up by. */
-const revisionKey = (fact: string, revision: string): string =>
-  `${fact}\u0000${revision}`;
-
-/** What counts of an interview, as it stands for comparing: the same facts at the same revisions. */
-const admissionKey = (keys: readonly string[]): string =>
-  keys.toSorted().join("\u0001");
-
-/**
- * The receipt of a read-back: from exactly the revisions approved, so the
- * same approval asked again, a lost answer retried, finds the same one.
- */
-const receiptOf = async (facts: readonly ApprovedFact[]): Promise<string> => {
-  const hash = await sha256Hex(
-    admissionKey(facts.map(({ id, revision }) => revisionKey(id, revision)))
-  );
-  return `rb-${hash.slice(0, 32)}`;
-};
 const answered = <T>(value: T) => ({ ok: true, value }) as const;
 
 /** A person's first name, as Stephen calls them. */
@@ -876,11 +729,9 @@ const ownCountsSchema = z.array(
 /** What the admin opening a team's links is noted as (`openTeamLinks`), about the team. */
 const teamOpenedEvent = "links.opened";
 
-/** How long a drawing that failed waits before it's tried again, each time; then it's given up. */
-const drawRetryMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
 /**
- * A team's map or a piece of work, past those: tried again this often, this many times more (two
- * days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
+ * A team's map or a piece of work, past `drawRetryMs`: tried again this often, this many times more
+ * (two days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
  * with no map at all (a simulated run, 2026-11-28).
  */
 const mapRetryLaterMs = 6 * 60 * 60_000;
@@ -919,30 +770,12 @@ const reviewable = and(
   isNotNull(interviewStates.startedAt),
   lte(participations.at, interviewStates.startedAt)
 );
-/** What a run of the company's opinions is noted as among the failures (`draw_failures`). */
-const opinionsItem = "opinions";
 /**
  * What arranging the Brain's teams into regions is noted as among the
  * failures (`draw_failures`): owed while its row stands, from the staff
  * list's save until arranged or given up (`arrangeNext`).
  */
 const regionsItem = "regions";
-/** And how soon the alarm goes on drawing the next thing. */
-const drawNextMs = 500;
-/** And how long before it retries delivering audit events, first and at most. */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
-
-/** What one model call took, to count for the onboarding. */
-export interface Took {
-  purpose: "reading" | "interviews" | "drawing" | "opinions";
-  /** The model, or `voice` for Stephen's. */
-  model: string;
-  tokensIn?: number;
-  tokensCached?: number;
-  tokensOut?: number;
-  seconds?: number;
-}
-
 /** The most words transcription is asked to listen out for. */
 export const listeningTermsMax = 30;
 
@@ -965,17 +798,6 @@ const listenFor = (terms: readonly string[]): string[] => {
   return kept.slice(0, listeningTermsMax);
 };
 
-/**
- * A live transcription of the onboarding's, as the onboarding notes it:
- * its ID, who it is for, and the person whose link it is on, if it is on
- * one. A member's dictation has none: it is no part of the onboarding.
- */
-export interface TranscriptionSessionNote {
-  id: string;
-  by: AuditActor;
-  person?: string;
-}
-
 /** How a line said on someone's link is counted: `link:<person>`. */
 const linkWho = "link:";
 
@@ -991,7 +813,6 @@ export const adminWho = "admin:";
  */
 const heardKey = (who: string): string => `${who}:heard`;
 
-/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 /** What the drawing gets from one interview: only what its person agreed to. */
 export interface DrawInput {
   person: string;
@@ -1095,11 +916,6 @@ const devPerson = {
 } as const;
 
 /**
- * An erasure the onboarding still owes the new Brain (`owedErasures`), for
- * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
- * gave that no longer stands.
- */
-/**
  * A team claim that stands now: not owed an erasure. The one rule, for
  * the hand-over (`claimToHand`) and the Brain page (`standingClaims`). A
  * claim that stops standing (someone it rests on no longer counts, its
@@ -1153,6 +969,11 @@ export interface StandingClaim {
   text: string;
 }
 
+/**
+ * An erasure the onboarding still owes the new Brain (`owedErasures`), for
+ * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
+ * gave that no longer stands.
+ */
 export type OwedErasure =
   | {
       kind: "interview";
@@ -1162,48 +983,6 @@ export type OwedErasure =
     }
   | { kind: "claim" | "drawing"; source: string; team: string }
   | { kind: "opinion"; source: string };
-
-/**
- * An opinion of the company's that stands now (GRA-1987): not owed an
- * erasure, as `standingClaim` for a team's claims.
- */
-const standingOpinion = eq(brainOpinions.erase, false);
-
-/**
- * An opinion of the company's standing now, as the Brain page shows it
- * (`standingOpinions`): its words alone, never a team, nor who or how
- * many back it.
- */
-export interface StandingOpinion {
-  /** Its id in the Brain (`opinion:<source>`). */
-  source: string;
-  kind: StatementKind;
-  text: string;
-  /** The day the company's opinions were put together, for the page's source. */
-  at: string;
-}
-
-/**
- * The one rule for whether an opinion of the company's resting on
- * `backers` stands now (GRA-1987): the company has seven or more who may
- * back one (`companyMayHaveOpinions`, the store's `#opinionTellers`), and
- * five or more of `backers` are among them (`opinionBackersMin`). Noting
- * opinions (`#noteOpinions`) and the recount (`#opinionsFalling`) both
- * ask it.
- */
-const opinionStands = (
-  backers: readonly string[],
-  tellers: ReadonlyMap<string, unknown>
-): boolean =>
-  companyMayHaveOpinions(tellers.size) &&
-  backers.filter((person) => tellers.has(person)).length >= opinionBackersMin;
-
-/** A hash of the lines `person` left only counted anonymously, with whose they are: what a run of the opinions compares (`opinion_people`). */
-const linesMark = async (
-  person: string,
-  lines: readonly string[]
-): Promise<string> =>
-  await sha256Hex(canonicalJson([person, [...lines].toSorted()]));
 
 /**
  * When what the new Brain holds of someone's interview is to be decided
@@ -1385,6 +1164,7 @@ const agreedAbout = (
     return at === undefined ? [] : [[person, at]];
   });
 
+/** What one interview turn knows of who it is with, from the store (`turnContext`). */
 export interface TurnContext {
   kind: InterviewKind;
   /** Their first name, their team, and their lead's first name. */
@@ -1470,10 +1250,6 @@ const documentOf = (row: {
 
 /** How the log names someone who did something on their own interview link. */
 const interviewee = "interviewee";
-
-/** A count as given, when it is one: a number from nothing up. */
-const counted = (value: number | undefined): number =>
-  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 
 /** How many people's links one query marks as taken. */
 const takenPage = 90;
@@ -1573,23 +1349,6 @@ const withTakenOutErased = (
 });
 
 /**
- * Whether `progress` brings back what `held` holds erased: a line they
- * removed, or the words of a statement erased (or the statement gone).
- */
-const bringsBack = (
-  held: InterviewProgress,
-  progress: InterviewProgress
-): boolean =>
-  held.lines.some(
-    (line, at) => line.removed === true && progress.lines[at]?.removed !== true
-  ) ||
-  held.facts.some(
-    (fact) =>
-      isErased(fact) &&
-      !progress.facts.some((each) => each.id === fact.id && isErased(each))
-  );
-
-/**
  * What a save erases (GRA-1897): lines removed and statements erased
  * by the page or taken out at completion. Either takes everything the
  * voice said in the interview out of the cache (`#keepErased`).
@@ -1638,12 +1397,6 @@ const countsOf = (
   interviewer: progress.interviewer ?? null,
 });
 
-/** The page a save names: its id, and how many saves it sent with this one. */
-interface SavingPage {
-  id: string;
-  save: number;
-}
-
 /**
  * Why a flow opens the company's Grasp by itself (gate.ts `GateOpening`):
  * its admin `finished` every screen, or there is `no_onboarding` at all.
@@ -1674,32 +1427,48 @@ const opensAsSet = (
   return opensAsFinished(flow, done) ? "finished" : null;
 };
 
-/**
- * Whether a save over `version` goes on from the version `link` keeps:
- * it is that version, or an earlier save of the same page made it, which
- * this one comes after, and nothing moved it since (a delete, another
- * tab). A page's later save holds all its earlier ones did.
- */
-const goesOnFromKept = (
-  link: {
-    version: number;
-    savedByPage: string | null;
-    savedPageSave: number | null;
-    savedVersion: number | null;
-  },
-  version: number,
-  page: SavingPage | undefined
-): boolean =>
-  version === link.version ||
-  (page !== undefined &&
-    link.savedByPage === page.id &&
-    link.savedPageSave !== null &&
-    page.save > link.savedPageSave &&
-    link.savedVersion === link.version);
-
 export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
-  #auditRetryMs = auditRetryMs.first;
+  readonly #usage = new OnboardingUsage(this.ctx.storage, this.#db);
+  readonly #deck = new OnboardingDeck(this.ctx.storage, {
+    maker: () => this.#makeDeck,
+    purgeMark: () => this.purgeMark(),
+    noteAsked: (by) => {
+      this.#changed(by, "onboarding.opportunity_deck.asked", {});
+    },
+    deliverAudit: () => {
+      this.#outbox.deliverSoon();
+    },
+    alarmBy: async (time) => {
+      await this.#alarmBy(time);
+    },
+  });
+  readonly #opinions = new OnboardingOpinions(this.ctx.storage, this.#db, {
+    roster: () => this.#roster(),
+    waitingTeams: () => this.#unconfirmed().teams,
+    agreedPeople: () => this.#agreedPeople(),
+    admitted: (person) => this.#admitted(person),
+    teamOf: (person) => this.#teamOfPerson(person),
+    interviewsOf: (whose) => this.#interviewsOf(whose),
+    goneSince: (began) => this.#goneSince(began),
+    checks: (at) =>
+      opinionChecks(this.env, (took) => {
+        this.meter(took, at);
+      }),
+    owedInUse: (source) => this.#mayBeInUse(source, true),
+    noteHandOver: (source) => {
+      this.#noteHandOver("opinion", source);
+    },
+    change: async (change) => {
+      await this.#fallenFirst(change);
+      this.#outbox.deliverSoon();
+    },
+    alarmBy: async (time) => {
+      await this.#alarmBy(time);
+    },
+  });
+  /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
+  readonly #outbox: ObjectOutbox;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
   /** The delivery of mail running now: the next waits for it. */
@@ -1773,6 +1542,12 @@ export class Onboarding extends CoreObject {
     this.#makeDeck = hooks?.makeDeck;
     this.#settleConversation = hooks?.settleConversation;
     migrateOnWake(ctx, migrations);
+    this.#outbox = new ObjectOutbox(ctx, this.env, () => {
+      const at = this.#outbox.nextWake();
+      if (at !== null) {
+        ctx.waitUntil(this.#alarmBy(at));
+      }
+    });
     // The one row everything else updates, there before anything asks. As
     // it is first made it takes the flow staff chose when they added the
     // company (`ONBOARDING_START`), so that is in place before anyone
@@ -1800,8 +1575,7 @@ export class Onboarding extends CoreObject {
    */
   clearVoiceUseLocally(): boolean {
     if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
-      this.#db.delete(voiceUse).run();
-      this.#db.delete(voiceConversations).run();
+      this.#usage.clearVoice();
       return true;
     }
     return false;
@@ -2043,7 +1817,6 @@ export class Onboarding extends CoreObject {
       }
       const before = this.#roster();
       const { removed, erased, forgetting } = this.#writeRoster(roster, {
-        late: false,
         minted,
         hashes,
       });
@@ -2069,7 +1842,7 @@ export class Onboarding extends CoreObject {
     if (said === null) {
       return await this.#saveRosterOnce(roster, by, { confirmed, minted });
     }
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     // Arranging the Brain's teams waits for the alarm (`arrangeNext`).
     await this.#armDrawing();
@@ -2175,25 +1948,20 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
-   * list keeps nothing; with `late`, as staff put the list right, a team
-   * that takes part only now, once the team is told and its moment has
-   * passed, starts now, its lead first (`#lateTeams`). The company's admin
-   * replaces the whole list, so for them no team is new that way;
-   * whoever moved, or is new, in a team with a map is asked about its work
+   * list keeps nothing, and a team taken off it loses its own moment in the
+   * plan (`#lateTeams`): a new team starts as a late one only once the list
+   * is confirmed (`#confirmed`). Whoever moved, or is new, in a team with a map is asked about its work
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
    * (`#keptOff`, GRA-2189).
    */
-
   #writeRoster(
     roster: Roster,
     {
-      late,
       minted,
       hashes,
     }: {
-      late: boolean;
       minted: ReadonlySet<string>;
       /** The keyed hash of each address on `roster`, made before the transaction (`#hashesOf`). */
       hashes: ReadonlyMap<string, string>;
@@ -2254,8 +2022,7 @@ export class Onboarding extends CoreObject {
         .run();
     }
     const written = this.#writePeople(roster.people, hashes, now);
-    // A piece of work goes with its team, and who is asked about it goes
-    // with them, or when they move to another team.
+    // A piece of work goes with its team.
     const teamOf = new Map(roster.people.map(({ id, team }) => [id, team]));
     this.#pruneVerifications(before, roster, teamOf);
     const teamIds = new Set(roster.teams.map(({ id }) => id));
@@ -2273,11 +2040,7 @@ export class Onboarding extends CoreObject {
       }
     }
     this.#dropOrphanDrawings();
-    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
-      if (teamOf.get(person) !== workTeam.get(work)) {
-        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
-      }
-    }
+    this.#dropAsked(roster, teamOf, workTeam);
     const erased: string[] = [...written.closed];
     const forgetting: string[] = [...written.forgetting];
     // Whoever left keeps nothing: no link, nothing said, no state.
@@ -2296,17 +2059,36 @@ export class Onboarding extends CoreObject {
       this.#db.delete(links).where(eq(links.person, person)).run();
       dropMailAbout(this.ctx.storage.sql, person);
     }
-    this.#lateTeams(late ? before : roster, roster, now);
+    this.#lateTeams(roster, roster, now);
     this.#askNewcomers(before, roster);
     // Someone in a team switched off no longer counts for the company's
     // opinions: nothing of theirs is kept for them, before the recount.
-    this.#forgetOpinionsOfTeamsOut(roster);
+    this.#opinions.forgetTeamsOut(roster);
     // Someone moved out, made a lead or taken off takes down every claim
     // and drawing resting on them, and may leave a team with nobody who
     // told its work: those are out of use in the Brain before this
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
     return { removed: gone.length, erased, forgetting };
+  }
+
+  /**
+   * Who is asked about a piece of work goes with it, when they move to
+   * another team, and when they come to lead one (`#askedOfTeam`).
+   */
+  #dropAsked(
+    roster: Roster,
+    teamOf: ReadonlyMap<string, string>,
+    workTeam: ReadonlyMap<string, string>
+  ): void {
+    for (const { person, work } of this.#db.select().from(askedAbout).all()) {
+      if (
+        teamOf.get(person) !== workTeam.get(work) ||
+        this.#askedOfTeam(person, roster)
+      ) {
+        this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
+      }
+    }
   }
 
   /** A move or change of role can take evidence out without deleting the drawing. */
@@ -2481,7 +2263,7 @@ export class Onboarding extends CoreObject {
         .map(({ person, work }) => [person, work])
     );
     for (const team of roster.teams) {
-      const mine = this.#worksStanding(team.id);
+      const mine = this.#worksStanding(team.id, roster);
       if (mine.length === 0) {
         continue;
       }
@@ -2543,7 +2325,7 @@ export class Onboarding extends CoreObject {
         days: plan.days,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.ctx.waitUntil(this.#armLinks());
     return this.view();
   }
@@ -2564,7 +2346,7 @@ export class Onboarding extends CoreObject {
           {}
         );
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.ctx.waitUntil(this.#armLinks());
     }
     return this.view();
@@ -2602,25 +2384,10 @@ export class Onboarding extends CoreObject {
       return true;
     });
     if (saved) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.ctx.waitUntil(this.#armLinks());
     }
     return saved;
-  }
-
-  /**
-   * Records where someone's interview stands, without anything said in it:
-   * the interviews (GRA-289, GRA-290) report each change here.
-   */
-  noteInterview(state: {
-    person: string;
-    kind: "own" | "lead";
-    startedAt: string | null;
-    completedAt: string | null;
-  }): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#noteState(state);
-    });
   }
 
   /** Whoever core erased whose entry is still on the list (`eraseEntries`). */
@@ -3426,7 +3193,7 @@ export class Onboarding extends CoreObject {
       this.#admissionChanged(person, false, true, now);
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
-      this.#forgetDeck();
+      this.#deck.forget();
       // A lead whose interview was completed, withdrawn before their team's map was drawn: nothing
       // of theirs can draw it now, so their team's links go as a map's would.
       const [state] = this.#db
@@ -3468,7 +3235,7 @@ export class Onboarding extends CoreObject {
       conversation: string;
     }
   ): Promise<LinkAnswer<TurnContext>> {
-    // An opening was already counted by transcriptionOnLink. Read the
+    // An opening was already counted by listeningOnLink. Read the
     // briefing only after the provider answered: the team may have changed.
     const first = this.#onLink({ account }, now, "save", opening === undefined);
     if (!first.ok) {
@@ -3518,19 +3285,6 @@ export class Onboarding extends CoreObject {
       }
       return answered(this.#contextOf(person, roster, routine));
     });
-  }
-
-  /**
-   * What a turn of someone's interview would know, by their roster ID,
-   * whether their link is out or not. Null for someone not on the roster.
-   */
-  async contextOf(id: string): Promise<TurnContext | null> {
-    const routine = await this.#routineAskedOf(id);
-    const roster = this.#roster();
-    const person = roster?.people.find((each) => each.id === id);
-    return roster === null || person === undefined
-      ? null
-      : this.#contextOf(person, roster, routine);
   }
 
   /**
@@ -3727,30 +3481,13 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The words to listen out for when someone talks (`listenFor`): the
-   * company's name, the names of `person`'s team and its lead, the
-   * company's own words from Stephen's setup, and the tools the shared
-   * documents name. Without `person`, as for someone signed in, the team's names
-   * are left out.
+   * The words to listen out for when a member dictates (`listenFor`): the
+   * company's name, its own words from Stephen's setup, and the tools the
+   * shared documents name.
    */
-  async listeningTerms(person?: string): Promise<string[]> {
-    const roster = this.#roster();
-    const own = roster?.people.find(({ id }) => id === person);
-    const team = roster?.teams.find(({ id }) => id === own?.team);
-    const names = (roster?.people ?? [])
-      .filter(
-        (each) =>
-          own !== undefined &&
-          (each.team === own.team ||
-            (team !== undefined && leadsOfTeam(team).includes(each.id))) &&
-          !each.away
-      )
-      .map(({ name }) => firstName(name));
+  async listeningTerms(): Promise<string[]> {
     return listenFor([
-      await companyName(this.env),
-      ...(own === undefined ? [] : [firstName(own.name)]),
-      ...(team === undefined ? [] : [team.name]),
-      ...names,
+      await organizationName(this.env),
       ...this.stephen().setup.terms,
       ...this.documents().flatMap(({ reading }) => reading.tools),
     ]);
@@ -4536,24 +4273,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The team claims and drawings that rest on someone's interview
-   * (brain-intake.ts): what deleting it takes down (GRA-368). For staff and
-   * the store alone; the Brain never names anyone.
-   */
-  sentFor(person: string): { record: string; type: string; team: string }[] {
-    return this.#db
-      .select({
-        record: brainSent.record,
-        type: brainSent.type,
-        team: brainSent.team,
-      })
-      .from(brainSent)
-      .where(eq(brainSent.person, person))
-      .orderBy(asc(brainSent.type), asc(brainSent.record))
-      .all();
-  }
-
-  /**
    * The interviews of the people who agreed to what was read back and
    * still take part: someone who withdrew is never counted again
    * (GRA-329), in a source's people or in a week's interviews.
@@ -4658,11 +4377,6 @@ export class Onboarding extends CoreObject {
       .toSorted((a, b) => a.week.localeCompare(b.week));
   }
 
-  /**
-   * A team's pieces of work, as its map holds them, who is asked about
-   * each, each as drawn from what its people agreed to, and how far it is
-   * known: for staff, and for the drawing of each piece.
-   */
   /** The pieces of work asked for more voices, by their onboarding ids. */
   #moreVoicesWanted(): Set<string> {
     return new Set(
@@ -4694,21 +4408,41 @@ export class Onboarding extends CoreObject {
    * Asks to hear more people about the piece of work the brain knows as
    * `brainWork`: whoever is asked about one of its team's work next is
    * asked about it first (`#askNewcomers`, a team's map drawn again).
-   * The piece of work's own id, or null for one the onboarding has no
-   * longer. Asking twice changes nothing.
+   * False for one the onboarding has no longer. Asking twice changes and
+   * records nothing.
    */
-  async askMoreVoices(brainWork: string): Promise<string | null> {
+  async askMoreVoices(brainWork: string, by: AuditActor): Promise<boolean> {
     const ids = await this.#brainIdsOfWorks();
     const work = [...ids].find(([, brainId]) => brainId === brainWork)?.[0];
     if (work === undefined) {
-      return null;
+      return false;
     }
-    this.#db
-      .insert(moreVoices)
-      .values({ work, at: new Date().toISOString() })
-      .onConflictDoNothing()
-      .run();
-    return work;
+    const held = this.ctx.storage.transactionSync(() => {
+      // Read again: a staff list saved since may have let it go.
+      const [row] = this.#db
+        .select({ id: works.id })
+        .from(works)
+        .where(eq(works.id, work))
+        .all();
+      if (row === undefined) {
+        return false;
+      }
+      const asked = this.#db
+        .insert(moreVoices)
+        .values({ work, at: new Date().toISOString() })
+        .onConflictDoNothing()
+        .returning()
+        .all();
+      if (asked.length > 0) {
+        this.#changed(by, "brain.work.more_voices_asked", {}, null, {
+          type: "brain",
+          id: brainWork,
+        });
+      }
+      return true;
+    });
+    this.#outbox.deliverSoon();
+    return held;
   }
 
   /**
@@ -4728,6 +4462,11 @@ export class Onboarding extends CoreObject {
     };
   }
 
+  /**
+   * A team's pieces of work, as its map holds them, who is asked about
+   * each, each as drawn from what its people agreed to, and how far it is
+   * known: also where its map no longer stands (`#worksStanding`).
+   */
   teamWorks(team: string): TeamWork[] {
     return this.#teamWorksOf(team).map(({ work }) => work);
   }
@@ -4737,12 +4476,24 @@ export class Onboarding extends CoreObject {
    * agreed as it was drawn (`agreed`): for the store alone.
    */
   #teamWorksOf(
-    team: string
+    team: string,
+    roster: Roster | null = this.#roster()
   ): { work: TeamWork; agreed: Record<string, string> }[] {
-    const asked = this.#db.select().from(askedAbout).all();
+    const rows = this.#db
+      .select()
+      .from(works)
+      .where(eq(works.team, team))
+      .orderBy(asc(works.position))
+      .all();
+    // Of this team's work alone: the callers go through every team.
+    const ids = rows.map(({ id }) => id);
+    const asked = this.#db
+      .select()
+      .from(askedAbout)
+      .where(inList(askedAbout.work, ids))
+      .all();
     const rules = this.#rules();
     const byHand = this.#countedWorks();
-    const roster = this.#roster();
     const lead = roster?.teams.find(({ id }) => id === team)?.lead ?? null;
     const away = new Set(
       roster?.people.filter((person) => person.away).map(({ id }) => id)
@@ -4751,210 +4502,63 @@ export class Onboarding extends CoreObject {
       this.#db
         .select(drawingColumns)
         .from(drawnWorks)
+        .where(inList(drawnWorks.work, ids))
         .all()
         .map((row) => [row.work, row])
     );
-    const settled = this.#settled();
-    return this.#db
-      .select()
-      .from(works)
-      .where(eq(works.team, team))
-      .orderBy(asc(works.position))
-      .all()
-      .map((row) => {
-        const doers = doersOf(row.doers);
-        const stored = drawings.get(row.id);
-        const drawn = drawingOf(stored?.drawn ?? null);
-        const agreed = agreedOf(stored?.agreed ?? "{}");
-        // Who it was drawn from, in the order they agreed.
-        const told = (drawn?.from ?? []).toSorted((a, b) =>
-          (heldFor(agreed, a) ?? "").localeCompare(heldFor(agreed, b) ?? "")
-        );
-        return {
-          work: {
-            id: row.id,
-            name: row.name,
-            local: row.local,
-            one: row.one,
-            many: row.many,
-            doers,
-            share: row.share,
-            asked: asked
-              .filter(({ work }) => work === row.id)
-              .map(({ person }) => person),
+    return rows.map((row) => {
+      const doers = doersOf(row.doers);
+      const stored = drawings.get(row.id);
+      const drawn = drawingOf(stored?.drawn ?? null);
+      const agreed = agreedOf(stored?.agreed ?? "{}");
+      // Who it was drawn from, in the order they agreed.
+      const told = (drawn?.from ?? []).toSorted((a, b) =>
+        (heldFor(agreed, a) ?? "").localeCompare(heldFor(agreed, b) ?? "")
+      );
+      return {
+        work: {
+          id: row.id,
+          name: row.name,
+          local: row.local,
+          one: row.one,
+          many: row.many,
+          doers,
+          share: row.share,
+          asked: asked
+            .filter(({ work }) => work === row.id)
+            .map(({ person }) => person),
+          drawn,
+          known: knownOf(
             drawn,
-            known: knownOf(
-              drawn,
-              {
-                id: row.id,
-                team,
-                told,
-                doers: doers.filter((id) => !away.has(id)),
-                lead,
-                holds: settled.get(row.id) ?? null,
-                counted: byHand.has(row.id),
-              },
-              rules
-            ),
-          },
-          agreed,
-        };
-      });
-  }
-
-  /** How the admin settled each piece of work told two ways, by its id. */
-  #settled(): Map<string, SettleChoice> {
-    return new Map(
-      this.#db
-        .select()
-        .from(settledWorks)
-        .all()
-        .map(({ work, holds }) => [work, holds])
-    );
-  }
-
-  /**
-   * The pieces of work of the teams that take part, as drawn, with the
-   * differences nobody could explain among them: what the review, and how
-   * much of it is known, are read from.
-   */
-  async #reviewed(): Promise<{
-    differences: Difference[];
-    mapped: number;
-    works: number;
-    known: number;
-  }> {
-    // The Brain's id of each piece of work first, a hash of its own: what
-    // follows reads the store in one go, with nothing awaited between.
-    const brainIds = await this.#brainIdsOfWorks();
-    const settled = this.#settled();
-    // A difference shows only while the drawing it was checked in stands
-    // (GRA-1987): one that fell (someone it rests on moved, went or took a
-    // line back), or was never noted, shows none.
-    const standing = new Set(
-      this.#db
-        .select({ workflow: brainDrawings.workflow })
-        .from(brainDrawings)
-        .where(standingDrawing)
-        .all()
-        .map(({ workflow }) => workflow)
-    );
-    const checked = new Map(
-      this.#db
-        .select()
-        .from(checkedDifferences)
-        .all()
-        .map((row) => [row.work, row])
-    );
-    const differences: Difference[] = [];
-    let mapped = 0;
-    let all = 0;
-    let known = 0;
-    const roster = this.#roster();
-    const showing = new Set(this.#teamsShowingResults(roster));
-    for (const team of roster?.teams ?? []) {
-      if (team.off) {
-        continue;
-      }
-      // A team whose results may not be shown shows no difference either:
-      // its intake checks none (`#teamIntake`), and one checked before
-      // stays out until it may again (GRA-1084, GRA-1748).
-      const heard = showing.has(team.id);
-      for (const work of this.#worksStanding(team.id)) {
-        all += 1;
-        if (
-          work.known.state === "complete" ||
-          work.known.state === "variants"
-        ) {
-          known += 1;
-        }
-        const { drawn } = work;
-        if (drawn === null || drawn.steps.length === 0) {
-          continue;
-        }
-        mapped += 1;
-        const { differs } = drawn;
-        // Shown only when the brain's intake checked someone behind each
-        // way, in this drawing, with nothing but how the work runs and
-        // without a name in either (GRA-1084, GRA-1987), never who told
-        // which.
-        const check = checked.get(work.id);
-        if (
-          differs?.why === "conflict" &&
-          heard &&
-          standing.has(brainIds.get(work.id) ?? "") &&
-          check?.drawnAt === drawn.at
-        ) {
-          differences.push({
-            work: work.id,
-            name: work.local === "" ? work.name : work.local,
-            team: team.name,
-            way: check.way,
-            other: check.other,
-            holds: settled.get(work.id) ?? null,
-          });
-        }
-      }
-    }
-    return { differences, mapped, works: all, known };
-  }
-
-  /**
-   * What needs the company's admin at the end: the steps people told two
-   * ways and nobody could say why, settled or not, and how many pieces of
-   * work are mapped. Never who told which way.
-   */
-  async review(): Promise<OnboardingReview> {
-    const { differences, mapped } = await this.#reviewed();
-    return { differences, mapped };
-  }
-
-  /**
-   * How much of the review is in, 0 to 1, for what Grasp knows: half how
-   * much of what needs the admin is settled, half how much of the work is
-   * known. Nothing counts before any piece of work is drawn.
-   */
-  async reviewKnown(): Promise<number> {
-    const { differences, mapped, works: all, known } = await this.#reviewed();
-    if (mapped === 0) {
-      return 0;
-    }
-    const settled = differences.filter(({ holds }) => holds !== null).length;
-    return (
-      0.5 * (differences.length === 0 ? 1 : settled / differences.length) +
-      0.5 * (known / all)
-    );
-  }
-
-  /**
-   * Settles a piece of work told two ways that nobody could explain: both
-   * ways kept, or which way holds. It can be settled again another way.
-   * Null when nothing about it needs settling.
-   */
-  async settle(
-    work: string,
-    holds: SettleChoice,
-    by: AuditActor
-  ): Promise<OnboardingReview | null> {
-    const { differences } = await this.#reviewed();
-    const open = differences.some((difference) => difference.work === work);
-    if (!open) {
-      return null;
-    }
-    const at = new Date().toISOString();
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .insert(settledWorks)
-        .values({ work, holds, at })
-        .onConflictDoUpdate({ target: settledWorks.work, set: { holds, at } })
-        .run();
-      this.#changed(by, "onboarding.work.settled", { holds });
+            {
+              id: row.id,
+              team,
+              told,
+              doers: doers.filter((id) => !away.has(id)),
+              lead,
+              counted: byHand.has(row.id),
+            },
+            rules
+          ),
+        },
+        agreed,
+      };
     });
-    this.#deliverAudit();
-    return await this.review();
   }
 
-  /** The list after `change`, held to the roster's rules; or why it can't be. */
+  /**
+   * How much of the work of the teams that take part is known, 0 to 1, for
+   * what Grasp knows of the company; 0 while it has no work yet.
+   */
+  worksKnown(): number {
+    const roster = this.#roster();
+    const taking = roster?.teams.filter(({ off }) => !off) ?? [];
+    const all = taking.flatMap(({ id }) => this.#worksStanding(id, roster));
+    const known = all.filter(
+      ({ known: { state } }) => state === "complete" || state === "variants"
+    );
+    return all.length === 0 ? 0 : known.length / all.length;
+  }
 
   /**
    * Every piece of work, team by team in the roster's order, as staff see
@@ -5020,7 +4624,7 @@ export class Onboarding extends CoreObject {
         rules === null ? {} : { ...rules }
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -5028,7 +4632,7 @@ export class Onboarding extends CoreObject {
    * again. False when there is no such piece of work.
    */
   countAsKnown(work: string, known: boolean, by: AuditActor): boolean {
-    return this.ctx.storage.transactionSync(() => {
+    const found = this.ctx.storage.transactionSync(() => {
       const [row] = this.#db
         .select({ id: works.id })
         .from(works)
@@ -5053,6 +4657,10 @@ export class Onboarding extends CoreObject {
       );
       return true;
     });
+    if (found) {
+      this.#outbox.deliverSoon();
+    }
+    return found;
   }
 
   /**
@@ -5110,7 +4718,7 @@ export class Onboarding extends CoreObject {
       return "drawing";
     });
     if (due === "drawing") {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#armDrawing();
     }
     return due;
@@ -5206,7 +4814,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.interview.restarted", {});
       return queued;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // The new start is made: failing it now would have the same command,
     // given again, start anew a second time and take what was said since.
     try {
@@ -5258,7 +4866,7 @@ export class Onboarding extends CoreObject {
       this.#queueFailedAgain(person, again, to, by);
       this.#changed(by, "onboarding.mail.resent", {});
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     // A send-again to a second address ended a link: owed at once.
     this.#decideInterviews();
@@ -5374,7 +4982,7 @@ export class Onboarding extends CoreObject {
       return "sent";
     });
     if (done === "sent") {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       this.#deliverMailSoon();
       // A mail to a second address ended a link: owed at once.
       this.#decideInterviews();
@@ -5451,7 +5059,7 @@ export class Onboarding extends CoreObject {
         count: due.length,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     // A reminder to a second address ended a link: owed at once.
     this.#decideInterviews();
@@ -5736,35 +5344,14 @@ export class Onboarding extends CoreObject {
       return count;
     });
     if (taken > 0) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return taken;
   }
 
   /** Counts one model call for the day it ends on. */
-  meter(took: Took, at: string = new Date().toISOString()): void {
-    const day = at.slice(0, 10);
-    const add = {
-      calls: 1,
-      tokensIn: counted(took.tokensIn),
-      tokensCached: counted(took.tokensCached),
-      tokensOut: counted(took.tokensOut),
-      seconds: counted(took.seconds),
-    };
-    this.#db
-      .insert(usage)
-      .values({ day, purpose: took.purpose, model: took.model, ...add })
-      .onConflictDoUpdate({
-        target: [usage.day, usage.purpose, usage.model],
-        set: {
-          calls: sql`${usage.calls} + 1`,
-          tokensIn: sql`${usage.tokensIn} + ${add.tokensIn}`,
-          tokensCached: sql`${usage.tokensCached} + ${add.tokensCached}`,
-          tokensOut: sql`${usage.tokensOut} + ${add.tokensOut}`,
-          seconds: sql`${usage.seconds} + ${add.seconds}`,
-        },
-      })
-      .run();
+  meter(...call: Parameters<OnboardingUsage["meter"]>): void {
+    this.#usage.meter(...call);
   }
 
   /**
@@ -5871,43 +5458,26 @@ export class Onboarding extends CoreObject {
   }
 
   /** Seconds of voice said for `who` today. */
-  voiceSaid(who: string, now: string = new Date().toISOString()): number {
-    const [row] = this.#db
-      .select({ seconds: voiceUse.seconds })
-      .from(voiceUse)
-      .where(and(eq(voiceUse.who, who), eq(voiceUse.day, now.slice(0, 10))))
-      .all();
-    return row?.seconds ?? 0;
+  voiceSaid(...of: Parameters<OnboardingUsage["voiceSaid"]>): number {
+    return this.#usage.voiceSaid(...of);
+  }
+
+  /** Counts a line said for `who`, in their day and in the onboarding's use (`OnboardingUsage.countVoice`). */
+  countVoice(...line: Parameters<OnboardingUsage["countVoice"]>): void {
+    this.#usage.countVoice(...line);
   }
 
   /**
-   * Counts a line said for `who`: its seconds today, which its budget
-   * goes by, and the onboarding's use of voice by purpose (`meter`).
-   * The days before today go.
-   */
-  countVoice(
-    who: string,
-    purpose: Took["purpose"],
-    seconds: number,
-    now: string = new Date().toISOString()
-  ): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#countSeconds(who, { purpose, model: "voice", seconds }, now);
-    });
-  }
-
-  /**
-   * Whom a live transcription on someone's link is for, for the account
+   * Whom a live conversation on someone's link is for, for the account
    * it belongs to, while their interview may be saved, as a line said is
-   * (`speechOnLink`): the key what is heard is counted under, the seconds
-   * heard under it today, and the person, for the onboarding's own log.
+   * (`speechOnLink`): the key what is heard is counted under, the person,
+   * and when they agreed to take part.
    */
-  transcriptionOnLink(
+  listeningOnLink(
     account: string,
     now: string = new Date().toISOString()
   ): LinkAnswer<{
     who: string;
-    heard: number;
     person: string;
     participatedAt: string;
   }> {
@@ -5924,32 +5494,9 @@ export class Onboarding extends CoreObject {
     }
     return answered({
       who,
-      heard: this.voiceSaid(who, now),
       person,
       participatedAt: taking.value,
     });
-  }
-
-  /**
-   * Whether a live transcription open on someone's link may go on, as it
-   * might open (`transcriptionOnLink`): checked again while it is open,
-   * so it doesn't count as a call on the link.
-   */
-  transcriptionStill(
-    account: string,
-    now: string = new Date().toISOString()
-  ): LinkAnswer<null> {
-    const found = this.#onLink({ account }, now, "save", false);
-    if (!found.ok) {
-      return found;
-    }
-    const { person } = found.value;
-    // Withdrawing stops what is being heard, too.
-    const taking = this.#participating(person.id);
-    if (taking !== null) {
-      return refused(taking);
-    }
-    return answered(null);
   }
 
   /**
@@ -5969,55 +5516,14 @@ export class Onboarding extends CoreObject {
    * Opens a live transcription for `who`: holds the seconds it may hear
    * against `who`'s budget for today, at once, so sockets opened side by
    * side share one budget rather than each finding it untouched, and a
-   * socket whose close is never counted keeps what it held. With a
-   * `note`, the onboarding's own: on someone's link it is noted in the
-   * onboarding's own log, which only staff read, never in the audit log;
-   * for Grasp's staff
-   * in the audit log, with the session's ID and nothing heard. Without
-   * one, a member's dictation, only the seconds are held. The seconds
-   * held, and the day they are held on; none, and nothing noted, when the
-   * budget is spent.
+   * socket whose close is never counted keeps what it held. The seconds
+   * held, and the day they are held on; none when the budget is spent.
    */
   transcriptionOpened(
-    session: {
-      who: string;
-      budget: number;
-      most: number;
-      note?: TranscriptionSessionNote;
-    },
+    session: { who: string; budget: number; most: number },
     now: string = new Date().toISOString()
   ): { held: number; day: string } {
-    const day = now.slice(0, 10);
-    const { note } = session;
-    const audited = note !== undefined && note.person === undefined;
-    const held = this.ctx.storage.transactionSync(() => {
-      const left = session.budget - this.voiceSaid(session.who, now);
-      const most = Math.floor(Math.min(left, session.most));
-      if (most <= 0) {
-        return 0;
-      }
-      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      this.#db
-        .insert(voiceUse)
-        .values({ who: session.who, day, seconds: most })
-        .onConflictDoUpdate({
-          target: [voiceUse.who, voiceUse.day],
-          set: { seconds: sql`${voiceUse.seconds} + ${most}` },
-        })
-        .run();
-      if (note?.person !== undefined) {
-        this.#noted(note.person, "transcription.opened", now);
-      } else if (note !== undefined) {
-        this.#changed(note.by, "onboarding.transcription.opened", {
-          session: note.id,
-        });
-      }
-      return most;
-    });
-    if (held > 0 && audited) {
-      this.#deliverAudit();
-    }
-    return { held, day };
+    return { held: this.#usage.hold(session, now), day: now.slice(0, 10) };
   }
 
   /**
@@ -6025,317 +5531,61 @@ export class Onboarding extends CoreObject {
    * charged given back to `who`'s budget on the day it was held
    * (`transcriptionOpened`). Charged is what it heard in whole seconds,
    * rounded up, as the model gateway charges and audits each socket
-   * (models.ts `chargedSeconds`), and a second at least: every socket
+   * (model-voice.ts `chargedSeconds`), and a second at least: every socket
    * opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
-   * day's budget too, after as many sockets as it has seconds. The
-   * onboarding's own (`noted`) has the
-   * seconds of audio it heard counted in the onboarding's use, and is
-   * noted as it was opened, with how it ended; a member's dictation is
-   * neither. Never anything heard.
+   * day's budget too, after as many sockets as it has seconds.
    */
-  transcriptionClosed(
-    session: {
-      who: string;
-      seconds: number;
-      held: number;
-      day: string;
-      noted?: {
-        note: TranscriptionSessionNote;
-        purpose: Took["purpose"];
-        ended: string;
-      };
-    },
-    now: string = new Date().toISOString()
-  ): void {
-    const seconds = Math.min(counted(session.seconds), session.held);
-    const charged = Math.min(Math.max(Math.ceil(seconds), 1), session.held);
-    const back = session.held - charged;
-    const { noted } = session;
-    const audited = noted !== undefined && noted.note.person === undefined;
-    this.ctx.storage.transactionSync(() => {
-      if (back > 0) {
-        this.#db
-          .update(voiceUse)
-          .set({ seconds: sql`max(${voiceUse.seconds} - ${back}, 0)` })
-          .where(
-            and(eq(voiceUse.who, session.who), eq(voiceUse.day, session.day))
-          )
-          .run();
-      }
-      if (noted === undefined) {
-        return;
-      }
-      const { note, purpose, ended } = noted;
-      this.meter({ purpose, model: "transcription", seconds }, now);
-      if (note.person === undefined) {
-        this.#changed(note.by, "onboarding.transcription.closed", {
-          session: note.id,
-          seconds: Math.round(seconds),
-          ended,
-        });
-      } else {
-        this.#noted(note.person, "transcription.closed", now);
-      }
-    });
-    if (audited) {
-      this.#deliverAudit();
-    }
-  }
-
-  /**
-   * Holds `seconds` for a live conversation (voice.ts) against `who`'s
-   * listening today, in one write with every check, so conversations
-   * opened side by side each find what the others held:
-   *
-   * - `elsewhere`: one of the link's is still live, as a link has one at a
-   *   time: a hold that may still run (`liveSeconds`), not in `over`
-   *   (those ElevenLabs reported over as this one was asked for), and
-   *   named, or still opening (`openingSeconds`) when unnamed.
-   * - `busy`: the deployment holds `deploymentConversations` already,
-   *   counted alike across every link.
-   * - `closing`: they don't fit `budget`, but would once the link's holds
-   *   not yet settled are.
-   * - `spent`: they don't fit `budget`, whatever is settled.
-   *
-   * A call from before midnight counts as live after it. Its reservation
-   * belongs to the original day, even when the provider reports the
-   * duration later. A page saying it left gives nothing back.
-   */
-  reserveListening(
-    who: string,
-    {
-      hold,
-      seconds,
-      budget,
-      over = [],
-      unjoined = [],
-    }: {
-      hold: string;
-      seconds: number;
-      budget: number;
-      over?: readonly string[];
-      unjoined?: readonly string[];
-    },
-    now: string = new Date().toISOString()
-  ): { day: string } | { refused: ListeningRefusal } {
-    return this.ctx.storage.transactionSync(() => {
-      const day = now.slice(0, 10);
-      const time = Date.parse(now);
-      const mayRun = secondsBefore(time, liveSeconds);
-      this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      // Only unnamed holds expire here. Named calls still need to
-      // settle the onboarding's use even after the day's budget resets.
-      this.#db
-        .delete(voiceConversations)
-        .where(
-          and(
-            isNull(voiceConversations.conversation),
-            lt(voiceConversations.day, day),
-            lt(voiceConversations.at, mayRun)
-          )
-        )
-        .run();
-      const opening = secondsBefore(time, openingSeconds);
-      const live = this.#db
-        .select()
-        .from(voiceConversations)
-        .where(gt(voiceConversations.at, mayRun))
-        .all()
-        .filter((row) => row.endedAt === null && !over.includes(row.hold));
-      if (
-        live.some(
-          (row) =>
-            row.who === who &&
-            !unjoined.includes(row.hold) &&
-            (row.conversation !== null || row.at > opening)
-        )
-      ) {
-        return { refused: "elsewhere" as const };
-      }
-      if (live.length >= platformAi.agent.deploymentConversations) {
-        return { refused: "busy" as const };
-      }
-      const said = this.voiceSaid(who, now);
-      if (said + seconds > budget) {
-        const unsettled = this.#db
-          .select({ seconds: voiceConversations.seconds })
-          .from(voiceConversations)
-          .where(
-            and(
-              eq(voiceConversations.who, who),
-              eq(voiceConversations.day, day)
-            )
-          )
-          .all()
-          .reduce((sum, row) => sum + row.seconds, 0);
-        return {
-          refused:
-            said - unsettled + seconds > budget
-              ? ("spent" as const)
-              : ("closing" as const),
-        };
-      }
-      this.#db
-        .insert(voiceUse)
-        .values({ who, day, seconds })
-        .onConflictDoUpdate({
-          target: [voiceUse.who, voiceUse.day],
-          set: { seconds: sql`${voiceUse.seconds} + ${seconds}` },
-        })
-        .run();
-      this.#db
-        .insert(voiceConversations)
-        .values({ hold, who, day, seconds, at: now })
-        .run();
-      return { day };
-    });
-  }
-
-  /**
-   * The conversation `hold` opened at ElevenLabs: named by its ID there,
-   * which it is asked how long it ran by, and counted in the onboarding's
-   * use at what it holds,
-   * in the same write, until it is settled. Once: a name it has stands.
-   */
-  conversationOpened(
-    who: string,
-    hold: string,
-    conversation: string,
-    now: string = new Date().toISOString()
-  ): boolean {
-    return this.ctx.storage.transactionSync(() => {
-      // A repeated provider reply must not send another person into an
-      // existing conversation, even when both opens arrived together.
-      const [other] = this.#db
-        .select({ hold: voiceConversations.hold })
-        .from(voiceConversations)
-        .where(eq(voiceConversations.conversation, conversation))
-        .limit(1)
-        .all();
-      if (other !== undefined) {
-        return false;
-      }
-      const [held] = this.#db
-        .update(voiceConversations)
-        .set({ conversation })
-        .where(
-          and(
-            eq(voiceConversations.hold, hold),
-            eq(voiceConversations.who, who),
-            isNull(voiceConversations.conversation)
-          )
-        )
-        .returning()
-        .all();
-      if (held === undefined) {
-        return false;
-      }
-      // Settle even without a close or a return visit. Both the charge
-      // and the eventual credit belong to the day of the reservation.
-      this.ctx.storage.kv.put(closingPrefix + hold, settleBy(now));
-      this.meter({ ...conversationTook, seconds: held.seconds }, held.at);
-      return true;
-    });
-  }
-
-  /**
-   * The conversation `hold` is no longer live at ElevenLabs: ended there,
-   * `processing` or over. From now on it holds none of the deployment's
-   * conversations (`reserveListening`), though what it held of the day
-   * stays held until ElevenLabs reports how long it ran
-   * (`settleListening`). Right after a hang-up ElevenLabs reports
-   * `processing` for a while: counted as live, every finished interview
-   * kept its slot for up to `maxConversationSeconds`.
-   */
-  conversationEnded(
-    who: string,
-    hold: string,
-    now: string = new Date().toISOString()
-  ): void {
-    this.#db
-      .update(voiceConversations)
-      .set({ endedAt: now })
-      .where(
-        and(
-          eq(voiceConversations.hold, hold),
-          eq(voiceConversations.who, who),
-          isNull(voiceConversations.endedAt)
-        )
-      )
-      .run();
-  }
-
-  /**
-   * Gives back all of what `reserveListening` held for the conversation
-   * `hold` that never opened: ElevenLabs refused it, so nothing was
-   * listened to.
-   */
-  releaseListening(who: string, hold: string): void {
-    this.#settle(who, hold, 0);
-  }
-
-  /**
-   * A missing call stays held while its token can still join it. After
-   * that, only a call that could still run and was never reported ended
-   * can be refunded as a failed join. Otherwise keep its full charge.
-   * Returns whether the hold was settled.
-   */
-  settleMissing(
-    who: string,
-    hold: string,
-    now: string = new Date().toISOString()
-  ): boolean {
-    const time = Date.parse(now);
-    return this.#settle(
-      who,
-      hold,
-      (held) =>
-        held.endedAt === null && time < settleBy(held.at) ? 0 : held.seconds,
-      and(
-        isNotNull(voiceConversations.conversation),
-        lt(voiceConversations.at, secondsBefore(time, unjoinedSeconds))
-      )
+  transcriptionClosed(session: {
+    who: string;
+    seconds: number;
+    held: number;
+    day: string;
+  }): void {
+    this.#usage.giveBack(
+      session,
+      Math.min(counted(session.seconds), session.held)
     );
   }
 
-  /**
-   * The conversations held for `who` that ElevenLabs named, today's and a
-   * day before's that may still run (`reserveListening`), so it can be
-   * asked how each stands (voice.ts); only `hold`, when named.
-   */
+  /** Holds seconds for a live conversation, or says why not (`OnboardingUsage.reserveListening`). */
+  reserveListening(
+    ...asked: Parameters<OnboardingUsage["reserveListening"]>
+  ): { day: string } | { refused: ListeningRefusal } {
+    return this.#usage.reserveListening(...asked);
+  }
+
+  /** Names the held conversation by its ID at ElevenLabs, once (`OnboardingUsage.conversationOpened`). */
+  conversationOpened(
+    ...opened: Parameters<OnboardingUsage["conversationOpened"]>
+  ): boolean {
+    return this.#usage.conversationOpened(...opened);
+  }
+
+  /** The held conversation is no longer live at ElevenLabs (`OnboardingUsage.conversationEnded`). */
+  conversationEnded(
+    ...ended: Parameters<OnboardingUsage["conversationEnded"]>
+  ): void {
+    this.#usage.conversationEnded(...ended);
+  }
+
+  /** Gives back all that was held for a conversation that never opened. */
+  releaseListening(who: string, hold: string): void {
+    this.#usage.settleListening(who, hold, 0);
+  }
+
+  /** Settles a conversation ElevenLabs doesn't know, once its token can't join it (`OnboardingUsage.settleMissing`). */
+  settleMissing(
+    ...missing: Parameters<OnboardingUsage["settleMissing"]>
+  ): boolean {
+    return this.#usage.settleMissing(...missing);
+  }
+
+  /** The conversations held that ElevenLabs named (`OnboardingUsage.heldConversations`). */
   heldConversations(
-    who: string,
-    hold?: string,
-    now: string = new Date().toISOString()
+    ...of: Parameters<OnboardingUsage["heldConversations"]>
   ): { hold: string; conversation: string }[] {
-    return this.#db
-      .select({
-        hold: voiceConversations.hold,
-        conversation: voiceConversations.conversation,
-      })
-      .from(voiceConversations)
-      .where(
-        and(
-          eq(voiceConversations.who, who),
-          isNotNull(voiceConversations.conversation),
-          // A new join need not wait for old accounting. The alarm
-          // owns calls that can no longer affect the slot or today's use.
-          hold === undefined
-            ? or(
-                gte(voiceConversations.day, now.slice(0, 10)),
-                gte(
-                  voiceConversations.at,
-                  secondsBefore(Date.parse(now), liveSeconds)
-                )
-              )
-            : eq(voiceConversations.hold, hold)
-        )
-      )
-      .all()
-      .flatMap(({ hold: named, conversation }) =>
-        conversation === null ? [] : [{ hold: named, conversation }]
-      );
+    return this.#usage.heldConversations(...of);
   }
 
   /**
@@ -6347,15 +5597,7 @@ export class Onboarding extends CoreObject {
     hold: string
   ): Promise<{ hold: string; conversation: string }[]> {
     const next = Date.now() + checkCloseMs;
-    const held = this.ctx.storage.transactionSync(() => {
-      const found = this.heldConversations(who, hold);
-      const key = closingPrefix + hold;
-      const due = this.ctx.storage.kv.get<number>(key);
-      if (found.length > 0 && (due === undefined || next < due)) {
-        this.ctx.storage.kv.put(key, next);
-      }
-      return found;
-    });
+    const held = this.#usage.closeBy(who, hold, next);
     if (held.length > 0) {
       await this.#alarmBy(next);
     }
@@ -6368,39 +5610,7 @@ export class Onboarding extends CoreObject {
     if (!this.#settleConversation) {
       return;
     }
-    const { call, next } = this.ctx.storage.transactionSync(() => {
-      const [first, second] = [
-        ...this.ctx.storage.kv.list<number>({ prefix: closingPrefix }),
-      ].toSorted(([, a], [, b]) => a - b);
-      if (first === undefined || first[1] > now) {
-        return { next: first?.[1] };
-      }
-      const [key] = first;
-      const hold = key.slice(closingPrefix.length);
-      const [held] = this.#db
-        .select()
-        .from(voiceConversations)
-        .where(eq(voiceConversations.hold, hold))
-        .all();
-      if (held === undefined || held.conversation === null) {
-        this.ctx.storage.kv.delete(key);
-        return { next: second?.[1] };
-      }
-      // Give the provider one more call lifetime to report the duration.
-      // After that, keep the full charge and stop asking.
-      const due = settleBy(held.at);
-      const expires = due + liveSeconds * 1000;
-      if (now >= expires) {
-        this.#settle(held.who, hold, held.seconds);
-        return { next: second?.[1] };
-      }
-      const check = Math.min(expires, now + Math.max(checkCloseMs, now - due));
-      this.ctx.storage.kv.put(key, check);
-      return {
-        next: Math.min(second?.[1] ?? check, check),
-        call: { who: held.who, hold, conversation: held.conversation },
-      };
-    });
+    const { call, next } = this.#usage.nextClose(now);
     if (next !== undefined) {
       await this.#alarmBy(Math.max(now, next));
     }
@@ -6436,117 +5646,14 @@ export class Onboarding extends CoreObject {
       : "limited";
   }
 
-  /**
-   * Settles the conversation `hold` of `who` at `used` seconds, as
-   * ElevenLabs reported it ran: what was held for it and it didn't use is
-   * given back on the day it was held, in its listening and in the
-   * onboarding's use. Once: the hold goes in the same statement that finds
-   * it, so settling it again, side by side or later, gives nothing more
-   * back.
-   */
+  /** Settles a conversation at the seconds ElevenLabs reported it ran (`OnboardingUsage.settleListening`). */
   settleListening(who: string, hold: string, used: number): void {
-    this.#settle(who, hold, used);
-  }
-
-  /** Settles `hold` (`settleListening`), only when it also meets `when`. */
-  #settle(
-    who: string,
-    hold: string,
-    charge: number | ((held: typeof voiceConversations.$inferSelect) => number),
-    when?: SQL
-  ): boolean {
-    return this.ctx.storage.transactionSync(() => {
-      const [held] = this.#db
-        .delete(voiceConversations)
-        .where(
-          and(
-            eq(voiceConversations.hold, hold),
-            eq(voiceConversations.who, who),
-            when
-          )
-        )
-        .returning()
-        .all();
-      if (held === undefined) {
-        return false;
-      }
-      this.ctx.storage.kv.delete(closingPrefix + hold);
-      const used = typeof charge === "number" ? charge : charge(held);
-      const back =
-        held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
-      if (back <= 0) {
-        return true;
-      }
-      this.#db
-        .update(voiceUse)
-        .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${back})` })
-        .where(and(eq(voiceUse.who, who), eq(voiceUse.day, held.day)))
-        .run();
-      // Only a named one was counted in the use as it opened (`conversationOpened`).
-      if (held.conversation !== null) {
-        this.#db
-          .update(usage)
-          .set({ seconds: sql`max(0, ${usage.seconds} - ${back})` })
-          .where(
-            and(
-              eq(usage.day, held.day),
-              eq(usage.purpose, conversationTook.purpose),
-              eq(usage.model, conversationTook.model)
-            )
-          )
-          .run();
-      }
-      return true;
-    });
-  }
-
-  /**
-   * Counts a recording written down for `who` (hear.ts): its seconds,
-   * against the same budget as live transcription's, and in the
-   * onboarding's use. Never anything heard.
-   */
-  countHeard(
-    who: string,
-    purpose: Took["purpose"],
-    seconds: number,
-    now: string = new Date().toISOString()
-  ): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#countSeconds(
-        who,
-        { purpose, model: "transcription", seconds },
-        now
-      );
-    });
-  }
-
-  /** Adds `took`'s seconds to `who`'s today, and to the onboarding's use; the days before today go. */
-  #countSeconds(
-    who: string,
-    took: Took & { seconds: number },
-    now: string
-  ): void {
-    const day = now.slice(0, 10);
-    const add = counted(took.seconds);
-    this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-    this.#db
-      .insert(voiceUse)
-      .values({ who, day, seconds: add })
-      .onConflictDoUpdate({
-        target: [voiceUse.who, voiceUse.day],
-        set: { seconds: sql`${voiceUse.seconds} + ${add}` },
-      })
-      .run();
-    this.meter({ ...took, seconds: add }, now);
+    this.#usage.settleListening(who, hold, used);
   }
 
   /** The AI used, by day, purpose and model. */
-  usage(): (typeof usage.$inferSelect)[] {
-    return this.#db
-      .select()
-      .from(usage)
-      .orderBy(asc(usage.day), asc(usage.purpose), asc(usage.model))
-      .all();
+  usage(): UsageRow[] {
+    return this.#usage.all();
   }
 
   /** Where the agreements stand, as staff last said; none before they did. */
@@ -6615,7 +5722,7 @@ export class Onboarding extends CoreObject {
       return { ...finishing, changed: true };
     });
     if (changed) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return { place, opens };
   }
@@ -6700,7 +5807,7 @@ export class Onboarding extends CoreObject {
       return { saved: true, opens: opensAsSet(next, this.place().done) };
     });
     if (saved) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       // A flow that has the interviews again sets the alarm for links of a
       // plan still to come: the one that ran while it had none set none.
       await this.#armLinks();
@@ -6737,7 +5844,7 @@ export class Onboarding extends CoreObject {
             }
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.stephen();
   }
 
@@ -6780,7 +5887,7 @@ export class Onboarding extends CoreObject {
         hr: choices.hr?.kind ?? "",
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.choices();
   }
 
@@ -6812,25 +5919,24 @@ export class Onboarding extends CoreObject {
         document: kept.id,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return documentOf(row);
   }
 
   /**
    * Forgets shared documents' readings for good, as removing them does
    * (documents.ts): each reading, so neither Stephen's context nor the
-   * brain's sources and tools (brain/rpc.ts) show them again; every
-   * drawing made since the first of them was shared, which may have had
-   * it for context, to be drawn again without it; and every drawing the
-   * Brain and its page were given since, each of which is given again once
-   * drawn again. Those are out of use in the Brain first (`#fallenFirst`):
-   * when that fails, nothing here has changed, and removing them again
-   * finds the readings still here. In the audit log by counts alone. Within
-   * `#withBrain`, so no intake lands between; answered 0 at once, without
-   * waiting for one, when none of `ids` is a shared document's. With
-   * `sharedBy`, only the documents that person shared: their file's
-   * upload deleted (brain/uploads.ts). Returns how many readings it
-   * forgot.
+   * brain's sources and tools (brain/onboarding-facts.ts) show them again;
+   * every drawing made since the first of them was shared, which may have had
+   * it for context, to be drawn again without it; and every drawing the Brain
+   * and its page were given since, each of which is given again once drawn
+   * again. Those are out of use in the Brain first (`#fallenFirst`): when that
+   * fails, nothing here has changed, and removing them again finds the readings
+   * still here. In the audit log by counts alone. Within `#withBrain`, so no
+   * intake lands between; answered 0 at once, without waiting for one, when
+   * none of `ids` is a shared document's. With `sharedBy`, only the documents
+   * that person shared: their file's upload deleted (brain/uploads.ts). Returns
+   * how many readings it forgot.
    */
   async forgetDocuments(
     ids: readonly string[],
@@ -6875,7 +5981,7 @@ export class Onboarding extends CoreObject {
             throw new SourcesFallError(inUse);
           }
           // The deck's drawings may rest on what the documents said.
-          this.#forgetDeck();
+          this.#deck.forget();
           this.#db
             .delete(documents)
             .where(
@@ -6894,11 +6000,6 @@ export class Onboarding extends CoreObject {
           this.#db
             .delete(drawnWorks)
             .where(inList(drawnWorks.work, forgotten))
-            .run();
-          // And the ways of a difference checked in them: words of theirs.
-          this.#db
-            .delete(checkedDifferences)
-            .where(inList(checkedDifferences.work, forgotten))
             .run();
           this.#db
             .delete(drawFailures)
@@ -6924,7 +6025,7 @@ export class Onboarding extends CoreObject {
           });
         });
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#armDrawing();
       return rows.length;
     });
@@ -7168,7 +6269,7 @@ export class Onboarding extends CoreObject {
         held.teams.map((team) => (team.id === id ? { ...team, name } : team))
       );
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
   }
 
   /**
@@ -7320,7 +6421,7 @@ export class Onboarding extends CoreObject {
     }
     this.ctx.storage.transactionSync(() => {
       // The deck rests on what the Brain held of the teams.
-      this.#forgetDeck();
+      this.#deck.forget();
       this.ctx.storage.kv.put(`${rosterErasurePrefix}${handed.id}`, true);
       const erases = this.ctx.storage.kv.get(rosterErasesKey);
       this.ctx.storage.kv.put(
@@ -7331,7 +6432,7 @@ export class Onboarding extends CoreObject {
       this.ctx.storage.kv.delete(rosterConfirmedKey);
       this.#changed(by, "onboarding.roster.brain_erased", {});
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return true;
   }
 
@@ -7370,157 +6471,26 @@ export class Onboarding extends CoreObject {
   /** Notes that the kickoff was deleted from what the onboarding holds (`purgesKey`). */
   #purged(): void {
     this.ctx.storage.kv.put(purgesKey, this.purgeMark() + 1);
-    this.#forgetDeck();
+    this.#deck.forget();
   }
 
-  /**
-   * Forgets the opportunity deck, the ask owed and why the last was held
-   * back: what it was put together from was erased or taken back (the
-   * kickoff, someone's interview or a fact of it, the Brain's teams or a
-   * shared document), and must not stay
-   * kept though nobody reads it again. Any other change to what it rests
-   * on takes it out of use as it is read (`deckView`). A deck being put
-   * together now is kept by nobody (`deckNext`). Staff ask again.
-   */
-  #forgetDeck(): void {
-    this.ctx.storage.kv.delete(deckKey);
-    this.ctx.storage.kv.delete(deckSourcesKey);
-    this.ctx.storage.kv.delete(deckOwedKey);
-    this.ctx.storage.kv.delete(deckHeldKey);
-  }
-
-  /** Keeps why the deck asked for was held back (`deckHeldKey`). */
-  #deckHeld(reasons: readonly string[]): void {
-    this.ctx.storage.kv.put(deckHeldKey, {
-      at: new Date().toISOString(),
-      reasons: reasons.slice(0, 12).map((one) => one.slice(0, 800)),
-    });
-  }
-
-  /**
-   * Where the opportunity deck stands, as the admin shows it. Given what a
-   * deck would be made from now (`sources`, core's opportunity-deck.ts
-   * `deckSourcesFor`), the deck kept is shown only when it was made from
-   * that: otherwise it is forgotten here, held back as `changed`.
-   */
+  /** Where the opportunity deck stands, as the admin shows it (`OnboardingDeck.view`). */
   deckView(sources?: string): AdminDeckView {
-    if (
-      sources !== undefined &&
-      this.ctx.storage.kv.get(deckKey) !== undefined &&
-      this.ctx.storage.kv.get(deckSourcesKey) !== sources
-    ) {
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.kv.delete(deckKey);
-        this.ctx.storage.kv.delete(deckSourcesKey);
-        this.#deckHeld(["changed"]);
-      });
-    }
-    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
-    const kept = opportunityDeckSchema.safeParse(
-      this.ctx.storage.kv.get(deckKey)
-    );
-    const held = deckHeldSchema.safeParse(this.ctx.storage.kv.get(deckHeldKey));
-    return {
-      making: owed.success ? owed.data.since : null,
-      madeAt: kept.success ? kept.data.at : null,
-      deck: kept.success ? kept.data : null,
-      heldBack: held.success ? held.data : null,
-    };
+    return this.#deck.view(sources);
   }
 
-  /**
-   * Owes the opportunity deck to the staff member `email`, for the alarm,
-   * which puts it together (`deckNext`): an ask while one is owed changes
-   * nothing, and one past `decksPerDay` today is held back as
-   * `daily_limit`. One audit event.
-   */
+  /** Owes the opportunity deck to the staff member `email` (`OnboardingDeck.ask`). */
   async askDeck(
     email: string,
     by: AuditActor,
-    now: string = new Date().toISOString()
+    now?: string
   ): Promise<AdminDeckView> {
-    if (
-      !deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey)).success
-    ) {
-      const day = now.slice(0, 10);
-      const asks = deckAsksSchema.safeParse(
-        this.ctx.storage.kv.get(deckAsksKey)
-      );
-      const count = asks.success && asks.data.day === day ? asks.data.count : 0;
-      if (count >= decksPerDay) {
-        this.#deckHeld(["daily_limit"]);
-        return this.deckView();
-      }
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.kv.put(deckOwedKey, {
-          email,
-          since: now,
-          mark: this.purgeMark(),
-          started: null,
-        });
-        this.ctx.storage.kv.put(deckAsksKey, { day, count: count + 1 });
-        this.#changed(by, "onboarding.opportunity_deck.asked", {});
-      });
-      this.#deliverAudit();
-      await this.#alarmBy(Date.now());
-    }
-    return this.deckView();
+    return await this.#deck.ask(email, by, now);
   }
 
-  /**
-   * Puts the deck owed together, if one is (`askDeck`), and keeps it, or
-   * why it was held back. Tried once: the ask notes when it began
-   * (`started`), so one cut off on its way (an alarm out of time, a
-   * restart) is held back as `cut_off` when the next alarm finds it, never
-   * put together again on Grasp's key; a failure is held back too. A later
-   * alarm is set for when it can't still run, so one cut off is found
-   * though nothing else is due. Kept only while nothing was purged or
-   * erased since it was asked. Staff ask again.
-   */
+  /** Puts the deck owed together, if one is (`OnboardingDeck.next`). */
   async deckNext(): Promise<void> {
-    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
-    if (!owed.success || this.#makeDeck === undefined) {
-      return;
-    }
-    if (owed.data.started !== null) {
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.kv.delete(deckOwedKey);
-        this.#deckHeld(["cut_off"]);
-      });
-      return;
-    }
-    const started = new Date().toISOString();
-    this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
-    await this.#alarmBy(Date.parse(started) + deckAttemptMs);
-    let outcome: Awaited<ReturnType<DeckMaker>>;
-    try {
-      outcome = await this.#makeDeck(owed.data.email);
-    } catch (error) {
-      log.error("onboarding.opportunity_deck_failed", {
-        error: error instanceof Error ? error.name : "unknown",
-      });
-      outcome = { heldBack: ["failed"] };
-    }
-    this.ctx.storage.transactionSync(() => {
-      const still = deckOwedSchema.safeParse(
-        this.ctx.storage.kv.get(deckOwedKey)
-      );
-      if (
-        !still.success ||
-        still.data.started !== started ||
-        still.data.mark !== this.purgeMark()
-      ) {
-        return;
-      }
-      this.ctx.storage.kv.delete(deckOwedKey);
-      if ("deck" in outcome) {
-        this.ctx.storage.kv.put(deckKey, outcome.deck);
-        this.ctx.storage.kv.put(deckSourcesKey, outcome.sources);
-        this.ctx.storage.kv.delete(deckHeldKey);
-      } else {
-        this.#deckHeld(outcome.heldBack);
-      }
-    });
+    await this.#deck.next();
   }
 
   /**
@@ -7574,7 +6544,7 @@ export class Onboarding extends CoreObject {
       });
       this.#kickoffChanged();
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return this.kickoff();
   }
 
@@ -7611,7 +6581,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.kickoff.deleted", {});
       return queued;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // Whatever the cache doesn't take now waits for the alarm.
     await this.forgetLinesNow(forgetting);
     return true;
@@ -7650,7 +6620,7 @@ export class Onboarding extends CoreObject {
         this.#kickoffChanged();
       }
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return true;
   }
 
@@ -7677,12 +6647,6 @@ export class Onboarding extends CoreObject {
     return row === undefined
       ? null
       : { at: row.at, known: this.kickoffKnown() };
-  }
-
-  /** What the kickoff gives Stephen's context: empty before it is in. */
-  kickoffBrief(): string {
-    const { reading, answers } = this.kickoff();
-    return kickoffBrief(reading, answers);
   }
 
   /**
@@ -7808,14 +6772,15 @@ export class Onboarding extends CoreObject {
       }
       this.#changed(by, "onboarding.reminded", { count: due.length });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     return due;
   }
 
   /**
    * A team that didn't take part takes part from now on, as the company's
-   * list then says: its lead's link goes out first, by the plan. False for
-   * a team not on the list.
+   * list then says: it starts as a late one, its lead first (`#lateTeams`),
+   * and is due to be given to the Brain again. False for a team not on the
+   * list.
    */
   askIn(team: string, by: AuditActor): boolean {
     const [row] = this.#db
@@ -7827,15 +6792,21 @@ export class Onboarding extends CoreObject {
       return false;
     }
     if (row.off) {
+      const before = this.#roster();
       this.ctx.storage.transactionSync(() => {
         this.#db
           .update(teams)
           .set({ off: false })
           .where(eq(teams.id, team))
           .run();
+        const roster = this.#roster();
+        if (roster !== null) {
+          this.#lateTeams(before, roster, new Date().toISOString());
+        }
+        this.#dueAgain([team]);
         this.#changed(by, "onboarding.team.asked_in", {});
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return true;
   }
@@ -7843,7 +6814,7 @@ export class Onboarding extends CoreObject {
   /**
    * Moves the interview that belongs to `from` to `to`: as `from` turned out
    * to be the member the directory made (`to`), at their first sign-in once
-   * the gate opened (auth.ts `adoptDirectoryMember`), while their interview
+   * the gate opened (joining.ts `adoptDirectoryMember`), while their interview
    * was opened under the account their sign-in made before. Its copy in the
    * new Brain is replaced under `to` (`#decideInterview`: the mark names the
    * account), erased under `from` by core's clock. Nothing when `from` holds
@@ -8022,7 +6993,7 @@ export class Onboarding extends CoreObject {
       return await this.#eraseEntriesOnce(account, hash);
     }
     if (done.closed > 0) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
       await this.#afterForget(done.forgetting);
     }
     return done.found;
@@ -8078,7 +7049,7 @@ export class Onboarding extends CoreObject {
         .set({ account: null, sentTo: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
-      forgetting = this.#deleteRows(person, { type: "system" }, now);
+      forgetting = this.#deleteRows(person, now);
       erased = "closed";
     }
     this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
@@ -8264,7 +7235,7 @@ export class Onboarding extends CoreObject {
       return released;
     });
     if (held && by !== null) {
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
     return held;
   }
@@ -8345,43 +7316,9 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Deletes someone's interview because they asked Grasp to: what they
-   * said is gone at once, a copy left open can't save it back, and their
-   * link opens a new one for the account it belongs to. False when no link of
-   * theirs went out. The audit log has that staff did, not for whom.
-   */
-  async deleteOnRequest(
-    person: string,
-    by: AuditActor,
-    now: string = new Date().toISOString()
-  ): Promise<boolean> {
-    return await this.#fallenFirst(
-      async () => await this.#deleteOnRequestOnce(person, by, now)
-    );
-  }
-
-  /** `deleteOnRequest`, once: made again by `#fallenFirst` while claims fall. */
-  async #deleteOnRequestOnce(
-    person: string,
-    by: AuditActor,
-    now: string = new Date().toISOString()
-  ): Promise<boolean> {
-    if (this.#unerasedLink(person) === undefined) {
-      return false;
-    }
-    const forgetting = this.ctx.storage.transactionSync(() =>
-      this.#deleteRows(person, by, now)
-    );
-    this.#deliverAudit();
-    await this.#afterForget(forgetting);
-    return true;
-  }
-
-  /**
    * Someone's link, unless it was erased: an erased one is closed for
    * good, and one erasure wrote for someone never sent a link is no link
-   * at all (`#eraseEntry`). Neither is started anew, deleted again or
-   * reminded of.
+   * at all (`#eraseEntry`). Neither is started anew.
    */
   #unerasedLink(person: string): typeof links.$inferSelect | undefined {
     const [link] = this.#db
@@ -8393,13 +7330,13 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Deletes `person`'s interview, in the caller's transaction, as `by`
-   * asked (`deleteOnRequest`, and core's erasure, `eraseEntries`):
-   * what they said goes, a copy left open can't save it back (the link's
-   * version moves on), and the audit log has that it was done, not for
-   * whom.
+   * Deletes an erased person's interview (`eraseEntries`), in the caller's
+   * transaction: what they said goes, a copy left open can't save it back
+   * (the link's version moves on), and the audit log has that it was done,
+   * not for whom.
    */
-  #deleteRows(person: string, by: AuditActor, now: string): string[] {
+  #deleteRows(person: string, now: string): string[] {
+    const by: AuditActor = { type: "system" };
     const forgetting = this.#forget(
       person,
       now,
@@ -8594,7 +7531,8 @@ export class Onboarding extends CoreObject {
         await this.#alarmBy(Date.now() + purgeRetryMs);
       }
       await step("audit", async () => {
-        await this.#drainAudit();
+        // Its events note nothing for the Brain: no note to try alone.
+        await this.#outbox.drain();
       });
       await step("release", async () => {
         await this.releaseDue();
@@ -8650,7 +7588,7 @@ export class Onboarding extends CoreObject {
       // Set again whatever failed above, so what is left is tried again.
       await this.#armLinks();
       await this.#armDrawing();
-      await this.#armOpinions();
+      await this.#opinions.arm();
     }
     // The deck staff asked for from the admin (#2930's map and every
     // drawing): a dozen model calls, which may outrun the alarm, so only
@@ -8666,34 +7604,12 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Queues a mail (mail-outbox.ts) and sends it in the background: once
-   * by its key, which starts with its kind (`link/…`), so queuing it again
-   * sends nothing. False when its key was queued already, and where the
-   * deployment sends no mail: nothing is queued then.
-   */
-  sendMail(mail: MailToQueue): boolean {
-    if (!mailSends(this.env)) {
-      return false;
-    }
-    const queued = this.ctx.storage.transactionSync(() =>
-      queueMail(this.ctx.storage.sql, mail)
-    );
-    this.#deliverMailSoon();
-    return queued;
-  }
-
-  /**
    * Sends now the mail a day's limit holds, as the admin asks once staff
    * changed the organization's limit or started its mail again.
    */
   async deliverHeldMail(now: number = Date.now()): Promise<void> {
     releaseHeld(this.ctx.storage.sql, now);
     await this.deliverMail(now);
-  }
-
-  /** What became of the mail `key`; null for none queued. */
-  mailOf(key: string): MailState | null {
-    return mailState(this.ctx.storage.sql, key);
   }
 
   /**
@@ -8771,7 +7687,7 @@ export class Onboarding extends CoreObject {
         count: due.length,
       });
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     return due;
   }
@@ -8938,15 +7854,8 @@ export class Onboarding extends CoreObject {
    */
   async #mailContext(): Promise<MailContext> {
     const config = signInConfig(this.env);
-    // The deployment's one organization (organization.ts), read here
-    // without it: its module reaches sign-in, which reaches this store.
-    const [row] = await drizzleD1(this.env.DB)
-      .select({ name: organizations.name })
-      .from(organizations)
-      .limit(1);
-    const domains = config?.domains ?? [];
     return {
-      company: companyNameIn(this.env, row?.name ?? "") ?? domains[0] ?? "",
+      company: (await organizationName(this.env)) || (config?.domains[0] ?? ""),
       locale: this.stephen().setup.languages[0] ?? "en",
       replyTo: config?.admins[0],
       origin: config?.origin,
@@ -9312,7 +8221,7 @@ export class Onboarding extends CoreObject {
       });
       return due;
     });
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     this.#deliverMailSoon();
     return sent;
   }
@@ -9638,7 +8547,9 @@ export class Onboarding extends CoreObject {
   ): Promise<{ brief: WorkBrief; lead: string | null } | "gone" | "nothing"> {
     const roster = this.#roster();
     const team = roster?.teams.find(({ id }) => id === due.team);
-    const work = this.#worksStanding(due.team).find(({ id }) => id === due.id);
+    const work = this.#worksStanding(due.team, roster).find(
+      ({ id }) => id === due.id
+    );
     if (roster === null || team === undefined || work === undefined) {
       return "gone";
     }
@@ -9672,7 +8583,6 @@ export class Onboarding extends CoreObject {
         .map(({ id, name }) => [id, name])
     );
     const tellers = telling.map(({ person, facts }) => {
-      const who = roster.people.find(({ id }) => id === person);
       const of = asked.get(person);
       let about;
       if (leading.includes(person)) {
@@ -9682,7 +8592,6 @@ export class Onboarding extends CoreObject {
       }
       return {
         person,
-        title: who?.title ?? "",
         facts,
         // A file's name is said in the conversation, never read back or
         // approved (GRA-329): only approved facts leave the store.
@@ -9695,7 +8604,7 @@ export class Onboarding extends CoreObject {
     // in neither.
     const shown = this.documentsBrief(team.name);
     const brief: WorkBrief = {
-      company: await companyName(this.env),
+      company: await organizationName(this.env),
       team: team.name,
       teams: roster.teams
         .filter(({ id }) => id !== team.id)
@@ -9811,10 +8720,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps a piece of work as drawn, from whose agreements, or as it was
    * when `drawn` is null; and notes as drawn whoever it was drawn for
-   * that has nothing else waiting to be drawn. A new drawing replaces the
-   * old one whole: the difference checked in the old one goes with it, so
-   * a fresh drawing never carries an old one's words (it is checked anew
-   * as it reaches the brain).
+   * that has nothing else waiting to be drawn.
    */
   #keepDrawing(due: WorkToDraw, drawn: DrawnWork | null, at: string): void {
     const exists = this.#db
@@ -9824,12 +8730,6 @@ export class Onboarding extends CoreObject {
       .all();
     if (exists.length === 0) {
       return;
-    }
-    if (drawn !== null) {
-      this.#db
-        .delete(checkedDifferences)
-        .where(eq(checkedDifferences.work, due.id))
-        .run();
     }
     const agreed = JSON.stringify(due.agreed);
     const kept = drawn === null ? null : this.#withNumbersKept(due, drawn);
@@ -9953,7 +8853,7 @@ export class Onboarding extends CoreObject {
         await Promise.resolve();
         this.#arming = false;
         await this.#armDrawing();
-        await this.#armOpinions();
+        await this.#opinions.arm();
       })()
     );
   }
@@ -9963,15 +8863,12 @@ export class Onboarding extends CoreObject {
     team: string,
     dueAt: string,
     verification: Verification | null = null
-  ): boolean {
-    return (
-      this.#db
-        .update(brainTeams)
-        .set({ dueAt: null, verification })
-        .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
-        .returning({ team: brainTeams.team })
-        .all().length > 0
-    );
+  ): void {
+    this.#db
+      .update(brainTeams)
+      .set({ dueAt: null, verification })
+      .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
+      .run();
   }
 
   /** The teams waiting to be given to the brain, the longest first, with when each may be and how often it failed. */
@@ -10035,7 +8932,9 @@ export class Onboarding extends CoreObject {
     // The pieces of work are the lead's map: none reach the brain while
     // what it was drawn from no longer counts (`#mapBacked`, as
     // `#worksStanding`).
-    const mapped = this.#mapBacked(teamId) ? this.#teamWorksOf(teamId) : [];
+    const mapped = this.#mapBacked(teamId)
+      ? this.#teamWorksOf(teamId, roster)
+      : [];
     return {
       team: { id: team.id, name: team.name },
       names: roster.people.map(({ name }) => name),
@@ -10125,14 +9024,20 @@ export class Onboarding extends CoreObject {
 
   /**
    * A team's pieces of work, as anyone but Grasp's staff may meet them: an
-   * interview asked about one, a drawing, the review, the team's results.
+   * interview asked about one, a drawing, how much of the work is known,
+   * the team's results.
    * None while its map no longer stands on what its lead shares (GRA-1987,
    * `#mapBacked`): a map is drawn from the lead's shared lines alone, so
    * one drawn before a line it came from stopped counting as shared, or
    * from lines with no destination, names nothing until drawn again.
    */
-  #worksStanding(teamId: string): TeamWork[] {
-    return this.#mapBacked(teamId) ? this.teamWorks(teamId) : [];
+  #worksStanding(
+    teamId: string,
+    roster: Roster | null = this.#roster()
+  ): TeamWork[] {
+    return this.#mapBacked(teamId)
+      ? this.#teamWorksOf(teamId, roster).map(({ work }) => work)
+      : [];
   }
 
   /**
@@ -10143,22 +9048,21 @@ export class Onboarding extends CoreObject {
    * reaches nobody but staff (GRA-1987).
    */
   #mapBacked(teamId: string): boolean {
-    const team = this.#roster()?.teams.find(({ id }) => id === teamId);
-    if (team === undefined || team.lead === null) {
-      return false;
-    }
-    const [row] = this.#db
-      .select({ mappedFrom: teams.mappedFrom })
+    // The team's own row, not the whole list: asked for every drawing there is.
+    const [team] = this.#db
+      .select({ lead: teams.lead, from: teams.mappedFrom })
       .from(teams)
       .where(eq(teams.id, teamId))
       .all();
-    const from = row?.mappedFrom ?? null;
+    if (team === undefined || team.lead === null) {
+      return false;
+    }
     // Drawn from the lead's admission as it is now: this interview, and
     // every take-back of it there is. A take-back, however close in time,
     // or an interview begun anew, which counts its take-backs from nothing
     // again, leaves the map unbacked until it is drawn again.
     const now = this.#interviewsOf([team.lead]).get(team.lead) ?? null;
-    return from !== null && now !== null && from === now;
+    return team.from !== null && now !== null && team.from === now;
   }
 
   /**
@@ -10326,12 +9230,11 @@ export class Onboarding extends CoreObject {
         // went since counts for nothing it rests on (the recount), and
         // what was made from them may hold what is gone: the intake then
         // writes nothing it made, neither whom anything rests on nor its
-        // week, nor which claims and drawings it no longer makes, nor the
-        // differences it checked. Each claim and drawing noted before
-        // keeps the backers and the week it was noted with, together,
-        // falls only by the recount, and the team stays due for another
-        // intake. Past here, everyone it rests on holds the interview it
-        // read, in this same transaction.
+        // week, nor which claims and drawings it no longer makes. Each
+        // claim and drawing noted before keeps the backers and the week it
+        // was noted with, together, falls only by the recount, and the
+        // team stays due for another intake. Past here, everyone it rests
+        // on holds the interview it read, in this same transaction.
         // So does anyone whose facts it holds who no longer tells this
         // team's work now (`#stillTell`): moved to another team, off the
         // list, or come to lead it. A lead's role alone says who they
@@ -10385,73 +9288,6 @@ export class Onboarding extends CoreObject {
             .onConflictDoNothing()
             .run();
         }
-        // Which differences the review may show: those whose two ways
-        // someone was checked to tell, each, in the drawing as it stands.
-        for (const work of intake.works) {
-          const support = supports.get(work.id);
-          const { differs } = work.drawn;
-          const checked =
-            support !== undefined &&
-            differs !== null &&
-            (support.steps[differs.step] ?? []).length > 0 &&
-            support.other.length > 0;
-          if (checked) {
-            // As checked: each way with the roster's names taken out now,
-            // never again with whatever names it has later.
-            const shown = {
-              drawnAt: work.drawn.at,
-              way: clean(work.drawn.steps[differs.step]?.text ?? ""),
-              other: clean(differs.other),
-              at,
-            };
-            // In one statement, only while what it was checked from still
-            // stands as the intake read it: the drawing it checked, and
-            // everyone it rests on (whose interviews are as read, above)
-            // told in this team and still in it now (`#toldHere`,
-            // GRA-1984). One forgotten, redrawn or moved to another team
-            // meanwhile leaves no copy of its words.
-            const restsOn = [
-              ...new Set([
-                ...(support.steps[differs.step] ?? []),
-                ...support.other,
-              ]),
-            ];
-            const standing = and(
-              sql`EXISTS (SELECT 1 FROM ${drawnWorks}
-              WHERE ${drawnWorks.work} = ${work.id}
-                AND json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at})`,
-              ...restsOn.map(
-                (person) => sql`EXISTS (SELECT 1 FROM ${people}
-              JOIN ${interviewStates} ON ${interviewStates.person} = ${people.id}
-              WHERE ${people.id} = ${person}
-                AND ${people.team} = ${teamId}
-                AND ${interviewStates.toldIn} = ${teamId})`
-              )
-            );
-            insertWhere(
-              this.#db,
-              checkedDifferences,
-              {
-                work: work.id,
-                drawnAt: shown.drawnAt,
-                way: shown.way,
-                other: shown.other,
-                at: shown.at,
-              },
-              standing
-            )
-              .onConflictDoUpdate({
-                target: checkedDifferences.work,
-                set: shown,
-              })
-              .run();
-          } else {
-            this.#db
-              .delete(checkedDifferences)
-              .where(eq(checkedDifferences.work, work.id))
-              .run();
-          }
-        }
         // The team's claims (GRA-1741) and drawings (GRA-1748), for the new
         // Brain and the Brain page, each standing as read.
         this.#noteClaims(
@@ -10465,7 +9301,7 @@ export class Onboarding extends CoreObject {
             people: restingOn(drawing.record),
           }))
         );
-        const settled = this.#brainSettled(teamId, dueAt, verification);
+        this.#brainSettled(teamId, dueAt, verification);
         // Each drawing's own counts as checked, never as drawn: what an
         // opportunity is sized by (`ownCountsOfWorkflows`), while that
         // drawing stands.
@@ -10474,12 +9310,7 @@ export class Onboarding extends CoreObject {
           this.#db
             .update(drawnWorks)
             .set({
-              // An approval during this check made the team due again.
-              // Never restore a difference's invalidated verdict over it.
-              verification:
-                settled || work.drawn.differs === null
-                  ? update.verification
-                  : null,
+              verification: update.verification,
               counts: JSON.stringify(
                 checkedOwnCounts(work.drawn, support.numbers)
               ),
@@ -10503,7 +9334,7 @@ export class Onboarding extends CoreObject {
       })
     );
     // The claims it noted reach the hand-over with their events.
-    this.#deliverAudit();
+    this.#outbox.deliverSoon();
     // Someone it rests on deleted their interview while it ran, or a claim
     // or drawing it noted before isn't the team's now: whom it rested on
     // is forgotten at once.
@@ -10709,14 +9540,7 @@ export class Onboarding extends CoreObject {
       },
       "core"
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
+    this.#outbox.add(event);
   }
 
   /**
@@ -10824,695 +9648,19 @@ export class Onboarding extends CoreObject {
       );
   }
 
-  /**
-   * The company's opinions standing now (`standingOpinion`, GRA-1987), as
-   * every member reads them on the Brain page, by the rule the hand-over
-   * adds them by (`opinionToHand`): each with its kind and words, in the
-   * order of its words, never by when, and never with a team or who or
-   * how many back it.
-   */
+  /** The company's opinions standing now, as every member reads them (`OnboardingOpinions.standing`). */
   standingOpinions(): StandingOpinion[] {
-    return this.#db
-      .select({
-        source: brainOpinions.source,
-        kind: brainOpinions.kind,
-        text: brainOpinions.text,
-        at: brainOpinions.at,
-      })
-      .from(brainOpinions)
-      .where(standingOpinion)
-      .orderBy(asc(brainOpinions.text), asc(brainOpinions.source))
-      .all();
+    return this.#opinions.standing();
   }
 
-  /**
-   * The opinion `source` as the hand-over adds it now: its sentence, only
-   * while it stands (`standingOpinion`). Null otherwise.
-   */
+  /** The opinion `source` as the hand-over adds it now (`OnboardingOpinions.toHand`). */
   opinionToHand(source: string): { text: string } | null {
-    const [row] = this.#db
-      .select({ text: brainOpinions.text })
-      .from(brainOpinions)
-      .where(and(eq(brainOpinions.source, source), standingOpinion))
-      .all();
-    return row ?? null;
+    return this.#opinions.toHand(source);
   }
 
-  /**
-   * The lines `person` left only counted anonymously that count now
-   * (GRA-1987): approved, in an interview they agree to, not shared as
-   * how their team works, and never a line only used to know whom to ask
-   * (`onlyForAsking`, the one guard). As the record keeps them.
-   */
-  #anonymousLines(person: string, agreed: ReadonlySet<string>): string[] {
-    const [state] = this.#db
-      .select({ kind: interviewStates.kind })
-      .from(interviewStates)
-      .where(eq(interviewStates.person, person))
-      .all();
-    if (state === undefined || !agreed.has(person)) {
-      return [];
-    }
-    return this.#admitted(person).flatMap((fact) =>
-      fact.share === "team" || onlyForAsking(fact.tag, state.kind)
-        ? []
-        : [fact.record]
-    );
-  }
-
-  /**
-   * Who may back the company's opinions now, with their lines only
-   * counted anonymously, by team: everyone on the list with such a line
-   * that counts, in a team taking part (not switched off, not waiting for
-   * the admin), leads too: a role says nothing in a company's opinion.
-   * The one rule for the company's floor and for whom an opinion rests on.
-   */
-  #opinionTellers(
-    roster: Roster | null = this.#roster()
-  ): Map<string, { team: string; lines: string[] }> {
-    if (roster === null) {
-      return new Map();
-    }
-    const waiting = this.#unconfirmed().teams;
-    const teamsTakingPart = new Set(
-      roster.teams.flatMap(({ id, off }) =>
-        off || waiting.has(id) ? [] : [id]
-      )
-    );
-    const agreed = this.#agreedPeople();
-    return new Map(
-      roster.people.flatMap(({ id, team }) => {
-        if (team === null || !teamsTakingPart.has(team)) {
-          return [];
-        }
-        const lines = this.#anonymousLines(id, agreed);
-        return lines.length === 0 ? [] : [[id, { team, lines }]];
-      })
-    );
-  }
-
-  /**
-   * The company's opinions that no longer stand (`opinionStands`) and
-   * may still be in use in the Brain, or that are owed their erasure and
-   * this object hasn't seen taken out: what any recount takes out before
-   * its change commits (`#recountStanding`). Opinions have no team, so
-   * every recount asks.
-   */
-  #opinionsFalling(): FallingSource[] {
-    const held = this.#db
-      .select({
-        source: brainOpinions.source,
-        record: brainOpinions.record,
-        erase: brainOpinions.erase,
-      })
-      .from(brainOpinions)
-      .all();
-    if (held.length === 0) {
-      return [];
-    }
-    const standing = held.filter(({ erase }) => !erase);
-    const tellers = standing.length === 0 ? new Map() : this.#opinionTellers();
-    return held.flatMap(({ source, record, erase }) => {
-      const id = { producer: "opinion" as const, id: source };
-      if (erase) {
-        return this.#mayBeInUse(id, erase) ? [id] : [];
-      }
-      const backers = this.#db
-        .select({ person: opinionBackers.person })
-        .from(opinionBackers)
-        .where(eq(opinionBackers.record, record))
-        .all()
-        .map(({ person }) => person);
-      return opinionStands(backers, tellers) ? [] : [id];
-    });
-  }
-
-  /**
-   * Marks the opinions `sources` to be erased, in the caller's
-   * transaction (`#fallenFirst`), and forgets whom those still standing
-   * rested on. Nothing is made due: the opinions are put together again
-   * once five more people's lines change (`#opinionsRun`).
-   */
-  #opinionsFell(sources: readonly string[]): void {
-    if (sources.length === 0) {
-      return;
-    }
-    const fell = this.#db
-      .select({ record: brainOpinions.record })
-      .from(brainOpinions)
-      .where(and(inList(brainOpinions.source, sources), standingOpinion))
-      .all()
-      .map(({ record }) => record);
-    this.#db
-      .delete(opinionBackers)
-      .where(inList(opinionBackers.record, fell))
-      .run();
-    this.#db
-      .update(brainOpinions)
-      .set({ erase: true })
-      .where(inList(brainOpinions.source, sources))
-      .run();
-  }
-
-  /**
-   * Forgets, in the caller's transaction, every candidate and opinion
-   * `person` was behind: what they approved stopped counting, or they are
-   * erased. The recount of the change then takes out what that leaves
-   * under five (`#recountStanding`).
-   */
-  #forgetOpinionsOf(person: string): void {
-    // Every hash taken over their lines goes too: the teams their
-    // candidates were of, the team they are in, and the merge's. So the
-    // next run puts those teams together anew, and their lines count as
-    // changed (no `opinion_people` row): a line moved away and back, an
-    // edit undone or a new start with the same lines backs again.
-    const teamsOf = new Set(
-      this.#db
-        .select({ team: opinionCandidates.team })
-        .from(opinionCandidates)
-        .where(eq(opinionCandidates.person, person))
-        .all()
-        .map(({ team }) => team)
-    );
-    const now = this.#teamOfPerson(person);
-    if (now !== null) {
-      teamsOf.add(now);
-    }
-    this.#db
-      .delete(opinionInputs)
-      .where(
-        inList(opinionInputs.key, [
-          "merge",
-          ...[...teamsOf].map((team) => `team:${team}`),
-        ])
-      )
-      .run();
-    this.#db
-      .delete(opinionCandidates)
-      .where(eq(opinionCandidates.person, person))
-      .run();
-    this.#db
-      .delete(opinionBackers)
-      .where(eq(opinionBackers.person, person))
-      .run();
-    this.#db
-      .delete(opinionPeople)
-      .where(eq(opinionPeople.person, person))
-      .run();
-  }
-
-  /**
-   * Forgets, in the caller's transaction, every candidate, backing and
-   * line mark of the company's opinions held for someone on `roster` whose
-   * team doesn't take part (switched off, or waiting for the admin): they
-   * back nothing (`#opinionTellers`), so nothing of theirs is kept.
-   */
-  #forgetOpinionsOfTeamsOut(roster: Roster): void {
-    const waiting = this.#unconfirmed().teams;
-    const out = new Set(
-      roster.teams.flatMap(({ id, off }) =>
-        off || waiting.has(id) ? [id] : []
-      )
-    );
-    const held = new Set(
-      [
-        ...this.#db
-          .select({ person: opinionPeople.person })
-          .from(opinionPeople)
-          .all(),
-        ...this.#db
-          .select({ person: opinionCandidates.person })
-          .from(opinionCandidates)
-          .all(),
-        ...this.#db
-          .select({ person: opinionBackers.person })
-          .from(opinionBackers)
-          .all(),
-      ].map(({ person }) => person)
-    );
-    for (const { id, team } of roster.people) {
-      if (held.has(id) && team !== null && out.has(team)) {
-        this.#forgetOpinionsOf(id);
-      }
-    }
-  }
-
-  /**
-   * Forgets, in a transaction of its own, everything the company's
-   * opinions are put together from: every candidate, every hash of what
-   * a model was given, and of anyone's lines. While fewer than seven may
-   * back an opinion none stands (the recount took them out), and nothing
-   * taken over people's lines is kept for a merge that can't happen.
-   */
-  #opinionsBelowFloor(): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#db.delete(opinionCandidates).run();
-      this.#db.delete(opinionInputs).run();
-      this.#db.delete(opinionPeople).run();
-    });
-  }
-
-  /**
-   * Who of `tellers` (`#opinionTellers`) has lines only counted
-   * anonymously other than when the opinions were last put together from
-   * them, each with a hash of their lines now (`linesMark`), and the run
-   * under way, if any: each person it took in, with the hash it took.
-   */
-  async #opinionsState(
-    tellers: ReadonlyMap<string, { team: string; lines: string[] }>
-  ): Promise<{
-    marks: Map<string, string>;
-    changed: string[];
-    run: Map<string, string>;
-  }> {
-    const marks = new Map<string, string>();
-    for (const [person, { lines }] of tellers) {
-      // oxlint-disable-next-line no-await-in-loop -- a hash each
-      marks.set(person, await linesMark(person, lines));
-    }
-    const rows = this.#db.select().from(opinionPeople).all();
-    const merged = new Map(rows.map((row) => [row.person, row.mergedFrom]));
-    const run = new Map(
-      rows.flatMap(({ person, runFrom }) =>
-        runFrom === null ? [] : [[person, runFrom] as const]
-      )
-    );
-    return {
-      marks,
-      changed: [...marks].flatMap(([person, mark]) =>
-        merged.get(person) === mark ? [] : [person]
-      ),
-      run,
-    };
-  }
-
-  /**
-   * Sets the alarm for the company's opinions (GRA-1987) when a run is
-   * under way, or five or more people's lines only counted anonymously
-   * changed since they were last put together: the same five that protect
-   * whom an opinion rests on, so whatever tips one to standing hides among
-   * five people's changes. While the company has fewer than seven who may
-   * back one, nothing is armed and nothing is kept (`#opinionsBelowFloor`).
-   */
-  async #armOpinions(): Promise<void> {
-    const tellers = this.#opinionTellers();
-    if (!companyMayHaveOpinions(tellers.size)) {
-      this.#opinionsBelowFloor();
-      return;
-    }
-    const { changed, run } = await this.#opinionsState(tellers);
-    if (run.size === 0 && changed.length < opinionBackersMin) {
-      return;
-    }
-    const [failed] = this.#db
-      .select()
-      .from(drawFailures)
-      .where(eq(drawFailures.item, opinionsItem))
-      .all();
-    const after = failed === undefined ? 0 : Date.parse(failed.after);
-    await this.#alarmBy(Math.max(after, Date.now() + drawNextMs));
-  }
-
-  /**
-   * Puts the company's opinions together (GRA-1987): a run starts once
-   * five or more people's lines only counted anonymously changed since
-   * they were last put together, and takes in only what was agreed as it
-   * started (`opinion_people.run_from`): anyone whose lines change while it
-   * runs counts towards the next five instead. Each run does one team
-   * whose lines changed (`opinions:<team>`), then the company's merge
-   * (`opinions`). A company with fewer than seven who may back one asks no
-   * model. What fails is tried again after a minute, five and thirty, then
-   * given up until five more change. Returns what it did, or null.
-   */
+  /** Puts the company's opinions together, a step at a time (`OnboardingOpinions.next`). */
   async opinionsNext(now: number = Date.now()): Promise<string | null> {
-    return await this.#withBrain(async () => await this.#opinionsRun(now));
-  }
-
-  async #opinionsRun(now: number): Promise<string | null> {
-    const roster = this.#roster();
-    const tellers = this.#opinionTellers(roster);
-    if (roster === null || !companyMayHaveOpinions(tellers.size)) {
-      this.#opinionsBelowFloor();
-      return null;
-    }
-    const [failed] = this.#db
-      .select()
-      .from(drawFailures)
-      .where(eq(drawFailures.item, opinionsItem))
-      .all();
-    if (failed !== undefined && Date.parse(failed.after) > now) {
-      return null;
-    }
-    const state = await this.#opinionsState(tellers);
-    let { run } = state;
-    if (run.size === 0) {
-      if (state.changed.length < opinionBackersMin) {
-        return null;
-      }
-      // The run starts: it takes in each teller as their lines are now.
-      run = state.marks;
-      this.ctx.storage.transactionSync(() => {
-        for (const [person, mark] of run) {
-          this.#db
-            .insert(opinionPeople)
-            .values({ person, runFrom: mark })
-            .onConflictDoUpdate({
-              target: opinionPeople.person,
-              set: { runFrom: mark },
-            })
-            .run();
-        }
-      });
-    }
-    // Only who still holds the lines the run took them in with.
-    const taken = new Map(
-      [...tellers].filter(
-        ([person]) => run.get(person) === state.marks.get(person)
-      )
-    );
-    const at = new Date(now).toISOString();
-    try {
-      const team = await this.#formCandidates(at, roster, taken);
-      if (team !== null) {
-        return `${opinionsItem}:${team}`;
-      }
-      await this.#mergeOpinions(at, roster, taken);
-      this.#opinionsRunEnded();
-    } catch (error) {
-      const tries = (failed?.tries ?? 0) + 1;
-      log.error("onboarding.opinions_failed", {
-        tries,
-        error: error instanceof Error ? error.name : "unknown",
-      });
-      const wait = drawRetryMs[tries - 1];
-      if (wait === undefined && error instanceof OpinionTeamError) {
-        // One team given up on until its lines change: the run goes on
-        // with the other teams and the merge, never held up by it.
-        const { team, input } = error;
-        this.ctx.storage.transactionSync(() => {
-          this.#db
-            .delete(drawFailures)
-            .where(eq(drawFailures.item, opinionsItem))
-            .run();
-          this.#db
-            .insert(opinionInputs)
-            .values({ key: `team:${team}`, input: `${givenUpPrefix}${input}` })
-            .onConflictDoUpdate({
-              target: opinionInputs.key,
-              set: { input: `${givenUpPrefix}${input}` },
-            })
-            .run();
-        });
-        return `${opinionsItem}:${team}`;
-      }
-      if (wait === undefined) {
-        // The merge given up until five more change: what it took in
-        // counts as merged, so the next run starts from them.
-        this.#opinionsRunEnded();
-        return opinionsItem;
-      }
-      const after = new Date(now + wait).toISOString();
-      this.ctx.storage.transactionSync(() => {
-        this.#db
-          .insert(drawFailures)
-          .values({ item: opinionsItem, tries, after })
-          .onConflictDoUpdate({
-            target: drawFailures.item,
-            set: { tries, after },
-          })
-          .run();
-      });
-    }
-    return opinionsItem;
-  }
-
-  /** Ends the run under way: what each person's lines were as it took them in is what was last merged. */
-  #opinionsRunEnded(): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .delete(drawFailures)
-        .where(eq(drawFailures.item, opinionsItem))
-        .run();
-      this.#db
-        .update(opinionPeople)
-        .set({ mergedFrom: opinionPeople.runFrom, runFrom: null })
-        .where(isNotNull(opinionPeople.runFrom))
-        .run();
-    });
-  }
-
-  /**
-   * Puts the candidates of the first team whose lines, as the run took
-   * them in (`taken`), changed since they were last put together
-   * (`candidateInputOf`), and keeps them in this store alone: the team,
-   * or null when every team's are current. A team that left the list
-   * takes its candidates with it.
-   */
-  async #formCandidates(
-    at: string,
-    roster: Roster,
-    taken: ReadonlyMap<string, { team: string; lines: string[] }>
-  ): Promise<string | null> {
-    const listed = new Set(roster.teams.map(({ id }) => `team:${id}`));
-    this.ctx.storage.transactionSync(() => {
-      for (const { key } of this.#db.select().from(opinionInputs).all()) {
-        if (key.startsWith("team:") && !listed.has(key)) {
-          this.#db
-            .delete(opinionCandidates)
-            .where(eq(opinionCandidates.team, key.slice("team:".length)))
-            .run();
-          this.#db
-            .delete(opinionInputs)
-            .where(eq(opinionInputs.key, key))
-            .run();
-        }
-      }
-    });
-    const formed = new Map(
-      this.#db
-        .select()
-        .from(opinionInputs)
-        .all()
-        .map(({ key, input }) => [key, input])
-    );
-    for (const { id: team } of roster.teams.toSorted((a, b) =>
-      a.id.localeCompare(b.id)
-    )) {
-      const brief: CandidateBrief = {
-        names: roster.people.map(({ name }) => name),
-        teamNames: roster.teams.map(({ name }) => name),
-        tellers: [...taken].flatMap(([person, told]) =>
-          told.team === team ? [{ person, lines: told.lines }] : []
-        ),
-      };
-      // oxlint-disable-next-line no-await-in-loop -- a hash a team, until one changed
-      const input = await candidateInputOf(brief);
-      const held = formed.get(`team:${team}`);
-      // Put together from this input already, or given up on for it after
-      // its tries: either way nothing to ask until its lines change.
-      if (held === input || held === `${givenUpPrefix}${input}`) {
-        continue;
-      }
-      // Whose interviews it is put together from, before anything is
-      // awaited: anyone's that moves meanwhile counts for nothing of it.
-      const began = this.#interviewsOf(
-        brief.tellers.map(({ person }) => person)
-      );
-      let candidates: Awaited<ReturnType<typeof teamCandidates>>;
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one team a run
-        candidates = await teamCandidates(
-          brief,
-          opinionChecks(this.env, (took) => {
-            this.meter(took, at);
-          })
-        );
-      } catch (error) {
-        throw new OpinionTeamError(team, input, error);
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one team a run
-      const ids = await Promise.all(
-        candidates.map(async ({ text }) => await candidateId(team, text))
-      );
-      this.ctx.storage.transactionSync(() => {
-        const gone = new Set(this.#goneSince(began));
-        // Nor anyone who may back none now (their team switched off while
-        // the model was asked).
-        const telling = this.#opinionTellers();
-        for (const person of brief.tellers.map(({ person: of }) => of)) {
-          if (!telling.has(person)) {
-            gone.add(person);
-          }
-        }
-        this.#db
-          .delete(opinionCandidates)
-          .where(eq(opinionCandidates.team, team))
-          .run();
-        for (const [index, { text, people: on }] of candidates.entries()) {
-          for (const person of on.filter((each) => !gone.has(each))) {
-            this.#db
-              .insert(opinionCandidates)
-              .values({ id: ids[index] ?? "", team, text, person })
-              .onConflictDoNothing()
-              .run();
-          }
-        }
-        // Kept only while nobody it was taken over went meanwhile.
-        if (gone.size === 0) {
-          this.#db
-            .insert(opinionInputs)
-            .values({ key: `team:${team}`, input })
-            .onConflictDoUpdate({
-              target: opinionInputs.key,
-              set: { input },
-            })
-            .run();
-        }
-      });
-      return team;
-    }
-    return null;
-  }
-
-  /**
-   * Merges every team's candidates of the people the run took in
-   * (`taken`) into the company's opinions (company-opinions.ts) and notes
-   * them (`#noteOpinions`): from the candidates' sentences alone, never a
-   * person or a team. When what it would be given is what the opinions
-   * standing were put together from (`opinion_inputs` `merge`), no model is
-   * asked and nothing changes.
-   */
-  async #mergeOpinions(
-    at: string,
-    roster: Roster,
-    taken: ReadonlyMap<string, { team: string; lines: string[] }>
-  ): Promise<void> {
-    const byId = new Map<
-      string,
-      { id: string; text: string; people: string[] }
-    >();
-    for (const { id, text, person } of this.#db
-      .select()
-      .from(opinionCandidates)
-      .all()) {
-      if (!taken.has(person)) {
-        continue;
-      }
-      const held = byId.get(id) ?? { id, text, people: [] };
-      held.people.push(person);
-      byId.set(id, held);
-    }
-    const candidates = [...byId.values()];
-    const brief = {
-      candidates,
-      names: roster.people.map(({ name }) => name),
-      teamNames: roster.teams.map(({ name }) => name),
-      lines: new Map([...taken].map(([person, { lines }]) => [person, lines])),
-    };
-    const input = await mergeInputOf(brief);
-    const [held] = this.#db
-      .select()
-      .from(opinionInputs)
-      .where(eq(opinionInputs.key, "merge"))
-      .all();
-    if (held?.input === input) {
-      return;
-    }
-    const began = this.#interviewsOf([
-      ...new Set(candidates.flatMap(({ people: on }) => on)),
-    ]);
-    const opinions = await companyOpinions(
-      brief,
-      opinionChecks(this.env, (took) => {
-        this.meter(took, at);
-      })
-    );
-    await this.#fallenFirst(() => {
-      this.ctx.storage.transactionSync(() => {
-        const gone = new Set(this.#goneSince(began));
-        this.#noteOpinions(
-          opinions.map((opinion) => ({
-            ...opinion,
-            people: opinion.people.filter((person) => !gone.has(person)),
-          })),
-          at
-        );
-        // Kept only while nobody it was taken over went meanwhile.
-        if (gone.size === 0) {
-          this.#db
-            .insert(opinionInputs)
-            .values({ key: "merge", input })
-            .onConflictDoUpdate({
-              target: opinionInputs.key,
-              set: { input },
-            })
-            .run();
-        }
-      });
-    });
-    // The opinions it noted reach the hand-over with their events.
-    this.#deliverAudit();
-  }
-
-  /**
-   * Notes, in the caller's transaction, that `opinions` are the company's
-   * opinions now (GRA-1987): each new one that stands (`opinionStands`)
-   * is to be written to the new Brain under a change key minted here, and
-   * whom it rests on is noted here alone. Each noted before that isn't one
-   * of them any more (no longer made, or no longer backed by five) falls:
-   * it is out of use in the Brain before this transaction commits
-   * (`SourcesFallError`, `#fallenFirst`).
-   */
-  #noteOpinions(
-    opinions: readonly {
-      record: string;
-      kind: StatementKind;
-      text: string;
-      people: readonly string[];
-    }[],
-    at: string
-  ): void {
-    const tellers = this.#opinionTellers();
-    const shown = opinions.filter(({ people: on }) =>
-      opinionStands(on, tellers)
-    );
-    const current = new Set(shown.map(({ record }) => record));
-    const held = this.#db
-      .select({ source: brainOpinions.source, record: brainOpinions.record })
-      .from(brainOpinions)
-      .where(standingOpinion)
-      .all();
-    const dropped = held.filter(({ record }) => !current.has(record));
-    if (dropped.length > 0) {
-      throw new SourcesFallError(
-        dropped.map(({ source }) => ({ producer: "opinion", id: source }))
-      );
-    }
-    const kept = new Set(held.map(({ record }) => record));
-    for (const { record, kind, text, people: on } of shown) {
-      // Whom it rests on is exactly who backs it now.
-      this.#db
-        .delete(opinionBackers)
-        .where(eq(opinionBackers.record, record))
-        .run();
-      // Only who may back one now: someone whose team was switched off
-      // while the run asked its model is never noted again.
-      for (const person of on.filter((each) => tellers.has(each))) {
-        this.#db
-          .insert(opinionBackers)
-          .values({ record, person })
-          .onConflictDoNothing()
-          .run();
-      }
-      if (!kept.has(record)) {
-        const source = crypto.randomUUID();
-        this.#db
-          .insert(brainOpinions)
-          .values({ source, record, kind, text, at: at.slice(0, 10) })
-          .run();
-        this.#noteHandOver("opinion", source);
-      }
-    }
+    return await this.#withBrain(async () => await this.#opinions.next(now));
   }
 
   /**
@@ -11522,10 +9670,14 @@ export class Onboarding extends CoreObject {
    * and names. Never who told what.
    */
   standingDrawings(): StandingDrawing[] {
+    return this.#drawingsWhere(standingDrawing);
+  }
+
+  #drawingsWhere(which: SQL | undefined): StandingDrawing[] {
     return this.#db
       .select()
       .from(brainDrawings)
-      .where(standingDrawing)
+      .where(which)
       .all()
       .flatMap((row) => {
         const drawing = brainDrawingOf(row.drawing);
@@ -11545,11 +9697,6 @@ export class Onboarding extends CoreObject {
       });
   }
 
-  /**
-   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
-   * map has it: what an opportunity counted from people's own counts is sized by. A count of
-   * whoever does it, never of who told it.
-   */
   /**
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
@@ -11580,6 +9727,11 @@ export class Onboarding extends CoreObject {
     return out;
   }
 
+  /**
+   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
+   * map has it, with whoever is asked about it: what an opportunity counted from people's own counts is sized by. A count of
+   * whoever does it, never of who told it.
+   */
   async doersOfWorkflows(): Promise<Record<string, number>> {
     const rows = this.#db
       .select({ id: works.id, team: works.team, doers: works.doers })
@@ -11610,9 +9762,10 @@ export class Onboarding extends CoreObject {
    * its team, only while it stands (`standingDrawing`). Null otherwise.
    */
   drawingToHand(source: string): StandingDrawing | null {
-    return (
-      this.standingDrawings().find((each) => each.source === source) ?? null
+    const [drawing] = this.#drawingsWhere(
+      and(eq(brainDrawings.source, source), standingDrawing)
     );
+    return drawing ?? null;
   }
 
   /**
@@ -12042,8 +10195,8 @@ export class Onboarding extends CoreObject {
    */
   #recountStanding(of: readonly (string | null)[] | "all"): void {
     // The company's opinions have no team: every recount counts them
-    // (`#opinionsFalling`), whatever teams it names.
-    const opinions = this.#opinionsFalling();
+    // (`OnboardingOpinions.falling`), whatever teams it names.
+    const opinions = this.#opinions.falling();
     const named = of === "all" ? [] : of.filter((team) => team !== null);
     if (of !== "all" && named.length === 0) {
       if (opinions.length > 0) {
@@ -12349,7 +10502,7 @@ export class Onboarding extends CoreObject {
         }
         kv.delete(key);
       });
-      this.#deliverAudit();
+      this.#outbox.deliverSoon();
     }
   }
 
@@ -12369,29 +10522,7 @@ export class Onboarding extends CoreObject {
         .set({ erase: true })
         .where(inList(brainDrawings.source, ofProducer("drawing")))
         .run();
-      // The differences the admin's review shows were checked in these
-      // drawings (`#reviewed`): one that falls (someone it rests on
-      // moved, went or took back a line) takes its team's differences
-      // with it, here, before the change commits. Its team's next intake
-      // checks them again from who still counts. Every work's of that
-      // team goes, not only the fallen drawing's: on the safe side.
-      const fallenTeams = this.#db
-        .select({ team: brainDrawings.team })
-        .from(brainDrawings)
-        .where(inList(brainDrawings.source, ofProducer("drawing")))
-        .all()
-        .map(({ team }) => team);
-      const fallenWorks = this.#db
-        .select({ id: works.id })
-        .from(works)
-        .where(inList(works.team, [...new Set(fallenTeams)]))
-        .all()
-        .map(({ id }) => id);
-      this.#db
-        .delete(checkedDifferences)
-        .where(inList(checkedDifferences.work, fallenWorks))
-        .run();
-      this.#opinionsFell(ofProducer("opinion"));
+      this.#opinions.fell(ofProducer("opinion"));
       this.ctx.storage.kv.delete(key);
     });
     for (const source of sources) {
@@ -12493,10 +10624,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Stops drawing a piece of work that keeps failing, until someone agrees
-   * to something new about it: what was drawn of it before stays.
-   */
-  /**
    * What Stephen learns from once someone said the work they were asked
    * about isn't theirs (GRA-1285): the work they do instead, as they said
    * it, from then on in their interview.
@@ -12566,12 +10693,6 @@ export class Onboarding extends CoreObject {
       });
   }
 
-  /**
-   * Someone said the work they were asked about isn't theirs: what they
-   * agreed to says which work they do and who does that one (referral.ts).
-   * The record is put right, whoever they named is asked about it next and
-   * sent their link at once, so that work is told by those who do it.
-   */
   /**
    * The piece of work `person` is asked about, and their team's
    * others, as a referral may name them: only pieces of a map that stands
@@ -12648,6 +10769,12 @@ export class Onboarding extends CoreObject {
     );
   }
 
+  /**
+   * Someone said the work they were asked about isn't theirs: what they
+   * agreed to says which work they do and who does that one (referral.ts).
+   * The record is put right, whoever they named is asked about it next and
+   * sent their link at once, so that work is told by those who do it.
+   */
   async #referOne(personId: string, at: string): Promise<void> {
     const done = () => {
       this.#db.delete(referrals).where(eq(referrals.person, personId)).run();
@@ -12778,6 +10905,9 @@ export class Onboarding extends CoreObject {
           .run();
       }
       for (const { person: who, work } of change.asked) {
+        if (this.#askedOfTeam(who, now)) {
+          continue;
+        }
         this.#db
           .insert(askedAbout)
           .values({ person: who, work })
@@ -12806,6 +10936,10 @@ export class Onboarding extends CoreObject {
     }
   }
 
+  /**
+   * Stops drawing a piece of work that keeps failing, until someone agrees
+   * to something new about it: what was drawn of it before stays.
+   */
   #giveUpWork(due: WorkToDraw, at: string): void {
     this.ctx.storage.transactionSync(() => {
       this.#db
@@ -12828,28 +10962,16 @@ export class Onboarding extends CoreObject {
     return drawingOf(row?.drawn ?? null);
   }
 
-  /** Forgets the drawings of pieces of work that are gone, how they were settled and whether they were counted. */
+  /** Forgets the drawings of pieces of work that are gone, and whether they were counted. */
   #dropOrphanDrawings(): void {
     this.#db
       .delete(drawnWorks)
       .where(sql`${drawnWorks.work} not in (select ${works.id} from ${works})`)
       .run();
     this.#db
-      .delete(settledWorks)
-      .where(
-        sql`${settledWorks.work} not in (select ${works.id} from ${works})`
-      )
-      .run();
-    this.#db
       .delete(countedWorks)
       .where(
         sql`${countedWorks.work} not in (select ${works.id} from ${works})`
-      )
-      .run();
-    this.#db
-      .delete(checkedDifferences)
-      .where(
-        sql`${checkedDifferences.work} not in (select ${works.id} from ${works})`
       )
       .run();
   }
@@ -12937,7 +11059,7 @@ export class Onboarding extends CoreObject {
       return;
     }
     const began = this.#interviewsOf([input.person]);
-    const company = await companyName(this.env);
+    const company = await organizationName(this.env);
     const map = await drawTeamMap(
       this.env,
       {
@@ -12994,9 +11116,11 @@ export class Onboarding extends CoreObject {
       if (stood) {
         drawn.push(...outliving(before, drawn, members, asked));
       }
+      // A lead, a second one too, is asked about the whole team.
+      const leading = leadsOfTeam(still);
       const open = members.filter(
         ({ id, away }) =>
-          id !== still.lead &&
+          !leading.includes(id) &&
           !away &&
           !drawn.some((work) => work.id === asked.get(id))
       );
@@ -13201,11 +11325,16 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was,
+   * nor than the audit outbox needs: one asked for beside its own
+   * (`deliverSoon`) reads the alarm before either is set.
+   */
   async #alarmBy(time: number): Promise<void> {
+    const by = Math.min(time, this.#outbox.nextWake() ?? time);
     const set = await this.ctx.storage.getAlarm();
-    if (set === null || set > time) {
-      await this.ctx.storage.setAlarm(time);
+    if (set === null || set > by) {
+      await this.ctx.storage.setAlarm(by);
     }
   }
 
@@ -13558,9 +11687,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * A new approval can leave the synthesized claims and their citations
-   * unchanged. Check them and both sides of any standing difference again
-   * on the next intake. Keep the review itself until that intake commits.
-   * Other drawings depend only on their own evidence.
+   * unchanged. Check them again on the next intake. The team's drawings
+   * depend only on their own evidence.
    */
   #invalidateTeamChecks(person: string): void {
     // The interview knows its original team even after a move or removal.
@@ -13572,20 +11700,6 @@ export class Onboarding extends CoreObject {
       .update(brainTeams)
       .set({ verification: null })
       .where(inArray(brainTeams.team, team))
-      .run();
-    this.#db
-      .update(drawnWorks)
-      .set({ verification: null })
-      .where(
-        inArray(
-          drawnWorks.work,
-          this.#db
-            .select({ work: checkedDifferences.work })
-            .from(checkedDifferences)
-            .innerJoin(works, eq(works.id, checkedDifferences.work))
-            .where(inArray(works.team, team))
-        )
-      )
       .run();
   }
 
@@ -13615,7 +11729,7 @@ export class Onboarding extends CoreObject {
       // deck, which may hold any of it.
       this.#forgetMapOf(person.id);
       this.#forgetDrawings(person.id, now);
-      this.#forgetDeck();
+      this.#deck.forget();
       this.#db
         .update(interviewStates)
         .set({
@@ -13637,7 +11751,7 @@ export class Onboarding extends CoreObject {
           .run();
       }
       this.#db.delete(brainSent).where(eq(brainSent.person, person.id)).run();
-      this.#forgetOpinionsOf(person.id);
+      this.#opinions.forget(person.id);
     }
     if (counts) {
       this.#db
@@ -13703,12 +11817,12 @@ export class Onboarding extends CoreObject {
    */
   #erase(person: string, at: string): string[] {
     // The deck may hold what they told: put together again without them.
-    this.#forgetDeck();
+    this.#deck.forget();
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#invalidateTeamChecks(person);
     this.#forgetDrawings(person, at);
-    this.#forgetOpinionsOf(person);
+    this.#opinions.forget(person);
     this.#db.delete(interviews).where(eq(interviews.person, person)).run();
     this.#db
       .delete(interviewStates)
@@ -13840,7 +11954,7 @@ export class Onboarding extends CoreObject {
         )
         .run();
       // A deck may hold what was drawn from them while they counted.
-      this.#forgetDeck();
+      this.#deck.forget();
     }
     const forgetting =
       erasing.lines > 0 || erasing.dropped.length > 0
@@ -13894,11 +12008,6 @@ export class Onboarding extends CoreObject {
           lost.add(team);
         }
         this.#db.delete(drawnWorks).where(eq(drawnWorks.work, row.work)).run();
-        // The ways of a difference checked in it hold their words too.
-        this.#db
-          .delete(checkedDifferences)
-          .where(eq(checkedDifferences.work, row.work))
-          .run();
         this.#db
           .delete(drawFailures)
           .where(eq(drawFailures.item, `work:${row.work}`))
@@ -13938,10 +12047,9 @@ export class Onboarding extends CoreObject {
    * model's answer from their interview, from staff too, in the
    * transaction of their withdrawal, delete or erasure, or of an approval
    * they took back (GRA-1748); a map drawn again gives it anew. The
-   * team's pieces of work stay, kept for staff and for ids the company
-   * settled or counted, but no longer stand (`#mapBacked`): nobody meets
-   * them until the map is drawn again, which keeps only what it names
-   * (GRA-1987).
+   * team's pieces of work stay, for staff and the ids Grasp counted, but
+   * no longer stand (`#mapBacked`): nobody meets them until the map is
+   * drawn again, which keeps only what it names (GRA-1987).
    */
   #forgetMapOf(person: string): void {
     const led = [...this.#ledBy(person)];
@@ -14167,6 +12275,15 @@ export class Onboarding extends CoreObject {
       return held.kind;
     }
     return leads(roster, person) ? "lead" : "own";
+  }
+
+  /**
+   * Whether `person` leads a team and is asked about the whole of it, never
+   * about one piece of its work: not where they agreed to an interview
+   * about their own work before they came to lead.
+   */
+  #askedOfTeam(person: string, roster: Roster): boolean {
+    return leads(roster, person) && this.#kindOf(person, roster) === "lead";
   }
 
   #noteState(
@@ -14439,13 +12556,15 @@ export class Onboarding extends CoreObject {
   /**
    * Records a change in the log and stores its audit event in the outbox:
    * call it in the change's transaction, so both are kept or neither, then
-   * `#deliverAudit`.
+   * deliver it (`ObjectOutbox.deliverSoon`). The event is on the onboarding,
+   * or on `on`.
    */
   #changed(
     by: AuditActor,
     action: string,
     detail: Record<string, AuditDetailValue>,
-    about: string | null = null
+    about: string | null = null,
+    on: { type: string; id: string } = target
   ): void {
     const at = new Date().toISOString();
     // The onboarding's own log may name whom it was about; the audit log never does.
@@ -14454,33 +12573,9 @@ export class Onboarding extends CoreObject {
       .values({ at, by: whoIs(by), what: action, about })
       .run();
     const event = createAuditEvent(
-      { actor: by, action, target, detail },
+      { actor: by, action, target: on, detail },
       "core"
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
-  }
-
-  /** Delivers the outbox's events now, in the background; the alarm retries what is left. */
-  #deliverAudit(): void {
-    this.ctx.waitUntil(this.#drainAudit());
-  }
-
-  async #drainAudit(): Promise<void> {
-    // Its events note nothing for the Brain: no note to try alone.
-    const left = await drainObjectOutbox(this.env, this.ctx.storage.sql, 0);
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    await this.#alarmBy(Date.now() + retryMs);
+    this.#outbox.add(event);
   }
 }

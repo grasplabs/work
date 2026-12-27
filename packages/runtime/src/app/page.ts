@@ -22,15 +22,3 @@ export { routeBy, runPage } from "./page-runtime.ts";
 export type { PageHooks, PageStart } from "./page-runtime.ts";
 export { GraspClient } from "./client-core.ts";
 export { GraspError } from "./client-error.ts";
-export type { ErrorCategory } from "./client-error.ts";
-export type {
-  ActionReference,
-  CallArguments,
-  MutationReference,
-  QueryOptions,
-  QueryReference,
-  StreamArguments,
-  StreamOptions,
-  StreamReference,
-  SubmitOptions,
-} from "./client-core.ts";

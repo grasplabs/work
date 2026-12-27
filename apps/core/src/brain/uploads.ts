@@ -39,10 +39,13 @@ import {
   outboxedIfChanged,
   uuidFromHash,
 } from "../audit-outbox.ts";
-import { currentMembership } from "../auth/auth.ts";
 import { isStaffUser, memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
-import { activeMember, organizationId } from "../auth/membership-sql.ts";
+import {
+  activeMember,
+  currentMembership,
+  organizationId,
+} from "../auth/membership-sql.ts";
 import {
   brainUploads,
   members,
@@ -54,6 +57,7 @@ import { inList } from "../db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
+import { logErasureOwed } from "../owed-erasures.ts";
 import { landed } from "./audited.ts";
 import {
   addSource,
@@ -61,6 +65,7 @@ import {
   readSourceVersionAs,
   removeSource,
   sourceTextProblem,
+  isBrainRestoring,
 } from "./index.ts";
 import type { SourceReaders, SourceVersionRef } from "./index.ts";
 import { uploadSource } from "./origins.ts";
@@ -80,12 +85,15 @@ import { uploadSource } from "./origins.ts";
 // is a person's deliberate act, so no queue stands between.
 //
 // Core remembers each upload in its own database (`brain_uploads`): who
-// uploaded it and for whom, IDs only. Its row is written, with the audit
-// event, before the Brain is given anything under its key, so every key
-// the Brain holds is named by a row its uploader can delete; an add that
-// failed, or whose answer was lost, leaves the row, to upload to again or
-// delete. Readers are fixed for its life: a new version keeps them, and
-// other readers are a new upload.
+// uploaded it and for whom, IDs only. Its row is written before the Brain
+// is given anything under its key, so every key the Brain holds is named
+// by a row its uploader can delete; an add that failed, or whose answer
+// was lost, leaves the row, to upload to again or delete. The audit event
+// is stored after the Brain's answer: should core stop in between, or that
+// write fail, the row still names the uploader, and a retry under the same
+// id stores the event; without one, the log has none. Readers are fixed
+// for its life: a new version keeps them, and other readers are a new
+// upload.
 //
 // A Brain removal keeps history, and only an admin's hard delete erases
 // completely (Nick's rule). So a delete is one of two (GRA-1877; its
@@ -896,20 +904,21 @@ const removeUpload = async (
 /**
  * Completes every removal still owed (`completeRemoval`), oldest first,
  * each on its own: one that fails is logged with its upload's id and its
- * error's name, and the run goes on to the rest, so it never holds up a
- * newer one; it is tried again at the clock's next run. The clock runs it
- * each minute. Unbounded, as `retryErasures` beside it: what is owed is
- * only a removal whose completion failed, and a run that overlaps the next
- * (or starts over after an interruption) repeats nothing, as a completion
- * is safe to repeat and stores its one event once.
+ * error's name (`logErasureOwed`), and the run goes on to the rest, so it never
+ * holds up a newer one; it is tried again at the clock's next run. The clock
+ * runs it each minute. Unbounded, as `retryErasures` beside it: what is owed is
+ * only a removal whose completion failed, and a run that overlaps the next (or
+ * starts over after an interruption) repeats nothing, as a completion is safe
+ * to repeat and stores its one event once. Answers how many failed.
  */
-export const completeOwedRemovals = async (env: Env): Promise<void> => {
+export const completeOwedRemovals = async (env: Env): Promise<number> => {
   const owed = await drizzle(env.DB)
     .select()
     .from(brainUploads)
     // As the partial index on owed removals is written, so it is used.
     .where(sql.raw("removal_owed = 1"))
     .orderBy(asc(brainUploads.removedAt));
+  let failed = 0;
   for (const row of owed) {
     if (row.removedAt === null) {
       continue;
@@ -918,12 +927,15 @@ export const completeOwedRemovals = async (env: Env): Promise<void> => {
       // oxlint-disable-next-line no-await-in-loop -- one removal at a time
       await completeRemoval(env, { ...row, removedAt: row.removedAt });
     } catch (error) {
-      log.warn("brain.upload.removal_owed", {
+      // A restore of the Brain is a wait, not a failure.
+      failed += isBrainRestoring(error) ? 0 : 1;
+      logErasureOwed("brain.upload.removal_owed", row.removedAt, {
         uploadId: row.id,
         errorName: errorName(error),
       });
     }
   }
+  return failed;
 };
 
 /**

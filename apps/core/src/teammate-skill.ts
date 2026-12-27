@@ -1,4 +1,5 @@
-import { heldNothing } from "@grasp-os/brain/skill-needs";
+import { heldNothing, skillLookupOf } from "@grasp-os/brain/skill-needs";
+import type { SkillLookup } from "@grasp-os/brain/skill-needs";
 import { skillBodyOf } from "@grasp-os/brain/skills";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
@@ -18,6 +19,8 @@ export interface SkillPin {
 export interface Guidance extends SkillPin {
   /** What it says, without its card. */
   text: string;
+  /** What it has looked up for a reply; null when nothing. */
+  lookup: SkillLookup | null;
 }
 
 /** What `pin` says, for `personId`: null once it is taken away, or they may not read it. */
@@ -39,6 +42,7 @@ const guidanceAs = async (
         version,
         // An admin approved what they saw, so nobody is told what can't be seen.
         text: cleanTeammateText(skillBodyOf(read.text)),
+        lookup: skillLookupOf(read.text) ?? null,
       };
 };
 

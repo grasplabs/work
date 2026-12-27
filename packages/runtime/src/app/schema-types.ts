@@ -1,5 +1,6 @@
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import type { Infer, ValueShape } from "../common/value-types.ts";
+import type { IsComparable } from "./query-types.ts";
 import type { IndexableManagedField } from "./schema-indexes.ts";
 import type { AccessModes, RowRules, TableAccess } from "./table-access.ts";
 
@@ -9,17 +10,6 @@ export interface IndexDefinition {
   readonly fields: readonly string[];
 }
 
-/** A value that is a whole scalar, one of a single base type. */
-type IsScalar<Value> = [NonNullable<Value>] extends [never]
-  ? false
-  : [NonNullable<Value>] extends [string]
-    ? true
-    : [NonNullable<Value>] extends [number]
-      ? true
-      : [NonNullable<Value>] extends [boolean]
-        ? true
-        : false;
-
 /**
  * The fields an index of these fields may name: a scalar field of one base
  * type (null and absence allowed), or a commit time.
@@ -27,7 +17,9 @@ type IsScalar<Value> = [NonNullable<Value>] extends [never]
 export type IndexField<Fields extends ValueShape> =
   | IndexableManagedField
   | {
-      [Key in keyof Fields & string]: IsScalar<Infer<Fields[Key]>> extends true
+      [Key in keyof Fields & string]: IsComparable<
+        Infer<Fields[Key]>
+      > extends true
         ? Key
         : never;
     }[keyof Fields & string];

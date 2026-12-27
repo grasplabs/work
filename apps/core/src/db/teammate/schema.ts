@@ -110,6 +110,9 @@ export const drafts = sqliteTable(
     syncAttempts: integer("sync_attempts").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
+    // The line of the playbook that how it was corrected taught, and what
+    // its owner said to it (teammate-lessons.ts `Taught`).
+    lesson: text("lesson"),
   },
   (t) => [
     index("drafts_state_lease_until_idx").on(t.state, t.leaseUntil),
@@ -135,6 +138,9 @@ export const drafts = sqliteTable(
     ),
     index("drafts_mail_due_idx").on(t.mailDue),
     index("drafts_decided_by_idx").on(t.decidedBy),
+    index("drafts_lesson_idx")
+      .on(t.updatedAt)
+      .where(sql`lesson is not null`),
     check(
       "drafts_valid_0",
       sql`state in ('writing','review','dismissed','done') and revision>0 and sync_version>0 and sync_attempts>=0`
@@ -163,6 +169,9 @@ export const playbookVersions = sqliteTable(
     body: text("body").notNull(),
     updatedBy: text("updated_by"),
     createdAt: integer("created_at").notNull(),
+    // Whether it only adds a line learned from corrections: what was written
+    // from the version before it still stands.
+    learned: integer("learned").notNull().default(0),
   },
   (t) => [
     index("playbook_versions_updated_by_version_idx").on(
@@ -170,6 +179,23 @@ export const playbookVersions = sqliteTable(
       t.version
     ),
     check("playbook_versions_valid_0", sql`version>0`),
+  ]
+);
+/** What whoever checks its replies had the Soul keep about one person (teammate.ts `tell`). */
+export const facts = sqliteTable(
+  "facts",
+  {
+    id: text("id").primaryKey(),
+    // The one address it is about, and the colleague whose that is.
+    contactHash: text("contact_hash").notNull(),
+    aboutId: text("about_id"),
+    // Who said so.
+    personId: text("person_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("facts_contact_hash_created_at_idx").on(t.contactHash, t.createdAt),
   ]
 );
 export const erasureCleanup = sqliteTable(

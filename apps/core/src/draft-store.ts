@@ -6,7 +6,7 @@ import type {
 } from "@grasp-os/shared/audit";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, utf8Bytes } from "@grasp-os/shared/encoding";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
@@ -244,12 +244,9 @@ const byPath = (one: string, other: string): number => {
   return one < other ? -1 : 1;
 };
 
-const bytesOf = (text: string): number =>
-  new TextEncoder().encode(text).byteLength;
-
 /** `text`, refused (`draft.invalid`) once it passes a row's limit. */
 const withinRow = (text: string): string => {
-  if (bytesOf(text) > maxRowBytes) {
+  if (utf8Bytes(text) > maxRowBytes) {
     throw draftErrors.create("draft.invalid");
   }
   return text;

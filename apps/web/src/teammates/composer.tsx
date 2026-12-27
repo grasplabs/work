@@ -1,4 +1,5 @@
-import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
+import { addressIn, subjectFrom, hasWords } from "@grasp-os/shared/pasted-mail";
+import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import {
   Attachment,
   AttachmentAction,
@@ -41,30 +42,21 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { toText } from "@ui-sdk/react/token-input";
 import { useEffect, useId, useRef, useState } from "react";
-import type { Ref, RefObject } from "react";
+import type { Ref } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
-import { blank, changeOf, isBlank, priceLists, requestTo } from "./begun.ts";
-import type { Before, Begun, PriceLists } from "./begun.ts";
-import type { Thread } from "./draft-words.ts";
-import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
-import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
+import { blank, changeOf } from "./begun.ts";
+import type { Before, Begun } from "./begun.ts";
+import { fileKinds, problemWithFiles, withFiles } from "./files.ts";
+import { keptAs, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
-import { filesNamed } from "./price-trouble.ts";
-import { addressIn, subjectFrom, hasWords } from "./request-words.ts";
-import { send, useSending } from "./sending.ts";
-import { tellDesks } from "./sync.ts";
+import { send } from "./sending.ts";
 
-// Where a person gives a teammate work, in the box Grasp's chat is written
-// in: one line until it is used, then whom the reply goes to and what it is
-// about over the words. Both are read from a pasted message where they are
-// plain, and stay as the person writes them once they do. What is begun
-// here is kept while they go about Grasp, files included.
+// Where a request is written again in other words, in the box Grasp's chat is
+// written in: whom the reply goes to and what it is about over the words.
+// What is begun here is kept while they go about Grasp, files included.
 
 const styles = stylex.create({
   // The group is as wide as what holds it: it has no width of its own to grow from.
@@ -125,23 +117,6 @@ const styles = stylex.create({
     "--damsko-info": colors.mintDeep,
   },
 });
-
-/** Words as they are told apart: no matter how they are spaced, broken into lines or capitalised. */
-const bare = (words: string | null): string =>
-  (words ?? "").trim().replaceAll(/\s+/gu, " ").toLowerCase();
-
-/** Whether two addresses, subjects or requests are the same, however they were typed. */
-const same = (one: string | null, other: string): boolean =>
-  bare(one) === bare(other);
-
-/** The name of the mark on a teammate that was just made: its box takes the focus once. */
-const freshOne = (teammateId: string): string =>
-  ofTeammate(teammateId, "made just now");
-
-/** Has `teammateId`'s box take the focus as its page opens. */
-export const beginWith = (core: CoreConnection, teammateId: string): void => {
-  keep(core, freshOne(teammateId), true, true);
-};
 
 const Line = ({
   label,
@@ -233,38 +208,23 @@ const Files = ({
 /** What its work can't do without, offered above the box: prices for a quote, a calendar for a demo. */
 const Needs = ({
   starter,
-  last,
   explains,
-  onFiles,
   onPick,
   onCalendars,
 }: {
   starter: OpenTeammate["starter"];
-  /** The files that gave the last quote its prices. */
-  last: File[] | undefined;
   /** Says what a price list looks like: one is being chosen, or was no good. */
   explains: boolean;
-  onFiles: (files: readonly File[]) => void;
   onPick: () => void;
   onCalendars: () => void;
 }) => {
   const { t } = useLingui();
-  const again = formatList(last?.map((file) => file.name) ?? []);
-  const prices =
-    last === undefined ? t`Add a price list` : t`Add another price list`;
+  const prices = t`Add a price list`;
   return (
     <div {...stylex.props(look.stack, styles.needs, fadeIn)}>
       {starter === "quotes" && explains ? <PriceColumns /> : null}
       {starter === "quotes" ? (
         <Suggestions aria-label={t`Price list`}>
-          {last === undefined ? null : (
-            <Suggestion
-              onClick={() => {
-                onFiles(last);
-              }}
-              suggestion={t`Use ${again} again`}
-            />
-          )}
           <Suggestion onClick={onPick} suggestion={prices}>
             <Icon icon={PaperclipIcon} />
             {prices}
@@ -278,49 +238,6 @@ const Needs = ({
           </Suggestion>
         </Suggestions>
       )}
-    </div>
-  );
-};
-
-/** The open request with these very words, which the files with them may be for. */
-interface Twin {
-  draftId: string;
-  revision: number;
-  sources: Card["sources"];
-}
-
-/** Offered above the box where the request stands there already, and these are files for it. */
-const AlreadyThere = ({
-  files,
-  busy,
-  onAdd,
-  onOpen,
-}: {
-  files: readonly File[];
-  /** It is being sent, or the files added: neither is done twice. */
-  busy: boolean;
-  onAdd: () => void;
-  onOpen: () => void;
-}) => {
-  const { t } = useLingui();
-  const names = formatList(files.map((file) => file.name));
-  return (
-    <div {...stylex.props(fadeIn)}>
-      <Suggestions aria-label={t`The existing request`}>
-        <Suggestion
-          disabled={busy}
-          onClick={onAdd}
-          suggestion={t`Add ${names} to it`}
-        >
-          <Icon icon={PaperclipIcon} />
-          {t`Add ${names} to it`}
-        </Suggestion>
-        <Suggestion
-          disabled={busy}
-          onClick={onOpen}
-          suggestion={t`Open the existing request`}
-        />
-      </Suggestions>
     </div>
   );
 };
@@ -357,58 +274,22 @@ const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
     : undefined;
 };
 
-/**
- * Runs `run`, unless another one `under` way still runs: whether it did what
- * it is for. `under` is set before React shows `onBusy`, so two presses at
- * once are one.
- */
-const alone = async (
-  under: RefObject<boolean>,
-  onBusy: (busy: boolean) => void,
-  run: () => Promise<boolean>
-): Promise<boolean> => {
-  if (under.current) {
-    return false;
-  }
-  under.current = true;
-  onBusy(true);
-  try {
-    return await run();
-  } finally {
-    under.current = false;
-    onBusy(false);
-  }
-};
-
 /** A request as it is written: what there is of it, and what becomes of it. */
 const useRequest = ({
   teammate,
-  threads,
   instead,
-  onOpen,
-}: Pick<ComposerProps, "instead" | "onOpen" | "teammate" | "threads">) => {
-  const { t } = useLingui();
+}: Pick<ComposerProps, "instead" | "teammate">) => {
   const core = useCore();
   const { teammateId, generation, starter, name } = teammate;
-  const under =
-    instead === undefined ? requestTo(teammateId) : changeOf(instead);
+  const under = changeOf(instead);
   const [kept, setKept] = useKept<Begun>(under);
-  const [lists] = useKept<PriceLists>(priceLists(teammateId));
-  // One written again has its own files with it already.
-  const last = instead === undefined ? lists?.files : undefined;
   const [problem, setProblem] = useState<string>();
-  const [twin, setTwin] = useState<Twin>();
-  const [busy, setBusy] = useState(false);
-  const underWay = useRef(false);
   const begun = kept ?? blank(starter);
   const { files } = begun;
   const { asks: findsTimes } = useTimes(teammate);
   const change = (next: Partial<Begun>) => {
-    const value = { ...begun, ...next };
-    const still = isBlank(value) && value.times === blank(starter).times;
-    setKept(still && instead === undefined ? undefined : value);
+    setKept({ ...begun, ...next });
     setProblem(undefined);
-    setTwin(undefined);
   };
   /** Whether they can go with it. */
   const add = (added: readonly File[]): boolean => {
@@ -427,35 +308,9 @@ const useRequest = ({
       setKept(undefined);
     }
     setProblem(undefined);
-    setTwin(undefined);
-  };
-  /** The open request these very words made already; none where core can't say. */
-  const twinOf = async (subject: string): Promise<Twin | undefined> => {
-    const { to, text } = begun;
-    const like = threads.find(
-      (each) =>
-        (each.state === "review" || each.state === "writing") &&
-        same(each.contact, to) &&
-        same(each.subject, subject)
-    );
-    if (like === undefined) {
-      return undefined;
-    }
-    const { draftId } = like;
-    try {
-      const { task, revision, sources } = await core.withSession(
-        async (session) =>
-          await session.teammates.draft({ teammateId, generation, draftId }),
-        undefined,
-        { repeatable: true }
-      );
-      return same(task, text) ? { draftId, revision, sources } : undefined;
-    } catch {
-      return undefined;
-    }
   };
   /** Gives it to its teammate; whether it went. */
-  const submit = async (): Promise<boolean> => {
+  const submit = (): boolean => {
     const { to, text, times } = begun;
     const words = text.trim();
     if (words === "") {
@@ -468,16 +323,6 @@ const useRequest = ({
     }
     const subject =
       begun.subject.trim() === "" ? subjectFrom(words) : begun.subject.trim();
-    if (files.length > 0 && twin === undefined) {
-      const found = await twinOf(subject);
-      if (found !== undefined) {
-        setTwin(found);
-        setProblem(
-          t`${name} already has this request. Send again to ask for another one.`
-        );
-        return false;
-      }
-    }
     void send(core, {
       teammateId,
       generation,
@@ -491,50 +336,7 @@ const useRequest = ({
     over();
     return true;
   };
-  /** Gives the files to the request that is there already, which is written again with them. */
-  const addToTwin = async (): Promise<boolean> => {
-    if (twin === undefined) {
-      return false;
-    }
-    const { draftId, revision, sources } = twin;
-    try {
-      const read = await readFiles(files);
-      await core.withSession(
-        async (session) =>
-          await session.teammates.redraft({
-            teammateId,
-            generation,
-            draftId,
-            revision,
-            files: read,
-            // A newer one in place of its namesake, as in the box.
-            removeFiles: filesNamed(
-              { sources },
-              files.map((file) => file.name)
-            ),
-          })
-      );
-    } catch (error) {
-      // What was written and added here stays until it went.
-      setProblem(changeFailureText(error));
-      return false;
-    }
-    over();
-    void tellDesks();
-    onOpen(draftId);
-    return true;
-  };
-  return {
-    begun,
-    last,
-    problem,
-    twin,
-    busy,
-    change,
-    add,
-    submit: async () => await alone(underWay, setBusy, submit),
-    addToTwin: async () => await alone(underWay, setBusy, addToTwin),
-  };
+  return { begun, problem, change, add, submit };
 };
 
 interface ComposerProps {
@@ -548,14 +350,10 @@ interface ComposerProps {
     | "starter"
     | "teammateId"
   >;
-  /** What was asked of it already, as far as the person may know. */
-  threads: readonly Thread[];
   /** The one before it, which this takes the place of. */
-  instead?: Before;
+  instead: Before;
   /** Opens the place where its calendars are chosen. */
   onCalendars: () => void;
-  /** Opens a piece of its work. */
-  onOpen: (draftId: string) => void;
   onSent: () => void;
 }
 
@@ -563,12 +361,10 @@ interface ComposerProps {
 const Tools = ({
   teammate,
   begun: { times },
-  open,
   onPick,
   onTimes,
 }: Pick<ComposerProps, "teammate"> & {
   begun: Begun;
-  open: boolean;
   onPick: () => void;
   onTimes: (times: boolean) => void;
 }) => {
@@ -583,13 +379,13 @@ const Tools = ({
       <PromptInputButton aria-label={t`Add files`} onClick={onPick}>
         <Icon icon={PaperclipIcon} />
       </PromptInputButton>
-      {asks && open ? (
+      {asks ? (
         <Toggle onPressedChange={onTimes} pressed={times} size="sm">
           <Icon icon={CalendarIcon} />
           {words}
         </Toggle>
       ) : null}
-      {without && open ? (
+      {without ? (
         <span {...stylex.props(look.tiny, look.muted)}>
           {t`${ownerName} adds the times`}
         </span>
@@ -600,46 +396,30 @@ const Tools = ({
 
 export const Composer = ({
   teammate,
-  threads,
   instead,
   onCalendars,
-  onOpen,
   onSent,
 }: ComposerProps) => {
   const { t } = useLingui();
-  const core = useCore();
-  const { teammateId, starter, name } = teammate;
-  const sending = useSending(teammateId);
-  const { begun, last, problem, twin, busy, change, add, submit, addToTwin } =
-    useRequest({ teammate, threads, instead, onOpen });
-  const [inside, setInside] = useState(false);
+  const { starter, name } = teammate;
+  const { begun, problem, change, add, submit } = useRequest({
+    teammate,
+    instead,
+  });
   const [explains, setExplains] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const toField = useRef<HTMLInputElement>(null);
   const words = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const { to, subject, own, text, files } = begun;
-  const changes = instead !== undefined;
-  const open = changes || inside || !isBlank(begun);
-  /** What its work needs is offered with the box, and before the first piece of work. */
-  const offers = open || threads.length + sending.length === 0;
   const choosesCalendar = starter === "demos" && teammate.calendar === "none";
   const needs = starter === "quotes" ? files.length === 0 : choosesCalendar;
   useEffect(() => {
     // What was pressed to write it again is gone: its words take the focus.
-    if (changes) {
-      words.current?.focus();
-      return;
-    }
-    // Just made, the first thing to do is to give it work.
-    if (keptAs(core, freshOne(teammateId)) === true) {
-      keep(core, freshOne(teammateId));
-      words.current?.focus();
-    }
-  }, [changes, core, teammateId]);
-  const give = async () => {
-    const went = await submit();
-    if (!went) {
+    words.current?.focus();
+  }, []);
+  const give = () => {
+    if (!submit()) {
       if (!isAddress(to.trim()) && hasWords(text)) {
         toField.current?.focus();
       }
@@ -649,8 +429,6 @@ export const Composer = ({
     if (root.current?.contains(document.activeElement) === true) {
       words.current?.focus();
     }
-    // One line again, though the box keeps focus: the next words open it.
-    setInside(false);
     onSent();
   };
   const hint = t`Paste their message, or say what to write`;
@@ -661,40 +439,11 @@ export const Composer = ({
     setExplains(!add(chosen));
   };
   return (
-    <div
-      onBlur={({ relatedTarget }) => {
-        // Focus that goes nowhere (another window, the file picker) leaves it as it is.
-        if (
-          relatedTarget !== null &&
-          root.current?.contains(relatedTarget) !== true
-        ) {
-          setInside(false);
-        }
-      }}
-      onFocus={() => {
-        setInside(true);
-      }}
-      ref={root}
-      {...stylex.props(look.stack, styles.root)}
-    >
-      {twin === undefined ? null : (
-        <AlreadyThere
-          busy={busy}
-          files={files}
-          onAdd={() => {
-            void addToTwin();
-          }}
-          onOpen={() => {
-            onOpen(twin.draftId);
-          }}
-        />
-      )}
-      {offers && needs && twin === undefined ? (
+    <div ref={root} {...stylex.props(look.stack, styles.root)}>
+      {needs ? (
         <Needs
           explains={explains}
-          last={last}
           onCalendars={onCalendars}
-          onFiles={take}
           onPick={() => {
             setExplains(true);
             pick();
@@ -719,7 +468,6 @@ export const Composer = ({
       />
       <PromptInput
         aria-label={t`Give ${name} work`}
-        compact={!open}
         onFiles={(chosen, insert) => {
           insert([]);
           take(chosen);
@@ -737,50 +485,48 @@ export const Composer = ({
         style={styles.card}
         value={text === "" ? [] : [text]}
       >
-        {open ? (
-          <PromptInputHeader>
-            <div {...stylex.props(styles.lines)}>
-              <Line
-                fieldRef={toField}
-                label={t({ message: "To", context: "an email's field" })}
-                onWrite={(value) => {
-                  change({ to: value, own: { ...own, to: value !== "" } });
-                }}
-                onSend={() => {
-                  void give();
-                }}
-                placeholder={t`name@company.com`}
-                type="email"
-                value={to}
-                wrong={problem !== undefined && !isAddress(to.trim())}
-              />
-              <Line
-                label={t`Subject`}
-                onWrite={(value) => {
-                  change({
-                    subject: value,
-                    own: { ...own, subject: value !== "" },
-                  });
-                }}
-                onSend={() => {
-                  void give();
-                }}
-                placeholder={t`What it is about`}
-                type="text"
-                value={subject}
-                wrong={false}
-              />
-            </div>
-            {files.length === 0 ? null : (
-              <Files
-                files={files}
-                onRemove={(file) => {
-                  change({ files: files.filter((each) => each !== file) });
-                }}
-              />
-            )}
-          </PromptInputHeader>
-        ) : null}
+        <PromptInputHeader>
+          <div {...stylex.props(styles.lines)}>
+            <Line
+              fieldRef={toField}
+              label={t({ message: "To", context: "an email's field" })}
+              onWrite={(value) => {
+                change({ to: value, own: { ...own, to: value !== "" } });
+              }}
+              onSend={() => {
+                give();
+              }}
+              placeholder={t`name@company.com`}
+              type="email"
+              value={to}
+              wrong={problem !== undefined && !isAddress(to.trim())}
+            />
+            <Line
+              label={t`Subject`}
+              onWrite={(value) => {
+                change({
+                  subject: value,
+                  own: { ...own, subject: value !== "" },
+                });
+              }}
+              onSend={() => {
+                give();
+              }}
+              placeholder={t`What it is about`}
+              type="text"
+              value={subject}
+              wrong={false}
+            />
+          </div>
+          {files.length === 0 ? null : (
+            <Files
+              files={files}
+              onRemove={(file) => {
+                change({ files: files.filter((each) => each !== file) });
+              }}
+            />
+          )}
+        </PromptInputHeader>
         <PromptInputBody>
           <PromptInputTextarea
             aria-label={hint}
@@ -795,13 +541,12 @@ export const Composer = ({
             onTimes={(next) => {
               change({ times: next });
             }}
-            open={open}
             teammate={teammate}
           />
           <span {...stylex.props(styles.send)}>
             <PromptInputSubmit
               aria-label={t`Ask ${name} for a draft`}
-              status={busy ? "submitted" : "ready"}
+              status="ready"
             />
           </span>
         </PromptInputFooter>

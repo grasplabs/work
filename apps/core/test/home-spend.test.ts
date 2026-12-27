@@ -3,11 +3,10 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { companyDayOf } from "../src/company-day.ts";
+import { companyDayOf, daysAround } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeCardClaimMs } from "../src/home-brief-cache.ts";
-import { daysAround } from "../src/home-brief.ts";
 import { prepareCards } from "../src/home-drafts.ts";
 import {
   activeSmallModel,
@@ -15,6 +14,7 @@ import {
   homeSpendLimits,
   HomeSpentError,
   projectedSpendOf,
+  soulsShareOf,
 } from "../src/home-spend.ts";
 import type { HomeCaller } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -405,6 +405,42 @@ describe("the share of each caller", slow, () => {
       ahead: false,
       afterAhead: spent,
       background: true,
+    });
+  });
+
+  it("counts what a person's Souls write apart from Home's own calls, and forgets both with the day", async () => {
+    const { person, day, own } = await atWork();
+    const next = "2027-03-11";
+    const reserve = async (
+      share: string,
+      amount: number,
+      caller: keyof typeof homeSpendLimits
+    ) =>
+      await own.reserveHomeSpend(
+        person.userId,
+        share,
+        amount,
+        homeSpendLimits[caller]
+      );
+    const kept = async () =>
+      await Promise.all(
+        [day, soulsShareOf(day), next, soulsShareOf(next)].map(
+          async (share) => await own.homeSpendOn(person.userId, share)
+        )
+      );
+
+    await reserve(soulsShareOf(day), homeSpendLimits.souls, "souls");
+    const more = await reserve(soulsShareOf(day), 1, "souls");
+    const home = await reserve(day, 1000, "ahead");
+    const spent = await kept();
+    await reserve(next, 10, "ahead");
+    await reserve(soulsShareOf(next), 20, "souls");
+
+    expect({ more, home, spent, after: await kept() }).toStrictEqual({
+      more: false,
+      home: true,
+      spent: [1000, homeSpendLimits.souls, 0, 0],
+      after: [0, 0, 10, 20],
     });
   });
 

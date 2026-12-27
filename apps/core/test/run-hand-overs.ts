@@ -8,7 +8,7 @@ import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { clock } from "../src/clock-start.ts";
 
 // What the Brain keeps of a workflow run that ended (brain/source-producers.ts
-// `runOfId`), for the tests that read it back.
+// `runsOfIds`), for the tests that read it back.
 
 /** Hands over what changed, as core's clock does: drain, relay, a tick. */
 export const handedOver = async (): Promise<void> => {

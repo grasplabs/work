@@ -16,7 +16,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 
 // An App that doesn't work, in its place: one calm card in the middle of
 // the canvas, Stephen over it. Grasp draws it outside the App's
@@ -88,7 +88,7 @@ export const PreviewFailed = ({
       <Card asChild padding="none" style={styles.card}>
         <section>
           <div {...stylex.props(styles.said)}>
-            <StephenEmpty />
+            <EmptySoul mood="broken" />
             {/* Said as it appears: the App failed while the person was at
                 work elsewhere on the page. */}
             <div role="alert" {...stylex.props(styles.words)}>

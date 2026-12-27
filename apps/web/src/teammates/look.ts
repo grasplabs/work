@@ -36,8 +36,8 @@ export const colours: readonly Hue[] = [
 
 /**
  * The look a Soul gets that nobody picked one for: one of them all, by
- * `seed` (the ID of the chat it is made in), so the same in every tab and
- * after a reload.
+ * `seed` (the ID of the chat it is made in, or the key it is made by), so
+ * the same in every tab and after a reload.
  */
 export const lookFrom = (seed: string): Look => {
   const hash = hashOf(seed);

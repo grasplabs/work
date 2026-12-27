@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import type {
   ChatMention,
   MentionableConnector,
@@ -13,8 +12,12 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { QuestionMention } from "./agent.ts";
 import { appFor } from "./apps.ts";
-import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
+import {
+  currentMembership,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { catalogListing } from "./connections.ts";
 import { members, users } from "./db/core/schema.ts";
 import { entryKey } from "./hidden-connectors.ts";
@@ -39,7 +42,7 @@ import { requireWorkflowRole } from "./workflow-resources.ts";
 //   IDs alone; every name in the note is core's.
 // - A mention says more of a member than the person sees: their name and
 //   ID, which whoever shares or starts a workflow picks people by
-//   (workflow-share-candidates.ts); their role and teams only for the
+//   (workflow-members.ts `candidates`); their role and teams only for the
 //   organization's admins, whose member list shows those.
 
 /** A current member of the organization, by name, or `member.not_found`. */
@@ -140,9 +143,6 @@ const mentionOf = async (
     const found = lists.connectors.find((each) => each.id === id);
     return found === undefined ? undefined : { kind, ...found };
   }
-  if (kind === "agent") {
-    throw agentErrors.create("agent.invalid_request");
-  }
   if (kind === "app") {
     const app = await appFor(env, by, id, "user");
     return { kind, id: app.id, name: app.name };
@@ -154,11 +154,7 @@ const mentionOf = async (
   return await mentionedMember(env, by, id);
 };
 
-/**
- * Resolve in order. Only core's names ever reach the model or history.
- * `building`: the question makes its chat one about an App or a workflow,
- * so a skill is found among those the picker offered there (`chatSkills`).
- */
+/** What `mentions` name, in order. Only core's names ever reach the model or history. */
 export const mentionsOf = async (
   env: Env,
   by: Identity,

@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
+import { dockedChat } from "./side-chat.ts";
 
 // A workflow's steps on its canvas, where its page opens, as its people
 // read them: its builder sees the draft, with a change not yet live;
@@ -234,6 +235,33 @@ test("a builder tries the example and sees each way a draft test can go, and onl
   );
 });
 
+/**
+ * Waits until the page has opened: its chat docks beside the canvas and its
+ * bar opens over it, and the canvas moves its steps with both. A step that
+ * moves while Playwright goes to it has Playwright scroll the canvas on its
+ * next try, which the canvas takes back a frame later: the mouse then
+ * stands on the step below, or on none.
+ */
+const opened = async (page: Page): Promise<void> => {
+  await dockedChat(page);
+  await expect
+    .poll(
+      async () =>
+        await page.evaluate(
+          () =>
+            document
+              .getAnimations()
+              .filter(
+                ({ effect, playState }) =>
+                  playState === "running" &&
+                  effect?.getComputedTiming().iterations !== Infinity
+              ).length
+        ),
+      pageRead
+    )
+    .toBe(0);
+};
+
 /** The middle of `card` on the page. */
 const middleOf = async (
   card: ReturnType<ReturnType<typeof canvasOf>["step"]>
@@ -289,9 +317,9 @@ test("a builder drags a step past others to its new place, and one dropped on an
     await expect(
       diagram.getByRole("button", { name: "More for Read it", exact: true })
     ).toBeAttached(pageRead);
+    await opened(page);
     /** Carries a step with the mouse over each of `past`, and lets go on the last. */
     const drag = async (from: string, ...past: string[]): Promise<void> => {
-      // On to it once it stands still: the page's bar may still be opening.
       await step(from).hover();
       await page.mouse.down();
       for (const title of past) {

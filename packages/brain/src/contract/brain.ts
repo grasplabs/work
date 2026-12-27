@@ -53,16 +53,11 @@ import type {
   ErasureStatus,
 } from "./ops.ts";
 import type {
-  RecallRequest,
-  Pack,
   RecallOutcome,
   FindRequest,
   Finding,
   CounterpartsRequest,
   Counterparts,
-  VectorsToPut,
-  VectorSearch,
-  VectorsFound,
 } from "./recall.ts";
 import type {
   SkillListRequest,
@@ -168,25 +163,30 @@ export interface Brain {
    * added too, so a repeat answers the time the first try made.
    */
   addInstructions: (source: NewInstructions) => Promise<AddedInstructions>;
+  /** Count a pack the host made from one or more finds. Shared store only. */
+  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
   /**
-   * A pack of what the reader may read for the question, within its
-   * budget. Two ways search at once, each among the passages of the
-   * versions the reader may read: words (those holding the question's
-   * telling words in any of their forms, best first: more of them, then
-   * more of its commonest words, the stop words of English, Dutch, German,
-   * French and Spanish, then more of them as asked, then newer, then
-   * shorter; passages holding only its commonest words after them, and only
-   * when the others are fewer than the limit), and exact (for each of its
-   * IDs and quoted phrases, the passages holding it as written, in
-   * the words way's order, then newer, then shorter). Given the question's
-   * vector (`meaning`), a third: the passages whose vectors of that model
-   * and build are nearest it (as `searchVectors`, at most `recallLimit`),
-   * of those at least its `floor` near; none when the store holds no
-   * vectors of that build or the vector has other dimensions than
-   * theirs, so a vector never fails a recall. The
-   * lists are fused by rank and packed to the budget: each passage's best
-   * part first, then whole passages. Meaning never makes a word found:
-   * what was not found is the words way's and the exact way's alone.
+   * What the reader may read for the question, for the host to pack: the
+   * requested lists (`only`) with what they are ordered by (`Finding`). A host
+   * recalls through the client (client.ts), which asks each store the same and
+   * packs what they found together, within the request's budget (across.ts
+   * `packAcross`). Two ways search at once, each among the passages of the
+   * versions the reader may read: words (those holding the question's telling
+   * words in any of their forms, best first: more of them, then more of its
+   * commonest words, the stop words of English, Dutch, German, French and
+   * Spanish, then more of them as asked, then newer, then shorter; passages
+   * holding only its commonest words after them, and only when the others are
+   * fewer than the limit), and exact (for each of its IDs and quoted phrases,
+   * the passages holding it as written, in the words way's order, then newer,
+   * then shorter). Given the question's vector (`meaning`), a third: the
+   * passages whose vectors of that model and build are nearest it (an exact
+   * scan of 1-bit codes, the nearest re-scored by cosine, vectors.ts; at
+   * most `recallLimit`), of those at least its `floor`
+   * near; none when the store holds no vectors of that build or the vector has
+   * other dimensions than theirs, so a vector never fails a recall. The lists
+   * are fused by rank and packed to the budget: each passage's best part first,
+   * then whole passages. Meaning never makes a word found: what was not found
+   * is the words way's and the exact way's alone.
    *
    * The versions searched are the current ones; as of a moment, each
    * source's version current then, only if the reader is among that
@@ -196,15 +196,6 @@ export interface Brain {
    * are kept for current versions only.
    * Nothing in a pack (its items, their order, what was not found, being
    * cut short) depends on what the reader may not read.
-   */
-  recall: (request: RecallRequest) => Promise<Pack>;
-  /** Count a pack the host made from one or more finds. Shared store only. */
-  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
-  /**
-   * What `recall` finds before packing: the requested lists (`only`) with
-   * what they are ordered by (`Finding`). A host recalling from several
-   * stores asks each, with the same request, and packs them together
-   * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
   find: (request: FindRequest) => Promise<Finding>;
   /** Recheck a batch of name witnesses and read their current scalar facts. */
@@ -342,34 +333,6 @@ export interface Brain {
    */
   rebuildWords: () => Promise<StaffActionOutcome>;
   /**
-   * Keeps each vector as the codes of its chunk for `model`, readable as
-   * the chunk's version is. A chunk that is not of a current version is
-   * left out, so a late put never brings back what a newer version
-   * replaced. Codes are written once per chunk and model name: a chunk
-   * that already holds codes for the model keeps them, so a put is safe
-   * to repeat, and a wrong vector stays until the chunk's next version,
-   * so a model's every build needs a name of its own. Refused when the
-   * model's name is known with another centre. For the Brain's own work
-   * queue (GRA-1768): the host has no way to it.
-   */
-  putVectors: (request: VectorsToPut) => Promise<void>;
-  /**
-   * The chunks of current versions the reader may read whose codes for
-   * the model are nearest the vector, nearest first, none for a model
-   * with no codes: an exact 1-bit scan of every such code, then the
-   * nearest candidates re-scored by cosine, so a chunk near the top by
-   * cosine whose 1-bit code is not among the candidates is missed. For
-   * recall (GRA-1769): the host has no way to it.
-   */
-  searchVectors: (request: VectorSearch) => Promise<VectorsFound>;
-  /**
-   * Repacks one block of codes that holds removed ones, dropping them for
-   * good: true when more are left. Harmless to run at any time or twice;
-   * the store's own tick repacks a few blocks each time (`work`), and an
-   * erasure repacks each block it removed codes from.
-   */
-  repackVectors: () => Promise<boolean>;
-  /**
    * Erases a source for good: every version, its chunks and their words,
    * vector codes, change keys and queued work, the memories drawn from it
    * (hidden at once, deleted with their version) with any entity no other
@@ -424,15 +387,15 @@ export interface Brain {
    */
   retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
-   * The routines seen in each team's events now (routines-observed.ts):
+   * The routines seen in each team's events (routines-observed.ts):
    * sequences completed in a single task by at least `minPeople`
    * distinct people (five by default). A gap over four hours between rounded-down hour
    * buckets starts a new task, as does a change of known item. Consecutive
    * repeats collapse into one step. The search limits length, loops and
-   * branches and omits teams exceeding its working memory budget. Worked
-   * out at each call from the events there are, never kept: one resting
-   * on fewer people since (an erasure, an expiry) is gone at the next.
-   * The shared store's alone.
+   * branches and omits teams exceeding its working memory budget. An
+   * answer stands for up to an hour of new events, but not once any event
+   * is deleted: a routine resting on fewer people since (an erasure, an
+   * expiry) is gone at the next call. The shared store's alone.
    */
   observedRoutines: (
     request?: ObservedRoutinesRequest

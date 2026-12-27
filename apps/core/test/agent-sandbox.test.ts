@@ -1,15 +1,15 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
 import type { StorageWrite, TaskRecord } from "@earendil-works/pi-durable";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { apisFor } from "../src/agent-apis.ts";
-import { callableBy } from "../src/agent-capabilities.ts";
 import { scriptCallOf } from "../src/agent-tools.ts";
 import { optionsRefused } from "../src/agent.ts";
-import { codeLimits, sourceHash } from "../src/code-mode.ts";
+import { codeLimits } from "../src/code-mode.ts";
 import {
   codemodeRemote,
   exchangeRefusals,
@@ -140,18 +140,33 @@ describe("a chat's script", () => {
 
     expect(readResult(result?.text).returned).toStrictEqual(
       // A person's own chat in Grasp, in a turn that builds nothing.
-      apisFor({
-        shared: false,
-        builds: false,
-
-        channel: false,
-      })
-        .flatMap(({ capabilities }) =>
-          capabilities
-            .filter((each) => callableBy(each, "code"))
-            .map(({ name }) => name)
-        )
-        .toSorted()
+      [
+        "appsCall",
+        "appsFiles",
+        "appsList",
+        "appsVersions",
+        "brainFindEntities",
+        "brainGaps",
+        "brainGetEntity",
+        "brainRecall",
+        "brainWhoKnows",
+        "chatFiles",
+        "chatInfo",
+        "chatReadFile",
+        "connectionsAvailable",
+        "connectionsCall",
+        "connectionsDescribe",
+        "connectionsList",
+        "connectionsSearch",
+        "requestConnection",
+        "skillsRead",
+        "skillsSelect",
+        "workflowsAskable",
+        "workflowsIndependent",
+        "workflowsIndependentRuns",
+        "workflowsOffer",
+        "workflowsStart",
+      ]
     );
   });
 
@@ -623,7 +638,7 @@ describe("a chat's script", () => {
       refused: true,
       told: true,
       ran: "ran",
-      hashes: [await sourceHash(`// ${stepDescription}\n${written}`)],
+      hashes: [await sha256Hex(`// ${stepDescription}\n${written}`)],
     });
   });
 

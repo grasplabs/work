@@ -24,6 +24,10 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "teammate.created", text: msg`Created a Soul` },
   { action: "teammate.changed", text: msg`Changed a Soul` },
   { action: "teammate.playbook.saved", text: msg`Saved a Soul’s playbook` },
+  {
+    action: "teammate.fact.changed",
+    text: msg`Changed what a Soul keeps about someone`,
+  },
   { action: "teammate.erased", text: msg`Deleted a Soul` },
   { action: "teammate.assigned", text: msg`Assigned work to a Soul` },
   { action: "teammate.draft.written", text: msg`Prepared a Soul’s draft` },
@@ -228,6 +232,8 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "agent.call", text: msg`The agent looked something up` },
   { action: "web.search", text: msg`Searched the web` },
   { action: "web.search_failed", text: msg`Web search failed` },
+  { action: "web.open", text: msg`Opened a web page` },
+  { action: "web.open_failed", text: msg`Couldn’t open a web page` },
   { action: "model.refused", text: msg`A model call was refused` },
   { action: "model", text: msg`Called a model` },
   { action: "permission.requested", text: msg`Asked for a permission` },
@@ -248,10 +254,6 @@ export const actionWordList: readonly ActionWords[] = [
   {
     action: "app.artifact.refused",
     text: msg`A page was refused the App's data`,
-  },
-  {
-    action: "app.output.classified",
-    text: msg`Changed whether an App's data goes to code outside Grasp`,
   },
   { action: "app.webhook.added", text: msg`Added a webhook to an App` },
   {
@@ -820,6 +822,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Declined sharing a skill with the company`,
   },
   {
+    action: "skill.share.withdrawn",
+    text: msg`Withdrew a skill's share by deleting the skill`,
+  },
+  {
     action: "skill.share.added",
     text: msg`Added a shared skill to the company's skills`,
   },
@@ -1214,7 +1220,7 @@ const countIn = (
 /**
  * What an entry whose words depend on its detail did, in words, read as
  * it is shown: connect's events left out of a poll, or dropped, by why
- * and how many (connect's events.ts). Undefined for any other: its
+ * and how many (connect's event-polling.ts). Undefined for any other: its
  * action's words say it (`actionWords`).
  */
 export const detailWords = ({

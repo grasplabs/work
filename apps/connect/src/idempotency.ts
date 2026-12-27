@@ -10,7 +10,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { codeSubjectId, workContextSchema } from "@grasp-os/shared/permissions";
 import type { CodeSubject } from "@grasp-os/shared/permissions";
-import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -115,8 +115,6 @@ import { ownerErased } from "./erased-people.ts";
 //   freeing or spending it): every write of a call to its key requires the
 //   claim time it set, and after an "absent" lookup the call claims anew,
 //   while it still holds the key, right before it sends.
-// - A row from before claim times were kept (`claimed_at` 0) passes for
-//   stale: a claim is as recent as its first claim at least.
 // - A repeat undoes what people did since (a label they removed): no
 //   recovery past `recoveryHorizonMs` from the first claim. Within it, a
 //   repeated label change can still undo a person's relabel: accepted.
@@ -339,22 +337,15 @@ export const hashCall = async (
 ): Promise<string> => await sha256Hex(canonicalJson({ resource, input }));
 
 /**
- * When the key was last claimed: its last claim, and never before its
- * first, so a row whose `claimed_at` was never set (0) isn't stale at once.
- */
-const lastClaimOf = (row: Pick<Row, "claimedAt" | "createdAt">): number =>
-  Math.max(row.claimedAt.getTime(), row.createdAt.getTime());
-
-/**
  * Whether the call `row` records is of unknown outcome now: spent, or
  * claimed by a call past the claim timeout, which died mid-way.
  */
 export const isUnknown = (
-  row: Pick<Row, "state" | "claimedAt" | "createdAt">,
+  row: Pick<Row, "state" | "claimedAt">,
   now: number
 ): boolean =>
   row.state === "unknown" ||
-  (row.state === "running" && now - lastClaimOf(row) >= claimTimeoutMs);
+  (row.state === "running" && now - row.claimedAt.getTime() >= claimTimeoutMs);
 
 /** `isUnknown`, as a condition on stored rows. */
 export const unknownNow = (now: number) =>
@@ -362,7 +353,7 @@ export const unknownNow = (now: number) =>
     eq(idempotentCalls.state, "unknown"),
     and(
       eq(idempotentCalls.state, "running"),
-      sql`max(${idempotentCalls.claimedAt}, ${idempotentCalls.createdAt}) <= ${now - claimTimeoutMs}`
+      lte(idempotentCalls.claimedAt, new Date(now - claimTimeoutMs))
     )
   );
 
@@ -403,7 +394,10 @@ export const replay = (
       failed: row.state === "failed",
     };
   }
-  if (row.state === "running" && now - lastClaimOf(row) < claimTimeoutMs) {
+  if (
+    row.state === "running" &&
+    now - row.claimedAt.getTime() < claimTimeoutMs
+  ) {
     throw connectErrors.create("connect.call_in_progress");
   }
   throw connectErrors.create("connect.outcome_unknown");
@@ -424,7 +418,7 @@ export const recoveryWaitMs = (row: Row, now: number): number | null => {
   if (now - row.createdAt.getTime() > recoveryHorizonMs) {
     return null;
   }
-  return Math.max(0, lastClaimOf(row) + claimTimeoutMs - now);
+  return Math.max(0, row.claimedAt.getTime() + claimTimeoutMs - now);
 };
 
 /** What an effect key hashes: a call's whole scope, as its row keeps it. */
@@ -621,8 +615,8 @@ export const idempotencyStore = (
             })
             .onConflictDoNothing()
             .returning({ state: idempotentCalls.state }),
-          // Expired answers are dropped; the index on created_at keeps it
-          // cheap. Their keys stay used: their effect happened.
+          // Expired answers are dropped; the index of the rows that still
+          // keep one makes it cheap. Their keys stay used: their effect happened.
           db
             .update(idempotentCalls)
             .set({ output: null, provenance: null })

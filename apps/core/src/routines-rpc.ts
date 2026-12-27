@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { authErrors } from "@grasp-os/shared/errors";
+import type { ChatId } from "@grasp-os/shared/ids";
 import { routineInputs } from "@grasp-os/shared/routines";
 import type { RoutineInput, RoutinesApi } from "@grasp-os/shared/routines";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -9,7 +10,7 @@ import { workspace } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import type { AskedRoutine } from "./routines.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
-import { eligible, live } from "./teammate-access.ts";
+import { mayActSql, requireTeammate } from "./teammate-access.ts";
 import type { Run } from "./teammate-blueprints.ts";
 
 // A person's own routines (routines.ts), each read and changed in their own
@@ -35,7 +36,7 @@ export const saveRoutine = async (
   /** Where a Soul proposed it (routines.ts `save`). */
   asked?: AskedRoutine
 ): Promise<void> => {
-  await live(env, by.userId, said, "public", "others");
+  await requireTeammate(env, by.userId, said, "public", "workingOrOwned");
   const own = ownOf(env, by);
   if (!(await own.saveRoutine(by.userId, said, actorOf(by), asked))) {
     return;
@@ -44,7 +45,7 @@ export const saveRoutine = async (
   // Then, or if that can't be read, it goes again.
   let stays = false;
   try {
-    stays = await holds(env, eligible(by.userId));
+    stays = await holds(env, mayActSql(by.userId));
   } finally {
     if (!stays) {
       await ownOf(env, by).removeRoutine(by.userId, said.id, actorOf(by));
@@ -63,9 +64,27 @@ export const switchRoutine = async (
   const own = ownOf(env, by);
   if (on) {
     const teammateId = await own.routineTeammate(by.userId, id);
-    await live(env, by.userId, { teammateId }, "public", "others");
+    await requireTeammate(
+      env,
+      by.userId,
+      { teammateId },
+      "public",
+      "workingOrOwned"
+    );
   }
   await own.switchRoutine(by.userId, id, on, actorOf(by));
+};
+
+const runRoutine = async (
+  env: Env,
+  by: Identity,
+  { id }: { id: string }
+): Promise<ChatId | null> => {
+  const own = ownOf(env, by);
+  const teammateId = await own.routineTeammate(by.userId, id);
+  // Paused, also by its owner, it is refused here: tried, it would count as a time it failed.
+  await requireTeammate(env, by.userId, { teammateId }, "public", "working");
+  return await own.runRoutine(by.userId, id, actorOf(by));
 };
 
 export const removeRoutine = async (
@@ -106,6 +125,14 @@ export class RoutinesRpc extends CoreRpcTarget implements RoutinesApi {
     await this.#run(routineInputs.switch, input, async (by, said) => {
       await switchRoutine(this.#env, by, said);
     });
+  }
+
+  async run(input: Parameters<RoutinesApi["run"]>[0]) {
+    return await this.#run(
+      routineInputs.run,
+      input,
+      async (by, said) => await runRoutine(this.#env, by, said)
+    );
   }
 
   async remove(input: Parameters<RoutinesApi["remove"]>[0]) {

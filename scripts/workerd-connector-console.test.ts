@@ -110,12 +110,9 @@ const connect :Workerd.Worker = (
   // path is read; through `loadConnector`, nothing: not what its `fetch`
   // throws, which connect gets as an error as before, nor what it hands its
   // own context's `waitUntil` (GRA-939).
-  it.each([
-    ["thrown", false],
-    ["waitUntil", false],
-  ])(
-    "reports %s from a connector loaded as it is, and from one loadConnector loads: %s",
-    async (name, reported) => {
+  it.each(["thrown", "waitUntil"])(
+    "reports %s from a connector loaded as it is, never from one loadConnector loads",
+    async (name) => {
       const run = async (route: string) => {
         const response = await fetch(new URL(route, served.url));
         return z.object({ answered: z.string() }).parse(await response.json())
@@ -131,7 +128,7 @@ const connect :Workerd.Worker = (
         loud: served.logs().includes(loud),
       }).toStrictEqual({
         answered: [`quiet-${name}-2c8e`, `loud-${name}-2c8e`],
-        quiet: reported,
+        quiet: false,
         loud: true,
       });
     }

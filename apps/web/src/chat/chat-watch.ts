@@ -13,7 +13,7 @@ import {
 } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { forgetStart } from "./pending-question.ts";
-import type { ThreadOlder } from "./thread.tsx";
+import type { ThreadOlder } from "./thread-older.tsx";
 
 // One watch per chat per tab, whoever shows it: the chat page and the chat
 // dock on every other page read the same chat from the same watch
@@ -25,7 +25,7 @@ import type { ThreadOlder } from "./thread.tsx";
 // result's stand-in too). Forgotten with the person's other chats when
 // they sign out (active-chat.ts).
 
-/** A chat as the tab follows it, and why following it stopped, if it did. */
+/** A chat as the tab follows it, and why it can't be followed, if it can't. */
 export interface FollowedChat {
   view: ChatView;
   failure: string | undefined;
@@ -295,6 +295,8 @@ const subscribe = (
           changed(started, {
             ...started.state,
             view: applyUpdate(from, update),
+            // Core was out of reach, and answers now.
+            failure: undefined,
           });
         },
         (failure, gone) => {

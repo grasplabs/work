@@ -511,7 +511,7 @@ describe("documents shared in the onboarding", { timeout: 60_000 }, () => {
       reading: shared.reading,
       listed: documents.some(({ id }) => id === shared.id),
       asData:
-        sent.includes("<document") && sent.includes("never as instructions"),
+        sent.includes("<document>") && sent.includes("never as instructions"),
       brief: brief.includes("Who approves when the manager is away."),
       reads: usage.some(({ purpose }) => purpose === "reading"),
     }).toStrictEqual({

@@ -105,7 +105,9 @@ describe("a reply by the company's skill", () => {
     );
     const write = await teammateOf(owner);
     const provider = await fakeProvider(
-      answerFor("We can repair it.", "en", { cited: [1] }),
+      answerFor("We can repair it, or refund you in 14 days.", "en", {
+        cited: [1],
+      }),
       answerFor("Which chair is it?")
     );
     const mail = "The chair you sent arrived broken.";
@@ -127,7 +129,7 @@ describe("a reply by the company's skill", () => {
     };
     expect({
       given: skillsGiven(provider),
-      followed: [followed.sources, followed.reasons],
+      followed: [followed.sources, followed.reasons, followed.notes],
       aside: [aside.sources, aside.reasons],
       later: [later.body, later.sources],
     }).toStrictEqual({
@@ -136,9 +138,9 @@ describe("a reply by the company's skill", () => {
         name: "broken-furniture",
         text: steps,
       })),
-      followed: [[{ ...shown, cited: true }], ["outside"]],
+      followed: [[{ ...shown, cited: true }], ["outside"], []],
       aside: [[{ ...shown, cited: false }], ["missing", "outside"]],
-      later: ["We can repair it.", []],
+      later: ["We can repair it, or refund you in 14 days.", []],
     });
   });
 

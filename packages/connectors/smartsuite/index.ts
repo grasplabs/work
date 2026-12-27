@@ -8,7 +8,7 @@ export default defineConnector({
   name: "SmartSuite",
   catalog: {
     category: "Projects and tasks",
-    tags: ["Project management", "Database"],
+    tags: ["Project management", "Databases"],
   },
   mcp: { url: "https://app.smartsuite.com/v1/mcp", registration: "dcr" },
 });

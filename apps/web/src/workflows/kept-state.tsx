@@ -34,7 +34,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatTime } from "../directory.ts";
+import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -184,7 +184,7 @@ const KeptEntries = ({
                 <TableCell>
                   <KeptValue value={value} withheld={withheld} />
                 </TableCell>
-                <TableCell>{formatTime(updatedAt)}</TableCell>
+                <TableCell>{formatDateTime(updatedAt)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -26,7 +26,11 @@ import { StaffAccessSection } from "./staff-access.tsx";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 /** Core's org settings, holding `access`, and each change asked. */
-const fakeSettings = (access: StaffAccessView) => {
+const fakeSettings = (
+  access: StaffAccessView,
+  /** What each change waits for before core takes it. */
+  answered: Promise<unknown> = Promise.resolve()
+) => {
   const asked: StaffAccessSettings[] = [];
   let current = access;
   const orgSettings = {
@@ -37,8 +41,8 @@ const fakeSettings = (access: StaffAccessView) => {
     updateStaffAccess: async (
       settings: StaffAccessSettings
     ): Promise<StaffAccessView> => {
-      await Promise.resolve();
       asked.push(settings);
+      await answered;
       current = { ...current, ...settings };
       return current;
     },
@@ -109,6 +113,13 @@ const flip = async (): Promise<void> => {
   await settled();
 };
 
+/** Whether the switch is on, and held while it saves. */
+const stands = () => ({
+  on: toggle()?.getAttribute("aria-checked"),
+  // Held without `disabled`, which would take the focus off it.
+  held: toggle()?.matches("[aria-readonly=true]:not(:disabled)"),
+});
+
 const text = (): string => document.body.textContent ?? "";
 
 describe("Settings › Workspace › Grasp support access", () => {
@@ -144,6 +155,30 @@ describe("Settings › Workspace › Grasp support access", () => {
       after: true,
       checked: "false",
       link: "/settings/audit?by=staff",
+    });
+  });
+
+  it("turns at once, takes no second press while it saves, and turns back when it is refused", async () => {
+    const answer = Promise.withResolvers<never>();
+    const { session, asked } = fakeSettings(
+      { offered: true, on: true },
+      answer.promise
+    );
+    await shown(session);
+
+    await flip();
+    await flip();
+    const saving = stands();
+    await act(async () => {
+      answer.reject(new Error("Could not change access."));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ asked, saving, refused: stands() }).toStrictEqual({
+      asked: [{ on: false }],
+      saving: { on: "false", held: true },
+      refused: { on: "true", held: false },
     });
   });
 });

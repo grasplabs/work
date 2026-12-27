@@ -148,7 +148,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // kept with the gate's verdict (app-gate.ts `concluded`): a build's files
 // and manifest are kept in the build cache under the builder's version,
 // and so is a refusal for good, answered from there. A draft refused on
-// its packages is told so in their own words (save-builds.ts), and its
+// its packages is told so in their own words (draft-check-builds.ts), and its
 // frames keep their last working build. An open, a reload, a page that
 // follows or resumes, a restored page, a write's own check and the turn's
 // check never ask the builder to build again. An explicit ask (the
@@ -2311,7 +2311,7 @@ export class AppPreview extends CoreObject {
   /**
    * What the preview of the draft at `revision` ran into, and what its
    * server code logged, for the agent's checks of the draft
-   * (agent-builds.ts): while someone has it open, waiting up to `waitMs`
+   * (app-draft-check.ts): while someone has it open, waiting up to `waitMs`
    * for it to report on that revision at all, as a check may come right
    * after the write. `seen` is false when it didn't: nobody has it open
    * (answered at once), or its pages neither called the server nor

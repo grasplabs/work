@@ -21,15 +21,18 @@ type Described = Pick<PageProblem, "message" | "stack" | "code">;
  * log goes by), as far as it has them, never throwing.
  */
 const read = (value: unknown): Described => {
-  if (value instanceof Error) {
-    const code: unknown = Reflect.get(value, "code");
-    return {
-      message: value.message,
-      stack: value.stack,
-      ...(typeof code === "string" ? { code } : {}),
-    };
-  }
   try {
+    if (value instanceof Error) {
+      // As a library may have set them: not always text.
+      const message: unknown = value.message;
+      const stack: unknown = value.stack;
+      const code: unknown = Reflect.get(value, "code");
+      return {
+        message: String(message),
+        stack: typeof stack === "string" ? stack : undefined,
+        ...(typeof code === "string" ? { code } : {}),
+      };
+    }
     return { message: typeof value === "string" ? value : String(value) };
   } catch {
     return { message: "(an error that can't be shown)" };

@@ -671,7 +671,7 @@ export const unreachableDeletes = {
 
 /**
  * A pass of `app`'s preview, and what runs after it: a second ask waits
- * for the first pass's deletes (app-preview.ts `#deleteLetGo`).
+ * for the first pass's deletes (app-preview.ts `#deleteDue`).
  */
 export const passed = async (app: AppId): Promise<void> => {
   await previewOf(app).prepare();

@@ -109,7 +109,7 @@ export const homeStyles = stylex.create({
     minHeight: font.textLgLine,
     textWrap: "balance",
   },
-  // The cards' column: what couldn't be read, over the cards (or the shutter).
+  // The cards' column: what couldn't be read, over the cards (or who is there while none waits).
   cards: {
     position: "relative",
     display: "flex",

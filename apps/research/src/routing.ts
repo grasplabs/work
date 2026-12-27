@@ -5,7 +5,7 @@ import {
 import { z } from "zod";
 
 import { routeOf } from "../client/routes.ts";
-import { labLocation, originOf } from "./settings.ts";
+import { originOf } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
 const address = z.union([z.ipv4(), z.ipv6()]);
@@ -29,7 +29,7 @@ export const researchRoute = (request: Request, env: Settings) => {
   const robots = pathname === "/robots.txt";
   const page = route.page !== "missing";
   const missing = !page && !api && !asset && !robots && pathname !== "/";
-  const directives = interviewDirectives(url.origin, labLocation);
+  const directives = interviewDirectives(url.origin);
   // The 404 page links on to sign-up within the page, so it loads
   // Turnstile under its own policy as every other public page does.
   if (!privateLink && (page || missing)) {

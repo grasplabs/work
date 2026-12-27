@@ -108,12 +108,12 @@ import type { ChannelLocale } from "./words.ts";
 // same press, through the functions Grasp's own chat decides one by: the
 // press names its chat, which must be the presser's own, come through this
 // platform, and hold it still waiting with the hash the card showed; it is
-// decided once, in the Workspace's write that takes it, with its person's
+// decided once, in the chat's object's write that takes it, with its person's
 // authority checked again as it runs.
 //
 // Every decision of the person's on a connection's write is connect's to
-// record, by them, `via` the platform; one on a write to an App the chat's
-// Workspace's, as in Grasp.
+// record, by them, `via` the platform; one on a write to an App the
+// chat's object's, as in Grasp.
 
 /** How long a card is remembered as pressed: past any write's life. */
 export const pressedTtlMs = 30 * 24 * 60 * 60 * 1000;
@@ -182,7 +182,7 @@ type StillHeld = { view: HeldWriteView; at: number } & (
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
  * was made in, as the door keeps it (channel-threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
- * direct message's, which is its channel (door.ts `slackThreadOf`).
+ * direct message's, which is its channel (slack-door.ts `slackThreadOf`).
  */
 const pressedIn = async (
   env: Env,
@@ -259,7 +259,7 @@ const stillAsShown = async (
  * The order writes run in, as their card lists them (held.ts
  * `turnHeldWrites`): by when each was held, a connection's write first on
  * a tie, then by id. Among writes to an App that is exactly the order
- * asked (each held later than the one before: `Workspace.holdAppCall`);
+ * asked (each held later than the one before: `ConversationObject.holdAppCall`);
  * across a connection's write and an App's it is by time.
  */
 const inOrderAsked = (one: StillHeld, other: StillHeld): number => {

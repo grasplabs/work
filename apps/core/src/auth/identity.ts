@@ -1,6 +1,6 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { roleSchema } from "@grasp-os/shared/roles";
+import { roleErrors, roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -15,10 +15,14 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { authFor, currentMembership, organizationId } from "./auth.ts";
+import { authFor } from "./auth.ts";
 import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
-import { staffNow } from "./membership-sql.ts";
+import {
+  currentMembership,
+  organizationId,
+  staffNow,
+} from "./membership-sql.ts";
 
 /**
  * A member's reads as `memberOf` makes them, for one batch with others,
@@ -161,6 +165,24 @@ export const memberOf = async (
     memberReads(env, db, userId)
   );
   return memberFrom(userId, membership, memberTeams);
+};
+
+/**
+ * `by` with the role and teams they have now, for whoever goes on after
+ * something slow (a build, its tests) on a right read before it;
+ * `role.forbidden` once they have no current membership. The write itself
+ * still holds the right (membership-sql.ts, `buildsNow`): this refuses
+ * before anything is changed, and says why a write was refused.
+ */
+export const actingNow = async <By extends Member>(
+  env: Pick<Env, "DB" | "SIGN_IN">,
+  by: By
+): Promise<By> => {
+  const now = await memberOf(env, by.userId);
+  if (now === undefined) {
+    throw roleErrors.create("role.forbidden");
+  }
+  return { ...by, role: now.role, teams: now.teams };
 };
 
 /** `nameableRole` of `member`, as `memberOf` or `membersAmong` reads them. */

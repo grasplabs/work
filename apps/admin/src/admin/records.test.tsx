@@ -13,8 +13,8 @@ import {
 } from "../../test/app.tsx";
 
 // An organization's records (the Brain's Data, and its Log), as the
-// browser shows them from the snapshot its core answers and the trail the
-// Worker keeps of it (test/admin-records.test.ts reads that trail).
+// browser shows them from the snapshot its core answers and when the
+// audit log says it was added (test/admin-records.test.ts reads that).
 
 /** A person on the roster. */
 const person = (id: string, name: string, team: string) => ({
@@ -184,7 +184,7 @@ describe("an organization's records", () => {
     made.push(company);
     return await Promise.resolve(company);
   };
-  /** The page at `path`, its markup as the browser shows it; each company's trail is its being added. */
+  /** The page at `path`, its markup as the browser shows it. */
   const page = async (path: string) => {
     const admins = made.map(({ clientId, name, core }) =>
       answeredAdmin({
@@ -201,12 +201,8 @@ describe("an organization's records", () => {
       fetchClientAdmin: (data: unknown) =>
         admins.find(({ client }) => client.id === ofId(data)?.clientId) ?? null,
       fetchBrainReport: null,
-      fetchOrganizationTrail: (data: unknown) => {
-        const company = ofId(data);
-        return company === undefined
-          ? []
-          : [{ at: company.added.getTime(), what: "made" }];
-      },
+      fetchOrganizationAdded: (data: unknown) =>
+        ofId(data)?.added.getTime() ?? null,
     });
     return { html: opened.html() };
   };
@@ -223,7 +219,6 @@ describe("an organization's records", () => {
     const sees = panelOf(html, "What the company itself sees");
 
     expect({
-      toCome: html.includes("This section isn’t in the admin yet."),
       kept: [
         "The first conversation Read by Stephen",
         "Interviews people agreed to 2",
@@ -242,7 +237,6 @@ describe("an organization's records", () => {
         "Everyone 7 people 7 2 1 29%",
       ].map((line) => sees.includes(line)),
     }).toStrictEqual({
-      toCome: false,
       kept: [true, true, true, true],
       deleted: true,
       nobodyElse: false,
@@ -266,7 +260,7 @@ describe("an organization's records", () => {
         "Nobody asked."
       ),
       sees: panelOf(html, "What the company itself sees").includes(
-        "Nothing yet. The teams come with the company’s own sign-in."
+        "Nothing yet. The teams come with the company’s staff list."
       ),
     }).toStrictEqual({ conversation: true, deleted: true, sees: true });
   });
@@ -284,13 +278,12 @@ describe("an organization's records", () => {
       added,
       "29 Sep 2026 In place: Risk assessment. Organization",
       "25 Sep 2026 In place: Data processing agreement. Organization",
-      "23 Sep 2026 1 person made their account. Organization 1 person was invited into the platform. Organization",
-      "22 Sep 2026 1 person made their account. Organization 1 person was invited into the platform. Organization",
+      "23 Sep 2026 1 person made their account. Organization",
+      "22 Sep 2026 1 person made their account. Organization",
     ];
     const at = lines.map((line) => text.indexOf(line));
 
     expect({
-      toCome: html.includes("This section isn’t in the admin yet."),
       // A short log is read as it is: only a long one is charted.
       chart: html.includes(">Activity by actor</h2>"),
       found: at.map((index) => index !== -1),
@@ -305,7 +298,6 @@ describe("an organization's records", () => {
         "finished their interview.",
       ].map((line) => text.includes(line)),
     }).toStrictEqual({
-      toCome: false,
       chart: false,
       found: [true, true, true, true, true],
       newestFirst: true,
@@ -316,8 +308,8 @@ describe("an organization's records", () => {
 });
 
 /**
- * A bakery whose platform a hundred people joined, one a day from 1 June
- * to 8 September, each first invited: a log of 202 entries, counted up to
+ * A bakery whose platform two hundred people joined, one a day from
+ * 21 February to 8 September: a log of 202 entries, counted up to
  * 15 October, with Grasp adding it here on 14 October.
  */
 const longLog = (): AdminSnapshot => ({
@@ -326,12 +318,12 @@ const longLog = (): AdminSnapshot => ({
   plan: { start: "2026-10-05", days: 14, at: "2026-10-05T07:00:00.000Z" },
   told: true,
   agreed: true,
-  members: Array.from({ length: 100 }, (_, index) => ({
+  members: Array.from({ length: 200 }, (_, index) => ({
     userId: `u-${index}`,
     name: `Member ${index}`,
     email: `m${index}@bakkerij.test`,
     role: "builder" as const,
-    joinedAt: new Date(Date.UTC(2026, 5, 1 + index, 9)).toISOString(),
+    joinedAt: new Date(Date.UTC(2026, 1, 21 + index, 9)).toISOString(),
   })),
 });
 
@@ -409,14 +401,12 @@ const rows = (): number =>
 describe("looking something up in an organization's log", () => {
   const bakery = gridRow({ id: "bakkerij", name: "Bakkerij" });
 
-  /** The bakery's Log, its trail its adding on 14 October. */
+  /** The bakery's Log, the bakery added on 14 October. */
   const openLog = async (snapshot: AdminSnapshot) =>
     await openAdmin("/organizations/bakkerij/log", {
       fetchClientGrid: [bakery],
       fetchClientAdmin: answeredAdmin({ client: bakery, snapshot }),
-      fetchOrganizationTrail: [
-        { at: Date.UTC(2026, 9, 14, 8, 30), what: "made" },
-      ],
+      fetchOrganizationAdded: Date.UTC(2026, 9, 14, 8, 30),
     });
 
   it("says what the log holds and what it leaves to the Setup's history, and where what it shows is followed up", async () => {
@@ -541,7 +531,7 @@ describe("looking something up in an organization's log", () => {
       },
       after: 202,
       more: true,
-      lastDay: "1 Jun 2026",
+      lastDay: "21 Feb 2026",
     });
   });
 });

@@ -1,11 +1,13 @@
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
-import { createOrbStamp } from "../../agents/orb/stage.ts";
+import { usePlain } from "../../souls/drawing.ts";
 import { styles } from "./app-building.stylex.ts";
-import { advanceTime, stillTime } from "./choreography.ts";
+import { advanceTime, largest, stillTime } from "./choreography.ts";
+import { mountHeads } from "./heads.ts";
+import type { BuilderHeads } from "./heads.ts";
 import { drawScene } from "./scene.ts";
 
 // The scene illustrates work already in progress. It never gates the real preview.
@@ -14,6 +16,10 @@ const useScene = (paused: boolean) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const playback = useRef<(pause: boolean, still: boolean) => void>(null);
   const reduced = useReducedMotion();
+  const plain = usePlain();
+  const plays = useEffectEvent(() => {
+    playback.current?.(paused, reduced);
+  });
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
@@ -21,7 +27,8 @@ const useScene = (paused: boolean) => {
       return nothing;
     }
 
-    const stamp = createOrbStamp();
+    let gone = false;
+    let team: BuilderHeads | undefined;
     const readPalette = () => {
       const style = getComputedStyle(element);
       return { paper: style.fill, ink: style.color, accent: style.stroke };
@@ -34,22 +41,54 @@ const useScene = (paused: boolean) => {
     let last: number | undefined;
     let visible = typeof IntersectionObserver === "undefined";
 
+    const time = () => (still ? stillTime : elapsed);
     const paint = () => {
-      drawScene(ctx, stamp, still ? stillTime : elapsed, palette);
+      drawScene(ctx, team?.heads ?? [], time(), palette);
+    };
+    const fit = () => {
+      const scale = Math.min(
+        element.clientWidth / 600,
+        element.clientHeight / 400
+      );
+      team?.size(largest(time()).map((radius) => radius * scale));
     };
     const play = (now: number) => {
-      elapsed = advanceTime(elapsed + (now - (last ?? now)) / 1000);
+      const seconds = Math.min(0.1, (now - (last ?? now)) / 1000);
       last = now;
+      // It begins once who builds it is there.
+      if (team?.drawn() === true && running) {
+        elapsed = advanceTime(elapsed + seconds);
+      }
+      fit();
+      team?.step(seconds);
       paint();
-      frame = requestAnimationFrame(play);
+      // Standing still it goes on until each has its picture.
+      frame =
+        running || team?.drawn() !== true ? requestAnimationFrame(play) : 0;
     };
     const update = () => {
       cancelAnimationFrame(frame);
       last = undefined;
-      if (running && visible && !document.hidden) {
+      if (
+        team !== undefined &&
+        visible &&
+        !document.hidden &&
+        (running || !team.drawn())
+      ) {
         frame = requestAnimationFrame(play);
       }
     };
+    const start = async () => {
+      const heads = await mountHeads(plain);
+      if (gone) {
+        heads.stop();
+        return;
+      }
+      team = heads;
+      paint();
+      update();
+    };
+    void start();
     const view =
       typeof IntersectionObserver === "undefined"
         ? null
@@ -82,7 +121,7 @@ const useScene = (paused: boolean) => {
     view?.observe(element);
     window.addEventListener("resize", resize);
     document.addEventListener("visibilitychange", update);
-    // Pausing chat leaves the current pixels and the GPU layer intact.
+    // Pausing chat leaves the current pixels as they are.
     playback.current = (pause, showStill) => {
       running = !pause && !showStill;
       if (showStill !== still) {
@@ -91,18 +130,20 @@ const useScene = (paused: boolean) => {
       }
       update();
     };
+    plays();
     return () => {
+      gone = true;
       playback.current = null;
       cancelAnimationFrame(frame);
       view?.disconnect();
       size.disconnect();
       theme.disconnect();
       forcedColors?.removeEventListener("change", refreshPalette);
-      stamp.dispose();
+      team?.stop();
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
+  }, [plain]);
   useEffect(() => {
     playback.current?.(paused, reduced);
   }, [paused, reduced]);

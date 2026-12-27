@@ -36,8 +36,7 @@ import { insertWhere } from "./db/insert-where.ts";
 import { appHost } from "./durable-objects.ts";
 import { liveWorkflow, requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";
-import type { StartingAgent } from "./workflow-starts.ts";
-import type { StartFiles } from "./workflows/start-files.ts";
+import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
 
 // Apps binding independent workflows (platform specification 3, 13.1,
 // 15.1): an App names a workflow by an alias of its own, and its code
@@ -45,7 +44,7 @@ import type { StartFiles } from "./workflows/start-files.ts";
 // follows it; a run keeps the version it started on). The App never
 // owns the workflow nor gains its grants. A binding is part of the App's
 // version: a builder binds a workflow in the App's draft (`bindWorkflow`,
-// agent-builds.ts), which declares what the App relies on of it and
+// app-draft-changes.ts), which declares what the App relies on of it and
 // records the workflow in its binding in the draft's definition
 // (`bindings.workflows.<alias>.workflow`),
 // and publishing the draft binds it, in the batch that makes the version
@@ -93,7 +92,7 @@ import type { StartFiles } from "./workflows/start-files.ts";
 // - A binding removed under a start: the start's admitting statement
 //   requires the binding still active, as it requires the grant.
 // - Deleting a workflow an App relies on: an active binding whose App
-//   holds `start` on it keeps it from being deleted (workflow-resources.ts),
+//   holds `start` on it keeps it from being deleted (workflow-deletion.ts),
 //   until the App's builders publish a version that doesn't bind it. One
 //   whose App can't start it holds nothing, so no builder of some App
 //   keeps a workflow alive by binding it.
@@ -145,7 +144,7 @@ const bindableWorkflow = async (
  * The events, listen tasks and decisions the live version of workflow
  * `id` has, for `by`, who may bind it (`bindableWorkflow`), and the
  * workflow: what a draft declares and records when they bind it there
- * (`bindWorkflow`, agent-builds.ts).
+ * (`bindWorkflow`, app-draft-changes.ts).
  */
 export const bindableContract = async (
   env: Env,
@@ -737,33 +736,23 @@ export const listAppWorkflowBindings = async (
  * for, and only while the binding is still active as the start is
  * admitted. Resolved here, as the binding stands now: the version made
  * current last bound it (see above), so the binding is the current
- * version's, whichever version's code is running.
+ * version's, whichever version's code is running. A caller deciding a
+ * stale refusal again (`decidedAgain`) wraps this whole call, so the
+ * binding is read again on each try.
  */
 export const startAppBinding = async (
   env: Env,
   authority: Authority,
   alias: unknown,
   request: unknown,
-  /** What else the start's audit event names (the agent that had it made). */
-  noted?: Readonly<Record<string, string>>,
-  /**
-   * What else must hold as the start is admitted, as SQL (the permission
-   * of the agent that had it made), read by the admitting statement.
-   */
-  requires: SQL = sql`1`,
-  /** Asked just before the start is admitted: throws to start nothing. */
-  beforeAdmit?: () => void,
-  /** The agent whose call made it, whose chat's reads it takes. */
-  agent: StartingAgent | null = null,
-  /** The App files it may hand its run: a page's start's only (GRA-885). */
-  files?: StartFiles,
-  /**
-   * Whether no try decides it again after this one: a caller deciding a
-   * stale refusal again (`decidedAgain`) wraps this whole call, so the
-   * binding is read again on each try.
-   */
-  lastDecision = true,
-  refusalAudit: "start" | "intent" = "start"
+  {
+    agent = null,
+    requires = sql`1`,
+    ...options
+  }: StartOptions & {
+    /** The agent whose call made it, whose chat's reads it takes. */
+    agent?: StartingAgent | null;
+  } = {}
 ): Promise<WorkflowStart> => {
   if (authority.subject.type !== "app" || typeof alias !== "string") {
     throw workflowResourceErrors.create("workflow.app_binding_unavailable");
@@ -793,13 +782,11 @@ export const startAppBinding = async (
     { type: "app", authority, agent },
     row.workflowResourceId,
     { args, key },
-    sql`EXISTS (SELECT 1 FROM app_workflow_bindings
-      WHERE id = ${row.id} AND status = 'active') AND ${requires}`,
-    noted,
-    beforeAdmit,
-    files,
-    lastDecision,
-    refusalAudit
+    {
+      ...options,
+      requires: sql`EXISTS (SELECT 1 FROM app_workflow_bindings
+        WHERE id = ${row.id} AND status = 'active') AND ${requires}`,
+    }
   );
 };
 

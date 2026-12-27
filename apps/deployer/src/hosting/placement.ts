@@ -31,13 +31,12 @@ import { ProvisionError } from "../provision/errors.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, hasEnded } from "../runners.ts";
 import { InventoryError, placeClient, placementOf } from "./inventory.ts";
+import { targetManifest, targetRefusalOf } from "./operation/start.ts";
 import {
   ProvisionOperationError,
   operationStateOf,
   provisionOf,
-  targetManifest,
-  targetRefusalOf,
-} from "./operation.ts";
+} from "./operation/state.ts";
 import { clientHostingOf } from "./organization.ts";
 import { provisionPlacedClient } from "./workflow.ts";
 

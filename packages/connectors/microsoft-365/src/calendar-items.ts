@@ -1,9 +1,13 @@
 import {
   brainContentVersion,
   brainItem,
+  codeOf,
   contentBytes,
   eventAbout,
+  isPathSegment,
+  restart,
   sync,
+  syncPageLimits,
   ToolError,
   v,
 } from "@grasp-os/sdk/connector";
@@ -15,16 +19,14 @@ import type {
 } from "@grasp-os/sdk/connector";
 
 import { calendarTools } from "./calendar.ts";
-import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
-import { deltaTokenOf, tokenGoneCodes } from "./graph.ts";
+import { deltaTokenOf, odataString, tokenGoneCodes } from "./graph.ts";
 
 // A person's own Outlook calendar as the Brain's items (GRA-2311), on the
 // declared sync: every event of their primary calendar within a window,
 // then what changed and what went away, each event's text read by its ID
-// when the Brain asks for it. It replaced the native sync of the same
-// name, whose items core kept under the same IDs: connect's tests hold it
-// to the items and text that sync gave
-// (outlook-calendar-declared-sync.test.ts).
+// when the Brain asks for it. The Brain keeps an event under its ID and
+// version, so another way to write either would bring every event again
+// (outlook-calendar-declared-sync.test.ts pins them).
 //
 // Whose calendar: the signed-in person's, as everything under `/me` is,
 // so the sync takes no place. Its one reader is their Entra object ID
@@ -280,14 +282,13 @@ const positionOf = (checkpoint: string): Position => {
 };
 
 /**
- * Whether Graph no longer takes the token the sync kept and sent: a 410,
- * the SDK's `gone`, whatever code it names (Graph's sync reset); one of
- * its codes for that (graph.ts `tokenGoneCodes`); or not found, as the native sync
- * took a 404 to a token. A needless new listing costs a listing; a token
- * that is gone and not taken as gone would stop the calendar's sync for
- * good. Without a token, as a listing's first page reads, there is none
- * to have lost: the page fails, and is read again from there, never a
- * listing started over and over.
+ * Whether Graph no longer takes the token the sync kept and sent: a 410, the
+ * SDK's `gone`, whatever code it names (Graph's sync reset); one of its codes
+ * for that (graph.ts `tokenGoneCodes`); or not found. A needless new listing
+ * costs a listing; a token that is gone and not taken as gone would stop the
+ * calendar's sync for good. Without a token, as a listing's first page reads,
+ * there is none to have lost: the page fails, and is read again from there,
+ * never a listing started over and over.
  */
 const isTokenGone = (error: unknown, fromToken: boolean): boolean =>
   fromToken &&
@@ -327,8 +328,8 @@ const feedPage = async (
   }
 };
 
-// The event's text, as the native sync it replaced wrote it (`addressOf`,
-// `whenOf`, `words`, `patternOf`, `rangeOf`, `repeatsOf`, `textOf`).
+// The event's text (`addressOf`, `whenOf`, `words`, `patternOf`, `rangeOf`,
+// `repeatsOf`, `textOf`).
 
 /** A person, as an event's line writes them. */
 const addressOf = (
@@ -601,7 +602,7 @@ const followFeed = async (
     };
   }
   const on = { began: at.began, token: deltaTokenOf(next, "skip") };
-  if (sent >= requestsPerRead || Date.now() >= read.until) {
+  if (sent >= syncPageLimits.requests || Date.now() >= read.until) {
     return { ...taken, checkpoint: checkpointOf(on, changes), hasMore: true };
   }
   return await followFeed(read, on, [...entries, ...feed.value], sent + 1);
@@ -614,7 +615,7 @@ const readPage = async (
   changes: boolean
 ): Promise<SyncPage<typeof brainItem>> => {
   if (Date.now() - from.began > year) {
-    throw new ToolError("The calendar's window moved", { code: "restart" });
+    throw restart("The calendar's window moved");
   }
   const until = Date.now() + pageMillis;
   const owner = await ownerOf(api);
@@ -622,12 +623,6 @@ const readPage = async (
   // its second.
   return await followFeed({ api, owner, changes, until }, from, [], 2);
 };
-
-/**
- * An OData string literal of `text`: in single quotes, each one in it
- * doubled (OData's ABNF, `SQUOTE-in-string`).
- */
-const odataString = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 /**
  * Why Graph may refuse a series' lookup for good, which no retry mends:
@@ -672,15 +667,8 @@ const repeatsOfSeries = async (api: Api, master: string): Promise<string> => {
 };
 
 /**
- * The content one read answers together, as JSON (`syncPageLimits
- * .contentBytes`): an event that would take it past this is left for the
- * Brain to ask for again.
- */
-const maxReadBytes = 8 * 1024 * 1024;
-
-/**
  * A content read's state: requests left, bytes of content left to answer
- * (`maxReadBytes`), and each series' line read so far.
+ * (`syncPageLimits.contentBytes`), and each series' line read so far.
  */
 interface ContentRead {
   api: Api;
@@ -688,16 +676,6 @@ interface ContentRead {
   room: number;
   repeats: Map<string, string>;
 }
-
-/**
- * Whether `id` can be read on its own path: connect's egress sends it as
- * one segment (`itemId`), no `/`, `\`, `?`, `#`, `%`, `;` or `:`, not `.`,
- * `..` or a batch endpoint's name.
- */
-const isPathSegment = (id: string): boolean => {
-  const checked = itemId["~standard"].validate(id);
-  return !(checked instanceof Promise) && checked.issues === undefined;
-};
 
 const factsOf = (found: CalendarEvent) => {
   // Graph supplies a local dateTime in the zone requested by eventPrefer.
@@ -803,7 +781,7 @@ const contentsOf = async (
     return [];
   }
   // Nothing answered yet: every answer, none's too, takes bytes.
-  const first = read.room === maxReadBytes;
+  const first = read.room === syncPageLimits.contentBytes;
   const each = await contentOf(read, id);
   const size = contentBytes(each.content, each.about);
   if (size > read.room) {
@@ -849,7 +827,12 @@ export const calendarItems = sync({
     routes: [`GET ${event}`, `GET ${events}`],
     read: async ({ ids, deadline }, api) =>
       await contentsOf(
-        { api, left: requestsPerRead, room: maxReadBytes, repeats: new Map() },
+        {
+          api,
+          left: syncPageLimits.requests,
+          room: syncPageLimits.contentBytes,
+          repeats: new Map(),
+        },
         ids,
         deadline
       ),

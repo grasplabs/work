@@ -147,7 +147,7 @@ interface __BaseEnv_Env {
   WORKFLOW_BUILD_READ_MS?: string;
   /**
    * Tests only: a shorter first wait before a run tries a step again
-   * (src/workflows/host.ts).
+   * (src/workflows/step-waits.ts).
    */
   WORKFLOW_OFF_WAIT_MS?: string;
   /**
@@ -157,7 +157,7 @@ interface __BaseEnv_Env {
   TEST_QUOTA_LIMITS?: unknown;
   /**
    * Tests only: a shorter hold for a run waiting for a working AI provider
-   * key (src/workflows/host.ts).
+   * key (src/workflows/step-waits.ts).
    */
   WORKFLOW_AI_KEY_HOLD_MS?: string;
   /**
@@ -202,7 +202,7 @@ interface __BaseEnv_Env {
    * the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
-  /** Tests only: a shorter bound on one build of a save (src/save-builds.ts). */
+  /** Tests only: a shorter bound on one build of an App's code (src/builds.ts). */
   BUILD_WAIT_MS?: string;
   /**
    * Tests only: a shorter bound on one load of a release, before it is

@@ -7,7 +7,7 @@
 // is the exact text it was sent as, for the caller to `JSON.parse`, so what
 // is taken is read as JSON.parse reads it, and the rest is read as strictly.
 //
-// connect reads a package's metadata with it (npm.ts): tens of MiB of
+// connect reads a package's metadata with it (npm-metadata.ts): tens of MiB of
 // versions, each a few KiB, of which only a few fields are kept. A
 // streaming parser package builds every value it reads, a skipped one
 // included, and a string whole however long: this holds none of them.
@@ -483,12 +483,9 @@ export class JsonMembers {
       return;
     }
     const text = this.#taken(taking, piece, end);
-    // A string already checked as JSON's: without a backslash, its content
-    // is the inner slice directly without calling JSON.parse.
-    let parsed: unknown;
-    if (text !== undefined) {
-      parsed = text.includes("\\") ? JSON.parse(text) : text.slice(1, -1);
-    }
+    // Parsed, never sliced: a slice is kept by V8 as a view of the piece it
+    // was cut from, so a key kept would keep that whole piece.
+    const parsed: unknown = text === undefined ? undefined : JSON.parse(text);
     const name = typeof parsed === "string" ? parsed : undefined;
     if (this.#open.length === 1) {
       this.#topKeys += 1;

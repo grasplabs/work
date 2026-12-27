@@ -132,10 +132,6 @@ const opened = async (core: CoreConnection): Promise<Page> => {
       signedIn: answer.code === "interview.not_found",
     };
   }
-  // Back after stopping, it carries on where it was.
-  holdSession(answer);
-  // On a local stack, `?jump=` puts the interview where it asks first.
-  await jumpOnOpen();
   return { state: "open", session: answer };
 };
 
@@ -270,13 +266,13 @@ const SignIn = ({
   );
 };
 
-/** Calls `again` the moment the browser is back online, and every little while; returns what stops it. */
+/** Calls `again` the moment the browser is back online, or a little while on; returns what stops it. */
 const tryAgainWhenOnline = (again: () => void): (() => void) => {
   window.addEventListener("online", again);
-  const every = window.setInterval(again, 10_000);
+  const timer = window.setTimeout(again, 10_000);
   return () => {
     window.removeEventListener("online", again);
-    window.clearInterval(every);
+    window.clearTimeout(timer);
   };
 };
 
@@ -301,32 +297,37 @@ const Interview = () => {
   }, [core]);
   useEffect(() => {
     let current = true;
+    let stopWaiting: (() => void) | undefined;
     const load = async (): Promise<void> => {
       // Opened again on each try after no connection (`attempt`).
       const next =
         dev === true && attempt === 0
           ? await openDev(core)
           : await opened(core);
-      if (current) {
-        setPage(next);
+      // A try given up on holds nothing.
+      if (!current) {
+        return;
+      }
+      if (next.state === "open") {
+        // Back after stopping, it carries on where it was.
+        holdSession(next.session);
+        // On a local stack, `?jump=` puts the interview where it asks first.
+        await jumpOnOpen();
+      }
+      setPage(next);
+      if (next.state === "offline") {
+        // Only once this try has its answer: a slow one is never cut short by the next.
+        stopWaiting = tryAgainWhenOnline(() => {
+          setAttempt((was) => was + 1);
+        });
       }
     };
     void load();
     return () => {
       current = false;
+      stopWaiting?.();
     };
   }, [core, dev, attempt]);
-  // No connection: tried again the moment the browser is back online, and every little while.
-  const offline = page.state === "offline";
-  useEffect(
-    () =>
-      offline
-        ? tryAgainWhenOnline(() => {
-            setAttempt((was) => was + 1);
-          })
-        : undefined,
-    [offline]
-  );
   switch (page.state) {
     case "loading": {
       return <Loading />;

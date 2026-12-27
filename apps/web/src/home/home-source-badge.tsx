@@ -41,7 +41,8 @@ export const ItemBadge = ({
     return (
       <SoulHead
         look={subject.teammate}
-        mood={state === "done" ? "watching" : "paused"}
+        // Awake while it waits for the person: only one that stopped sleeps.
+        mood={state === "done" || state === "asks" ? "watching" : "paused"}
         size="pick"
       />
     );

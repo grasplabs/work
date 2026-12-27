@@ -39,18 +39,15 @@ import type {
 } from "./brain/index.ts";
 import { recordAccess } from "./brain/record-access.ts";
 import { audienceOf } from "./chat-audiences.ts";
-import type { OutsideRead } from "./code-mode.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
+import { sharedFor } from "./connection-audiences.ts";
+import { connectionAccessOf } from "./connection-owners.ts";
 import { personErasures, teammates } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { refusedOr } from "./refused.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { connectionOfSource } from "./source-connections.ts";
-import { live, standing } from "./teammate-access.ts";
-import {
-  readsWithoutGrant,
-  sharedFor,
-  ungrantedReadOf,
-} from "./ungranted-reads.ts";
+import { requireTeammate, draftVisibility } from "./teammate-access.ts";
+import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).
 // A result rests on what its run read, each recorded with the run: each
@@ -96,13 +93,13 @@ const pinSchema = z
     z.strictObject({ kind: z.literal("person"), userId: z.string().min(1) }),
     // What a teammate's reviewer read of one of its drafts
     // (chat-teammate-tools.ts), with whom it is about: people by ID, an
-    // outside address by its keyed hash alone. And the workflow that asked
-    // for it, if one did, whose data its reader may read.
+    // outside address by its keyed hash alone. And the workflow whose data
+    // is in it, if one's is, which its reader may read.
     z.strictObject({
       kind: z.literal("draft"),
       teammateId: teammateIdSchema,
       draftId: z.string().min(1).max(64),
-      people: z.array(z.string().min(1)).max(4),
+      people: z.array(z.string().min(1)),
       address: z.string().nullable(),
       workflow: z.string().min(1).optional(),
     }),
@@ -221,7 +218,7 @@ interface BrainPins {
 
 type DraftPin = Extract<Pin, { kind: "draft" }> & { source: string };
 
-/** What decides who may still be told of a draft a chat read: whom it is about, and the workflow that asked for it. */
+/** What decides who may still be told of a draft a chat read: whom it is about, and the workflow whose data is in it. */
 export type DraftAbout = Pick<DraftPin, "address" | "people" | "workflow">;
 
 const brainPinsOf = (sources: readonly string[]): BrainPins => {
@@ -292,11 +289,11 @@ const erasedDrafts = async (
   if (pins.length === 0) {
     return [];
   }
-  const desks = JSON.stringify([
+  const teammateIds = JSON.stringify([
     ...new Set(pins.map(({ teammateId }) => teammateId)),
   ]);
   const [{ hidden }, gone] = await Promise.all([
-    standing(
+    draftVisibility(
       env,
       personId,
       pins.flatMap(({ source, teammateId, people, address }) => {
@@ -314,7 +311,7 @@ const erasedDrafts = async (
     ),
     drizzle(env.DB).all<{ id: string }>(
       sql`SELECT ${teammates.id} AS id FROM ${teammates}
-        WHERE ${teammates.id} IN (SELECT value FROM json_each(${desks}))
+        WHERE ${teammates.id} IN (SELECT value FROM json_each(${teammateIds}))
           AND ${teammates.state} = 'erased'`
     ),
   ]);
@@ -326,8 +323,8 @@ const erasedDrafts = async (
 
 /**
  * Of `pins`, the drafts whose teammate `personId` checks now, and that
- * nobody erased: of those a workflow asked for, the ones whose workflow's
- * data they may read.
+ * nobody erased: of those with a workflow's data in them, the ones where
+ * they may read it.
  */
 const readableDrafts = async (
   env: Env,
@@ -340,7 +337,7 @@ const readableDrafts = async (
       [...new Set(pins.map(({ teammateId }) => teammateId))].map(
         async (teammateId) =>
           await refusedOr(async () => {
-            await live(env, personId, { teammateId }, "review");
+            await requireTeammate(env, personId, { teammateId }, "review");
             return [teammateId];
           }, [])
       )
@@ -350,10 +347,10 @@ const readableDrafts = async (
       ? new Map<string, unknown>()
       : readableWorkflows(env, workflows, personId),
   ]);
-  const desks = new Set(checked.flat());
+  const teammateIds = new Set(checked.flat());
   const gone = new Set(erased);
   return pins.flatMap(({ source, teammateId, workflow }) =>
-    desks.has(teammateId) &&
+    teammateIds.has(teammateId) &&
     !gone.has(source) &&
     (workflow === undefined || asked.has(workflow))
       ? [source]
@@ -609,7 +606,7 @@ const readableConnections = async (
   }
   // One the person may use themselves: shared, or their own personal one
   // (as `ConnectionsApi.list` decides it).
-  const owners = await connectionOwnersOf(env, [
+  const owners = await connectionAccessOf(env, [
     ...new Set(covered.map(({ connectionId }) => connectionId)),
   ]);
   const usable = new Set(
@@ -644,7 +641,7 @@ const readableUngrantedReads = async (
     return [];
   }
   const [owners, shared] = await Promise.all([
-    connectionOwnersOf(env, [
+    connectionAccessOf(env, [
       ...new Set(reads.map(({ connectionId }) => connectionId)),
     ]),
     sharedFor(env, scope.personId),
@@ -719,8 +716,8 @@ const emptyVerdicts = (): HistoryVerdicts => ({
  * Brain, while the person (or, as the company read it, the company) may
  * read it and its writer has not retired it, replaced or expired or not;
  * a teammate's draft, while the person checks that teammate's drafts,
- * nobody it is about is erased, and they may read what the workflow that
- * asked for it, if one did, may have read;
+ * nobody it is about is erased, and they may read what the workflow whose
+ * data is in it, if one's is, may have read;
  * a person a run was told of, while they are an active member, and
  * a public web read, always.
  * Anything else, an unknown source or a bare connection included, is
@@ -864,7 +861,7 @@ export const untrustedBrainTextForWeb = (source: string): boolean => {
  * Brain kept of it (`connectionOfSource`), a version recalled or a memory
  * handed over drawn from one; or a teammate's draft, which answers what
  * someone outside may have written. What a run's result names as read from
- * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
+ * outside (run-result.ts `describeRun`'s `readFrom`), from the run's own
  * record, never from anything it read: with no connection for a source
  * kept from one under a key that names none. A memory a read rests on
  * but didn't hand over (resting or standing) hands over nothing.

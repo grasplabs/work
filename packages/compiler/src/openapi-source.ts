@@ -398,8 +398,8 @@ const sourceOf = (
   ];
   const openapi = `{ ${recorded.join(", ")} }`;
   // Each a getter, so a connector's isolate, which serves one call, builds
-  // only the schemas and tool that call reads (the runtime's define.ts,
-  // `serveDeclared`).
+  // only the schemas and tool that call reads (the runtime's
+  // define.ts).
   const entries = (
     getters: readonly { name: string; value: string }[]
   ): string[] =>

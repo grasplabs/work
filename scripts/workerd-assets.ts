@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { parseJsonc } from "./wrangler-config-rules.ts";
+import { parseJsonc } from "./jsonc.ts";
 
 /** The assets service's name in the workerd config. */
 export const assetsServiceName = "assets";

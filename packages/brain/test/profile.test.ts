@@ -13,7 +13,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Store } from "./entity-helpers.ts";
-import { shared, unique } from "./entity-helpers.ts";
+import { called, shared, unique } from "./entity-helpers.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 const own = (person: string): Store =>
@@ -22,12 +22,6 @@ const readerOf = (person: string): Reader & { person: string } => ({
   person,
   groups: [],
 });
-
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 const me: NewEntity = { key: "me", kind: "person", own: true };
 const whole = { tokens: 32_000 };
@@ -129,7 +123,7 @@ describe("a person's profile", () => {
           "Leads sales",
         ]);
       });
-      expect(rows).toBeLessThan(250);
+      expect(rows).toBeLessThan(260);
     }
   );
 
@@ -311,7 +305,49 @@ describe("a person's profile", () => {
         latest.toSorted().toReversed().slice(0, 3)
       );
     });
-    expect(rows).toBeLessThan(400);
+    // One row for each of the 500, to find what they asked for among them.
+    expect(rows).toBeLessThan(700);
+  });
+
+  // A later question recalls a fact by its words; a wish about every answer
+  // is only here.
+  it("keeps what they asked for before newer facts, and leaves the facts half", async () => {
+    const person = unique("profile");
+    // Eight tokens, and six for each of the others.
+    const wish = "Wants answers in Dutch";
+    const facts = Array.from({ length: 20 }, (_, i) => `Runs depot ${i + 10}`);
+    const wishes = Array.from({ length: 20 }, (_, i) => `Asks price ${i + 10}`);
+    const budget = { tokens: 50 };
+    const add = async (
+      type: "fact" | "preference",
+      said: string[],
+      to = person
+    ) => {
+      for (const statement of said) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await remember(to, aboutThem(to, statement, { type }));
+      }
+    };
+
+    await add("preference", [wish]);
+    await add("fact", facts);
+    await expect(statementsOf(person, budget)).resolves.toStrictEqual([
+      wish,
+      ...facts.toReversed().slice(0, 7),
+    ]);
+
+    await add("preference", wishes);
+    await expect(statementsOf(person, budget)).resolves.toStrictEqual([
+      ...wishes.toReversed().slice(0, 4),
+      ...facts.toReversed().slice(0, 4),
+    ]);
+
+    // Without facts, the whole budget is theirs.
+    const asking = unique("profile");
+    await add("preference", wishes, asking);
+    await expect(statementsOf(asking, budget)).resolves.toStrictEqual(
+      wishes.toReversed().slice(0, 8)
+    );
   });
 
   it("skips expired and future facts but stops at a current statement that cannot fit", async () => {

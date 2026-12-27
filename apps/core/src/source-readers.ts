@@ -3,18 +3,17 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { providerIds, signInConfig } from "./auth/config.ts";
+import { erasureBegan } from "./auth/membership-sql.ts";
 import {
   accounts,
   brainSyncDisconnects,
   personalAccounts,
   directoryGroupMembers,
   directoryPeople,
-  personErasures,
   signInAddresses,
   sourceReaderGroups,
   sourceReaderTokens,
@@ -107,12 +106,12 @@ export const readerGroupRequestsPerTick = 1000;
  * How many D1 queries one run of connect's reads of people's groups may
  * make before it starts no other turn, counted all told (the due list,
  * each connection's token, each write). The platform's limit is D1's
- * queries per Worker invocation: 1,000 on Workers Paid, a batch counting
- * as one, as Cloudflare's D1 limits page states it (checked 18 November
- * 2026; past it a query fails). The run is connect's own invocation:
- * Cloudflare's service bindings page counts each call to a service binding
- * as a Worker invocation. Half of it: the other half is room for the one
- * turn under way when the share is reached, whose worst case is a token
+ * queries per Worker invocation: 10,000 by default on Workers Paid, a batch
+ * counting as one, as Cloudflare's D1 limits page states it (checked 25
+ * December 2026; past it a query fails). The run is connect's own
+ * invocation: Cloudflare's service bindings page counts each call to a
+ * service binding as a Worker invocation. Far below it, with room for the
+ * one turn under way when the share is reached, whose worst case is a token
  * renewal waiting out another's lease (connect's tokens.ts `refreshed`:
  * three queries every 100 ms for 15 s, about 460 with the turn's own).
  */
@@ -205,18 +204,6 @@ export const plainPrincipalOf = (reader: SourceReader): string | undefined => {
     }
   }
 };
-
-/**
- * That the erasure of the person `userId` began (`person_erasures`, kept
- * from the request on), as SQL. Every write that names a person, or an
- * address or account of theirs, carries `NOT` it in its own statement:
- * computed from what was read before the erasure, it writes nothing once
- * the erasure began, and nothing is left after its `identity` area ran
- * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
- * a trigger (migration 0272).
- */
-export const erasureBegan = (userId: string): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;
 
 /**
  * Keeps the address a sign-in proved among every address the person
@@ -464,7 +451,9 @@ const readingAccountsOf = (
  * membership (brain/readers.ts `memberGroupsOf`): through the person the
  * daily read tied to them (`directory_people.user_id`), while their
  * directory account is on, each with when the read that listed them
- * started.
+ * started. The provider is unary-plussed off the tables' own keys, which
+ * it leads: SQLite would otherwise read every group's members to find the
+ * one person's.
  */
 export const directoryGroupsRead = (db: DrizzleD1Database, userId: string) =>
   db
@@ -484,7 +473,7 @@ export const directoryGroupsRead = (db: DrizzleD1Database, userId: string) =>
     )
     .where(
       and(
-        eq(directoryPeople.provider, entra.provider),
+        sql`+${directoryPeople.provider} = ${entra.provider}`,
         eq(directoryPeople.userId, userId),
         // A deleted account is kept as one turned off.
         eq(directoryPeople.enabled, true)

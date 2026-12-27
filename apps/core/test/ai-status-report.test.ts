@@ -3,16 +3,15 @@ import {
   aiStatusReportPurpose,
   aiStatusReportSchema,
 } from "@grasp-os/shared/ai-status-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { recordResponse } from "../src/model-usage.ts";
-import { models } from "../src/models.ts";
+import { voiceModels } from "../src/model-voice.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { platformSpeech } from "../src/speech.ts";
+import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answeringProvider,
@@ -20,13 +19,12 @@ import {
   keyChanger,
 } from "./model-provider.ts";
 import { routed, signedInApi } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // The organization's AI, for the admin: which providers it connected and
 // how their calls last fared, from real calls through the gateway, and
 // never a key. The ways it can fail, tried first: anyone but the admin
-// reading it (unsigned, signed with another key or for another purpose,
-// sent long ago, no request at all), and an answer that carries a key or
+// reading it (unsigned, sent long ago, no request at all; a wrong
+// signature: admin-signed.test.ts), and an answer that carries a key or
 // its mask. And what Grasp's own features cost on its keys this month and
 // last, from the ledger's charges for real calls through the gateway,
 // where a call on the organization's own key never counts. The providers
@@ -34,19 +32,8 @@ import { adminCallSecret } from "./test-env.ts";
 
 const idp = mockIdp();
 
-/** `body`'s signature as the admin makes it, for `purpose`. */
-const signatureOf = async (
-  body: string,
-  secret = adminCallSecret(),
-  purpose = aiStatusReportPurpose
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
-};
+/** A body's signature as the admin makes it. */
+const signatureOf = signerFor(aiStatusReportPurpose);
 
 /** Asks core for its AI's status through the router, signed with `signature`. */
 const ask = async (
@@ -68,7 +55,7 @@ const ask = async (
 /** What a line of `characters` costs at Eleven v4's $0.08 a thousand: 80 micros each. */
 const lineMicros = (characters: number): number => characters * 80;
 
-/** What GPT-4o Transcribe costs for `seconds`, at $0.60 an hour, in micros. */
+/** What Voxtral costs for `seconds`, at $0.60 an hour, in micros. */
 const heardMicros = (seconds: number): number =>
   Math.round(((seconds * 0.6) / 3600) * 1e6);
 
@@ -103,15 +90,15 @@ const said = async (month: string): Promise<number> => {
   return lineMicros(text.length);
 };
 
-/** `seconds` of a recording heard in `month`, on Grasp's key. */
+/** `seconds` heard live in `month`, on Grasp's key. */
 const heard = async (month: string, seconds: number): Promise<void> => {
-  const listening = await models(inMonth(month)).listen({
-    model: "openai/gpt-4o-transcribe",
+  const listening = await voiceModels(inMonth(month)).listen({
+    model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,
-    purpose: "onboarding.hear",
-    trigger: { type: "system" },
-    work: { onboarding: true },
+    purpose: "chat.dictation",
+    trigger: newPerson(),
+    work: { platform: "dictation" },
   });
   await listening.heard(seconds, "answered");
 };
@@ -168,7 +155,7 @@ const organizationOf = async () => {
   const { providers } = aiStatusReportSchema.parse(
     JSON.parse(await reportText())
   );
-  return providers.filter(({ kind }) => kind === "organization");
+  return providers;
 };
 
 describe("the organization's AI, for the admin", () => {
@@ -183,9 +170,13 @@ describe("the organization's AI, for the admin", () => {
         keyChanger
       );
     }
+    // A call on Grasp's own key says nothing of the organization's AI. In a
+    // month the report doesn't show, so it isn't among what the others sum.
+    await said(monthBack(2));
     const none = await organizationOf();
 
-    const key = `test-status-key-${crypto.randomUUID()}`;
+    // Ends in letters no time, count or name in the report holds.
+    const key = `test-status-key-${crypto.randomUUID()}-QZXW`;
     await connectModels(key, [
       "mistral/mistral-large-latest",
       "anthropic/claude-sonnet-4-5",
@@ -315,7 +306,7 @@ describe("the organization's AI, for the admin", () => {
           },
           {
             feature: "transcription",
-            model: "openai/gpt-4o-transcribe",
+            model: "mistral/voxtral-mini-transcribe-realtime-3",
             micros: heardMicros(30),
           },
         ],
@@ -333,34 +324,23 @@ describe("the organization's AI, for the admin", () => {
     });
   });
 
-  it("refuses anyone but the admin: unsigned, signed otherwise or for another purpose, sent long ago, or no request at all", async () => {
+  it("refuses a request unsigned, sent long ago, or none at all", async () => {
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
-    const [
-      otherSecretSignature,
-      otherKeySignature,
-      oldSignature,
-      emptySignature,
-      freshSignature,
-    ] = await Promise.all([
-      signatureOf(fresh, "another-secret"),
-      signatureOf(fresh, adminCallSecret(), "grasp-os another report key"),
+    const [oldSignature, emptySignature, freshSignature] = await Promise.all([
       signatureOf(old),
       signatureOf("{}"),
       signatureOf(fresh),
     ]);
     const statuses = await Promise.all([
       ask(fresh, null),
-      ask(fresh, otherSecretSignature),
-      // A key derived for another purpose reads nothing here.
-      ask(fresh, otherKeySignature),
       ask(old, oldSignature),
       ask("{}", emptySignature),
       ask(fresh, freshSignature, "GET"),
     ]);
 
     expect(statuses.map(({ status }) => status)).toStrictEqual([
-      403, 403, 403, 403, 403, 404,
+      401, 403, 403, 404,
     ]);
   });
 });

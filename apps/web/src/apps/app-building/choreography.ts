@@ -1,15 +1,12 @@
-import {
-  ease,
-  mix,
-  orbMotion,
-  orbParts,
-  pose,
-  rgbOf,
-} from "../../agents/orb/engine.ts";
-import type { Part, Parts } from "../../agents/orb/engine.ts";
-import { orbColours } from "../../agents/orb/palette.ts";
+/** From 0 to 1 between two moments, softly at both ends. */
+export const ease = (from: number, to: number, at: number): number => {
+  const u = Math.max(0, Math.min(1, (at - from) / (to - from)));
+  return u * u * (3 - 2 * u);
+};
+export const mix = (from: number, to: number, share: number): number =>
+  from + (to - from) * share;
 
-/** Intro split + frame arrival (plays once), then loops endlessly across two crafting cycles. */
+/** Two come out from behind Stephen, and the frame arrives (plays once), then loops endlessly across two crafting cycles. */
 export const loopStart = 5.4;
 export const cycleSeconds = 11;
 export const loopSpan = cycleSeconds * 2;
@@ -27,16 +24,14 @@ interface Point {
 }
 
 const centre = { x: 300, y: 200 };
-const idle = orbMotion(0.3).step(0, true).frame;
-const jade = rgbOf(orbColours.evergreen);
 const turn = Math.PI * 2;
 
 const homeTop: Point = { x: 142, y: 61 };
 const homeLeft: Point = { x: 91, y: 236 };
 const homeRight: Point = { x: 509, y: 236 };
 
-// The pen and the chart share a curve. Its gentler bends let the Orb lead
-// with its eyes without having to bob up and down over every point.
+// The pen and the chart share a curve. Its gentler bends let whoever
+// draws it glide along without having to bob up and down over every point.
 const heights = [196, 184, 188, 168, 177, 175, 154, 160, 146];
 export const chartPoint = (share: number): Point => {
   const index = share * (heights.length - 1);
@@ -132,19 +127,47 @@ const cyclePaths = (
   return [top, left, right];
 };
 
+/** One of the three heads: Stephen, and the two who help him. */
 export interface Builder extends Point {
   radius: number;
-  body: Parts;
+  /** How far it leans, in radians. */
+  tilt: number;
 }
 
-const blinkAt = (t: number, start: number) =>
-  ease(start, start + 0.11, t) - ease(start + 0.11, start + 0.26, t);
+/** How large each is at work: Stephen, and the two. */
+const sizes: readonly number[] = [27, 22, 22];
+/** How large they are in the middle, before they go to work. */
+const GREETS = 58;
+const GATHERED = 40;
+const HELPER = 30;
 
-// Keep the kit's actual blended surface until both buds clear it. From
-// there each sphere gets its own stamp, starting at its exact split pose,
-// and stays out continuously crafting across every loop cycle.
+/** How large each is at most, before they are at work and from then on. */
+export const largest = (elapsed: number): readonly number[] =>
+  elapsed < loopStart ? [GREETS, HELPER, HELPER] : sizes;
+
+/** Where one is as `split` goes from 0 to 1: Stephen makes room, and the two come out from behind him. */
+const together = (i: number, split: number, sway: number): Builder => {
+  const y = centre.y - 9 + 4 * sway;
+  if (i === 0) {
+    return {
+      x: centre.x,
+      y: y - 12 * split,
+      radius: mix(GREETS, GATHERED, split),
+      tilt: 0,
+    };
+  }
+  const side = i === 1 ? -1 : 1;
+  return {
+    x: centre.x + side * 86 * split,
+    y: y + 10 - 26 * 4 * split * (1 - split) + 8 * split,
+    radius: mix(HELPER * 0.7, HELPER, split),
+    tilt: side * 0.5 * split * (1 - split),
+  };
+};
+
+// From where they stand together each goes to its own place, and from there
+// they are at work across every loop.
 const fly = (
-  part: Part,
   origin: Builder,
   target: Point,
   i: number,
@@ -152,48 +175,25 @@ const fly = (
   u: number,
   loopPhase: number
 ): Builder => {
-  const { radius, body } = origin;
-  const start = {
-    x: origin.x + part.x * radius * body.sx,
-    y: origin.y - part.y * radius * body.sy,
-  };
   const travel = ease(3.35, loopStart, t);
-  const at = arc(start, target, travel, i === 0 ? 28 : 0, i === 0 ? -30 : 34);
+  const at = arc(origin, target, travel, i === 0 ? 28 : 0, i === 0 ? -30 : 34);
   // Integer multiples of 2*pi across loopSpan keep drift positions C1-smooth at the seam.
   const drift = loopPhase * 6 + i * 2.2;
-  const gaze = ease(3.35, 4.65, t);
-  const frame = {
-    ...idle,
-    blink:
-      blinkAt(u, 0.2 + i * 0.46) +
-      blinkAt(u, 6.5 + i * 0.41) +
-      blinkAt(t, 0.85 + i * 0.12) * (t < loopStart ? 1 : 0),
-    yaw:
-      0.19 +
-      (i === 0
-        ? 0.29 - 0.57 * ease(1.3, 3.8, u) + 0.57 * ease(8.6, 10.8, u)
-        : (300 - at.x) * 0.002),
-    pitch:
-      0.19 +
-      (200 - at.y) * 0.0025 +
-      (i === 1 ? 0.26 * (ease(0.6, 1.2, u) - ease(3.5, 4.1, u)) : 0),
-  };
-  const rig = pose(loopPhase * 3, frame);
-  const single = orbParts(rig, frame, loopPhase * 4, part.color);
-  const [face] = single.parts;
-  if (face) {
-    face.y = 0;
-    face.rotation = face.rotation.map((value, j) =>
-      mix(part.rotation[j] ?? value, value, gaze)
-    );
-  }
-  single.sx = mix(body.sx, single.sx, gaze);
-  single.sy = mix(body.sy, single.sy, gaze);
+  // Stephen leans the way he goes, the two towards what they make.
+  const lean =
+    i === 0
+      ? 0.12 *
+        (ease(0.05, 1.2, u) -
+          2 * ease(2.6, 4.4, u) +
+          ease(5.9, 7, u) -
+          ease(8.5, 9.4, u) +
+          ease(9.9, 10.85, u))
+      : (300 - at.x) * 0.0007;
   return {
     x: at.x + travel * 2 * Math.cos(drift),
     y: at.y + travel * 3 * Math.sin(drift),
-    radius: mix(radius * part.r, i === 0 ? 24 : 18, travel),
-    body: single,
+    radius: mix(origin.radius, sizes[i] ?? origin.radius, travel),
+    tilt: origin.tilt + travel * lean,
   };
 };
 
@@ -209,42 +209,17 @@ export const sceneAt = (rawTime: number) => {
   const dial = inLoop ? ease(1.72, 4, u) : 0;
   const fadeOut = inLoop ? ease(8.3, 9.6, u) : 0;
   const split = ease(0.9, 3.35, t);
-
-  const frame = {
-    ...idle,
-    agents: 2,
-    split,
-    lid: 0,
-    yaw:
-      0.19 -
-      0.33 * ease(0.45, 1.3, t) +
-      0.62 * ease(1.5, 2.45, t) -
-      0.29 * ease(2.55, 3.35, t),
-    pitch: 0.19,
-  };
-  const rig = pose(Math.sin(inLoop ? loopPhase * 3 : (t * Math.PI) / 3), frame);
-  const origin = {
-    ...centre,
-    y: centre.y - 9 + 4 * Math.sin(inLoop ? loopPhase * 3 : (t * Math.PI) / 3),
-    radius: 58 - 9 * split,
-    body: orbParts(rig, frame, inLoop ? loopPhase * 4 : t, jade),
-  };
-  // The buds dip to meet their own shadows just before they leave.
-  for (const bud of origin.body.parts.slice(1)) {
-    bud.y = mix(bud.y, -0.67, ease(0.78, 1, split));
-  }
+  const sway = Math.sin(inLoop ? 0 : (t * Math.PI) / 3);
 
   const leftTip = cycle === 0 ? chartPoint(line) : kanbanPoint(line);
   const rightTip = cycle === 0 ? dialPoint(dial, 58) : barsPoint(dial);
   const targets: readonly [Point, Point, Point] = inLoop
     ? cyclePaths(u, cycle, leftTip, rightTip)
     : [homeTop, homeLeft, homeRight];
-
-  const builders =
-    split === 1
-      ? origin.body.parts.map((part, i) =>
-          fly(part, origin, targets[i] ?? centre, i, t, u, loopPhase)
-        )
-      : [origin];
-  return { builders, cycle, fadeOut, line, dial, t, u };
+  const builders = targets.map((target, i) =>
+    fly(together(i, split, sway), target, i, t, u, loopPhase)
+  );
+  /** The two are still behind him. */
+  const hidden = split === 0;
+  return { builders, hidden, cycle, fadeOut, line, dial, t, u };
 };

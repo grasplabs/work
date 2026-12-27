@@ -140,7 +140,11 @@ const watchPointerFocus = (root: Document) => {
   );
   root.addEventListener(
     "keydown",
-    () => {
+    (event) => {
+      // A key held for a shortcut (one that takes a screenshot, say) moves no focus.
+      if (event.metaKey || /^(?:Alt|Control|Meta|Shift)$/u.test(event.key)) {
+        return;
+      }
       pointer = false;
       const active = root.activeElement;
       if (active instanceof HTMLElement) {

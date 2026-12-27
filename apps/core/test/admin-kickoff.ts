@@ -3,8 +3,7 @@ import {
   adminKickoffPurpose,
 } from "@grasp-os/shared/admin-kickoff";
 import type { AdminKickoffAsk } from "@grasp-os/shared/admin-kickoff";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toBase64, toHex } from "@grasp-os/shared/encoding";
+import { toBase64 } from "@grasp-os/shared/encoding";
 import type {
   KickoffInput,
   KickoffView,
@@ -16,8 +15,8 @@ import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { commandStaff } from "./admin-command.ts";
+import { signerFor } from "./admin-signing.ts";
 import { routed } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 // The kickoff as Grasp's staff bring it in from the admin
 // (src/admin-kickoff.ts): signed with this company's key for the kickoff,
@@ -45,14 +44,7 @@ const askKickoff = async (ask: AdminKickoffAsk): Promise<void> => {
     staff: { email: commandStaff },
     ask,
   });
-  const key = await hkdfHmacKey(adminCallSecret(), adminKickoffPurpose, [
-    "sign",
-  ]);
-  const signature = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
+  const signature = await signerFor(adminKickoffPurpose)(body);
   const response = await routed(adminKickoffPath, {
     method: "POST",
     headers: {

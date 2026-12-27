@@ -122,7 +122,7 @@ export interface EventsStoppedNotification {
 }
 
 /**
- * What connect's audit events of a source say of it (connect's events.ts
+ * What connect's audit events of a source say of it (connect's event-sources.ts
  * `sourceEntry`), as core reads them to tell the owners of the triggers
  * listening there (core's connector-source-notices.ts): its event type
  * and part (none for the account's own) and whose it is (`consumer`); on
@@ -156,7 +156,7 @@ export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
 /**
  * Connect began leaving out records where the person's triggers listen,
  * as they don't fit what the connection's connector says the event holds
- * (connect's events.ts `keepRead`): their triggers start nothing for
+ * (connect's event-polling.ts `keepRead`): their triggers start nothing for
  * those, and connect never reads them again. It goes on reading the rest.
  * Told once each time it begins, after a poll kept every record it read.
  */
@@ -293,9 +293,8 @@ export const appNotificationMaxRecipients = 50;
 export const appNotificationsPerHour = 200;
 
 /**
- * What App code sends: a title, a body if it has one, and the App's page
- * to open on (`link`), the App's first when it names none or one the App
- * doesn't have. Never a URL: a notification opens the App, nothing else.
+ * What App code sends: a title, and a body if it has one. Never a URL: a
+ * notification opens the App, nothing else.
  */
 export const appNotificationMessageSchema = z.strictObject({
   title: z.string().trim().min(1).max(appNotificationTitleMax),

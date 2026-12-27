@@ -574,17 +574,17 @@ export const idempotentCalls = sqliteTable(
     /**
      * When the call now under way, or last under way, claimed the key: the
      * first claim, or a recovery's retake. A claim older than the claim
-     * timeout no longer runs, so its call may be recovered. A row from
-     * before this column counts as claimed long ago, which it was.
+     * timeout no longer runs, so its call may be recovered.
      */
     claimedAt: timestamp("claimed_at")
       .notNull()
       .default(sql`0`),
     /**
-     * The native connector build (`name@version+<code hash>`) that first
-     * claimed the key; null for a remote server's call. A call is recovered
-     * only by the build that made it: another may tag, find or repeat
-     * differently, whether or not its version was bumped.
+     * The native connector build (its name and code's hash, or a client
+     * connector's version) that first claimed the key; null for a remote
+     * server's call. A call is recovered only by the build that made it:
+     * another may tag, find or repeat differently, whether or not its
+     * version was bumped.
      */
     connectorVersion: text("connector_version"),
     /**
@@ -611,9 +611,7 @@ export const idempotentCalls = sqliteTable(
      * outcome goes on after this one, with `created_at` (its cursor). Never
      * a row number, which would tell how many calls anyone made in between,
      * and which the database may renumber. Empty only on a declined row,
-     * which no list shows. Not backfilled: nothing with this table is
-     * released (a hard cut), so no deployment holds rows from before it
-     * that a list would show.
+     * which no list shows.
      */
     listId: text("list_id").notNull().default(""),
   },
@@ -628,7 +626,6 @@ export const idempotentCalls = sqliteTable(
         table.idempotencyKey,
       ],
     }),
-    index("idempotent_calls_created_idx").on(table.createdAt),
     // How a held action ended, found by the key connect made for it.
     index("idempotent_calls_key_idx").on(table.idempotencyKey),
     // A person's calls of unknown outcome, listed and waited on.
@@ -642,8 +639,16 @@ export const idempotentCalls = sqliteTable(
       table.createdAt,
       table.listId
     ),
-    // The inputs past retention, swept on every claim: only the rows that
-    // still keep one, never every old row.
+    // Everyone's calls that may be of unknown outcome, in an admin's list's
+    // order.
+    index("idempotent_calls_unsettled_idx")
+      .on(table.createdAt, table.listId)
+      .where(sql`${table.state} IN ('unknown', 'running')`),
+    // The answers and inputs past retention, swept on every claim: only
+    // the rows that still keep one, never every old row.
+    index("idempotent_calls_kept_output_idx")
+      .on(table.state, table.createdAt)
+      .where(sql`${table.output} IS NOT NULL`),
     index("idempotent_calls_kept_input_idx")
       .on(table.createdAt)
       .where(sql`${table.input} IS NOT NULL`),
@@ -893,9 +898,10 @@ export const brainListedPlaces = sqliteTable(
  * still valid because it was asked to connect again (`needs_reauth`). The
  * row holds its own sealed copy of the tokens to revoke with (sealed for
  * the connection, as `connection_tokens` are), so the connection's tokens
- * go as ever and nothing calls with these: only the cron trigger opens
- * them, to revoke (`retryRevocations`, src/revocations.ts). A connection
- * can owe more than one: the grant asked again for, then the one that
+ * go as ever and nothing calls with these: they are opened to revoke with,
+ * by the clock or an erasure (src/revocations.ts), to see whether a
+ * connection holds the same token again, and to be sealed under a new key.
+ * A connection can owe more than one: the grant asked again for, then the one that
  * replaced it. `attempts` counts the failed tries, each waiting longer,
  * until `retry_at`.
  */
@@ -983,7 +989,8 @@ export const auditOutboxRejected = sqliteTable(
 
 /**
  * What a native connector's side effect changed, its old and new values
- * (an Excel row's cells before and after), kept for whoever audits it: the
+ * (an Excel row's cells before and after), kept for whoever audits it, for
+ * the days the audit log keeps an event (`pruneCallChanges`): the
  * audit log holds no input or output, only `hash` in the call's
  * `connection.call` event (`changeHash`), the SHA-256 of `change` as
  * stored here, so the log vouches for these values and anyone can check
@@ -1005,8 +1012,8 @@ export const callChanges = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [
-    // Found by the hash its audit event carries.
-    index("call_changes_hash_idx").on(table.hash),
+    // Read to forget those older than the audit log keeps an event.
+    index("call_changes_created_idx").on(table.createdAt),
   ]
 );
 
@@ -1018,7 +1025,7 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
 
 /**
  * Where connect listens for events a workflow's trigger waits for
- * (src/events.ts): one row per connection, event type and resource,
+ * (src/event-listening.ts): one row per connection, event type and resource,
  * while some App listens there. `resource` is the mailbox or drive a
  * permission names, or `''` for the account's own, which a permission on
  * the whole connection covers. `cursor` is where reading what changed
@@ -1027,22 +1034,22 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * read is claimed by. `failures` counts reads that
  * failed in a row, each waiting longer, back to none with each read kept,
  * but a sync's page other than its changes once they reached
- * `failedLimit` (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
- * found nothing new, each waiting longer. `failing_told_at` is when the
- * audit log was told the source is failing (`connection.events.failed` or
- * `refused`: at `failedLimit` failures in a row, or for a sync's source at
+ * `failedLimit` (src/event-polling.ts `failuresKept`); `quiet`, a sync's polls
+ * in a row that found nothing new, each waiting longer. `failing_told_at` is
+ * when the audit log was told the source is failing (`connection.events.failed`
+ * or `refused`: at `failedLimit` failures in a row, or for a sync's source at
  * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
- * for a sync's source, a page of its changes kept (src/events.ts
+ * for a sync's source, a page of its changes kept (src/event-polling.ts
  * `toldKept`), or the connection signed in to again; or, for a sync's
  * source, when its vendor's rate limit had held it for over a day.
  * `limited_since` is when a sync's source was first rate limited since a
  * read of it was last kept, or the connection signed in to again
- * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
+ * (src/event-polling.ts `waitedOutLimit`): a rate limit counts no failure, so
  * this is what says how long the vendor has had it wait.
  * `leased_until` is the `poll_at` the last read to take the source set as
  * it took it: while the two are equal and ahead, that read holds it; any
- * other `poll_at` ahead is only when it is due (src/events.ts `heldSql`).
- * `read_at` is when the
+ * other `poll_at` ahead is only when it is due (src/event-sources.ts
+ * `heldSql`). `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
@@ -1057,7 +1064,7 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * workflows that listen there (`workflows`, by core's listeners), or the
  * Brain (`brain`, a release's sync of Brain items on a connection core
  * names for it). Each consumer starts and stops only its own sources, and
- * takes and settles only their events (src/events.ts); the key leaves it
+ * takes and settles only their events (src/event-outbox.ts); the key leaves it
  * out, so the two never hold one place at once, nor its index.
  */
 export const eventSources = sqliteTable(
@@ -1101,7 +1108,7 @@ export const eventSources = sqliteTable(
  * disconnected one's are dropped. `triggered_at`, once core started its
  * triggers and put off its routing to waiting runs: from then on it is in
  * the second queue core takes from, so it never holds a trigger start
- * back (events.ts `takeConnectorEvents`), nor counts toward the room a
+ * back (event-outbox.ts `takeConnectorEvents`), nor counts toward the room a
  * read needs (`outboxHeld`): it leaves within a day, dropped by core.
  */
 export const connectorEvents = sqliteTable(
@@ -1119,7 +1126,8 @@ export const connectorEvents = sqliteTable(
   (table) => [
     uniqueIndex("connector_events_key_idx").on(table.key),
     // The first queue, in order, and what counts toward the outbox's room
-    // (events.ts `outboxHeld`): the events whose triggers haven't started.
+    // (event-outbox.ts `outboxHeld`): the events whose triggers haven't
+    // started.
     index("connector_events_fresh_idx")
       .on(table.retryAt)
       .where(sql`${table.triggeredAt} IS NULL`),
@@ -1144,8 +1152,8 @@ export const erasedPeople = sqliteTable("erased_people", {
 });
 
 /**
- * Organization and personal AI provider keys (ai-providers.ts), sealed with
- * the vault, bound to their ID, scope, owner, revision, provider, base URL
+ * Organization and personal AI provider keys (ai-provider-keys.ts), sealed
+ * with the vault, bound to their ID, scope, owner, revision, provider, base URL
  * and output token limit: a key moved to another row, owner, revision or
  * destination doesn't open. At most one key per first-party provider per
  * scope and owner; multiple OpenAI-compatible endpoints are allowed, each
@@ -1203,7 +1211,7 @@ export const chatSecrets = sqliteTable(
     sealed: text("sealed").notNull(),
     mask: text("mask").notNull(),
     status: text("status", {
-      enum: ["sealed", "redeemed", "expired"],
+      enum: ["sealed", "redeemed"],
     }).notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull(),

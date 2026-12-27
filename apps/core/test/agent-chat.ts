@@ -55,6 +55,7 @@ import {
 } from "../src/personal-workspace.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { objectIn } from "./loaded-object.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
@@ -453,7 +454,7 @@ export const chatOf = async (personId: string, ...replies: ProviderReply[]) => {
   const id = personalWorkspaceId(personId);
   const stub = workspace(env, id);
   const agent = { type: "agent" as const, agentId: chatAgentId };
-  const chat = await stub.createChat("Questions", personId);
+  const chat = await chatIn(stub, "Questions", personId);
   const provider = await fakeProvider(...replies);
   const ask = async (text: string) =>
     await askIn(stub, chat.id, { text, model });
@@ -474,7 +475,7 @@ export const personalChatsOf = async (
   const provider = await fakeProvider(...replies);
   const agent = { type: "agent" as const, agentId: chatAgentId };
   const newChat = async () => {
-    const chat = await stub.createChat("Questions", personId);
+    const chat = await chatIn(stub, "Questions", personId);
     const ask = async (text: string) =>
       await askIn(stub, chat.id, { text, model });
     return { chat, ask };
@@ -600,10 +601,26 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
     : "";
 };
 
+/** Tells `personId`'s chat `chatId` that they allowed request `id`, as `chat-connections.ts` does: its agent, then that it may go on. */
+export const toldAllowed = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  personId: string,
+  id: string = crypto.randomUUID(),
+  binding = "MAIL"
+): Promise<void> => {
+  await stub.connectionDecided(chatId, personId, {
+    id,
+    binding,
+    decision: "granted",
+  });
+  await stub.goOnAllowed(chatId, personId, id);
+};
+
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
-/** The kind of pi entry a stored message of each role is (chat-harness.ts `shownOf`). */
+/** The kind of pi entry a stored message of each role is (chat-shown.ts `shownOf`). */
 const kindOf: Record<string, string> = {
   user: questionKind,
   assistant: "pi.assistant",
@@ -947,7 +964,7 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   );
 };
 
-/** A result as the model reads it, by field (code-mode.ts `describeRun`). */
+/** A result as the model reads it, by field (run-result.ts `describeRun`). */
 const resultSchema = z.strictObject({
   readFrom: z.array(z.string()).optional(),
   returned: z.unknown().optional(),

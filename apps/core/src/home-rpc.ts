@@ -12,6 +12,7 @@ import {
   homePreferencesVersionSchema,
   followUpSchema,
   muteSimilarSchema,
+  removeMuteRuleSchema,
   homeSignatureSchema,
   noHomePreferences,
   originalEmailSchema,
@@ -41,12 +42,14 @@ import { waitingErrors } from "@grasp-os/shared/waiting";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
-import { activeMember as activeMemberCondition } from "./auth/auth.ts";
+import {
+  activeMember as activeMemberCondition,
+  standing,
+} from "./auth/membership-sql.ts";
 import { syncPersonalHomeDelta } from "./brain/sync.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
-import { standing } from "./home-brief.ts";
 import {
   homeChoicesOf,
   homeConnectionsOf,
@@ -200,9 +203,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       }
       // Read again here, last before the write, not only as the session
       // was read: someone removed or erased since writes nothing.
-      if (!(await standing(this.#env, person.userId))) {
-        throw authErrors.create("auth.unauthenticated");
-      }
+      await this.#requireStanding(person);
       const own = this.#own(person);
       const saved = await own.saveHomePreferences(
         person.userId,
@@ -228,9 +229,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     await withPerson(this.#check, async (person) => {
       // Read again here, not only as the session was: someone removed or
       // erased since makes nothing.
-      if (!(await standing(this.#env, person.userId))) {
-        throw authErrors.create("auth.unauthenticated");
-      }
+      await this.#requireStanding(person);
       const home = await homeConnectionsOf(this.#env, person);
       // A delta can erase a source and fence any outstanding refresh.
       // Claim and read the cache only once those erasures have settled.
@@ -275,9 +274,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (!parsed.success) {
         throw waitingErrors.create("waiting.invalid_item");
       }
-      if (!(await standing(this.#env, person.userId))) {
-        throw authErrors.create("auth.unauthenticated");
-      }
+      await this.#requireStanding(person);
       const own = this.#own(person);
       const entry = await own.homeBriefEntryById(
         person.userId,
@@ -315,11 +312,22 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       });
       return {
         rule,
-        preferences: muted.preferences,
-        version: muted.version,
         added: muted.added,
         updatedAt: now.toISOString(),
       };
+    });
+  }
+
+  async removeMuteRule(
+    input: z.input<typeof removeMuteRuleSchema>
+  ): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      const { data } = removeMuteRuleSchema.safeParse(input);
+      if (data === undefined) {
+        throw homePreferencesErrors.create("home.invalid_preferences");
+      }
+      await this.#requireStanding(person);
+      await this.#own(person).removeHomeMuteRule(person.userId, data.rule);
     });
   }
 

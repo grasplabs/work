@@ -60,6 +60,8 @@ export const setupPage = async (
         mail: readPart(mail),
         progress: readPart(progress),
       })
-    )
+    ),
+    // The frame's summaries, which Setup never waits for: not read.
+    { summaries: null }
   );
 };

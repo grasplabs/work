@@ -3,6 +3,7 @@ import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { z } from "zod";
 
+import { keepRecent } from "../keep-recent.ts";
 import { envelopedSchema, readEnvelope } from "./connector-schemas.ts";
 
 // What a JSON workflow run's schemas and contracts check: a value as it
@@ -21,13 +22,7 @@ export const schemaOfDescriptor = (
   let schema = schemas.get(descriptor);
   if (schema === undefined) {
     schema = schemaFromDescriptor(descriptor);
-    schemas.set(descriptor, schema);
-    if (schemas.size > schemasMax) {
-      const [oldest] = schemas.keys();
-      if (oldest !== undefined) {
-        schemas.delete(oldest);
-      }
-    }
+    keepRecent(schemas, schemasMax, descriptor, schema);
   }
   return schema;
 };

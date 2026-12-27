@@ -74,7 +74,7 @@ import { sessionHost } from "./sandboxed.ts";
  * compiler, about a second. The compiler bounds a build's CPU, not how
  * long it takes, so this is what keeps a build that never answers from
  * holding a save, an open, a review or a preview. A chat's check builds
- * this way too (agent-builds.ts), in a code run that has 30 seconds and
+ * this way too (app-draft-check.ts), in a code run that has 30 seconds and
  * runs the tests after the builds, so the wait leaves it room.
  */
 const buildWaitMs = 15_000;
@@ -1217,7 +1217,7 @@ export const checkWorkflowExpressions = async (
   noteChecks("expressions", 1, runs, Date.now() - started);
   // A check that couldn't run (tsrs failed, its answer unread) is no
   // verdict on the expressions: thrown (and never kept), for the
-  // publication to be tried again (workflow-resources.ts).
+  // publication to be tried again (workflow-definition-checks.ts).
   const stop = stopOf(diagnostics);
   if (stop !== undefined) {
     throw new Error("The type checker couldn't check the expressions.", {

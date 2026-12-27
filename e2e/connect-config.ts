@@ -4,7 +4,7 @@
  * answers Linear's MCP server in connect's place, plus the vars that send every AI
  * provider's request to the stack's fake providers (e2e/model-fake.ts),
  * so no test's request reaches a provider. They are connect's on-prem
- * relay, as plain workerd takes it (connect's src/ai-providers.ts):
+ * relay, as plain workerd takes it (connect's src/ai-endpoint-route.ts):
  * `RUNTIME_PROFILE=workerd`, the fake's host named as the deployment's
  * own (`AI_PRIVATE_HOSTS`), and the fake as `AI_PROVIDER_ORIGIN`. Written
  * where core's dev script reads it (`CONNECT_WRANGLER_CONFIG`), as a

@@ -52,7 +52,7 @@ export const RequestRows = ({
                 {subject}
               </span>
               <span {...stylex.props(look.line, look.tiny, look.muted)}>
-                {t`${name}, to ${to}`}
+                {to === null ? name : t`${name}, to ${to}`}
               </span>
             </span>
             <span {...stylex.props(look.tiny, look.muted)}>

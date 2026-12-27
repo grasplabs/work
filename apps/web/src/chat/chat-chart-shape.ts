@@ -37,7 +37,7 @@ export interface PlotPoint {
 }
 
 /** A value written at its point: the highest or the lowest. */
-export interface PlotLabel extends PlotPoint {
+interface PlotLabel extends PlotPoint {
   index: number;
   text: string;
   anchor: "start" | "middle" | "end";

@@ -144,6 +144,9 @@ const styles = stylex.create({
   },
 });
 
+/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
+const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
+
 /**
  * Starting the sign-in at core, which answers with the provider's address
  * to send the browser to. "Try again" starts another attempt while one is
@@ -154,9 +157,6 @@ const styles = stylex.create({
  * dialog has its own; otherwise it is said in the page's words for its
  * code.
  */
-/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
-const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
-
 const useSignInStart = () => {
   const core = useCore();
   const leaving = use(Leaving);
@@ -420,6 +420,27 @@ const Parts = ({
     </DialogFooter>
   </>
 );
+
+/** Which accounts it takes, for a server of one of its vendor's regions. */
+const RegionNote = ({
+  integration: { name: app, region },
+}: {
+  integration: Integration;
+}) => {
+  const { t } = useLingui();
+  if (region === undefined) {
+    return null;
+  }
+  const words = {
+    EU: t`This connects only ${app} accounts hosted in the EU. If ${app} has a server for your account's region, an admin can add it by its address.`,
+    US: t`This connects only ${app} accounts hosted in the US. If ${app} has a server for your account's region, an admin can add it by its address.`,
+  };
+  return (
+    <Alert>
+      <AlertTitle>{words[region]}</AlertTitle>
+    </Alert>
+  );
+};
 
 /**
  * The key a connector's server or a native app takes, typed in here and
@@ -1027,6 +1048,7 @@ const NativeConnect = ({
           <AlertTitle>{t`Your company added this server itself, and Grasp hasn't reviewed it.`}</AlertTitle>
         </Alert>
       ) : null}
+      {again === undefined ? <RegionNote integration={integration} /> : null}
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeCards
           integration={integration}

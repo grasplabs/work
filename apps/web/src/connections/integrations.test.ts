@@ -307,6 +307,23 @@ describe("filters, search and sections", () => {
     expect(find(tagged, "productivity")).toStrictEqual(tagged);
   });
 
+  it("opens on the apps most companies look for, then the catalog's order", () => {
+    const listed = integrationsOf(
+      ["zeta", "alpha", "notion", "google", "microsoft"].map((id) =>
+        entry(id, [])
+      ),
+      []
+    );
+
+    expect(find(listed).map(({ id }) => id)).toStrictEqual([
+      "microsoft",
+      "google",
+      "notion",
+      "zeta",
+      "alpha",
+    ]);
+  });
+
   it("finds a suite by a product it reaches, among the apps found by name", () => {
     const suites = integrationsOf(
       [

@@ -1,10 +1,12 @@
-import { afresh, frame as paced, pace, spend } from "./drawing/pace.ts";
-import { onCard } from "./drawing/sheet.ts";
+import { createClock } from "#engine/film/pace.js";
+
+import { onCard } from "./card.ts";
 
 // One loop for every Soul that moves on the page: only what is on screen is
 // stepped, one at rest isn't, nothing runs in a hidden tab (the browser holds
 // the frames back) and the loop ends with the last of them, or while there is
-// no graphics card.
+// no graphics card. Where the computer can't keep up, the engine draws less
+// (engine/film/pace.js).
 
 /** Steps one Soul; `pointer` is where the mouse is, far off the page where there is none. */
 type Step = (seconds: number, pointer: { x: number; y: number }) => void;
@@ -13,17 +15,15 @@ interface Actor {
   step: Step;
   /** Whether it may be left as it is drawn now, where it doesn't move all the time. */
   rests: (() => boolean) | undefined;
-  /** The time it has not been stepped for yet. */
-  owed: number;
 }
 
 const away = { x: -9999, y: -9999 };
 let pointer = away;
 /** On screen, and not at rest. */
 const live = new Set<Actor>();
-let round = 0;
 let frame = 0;
-let last = 0;
+/** Turns the browser's frames into even steps. */
+let clock = createClock();
 
 const moved = ({ clientX, clientY }: PointerEvent) => {
   pointer = { x: clientX, y: clientY };
@@ -36,35 +36,21 @@ const end = () => {
   if (frame !== 0) {
     cancelAnimationFrame(frame);
     frame = 0;
-    last = 0;
-    afresh();
     window.removeEventListener("pointermove", moved);
     document.removeEventListener("pointerleave", gone);
   }
 };
 
 const tick = (now: number) => {
-  const seconds = last === 0 ? 1 / 60 : Math.min(0.05, (now - last) / 1000);
-  last = now;
-  const from = performance.now();
-  // Under load a page full of Souls takes turns, half of them each frame. Not a stage with one or two.
-  round = 1 - round;
-  const half = pace.half && live.size > 3;
-  let at = 0;
+  const seconds = Math.min(0.05, clock(now));
+  // Asked for first: whatever goes wrong with one of them, the others go on.
+  frame = requestAnimationFrame(tick);
   for (const actor of live) {
-    at += 1;
-    actor.owed += seconds;
-    if (!half || at % 2 !== round) {
-      actor.step(actor.owed, pointer);
-      actor.owed = 0;
-      if (actor.rests?.() === true) {
-        live.delete(actor);
-      }
+    actor.step(seconds, pointer);
+    if (actor.rests?.() === true) {
+      live.delete(actor);
     }
   }
-  spend(performance.now() - from);
-  paced(now);
-  frame = requestAnimationFrame(tick);
   if (live.size === 0) {
     end();
   }
@@ -75,6 +61,7 @@ const run = () => {
   if (card && live.size > 0 && frame === 0) {
     window.addEventListener("pointermove", moved, { passive: true });
     document.addEventListener("pointerleave", gone);
+    clock = createClock();
     frame = requestAnimationFrame(tick);
   }
 };
@@ -141,7 +128,7 @@ export const onStage = (
       },
     };
   }
-  const actor: Actor = { step, rests, owed: 0 };
+  const actor: Actor = { step, rests };
   let here = false;
   const watch = new IntersectionObserver((seen) => {
     // Several at once on a busy page: the last is how it stands now.

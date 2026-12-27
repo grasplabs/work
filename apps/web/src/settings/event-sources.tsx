@@ -1,4 +1,3 @@
-import type { AuditRecord } from "@grasp-os/shared/audit-log";
 import { eventSourcePath } from "@grasp-os/shared/event-source-path";
 import { eventSourceHeaders } from "@grasp-os/shared/event-sources";
 import type { EventSource } from "@grasp-os/shared/event-sources";
@@ -69,7 +68,6 @@ import {
   Icon,
   LinkIcon,
   PencilIcon,
-  PlayIcon,
   PlusIcon,
   TrashIcon,
   WorkflowIcon,
@@ -81,11 +79,9 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 
 import { useCopy } from "../copy.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { formatDateTime } from "../format.ts";
 import {
   BrandDiscord,
   BrandGitHub,
@@ -98,9 +94,9 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { SecretOnce, ShownOnceDialog } from "../shown-once.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { RefusedBadge, SourceActivity } from "./event-source-activity.tsx";
 import { SettingsCard, SettingsStack } from "./section.tsx";
+import { useOpenings } from "./use-openings.ts";
 import { WebhooksHeader } from "./webhooks-header.tsx";
 
 // Workflows › Webhooks, for the organization's own admins: the event
@@ -109,8 +105,8 @@ import { WebhooksHeader } from "./webhooks-header.tsx";
 // name, its secret's state only when it needs someone (revoked), how many
 // workflows start on it, its URL to copy and a menu to rotate, revoke or
 // delete its secret, each asking first. A source opens beside the list with
-// what it takes to set the sender up, the workflows it starts and the runs
-// it started, and what it received lately (event-source-activity.tsx): a
+// what it takes to set the sender up, the workflows it starts, and what it
+// received lately and started (event-source-activity.tsx): a
 // row says only how many it refused in the last day. A new source is made
 // in two steps of one dialog: its name, then what to give the sender, the
 // secret shown that once.
@@ -469,98 +465,6 @@ const SourceRow = ({
   );
 };
 
-/** The runs a source started, as the audit log keeps them: its newest first. */
-interface StartedRun {
-  workflowId: string;
-  at: string;
-}
-
-/** The newest runs at most to show. */
-const runsShown = 10;
-
-/** The run a record says source `sourceId` started, if it is one. */
-const runOf = (record: AuditRecord, sourceId: string): StartedRun[] => {
-  const { event } = record;
-  const workflowId = event?.target?.id;
-  if (workflowId === undefined || event?.detail?.source !== sourceId) {
-    return [];
-  }
-  return [{ workflowId, at: record.receivedAt }];
-};
-
-/**
- * The runs source `sourceId` started, read from the audit log's
- * `workflow.start.admitted` events, newest first, `pages` stretches of it
- * at a time; and where an older stretch would start, if any is left.
- */
-const startedRuns = async (
-  core: Pick<CoreConnection, "withSession">,
-  sourceId: string,
-  before?: number
-): Promise<{ runs: StartedRun[]; next: number | null }> =>
-  await core.withSession(async ({ audit }) => {
-    const runs: StartedRun[] = [];
-    let next: number | null = before ?? null;
-    let first = true;
-    // A few stretches at most per look: each page reads a bounded part of the log.
-    for (let page = 0; page < 5 && runs.length < runsShown; page += 1) {
-      if (!first && next === null) {
-        break;
-      }
-      first = false;
-      // oxlint-disable-next-line no-await-in-loop -- each page goes on from the one before
-      const read = await audit.search(
-        { action: "workflow.start.admitted" },
-        next ?? undefined
-      );
-      runs.push(...read.records.flatMap((record) => runOf(record, sourceId)));
-      ({ next } = read);
-    }
-    return { runs: runs.slice(0, runsShown), next };
-  });
-
-/** What reading a source's runs came to. */
-type RunsRead =
-  | { state: "reading" }
-  | { state: "read"; runs: StartedRun[] }
-  | { state: "failed" };
-
-/**
- * Reads the runs source `sourceId` started into `onRead`, while `current`
- * is live. Outside the component, as the React Compiler can't compile `try`.
- */
-const readRuns = async (
-  core: Pick<CoreConnection, "withSession">,
-  sourceId: string,
-  current: { live: boolean },
-  onRead: (read: RunsRead) => void
-): Promise<void> => {
-  let read: RunsRead;
-  try {
-    const { runs } = await startedRuns(core, sourceId);
-    read = { state: "read", runs };
-  } catch {
-    read = { state: "failed" };
-  }
-  if (current.live) {
-    onRead(read);
-  }
-};
-
-/** The runs source `sourceId` started, newest first, read as it opens. */
-const useRecentRuns = (sourceId: string): RunsRead => {
-  const core = useCore();
-  const [read, setRead] = useState<RunsRead>({ state: "reading" });
-  useEffect(() => {
-    const current = { live: true };
-    void readRuns(core, sourceId, current, setRead);
-    return () => {
-      current.live = false;
-    };
-  }, [core, sourceId]);
-  return read;
-};
-
 /** Quiet words in a section's card, in its rows' inset. */
 const CardWords = ({ children }: { children: string }) => (
   <p {...stylex.props(styles.cardWords)}>{children}</p>
@@ -569,7 +473,8 @@ const CardWords = ({ children }: { children: string }) => (
 /**
  * A source, opened beside the list (in a Sheet on a narrow screen, where it
  * isn't `framed`): what the sender needs (its URL, its secret's state and
- * how to sign with it), the workflows it starts, and the runs it started.
+ * how to sign with it), what it received and how many workflows each event
+ * started, and the workflows it starts.
  */
 const SourceInspector = ({
   source,
@@ -587,19 +492,10 @@ const SourceInspector = ({
   const { t } = useLingui();
   const navigate = useNavigate();
   const changes = useSourceChanges(source, onSecret, onChanged);
-  const runs = useRecentRuns(source.id);
   const { name } = source;
   const url =
     source.delivery === null ? undefined : urlOf(source.delivery.token);
   const starts = startsOf(source);
-  const names = new Map(starts.map((workflow) => [workflow.id, workflow.name]));
-  const openWorkflow = (workflow: string, runsView: boolean): void => {
-    void navigate({
-      to: "/workflows/$workflow",
-      params: { workflow },
-      ...(runsView ? { search: { view: "runs" as const } } : {}),
-    });
-  };
   const setup: InspectorSection = {
     id: "setup",
     title: t`Setup`,
@@ -642,7 +538,10 @@ const SourceInspector = ({
             name: workflow.name,
             icon: WorkflowIcon,
             onClick: () => {
-              openWorkflow(workflow.id, false);
+              void navigate({
+                to: "/workflows/$workflow",
+                params: { workflow: workflow.id },
+              });
             },
           })),
         }
@@ -655,33 +554,6 @@ const SourceInspector = ({
             </CardWords>
           ),
         };
-  let recent: InspectorSection;
-  if (runs.state === "read" && runs.runs.length > 0) {
-    recent = {
-      id: "runs",
-      title: t`Recent runs`,
-      rows: runs.runs.map((run) => ({
-        id: `${run.workflowId}-${run.at}`,
-        name: names.get(run.workflowId) ?? t`A workflow`,
-        icon: PlayIcon,
-        detail: formatDateTime(run.at),
-        onClick: () => {
-          openWorkflow(run.workflowId, true);
-        },
-      })),
-    };
-  } else {
-    const words = {
-      reading: t`Reading the runs…`,
-      read: t`No run started from it lately.`,
-      failed: t`The runs couldn't be loaded. Reload the page to try again.`,
-    }[runs.state];
-    recent = {
-      id: "runs",
-      title: t`Recent runs`,
-      content: <CardWords>{words}</CardWords>,
-    };
-  }
   return (
     <>
       <Inspector
@@ -710,11 +582,85 @@ const SourceInspector = ({
                 },
               ]),
           workflows,
-          recent,
         ]}
         title={name}
       />
       {changes.confirmation}
+    </>
+  );
+};
+
+/** What to give a new source's sender: its URL, and its secret, shown this once. */
+interface MadeSource {
+  url: string;
+  secret: string;
+}
+
+/** A new source's name, after its sender, asked for in its dialog: `onMade` once it is made. */
+const NewSourceForm = ({
+  onChanged,
+  onMade,
+}: {
+  onChanged: () => Promise<void>;
+  onMade: (made: MadeSource) => void;
+}) => {
+  const { t } = useLingui();
+  const formId = useId();
+  const { busy, failure, run } = useCoreAction();
+  const [name, setName] = useState("");
+  const add = async (): Promise<void> => {
+    const created = await run(
+      async (session) =>
+        await session.workflowResources.sources.create({ name: name.trim() })
+    );
+    if (created !== undefined) {
+      const token = created.source.delivery?.token;
+      onMade({
+        url: token === undefined ? "" : urlOf(token),
+        secret: created.secret,
+      });
+    }
+    await onChanged();
+  };
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t`Add a webhook`}</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <form
+          aria-label={t`Add a webhook`}
+          id={formId}
+          onSubmit={(submitted) => {
+            submitted.preventDefault();
+            void add();
+          }}
+          {...stylex.props(styles.form)}
+        >
+          <Field data-invalid={failure === undefined ? undefined : true}>
+            <FieldLabel>{t`Name`}</FieldLabel>
+            <Input
+              maxLength={80}
+              onValueChange={setName}
+              placeholder="Stripe"
+              required
+              value={name}
+            />
+            <FieldError match="valueMissing">
+              {t`Enter a name for the sender.`}
+            </FieldError>
+            {failure === undefined ? null : (
+              <FieldError match>{failure}</FieldError>
+            )}
+          </Field>
+        </form>
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose>{t`Cancel`}</DialogClose>
+        <Button disabled={busy} form={formId} type="submit">
+          {t`Next`}
+        </Button>
+      </DialogFooter>
     </>
   );
 };
@@ -726,111 +672,60 @@ const SourceInspector = ({
  * takes the secret away.
  */
 const AddSource = ({
-  open,
-  onOpenChange,
+  openings: { open, opening, close },
   onChanged,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  openings: ReturnType<typeof useOpenings>;
   onChanged: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useCoreAction();
-  const [name, setName] = useState("");
-  const [made, setMade] = useState<{ url: string; secret: string }>();
-  // Which opening of the form a reply belongs to: one that comes after its
-  // form was closed is dropped, so a secret shows only in the form that
-  // asked for it, never in one opened later.
-  const opening = useRef(0);
-  const close = (): void => {
-    opening.current += 1;
-    onOpenChange(false);
-    setName("");
-    setMade(undefined);
-  };
-  const add = async (): Promise<void> => {
-    const asked = opening.current;
-    const created = await run(
-      async (session) =>
-        await session.workflowResources.sources.create({ name: name.trim() })
-    );
-    if (created !== undefined && asked === opening.current) {
-      const token = created.source.delivery?.token;
-      setMade({
-        url: token === undefined ? "" : urlOf(token),
-        secret: created.secret,
-      });
-    }
-    await onChanged();
-  };
+  const [answered, setAnswered] = useState<MadeSource & { opening: number }>();
+  // A secret shows only in the opening that asked for it, never in a later
+  // one: what comes after its form was closed is never shown.
+  const made = open && answered?.opening === opening ? answered : undefined;
   return (
     <Dialog
       // Once the secret shows, only Done takes it away: never a stray press beside it.
       dismissible={made === undefined}
       onOpenChange={(next) => {
         if (!next) {
+          setAnswered(undefined);
           close();
         }
       }}
       open={open}
     >
-      {made === undefined ? (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Add a webhook`}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <form
-              aria-label={t`Add a webhook`}
-              id="new-source"
-              onSubmit={(submitted) => {
-                submitted.preventDefault();
-                void add();
-              }}
-              {...stylex.props(styles.form)}
-            >
-              <Field data-invalid={failure === undefined ? undefined : true}>
-                <FieldLabel>{t`Name`}</FieldLabel>
-                <Input
-                  maxLength={80}
-                  onValueChange={setName}
-                  placeholder="Stripe"
-                  required
-                  value={name}
-                />
-                <FieldError match="valueMissing">
-                  {t`Enter a name for the sender.`}
-                </FieldError>
-                {failure === undefined ? null : (
-                  <FieldError match>{failure}</FieldError>
-                )}
-              </Field>
-            </form>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose>{t`Cancel`}</DialogClose>
-            <Button disabled={busy} form="new-source" type="submit">
-              {t`Next`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      ) : (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Give this to the sender`}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <SettingsStack>
-              <Snippet aria-label={t`Copy the URL`} value={made.url} />
-              <SecretOnce secret={made.secret} />
-              <Recipe secret={made.secret} url={made.url} />
-            </SettingsStack>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose variant="default">{t`Done`}</DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      )}
+      <DialogContent>
+        {made === undefined ? (
+          <NewSourceForm
+            key={opening}
+            onChanged={onChanged}
+            onMade={(source) => {
+              setAnswered((now) =>
+                now !== undefined && now.opening > opening
+                  ? now
+                  : { ...source, opening }
+              );
+            }}
+          />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t`Give this to the sender`}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <SettingsStack>
+                <Snippet aria-label={t`Copy the URL`} value={made.url} />
+                <SecretOnce secret={made.secret} />
+                <Recipe secret={made.secret} url={made.url} />
+              </SettingsStack>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose variant="default">{t`Done`}</DialogClose>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
     </Dialog>
   );
 };
@@ -854,7 +749,7 @@ export const EventSourcesSettings = ({
   // reading it again never takes the secret away unseen.
   const [secret, setSecret] = useState<string>();
   const [opened, setOpened] = useState<string>();
-  const [adding, setAdding] = useState(false);
+  const adding = useOpenings();
   // Beside the list where the page has room for both; in a Sheet otherwise.
   const holder = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(true);
@@ -876,7 +771,7 @@ export const EventSourcesSettings = ({
   const addButton = (
     <Button
       onClick={() => {
-        setAdding(true);
+        adding.show();
       }}
       size="sm"
       variant="outline"
@@ -946,7 +841,7 @@ export const EventSourcesSettings = ({
           secret={secret}
           title={t`The new secret`}
         />
-        <AddSource onChanged={changed} onOpenChange={setAdding} open={adding} />
+        <AddSource onChanged={changed} openings={adding} />
         {wide && open !== undefined ? (
           <div {...stylex.props(styles.split)}>
             {list}

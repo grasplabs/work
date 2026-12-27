@@ -148,7 +148,7 @@ const stored = async (
 };
 
 /** Whether the gate is open: the company's people come in. */
-export const gateOpen = async (env: Pick<Env, "DB">): Promise<boolean> => {
+export const gateOpen = async (env: GateEnv): Promise<boolean> => {
   const { closedAt } = await stored(env);
   return closedAt === null;
 };
@@ -199,7 +199,7 @@ export const mayComeIn = async (
  * they were about to be, and joined as less, is not let in after all.
  */
 export const memberMayBeIn = async (
-  env: Pick<Env, "DB" | "SIGN_IN">,
+  env: GateEnv,
   config: SignInConfig,
   userId: string
 ): Promise<boolean> => {
@@ -236,8 +236,7 @@ const share = (some: number, of: number): number => (of === 0 ? 0 : some / of);
  * place is noted or connected (one only asked for by name is not), and
  * the leads from an HR platform
  * named, as from every team taking part having one. The review by how
- * much of what needs the admin is settled and how much of the work is
- * known (`review`, 0 to 1).
+ * much of the work is known (`review`, 0 to 1).
  */
 export const knownParts = (
   view: OnboardingView,
@@ -289,7 +288,7 @@ export const gateView = async (
     await store.kickoffKnown(),
     shared.length > 0 ? 1 : 0,
     await store.choices(),
-    await store.reviewKnown()
+    await store.worksKnown()
   );
   const parts =
     flow === null
@@ -447,6 +446,8 @@ export const setGateThreshold = async (
   threshold: GateThreshold,
   by: AuditActor
 ): Promise<void> => {
+  // A deployment that starts closed has its closed row before this one.
+  await stored(env);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db

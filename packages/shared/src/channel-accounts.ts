@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { chatPlatformSchema } from "./chat.ts";
+import { oneLineText } from "./one-line-text.ts";
 
 // A person's account on a chat platform, linked to their Grasp person
 // (core's channels/accounts.ts), so the agent knows who writes on a
@@ -58,7 +59,7 @@ export const platformNameSchema = z
   .trim()
   .min(1)
   .max(100)
-  .regex(printable);
+  .regex(oneLineText);
 
 /** A chat account linked to the signed-in person, as Settings lists it. */
 export interface ChannelAccount {
@@ -116,18 +117,6 @@ export type ChannelLinkOutcome =
 export type ChannelUnlinked = "unlinked" | "not_found";
 
 /**
- * Where the signed-in person reaches Stephen in one chat app: one the
- * deployment set up, where he answers them. Only what the app shows
- * anyone who looks for him there, never a secret.
- */
-export interface ChannelReach {
-  /** The platform, by its Chat SDK adapter's name. */
-  platform: "teams" | "slack";
-  /** A link that opens a chat with him there, where the app has one. */
-  href: string | null;
-}
-
-/**
  * The signed-in person's own chat accounts, over `/rpc`; never anyone
  * else's. Grasp staff link none: they aren't the company's people.
  */
@@ -140,8 +129,6 @@ export interface ChannelAccountsApi {
   link: (secret: string) => Promise<ChannelLinkOutcome>;
   /** Unlinks one of theirs, by its {@link ChannelAccount.id}. Audited. */
   unlink: (id: string) => Promise<ChannelUnlinked>;
-  /** Where they reach Stephen: each chat app set up that he answers them in. */
-  reach: () => Promise<ChannelReach[]>;
   /**
    * Deletes every conversation they had with an agent in a chat app, as
    * Grasp keeps it: what the agent replays of it, what their Brain kept

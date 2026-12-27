@@ -28,7 +28,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { MouseEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { GraspLogo } from "../connections/brand-logos.ts";
@@ -339,6 +339,7 @@ const ownsEnter = (target: EventTarget | null): boolean =>
 /**
  * Enter goes on: it presses the step's main button (the first it names),
  * unless a field or a control has the key, or a dialog is open over the step.
+ * Held down, it goes on once: its repeats would press the steps after too.
  */
 export const useEnterGoesOn = (): RefObject<HTMLDivElement | null> => {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -346,6 +347,7 @@ export const useEnterGoesOn = (): RefObject<HTMLDivElement | null> => {
     const press = (event: KeyboardEvent) => {
       if (
         event.key !== "Enter" ||
+        event.repeat ||
         event.isComposing ||
         event.metaKey ||
         event.ctrlKey ||
@@ -369,6 +371,31 @@ export const useEnterGoesOn = (): RefObject<HTMLDivElement | null> => {
     };
   }, []);
   return ref;
+};
+
+/** The second press of a double click goes no further than here. */
+export const oncePerDoubleClick = (event: MouseEvent): void => {
+  if (event.detail > 1) {
+    event.stopPropagation();
+  }
+};
+
+/**
+ * A step's way on. The next step's stands in the same place, so the second
+ * press of a double click would answer a step nobody has seen yet, such as
+ * the plan's, which saves the day the links go out: it does nothing.
+ */
+const WayOn = ({ children }: { children: ReactNode }) => {
+  const ref = useEnterGoesOn();
+  return (
+    <div
+      ref={ref}
+      onClickCapture={oncePerDoubleClick}
+      {...stylex.props(styles.slot, fadeIn)}
+    >
+      {children}
+    </div>
+  );
 };
 
 /**
@@ -408,33 +435,26 @@ export const StepFoot = ({
   share?: number;
   /** Under a screen over the whole window: out of reach, as the bar is. */
   inert?: boolean;
-}) => {
-  const enter = useEnterGoesOn();
-  return (
-    <footer inert={inert} {...stylex.props(styles.foot)}>
-      <nav aria-label={label} {...stylex.props(footParts.start)}>
-        {start}
-      </nav>
-      <div ref={endRef} {...stylex.props(styles.footEnd)}>
-        {end === undefined ? null : (
-          <div ref={enter} {...stylex.props(styles.slot, fadeIn)}>
-            {end}
-          </div>
-        )}
-      </div>
-      {share === undefined ? null : (
-        <span aria-hidden="true" {...stylex.props(styles.track)}>
-          <span
-            {...stylex.props(
-              styles.trackFill,
-              styles.trackWidth(`${Math.round(share * 100)}%`)
-            )}
-          />
-        </span>
-      )}
-    </footer>
-  );
-};
+}) => (
+  <footer inert={inert} {...stylex.props(styles.foot)}>
+    <nav aria-label={label} {...stylex.props(footParts.start)}>
+      {start}
+    </nav>
+    <div ref={endRef} {...stylex.props(styles.footEnd)}>
+      {end === undefined ? null : <WayOn>{end}</WayOn>}
+    </div>
+    {share === undefined ? null : (
+      <span aria-hidden="true" {...stylex.props(styles.track)}>
+        <span
+          {...stylex.props(
+            styles.trackFill,
+            styles.trackWidth(`${Math.round(share * 100)}%`)
+          )}
+        />
+      </span>
+    )}
+  </footer>
+);
 
 /** The track along the page's foot: back and the part they're in, the step's way on, the line. */
 const Track = ({
@@ -670,16 +690,10 @@ export const CalmFrame = ({
 /** A step's way on, at the track's end; it fades in as it arrives (the plan's, once the story ends). */
 export const StepEnd = ({ end }: { end: ReactNode }) => {
   const slot = useContext(EndPlace);
-  const ref = useEnterGoesOn();
   if (slot === null) {
     return <div {...stylex.props(styles.end)}>{end}</div>;
   }
-  return createPortal(
-    <div ref={ref} {...stylex.props(styles.slot, fadeIn)}>
-      {end}
-    </div>,
-    slot
-  );
+  return createPortal(<WayOn>{end}</WayOn>, slot);
 };
 
 /** A sentence ends before the next is said: a title without its own stop gets one. */

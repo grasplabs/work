@@ -11,7 +11,6 @@ import type {
   BrowserBinding,
   WorkflowBinding,
 } from "./binding-types.ts";
-import type { FilesOperation } from "./file-link-references.ts";
 
 /** Why a binding's declaration was refused. */
 export class BindingDefinitionError extends Error {
@@ -61,14 +60,6 @@ export const isWorkflowBinding = (value: unknown): value is WorkflowBinding =>
 /** Whether `value` is a files or links declaration `binding` made. */
 export const isBrowserBinding = (value: unknown): value is BrowserBinding =>
   typeof value === "object" && value !== null && browserDeclarations.has(value);
-
-/** The operations a files binding may declare. */
-export const filesOperations: readonly FilesOperation[] = [
-  "upload",
-  "read",
-  "attach",
-  "delete",
-];
 
 /**
  * An exact HTTPS origin a links binding may list (`originRefusal`, in

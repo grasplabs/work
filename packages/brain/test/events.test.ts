@@ -10,28 +10,18 @@
 // (apps/core/test/brain-events.test.ts).
 import { eventsKeptMs } from "@grasp-os/brain/contract";
 import type { NewEvent } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { tagsPerStatement } from "../src/events.ts";
-import { exportSettled, tick } from "./export-reads.ts";
-import type { Store } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import { exportSettled } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
-
-/** The SHA-256 of `text`, in hex. */
-const sha256 = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 
 /** What `call` answered, or its error's message. */
 const outcome = async (call: () => Promise<unknown>): Promise<unknown> => {
@@ -293,7 +283,7 @@ describe("events", () => {
 
   it("keep an item only by its hash: an ID as its system names it is refused, nothing kept", async () => {
     const team = `team:${crypto.randomUUID()}`;
-    const hashed = await sha256("invoice-7");
+    const hashed = await sha256Hex("invoice-7");
     const readable = await outcome(async () => {
       await shared().addEvents({
         keyId,
@@ -612,6 +602,7 @@ describe("events", () => {
       }
     }
     const [annaKey = "", benKey = ""] = await unconfirmed();
+    const owed = await shared().workOverview();
     // The tick takes both, and waits on Anna's write; meanwhile Ben's
     // erasure is retried and written; then Anna's write goes on.
     const hold: Hold = { entered: false, released: false };
@@ -634,8 +625,9 @@ describe("events", () => {
     });
 
     expect({
+      owed: owed.erasures.person.unwritten,
       benBody: benBody?.includes(tagB),
       steps: await stepsFor(team),
-    }).toStrictEqual({ benBody: true, steps: [] });
+    }).toStrictEqual({ owed: 2, benBody: true, steps: [] });
   });
 });

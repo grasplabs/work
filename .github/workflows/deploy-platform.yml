@@ -22,8 +22,9 @@
 # 1Password to copy it without deploying; a secrets rollout from the admin
 # then takes it to every client. The master keys (ROUTER_KEY, CLIENT_KEY,
 # ADMIN_KEY) are the exception: a copy creates them but never replaces them, and
-# stops when 1Password's value no longer matches the store's, since
-# rotating one is a procedure of its own (scripts/store-secrets-lib.ts). The account and store ids come from the
+# stops when 1Password's value doesn't match the store's or can't be
+# compared with it, since rotating one is a procedure of its own
+# (scripts/store-secrets-lib.ts). The account and store ids come from the
 # names module, and the deployer's and the admin's settings are their
 # wrangler.jsonc vars, per stage.
 #
@@ -35,15 +36,15 @@ name: Deploy platform
 
 on:
   # CI calls it for staging on every push to main. The job reads the
-  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, so
-  # the caller passes no secrets.
+  # stage's OP_SERVICE_ACCOUNT_TOKEN from its own GitHub environment, which
+  # a called workflow gets only while its caller says `secrets: inherit`.
   workflow_call:
     inputs:
       stage:
         type: string
         required: true
     outputs:
-      # "true" when the run's commit was still main's head as the platform
+      # "true" when staging was given no newer commit as the platform
       # deployed (deploy-platform, below): CI publishes the commit's
       # release only then.
       current:
@@ -112,47 +113,48 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read
     environment: ${{ inputs.stage }}
     outputs:
       current: ${{ steps.head.outputs.current }}
     env:
       STAGE: ${{ inputs.stage }}
     steps:
-      # From CI (a push to main): deploys only main's head. A push that
-      # main has moved past, whether a newer push landed while it waited for
-      # its turn or it is a rerun of an older one, deploys nothing, and CI
-      # publishes nothing for it either (the `current` output): deploying it
-      # would roll the platform back under newer releases, and publishing it
-      # would let the old deployer roll out a release without its platform.
-      # The newer push deploys and publishes everything, since a release is
-      # a build of all of main. Main's head, not "not older than what's
-      # deployed": the newest push deploys anyway, and nothing records
-      # what's deployed. Asked once the job holds its stage's group
-      # (concurrency, above), so a newer push's deploy goes after this
-      # one's. Its `current` gates every step after it, and CI's publish:
-      # one main has moved past writes nothing and ends green. A run by
-      # hand deploys whatever commit of main it was started on, on purpose.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # From CI (a push to main): deploys only while staging was given no
+      # newer commit (scripts/newest-on-staging.sh). A re-run of an older
+      # push deploys nothing, and CI publishes nothing for it either (the
+      # `current` output): deploying it would roll the platform back under
+      # newer releases, and publishing it would let the old deployer roll
+      # out a release without its platform. Not "only main's head": pushes
+      # run one at a time, so in a busy hour main has moved past each by
+      # now, and nothing would come out until it is quiet. Asked once the
+      # job holds its stage's group (concurrency, above), so a newer push's
+      # deploy goes after this one's. Its `current` gates every step after
+      # it, and CI's publish: one that isn't writes nothing and ends green.
+      # A run by hand deploys whatever commit of main it was started on, on
+      # purpose.
       - id: head
-        name: Check the commit is still main's head
+        name: Check staging was given no newer commit
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" != push ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          head=$(bash scripts/newest-on-staging.sh)
           if [ "$head" = "$GITHUB_SHA" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Not deploying $GITHUB_SHA: main's head is $head now, which deploys the platform itself"
+            echo "::notice::Not deploying $GITHUB_SHA: staging was given $head, which is newer"
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: steps.head.outputs.current == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       # Node.js and node_modules, with no install script run.
       - if: steps.head.outputs.current == 'true'
         uses: ./.github/actions/setup
@@ -238,7 +240,7 @@ jobs:
             fi
           done
       # Router first: the router and the deployer bind the stage's hostname
-      # map, which scripts/cloudflare-account-setup.ts creates, and every
+      # map (made once per account, by hand), and every
       # platform Worker the account's Secrets Store (scripts/wrangler-deploy.ts
       # and scripts/cf-deploy.ts fill in both ids). So a router deploy that
       # fails stops the others too. Besides Workers Scripts, D1 and Secrets
@@ -265,9 +267,8 @@ jobs:
           cf r2 buckets lifecycle update "$bucket" --cf-r2-jurisdiction eu --force --rules '[{"id":"Default Multipart Abort Rule","enabled":true,"conditions":{"prefix":""},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}},{"id":"expire-builds","enabled":true,"conditions":{"prefix":"builds/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}}]' > /dev/null
       # The gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
-      # dispatch namespace through it, sends its mail through it, and will
-      # build its packages through it (its package builder, unused by core
-      # until core's cutover). The deployer only binds placed cores to it,
+      # dispatch namespace through it, sends its mail through it, and
+      # builds its packages through it. The deployer only binds placed cores to it,
       # so deploying it changes nothing for anyone until it does. Its deploy
       # builds the package builder's image with Docker from the context the
       # build wrote (packages/builder/image.ts), pushes it to the account's
@@ -368,9 +369,8 @@ jobs:
       # container, the same bytes as its code answered in the build (the
       # artifact's packages/builder/smoke-answer.json), or red: the
       # builder's code ran in the build, not here; and the version it
-      # answers. Last. On staging it never holds the release back while no
-      # core builds through it yet (core's cutover makes it part of the
-      # deploy): a failure shows as a failed step and an error on the run's
+      # answers. Last. On staging it never holds the release back: a
+      # failure shows as a failed step and an error on the run's
       # summary, not as a failed job, so CI's publish-release doesn't wait
       # on it beyond its few seconds. On production, deployed by hand, a
       # builder that doesn't work fails the run. It needs the deploy's

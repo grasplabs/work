@@ -43,7 +43,6 @@ import {
   orgReads,
   requireTargetServes,
 } from "./binding-targets.ts";
-import { reachWidened } from "./data-policy.ts";
 import {
   bindingApprovals,
   permissions,
@@ -52,19 +51,14 @@ import {
 } from "./db/core/schema.ts";
 import { holds as holdsIn, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import {
-  dropHeldFor,
-  requireStillAdmin,
-  stillAdminSql,
-} from "./permissions.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { dropHeldFor } from "./permissions.ts";
+import { reachWidened } from "./reach-widened.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
-import {
-  versionBindingsOf,
-  nextGeneration,
-  requireWorkflowRole,
-} from "./workflow-resources.ts";
-import type { PinnedBinding } from "./workflow-resources.ts";
+import type { PinnedBinding } from "./workflow-definition-checks.ts";
+import { nextGeneration, requireWorkflowRole } from "./workflow-resources.ts";
+import { versionBindingsOf } from "./workflow-versions.ts";
 import { eventListenSchema } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import {
@@ -719,14 +713,12 @@ export const approveBinding = async (
       // An event binding, which only a workflow declares, may let
       // outsiders send its runs events (app-provenance.ts `outsideIn`):
       // what every App holding the workflow's data may hold widens
-      // (data-policy.ts). Another kind names a grant, which widened as it
+      // (reach-widened.ts). Another kind names a grant, which widened as it
       // landed, or brings in no source.
       ...reachWidened(
         db,
-        by.actor ?? actorOf(by),
         { kind: subject.type, id: subject.id },
-        declared.kind === "event" ? landed : sql`0`,
-        { approval: row.id }
+        declared.kind === "event" ? landed : sql`0`
       ),
       // The connections the declaration's approvals, old and new, are on:
       // what the earlier one's personal kept events may lose their use with.

@@ -103,7 +103,7 @@ import { deployerApi } from "../deploy/context.ts";
 import { DeployError } from "../deploy/errors.ts";
 import { unregisterHostname } from "../deploy/router.ts";
 import {
-  runningRelease,
+  oneRelease,
   targetClient,
   targetReleaseOf,
 } from "../rollout/targets.ts";
@@ -118,13 +118,9 @@ import {
 import type { HeldClient } from "../runners.ts";
 import { clientInventory, destinationOf, placementOf } from "./inventory.ts";
 import type { ClientPlacement, ClientResource } from "./inventory.ts";
-import {
-  assertReleaseCanGo,
-  hasBeenLive,
-  provisionOf,
-  sendsSettled,
-  startClientProvision,
-} from "./operation.ts";
+import { sendsSettled } from "./operation/sends.ts";
+import { assertReleaseCanGo, startClientProvision } from "./operation/start.ts";
+import { hasBeenLive, provisionOf } from "./operation/state.ts";
 import { stoppedUpload } from "./stopped.ts";
 import { startAttempt } from "./workflow.ts";
 
@@ -205,7 +201,7 @@ const unrouted = async (
       hostname,
       held.clientId,
       async () => {
-        if (!(await holdsClient(db, held.clientId, held.runId))) {
+        if (!(await holdsClient(db, held))) {
           throw new OffboardingError(
             "client_busy",
             `${held.clientId} was claimed by another runner`
@@ -316,7 +312,7 @@ const assertHeld = async (
   db: AdminDatabase,
   held: { clientId: string; runId: string }
 ): Promise<void> => {
-  if (!(await holdsClient(db, held.clientId, held.runId))) {
+  if (!(await holdsClient(db, held))) {
     throw new OffboardingError(
       "client_busy",
       `${held.clientId} was claimed by another runner as it was stopped`
@@ -511,7 +507,7 @@ export const offboardPlacedClient = async (
       }
     }
   } finally {
-    await releaseRun(db, clientId, runId);
+    await releaseRun(db, { clientId, runId });
   }
 };
 
@@ -577,14 +573,14 @@ const takeBackOf = async (
   }
   const releaseId =
     target?.releaseId ??
-    (workers === undefined ? null : runningRelease(workers)) ??
+    (workers === undefined ? null : oneRelease(workers.workers)) ??
     operation.releaseId;
   await assertReleaseCanGo(db, env.RELEASES, clientId, releaseId);
   // What it goes on from, as a live client's release does
   // (`startClientRelease`): onto the release it ran, what ran before that;
   // onto another, what every Worker ran, else what ran before.
   const before =
-    (workers === undefined ? null : runningRelease(workers)) ??
+    (workers === undefined ? null : oneRelease(workers.workers)) ??
     operation.previousReleaseId;
   const same = releaseId === operation.releaseId;
   let previousReleaseId = before === releaseId ? null : before;
@@ -881,7 +877,7 @@ const deleteHeld = async (
   const deletion: Deletion = { deleted: 0, emptying: [] };
   for (const row of inventory) {
     // oxlint-disable-next-line no-await-in-loop -- in order: scripts first
-    if (!(await holdsClient(db, clientId, runId))) {
+    if (!(await holdsClient(db, { clientId, runId }))) {
       throw new OffboardingError(
         "client_busy",
         `${clientId} was claimed by another runner as it was deleted`
@@ -984,7 +980,7 @@ export const deletePlacedClient = async (
       allowedFrom,
     });
   } finally {
-    await releaseRun(db, clientId, runId);
+    await releaseRun(db, { clientId, runId });
   }
 };
 

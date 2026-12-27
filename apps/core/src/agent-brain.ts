@@ -45,12 +45,12 @@ import type {
   RecallCaller,
   WhoKnows,
 } from "./brain/code-recall.ts";
-import { brainGaps } from "./brain/rpc.ts";
 import {
   recordBrainReads,
   searchAnswer,
   searchBrainFor,
 } from "./brain/search.ts";
+import { brainGaps } from "./brain/workspace.ts";
 import { brainVersionRead, encodeBrainPin } from "./history-access.ts";
 
 // The company brain for a chat's code: `await tools.brainRecall({ question,
@@ -321,8 +321,7 @@ export class BrainAgentApi extends RunApi {
   }
 
   // The two operations an App reads as `ctx.brain.entities.find` and
-  // `.get`, flat: a chat's code reaches each API one method deep (on-prem,
-  // through code-mode.ts's bridge, by name).
+  // `.get`, flat: a chat's code reaches each API one method deep.
 
   /** A page of the entities the chat may see that match (`entities.find`). */
   async findEntities(input: unknown): Promise<Json> {
@@ -340,7 +339,7 @@ export class BrainAgentApi extends RunApi {
    * each names its conversation by its pool, never its own id
    * (brain/conversations.ts): the code may hand what it read to an App
    * others read, and nothing bounds where. Only the admin's brain page
-   * names each conversation (`brain.openGaps`). A guest or a member reads
+   * names each conversation (`brain.read`). A guest or a member reads
    * as themself.
    */
   async gaps(): Promise<AgentGap[]> {
@@ -388,7 +387,7 @@ const packItem = obj(
 /** The parts of a question nothing found, and whether the budget cut a passage. */
 const notFound = arr(str(), {
   description:
-    "The parts of the question nothing they may read holds: say so, never guess.",
+    "The parts of the question no passage this code may read holds: ask `searchBrain` before you say so, never guess.",
 });
 
 /** An entity, as the model reads it. */
@@ -434,7 +433,8 @@ const searchBrainCapability = defineCapability({
     question: str({
       minLength: 1,
       maxLength: brainQuestionMaxLength,
-      description: "The question, in words.",
+      description:
+        "The few words that name the subject, never the whole question.",
     }),
   }),
   returns: searchAnswer,
@@ -455,7 +455,7 @@ export const brainAgentApi: AgentApi = {
       reads: true,
       callers: ["code"],
       description:
-        'What this chat may read (same scope as `tools.brainFindEntities`) that answers `question` (at most 2,000 characters), within `budget.tokens` (1 to 32,000), each with its source, version and place, best first. `asOf`, an ISO 8601 date-time with its offset, reads each source as it was then (for "on a day", that day\'s last millisecond).',
+        'What this chat may read (same scope as `tools.brainFindEntities`) that answers `question` (at most 2,000 characters), within `budget.tokens` (1 to 32,000), each with its source, version and place, best first. `asOf`, an ISO 8601 date-time with its offset, reads each source as it was then (for "on a day", that day\'s last millisecond). Passages only, never memories, nor what only your person may read: `searchBrain`, which you call yourself, not from code, looks there too.',
       // Open: what else a request names is refused as the Brain refuses it.
       parameters: obj(
         { ...recallParameters, asOf: opt(str()) },

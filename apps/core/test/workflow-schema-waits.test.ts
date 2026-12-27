@@ -22,6 +22,7 @@ import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
+import { person } from "./sealed-apps.ts";
 import {
   allowedModel,
   deadlinePasses,
@@ -33,7 +34,6 @@ import {
   mailInput,
   mailOutput,
   newerEngine,
-  person,
   ranAs,
   retryingEngine,
   sealedRunOf,
@@ -361,7 +361,7 @@ const replyingWorkflow = async () => {
   return { by, workflow, mail, replyType: reply.type };
 };
 
-/** A run's reply address, as `WorkflowContext.inbox` has it. */
+/** A run's reply address, as `WorkflowCtx.inbox` has it. */
 const replyAddress = /^[^@+]+\+r-[a-z2-7]{26}@/u;
 
 /** A reply from `address`, as the run's inbox takes one by email. */

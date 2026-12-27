@@ -10,6 +10,7 @@ import { exactsOf } from "../src/exact.ts";
 import { fuse, packOf, quoteMaxLength, quoteOf } from "../src/pack.ts";
 import type { Entry, Found } from "../src/pack.ts";
 import { termsOf } from "../src/words.ts";
+import { drawsOf } from "./seeded-draws.ts";
 
 // The pure parts of the pack: the token estimate, fusion by rank, the
 // quote, and fitting to a budget. Recall through core, with access, is
@@ -50,15 +51,6 @@ const askedOf = (question: string) => ({
   terms: termsOf(question).telling,
   exacts: exactsOf(question),
 });
-
-/** A seeded generator: the same draws for the same seed. */
-const drawsOf = (seed: number) => {
-  let state = seed;
-  return (bound: number): number => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state % bound;
-  };
-};
 
 /** Words in several scripts and widths, from one to four bytes a character. */
 const alphabet = [

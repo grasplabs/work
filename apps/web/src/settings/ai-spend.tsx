@@ -40,7 +40,7 @@ import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { shownModelName } from "../chat/composer.tsx";
+import { shownModelName } from "../chat/model-names.ts";
 import { formatDollars, formatShare } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -157,7 +157,7 @@ const workflowName = (of: SpendingWorkflow, i18n: I18n): string => {
  * the tiny call that tests a key as it is connected. Drawn, it would be a
  * rising line over an axis of $0.00s.
  */
-const centMin = 0.005;
+const centMin = 0.01;
 
 /** Less than this many dollars is nothing left over: sums of floats round. */
 const leftOverMin = 0.0001;
@@ -223,13 +223,6 @@ const whereItWent = (
     .toSorted((a, b) => b.spend - a.spend);
 };
 
-/**
- * The month so far as a running total, day by day: one calm line that
- * ends at the key figure above it, never a spike for a busy day. Each day
- * is named by its number; a company's day in the month before or after
- * (its time zone's month is cut at the UTC month's edges) by its month and
- * day, so no two days read alike.
- */
 /** Day axis label for `date` (`YYYY-MM-DD`) inside or at the edge of `month`. */
 const dayLabelOf = (
   date: string,
@@ -240,6 +233,13 @@ const dayLabelOf = (
     ? String(Number(date.slice(8)))
     : outside.format(new Date(`${date}T00:00:00Z`));
 
+/**
+ * The month so far as a running total, day by day: one calm line that
+ * ends at the key figure above it, never a spike for a busy day. Each day
+ * is named by its number; a company's day in the month before or after
+ * (its time zone's month is cut at the UTC month's edges) by its month and
+ * day, so no two days read alike.
+ */
 const runningTotal = (
   days: readonly ModelDaySpend[],
   month: string,

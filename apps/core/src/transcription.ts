@@ -9,8 +9,7 @@ import type {
 } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
-import { models } from "./models.ts";
-import type { Listening } from "./models.ts";
+import type { Listening } from "./model-voice.ts";
 import { platformAi } from "./platform-ai.ts";
 import { Resampler } from "./resampler.ts";
 
@@ -19,7 +18,7 @@ import { Resampler } from "./resampler.ts";
 // transcription, over a WebSocket that connect opens to Mistral with
 // Grasp's key and relays (connect's `modelSocket`): core sends no key,
 // and the browser never sees the upstream. Only for a listening the model
-// gateway admitted (models.ts, `models(env).listen`): the rules and the
+// gateway admitted (model-voice.ts, `listen`): the rules and the
 // budgets let it through first, and the socket is the one its admission
 // opens. The caller holds it to the seconds admitted, and says what it
 // heard (`Listening.heard`).
@@ -380,19 +379,5 @@ export const platformTranscription = (
   },
 });
 
-/** The transcription model recordings are written down with, as the gateway names it. */
-export const transcriptionModel = `${platformAi.transcription.provider}/${platformAi.transcription.model}`;
-
 /** The transcription model live sockets write down with, as the gateway names it. */
-export const liveTranscriptionModel = `${platformAi.liveTranscription.provider}/${platformAi.liveTranscription.model}`;
-
-/**
- * Whether a member's dictation is set up here, as the page asks before it
- * offers a microphone (`SessionApi.dictationSetUp`): the gateway's own
- * word on what the relay answers as `transcription.unavailable`
- * (onboarding/transcription.ts), with no call made. Never the day's
- * budget, a busy gateway or a failure: those pass, and a microphone
- * hidden for them would stay hidden.
- */
-export const dictationSetUp = async (env: Env): Promise<boolean> =>
-  await models(env).canListen(liveTranscriptionModel);
+export const transcriptionModel = `${platformAi.transcription.provider}/${platformAi.transcription.model}`;

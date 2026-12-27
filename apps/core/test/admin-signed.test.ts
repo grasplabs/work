@@ -26,8 +26,6 @@ import {
   brainReportPath,
   brainReportPurpose,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { toHex } from "@grasp-os/shared/encoding";
 import {
   onboardingSummaryPath,
   onboardingSummaryPurpose,
@@ -44,12 +42,15 @@ import {
   provisionProbePurpose,
 } from "@grasp-os/shared/provision-probe";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { routed } from "./sign-in.ts";
+import { signerFor } from "./admin-signing.ts";
+import { auditedDuring, routed } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
-// Which secret each kind of signed request to core is checked against
+// Who core takes a signed request from. Every call of the admin's refuses
+// one the admin didn't sign for that call and this company, and records
+// nothing. And which secret each kind of request is checked against
 // (src/console-signed.ts): the admin's calls against the admin call
 // secret alone, the deployer's probes against the auth secret alone. A
 // signature that checks out is answered otherwise than a forged one: read,
@@ -71,39 +72,24 @@ const adminCalls = [
 
 const body = JSON.stringify({ sentAt: new Date().toISOString() });
 
-/** `body`, posted to `path` with `signature`. */
+/** `sent`, posted to `path` with `signature`. */
 const post = async (
   path: string,
-  signature: string,
-  coreEnv: Env
+  signature: string | null,
+  coreEnv: Env,
+  sent = body
 ): Promise<Response> => {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (signature !== null) {
+    headers.set(platformUpdateSignatureHeader, signature);
+  }
   const response = await routed(
     path,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        [platformUpdateSignatureHeader]: signature,
-      },
-      body,
-    },
+    { method: "POST", headers, body: sent },
     coreEnv
   );
   await response.text();
   return response;
-};
-
-/** `body`'s signature with the key `secret` gives for `purpose`. */
-const signatureOf = async (
-  purpose: string,
-  secret: string
-): Promise<string> => {
-  const key = await hkdfHmacKey(secret, purpose, ["sign"]);
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
 };
 
 /**
@@ -116,13 +102,44 @@ const takes = async (
   secret: string,
   coreEnv: Env = env
 ): Promise<boolean> => {
-  const purposeSignature = await signatureOf(purpose, secret);
+  const purposeSignature = await signerFor(purpose, secret)(body);
   const [signed, forged] = await Promise.all([
     post(path, purposeSignature, coreEnv),
     post(path, "0".repeat(64), coreEnv),
   ]);
   return signed.status !== forged.status;
 };
+
+describe("the admin's calls to core", () => {
+  it.each(adminCalls)(
+    "refuses %s unsigned, forged, signed for another call or for another company, and records nothing",
+    async (path, purpose) => {
+      const signatures = [
+        null,
+        "not hex",
+        "0".repeat(64),
+        await signerFor(purpose, "another-company's-admin-call-secret")(body),
+        ...(await Promise.all(
+          adminCalls
+            .filter(([, other]) => other !== purpose)
+            .map(async ([, other]) => await signerFor(other)(body))
+        )),
+      ];
+      const statuses: number[] = [];
+      const events = await auditedDuring(async () => {
+        const responses = await Promise.all(
+          signatures.map(async (each) => await post(path, each, env))
+        );
+        statuses.push(...responses.map(({ status }) => status));
+      });
+
+      expect({ statuses, events }).toStrictEqual({
+        statuses: signatures.map(() => 401),
+        events: [],
+      });
+    }
+  );
+});
 
 describe("the secrets core checks signed requests against", () => {
   it.each(adminCalls)(
@@ -144,7 +161,7 @@ describe("the secrets core checks signed requests against", () => {
       const answered = async (secret: string) => {
         const response = await post(
           path,
-          await signatureOf(purpose, secret),
+          await signerFor(purpose, secret)(body),
           env
         );
         return response.headers.get("cache-control") === "no-store";
@@ -190,16 +207,58 @@ describe("the secrets core checks signed requests against", () => {
     }).toStrictEqual({ whileRotating: true, afterwards: false, next: true });
   });
 
-  it("refuses every admin call on a core with no admin call secret, as one on its own premises has", async () => {
-    const withoutAdmin: Env = { ...env, ADMIN_CALL_SECRET: "" };
+  it.each(adminCalls)(
+    "refuses the admin's call to %s on a core with no admin call secret, as one on its own premises, or an empty one",
+    async (path, purpose) => {
+      const { ADMIN_CALL_SECRET: _secret, ...unset } = env;
+      // Signed from the empty secret, which anyone could.
+      expect({
+        unset: await takes(path, purpose, "", unset),
+        empty: await takes(path, purpose, "", {
+          ...env,
+          ADMIN_CALL_SECRET: "",
+        }),
+      }).toStrictEqual({ unset: false, empty: false });
+    }
+  );
+});
 
-    await expect(
-      takes(
-        adminSummaryPath,
-        adminSummaryPurpose,
-        adminCallSecret(),
-        withoutAdmin
-      )
-    ).resolves.toBeFalsy();
-  });
+describe("the company's staff access switch", () => {
+  const sentAt = new Date().toISOString();
+  const staff = { email: "sam@grasp.example" };
+
+  it.each([
+    [aiStatusReportPath, aiStatusReportPurpose, { sentAt }],
+    [onboardingSummaryPath, onboardingSummaryPurpose, { sentAt }],
+    [brainReportPath, brainReportPurpose, { sentAt, staff }],
+    [
+      brainActionPath,
+      brainActionPurpose,
+      { sentAt, staff, action: { type: "rebuild_words" } },
+    ],
+    [
+      brainErasurePath,
+      brainErasurePurpose,
+      { sentAt, staff, lookup: { kind: "person", id: crypto.randomUUID() } },
+    ],
+  ])(
+    "leaves %s answering while it is off: how Grasp runs the service, naming nobody",
+    async (path, purpose, asks) => {
+      onTestFinished(async () => {
+        await env.DB.prepare(
+          "DELETE FROM org_settings WHERE kind = 'staff_access'"
+        ).run();
+      });
+      await env.DB.prepare(
+        "INSERT INTO org_settings (kind, value, updated_at) VALUES ('staff_access', '{\"on\":false}', 0)"
+      ).run();
+      const sent = JSON.stringify(asks);
+      const signature = await signerFor(purpose)(sent);
+
+      await expect(post(path, signature, env, sent)).resolves.toHaveProperty(
+        "status",
+        200
+      );
+    }
+  );
 });

@@ -6,6 +6,7 @@ import m0003 from './0003_sync_index_erased_sources.sql';
 import m0004 from './0004_sync_index_daily_relist.sql';
 import m0005 from './0005_sync_index_part_of.sql';
 import m0006 from './0006_sync_index_empty_listing.sql';
+import m0007 from './0007_sync_index_listing_cut.sql';
 
   export default {
     journal,
@@ -16,7 +17,8 @@ m0002,
 m0003,
 m0004,
 m0005,
-m0006
+m0006,
+m0007
     }
   }
   

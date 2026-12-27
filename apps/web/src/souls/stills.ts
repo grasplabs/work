@@ -1,6 +1,6 @@
 import type { HeadDesign } from "@grasp-os/souls/design";
 import type { Head } from "@grasp-os/souls/draw";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import { loadDrawing } from "./drawing.ts";
 import { keepStill, keptStill } from "./kept-stills.ts";
@@ -16,6 +16,8 @@ const lidsOf = { open: 1, shut: 0, half: 0.32 };
 
 /** So wide a head's canvas is, in heads: its crown and its hops have room. */
 const ROOM = 2.5;
+/** How far a head's light goes on past its box, as a share of that. */
+const LIGHT = 0.3;
 /** How long a head finds its place before it is drawn, in steps of a sixtieth of a second. */
 const SETTLING = 45;
 /** So many looks are drawn beside each other. */
@@ -26,8 +28,11 @@ const heard = new Set<() => void>();
 /** The screen's own pixels to one of the page's, as heads are drawn. */
 const sharpness = (): number => Math.min(3, window.devicePixelRatio);
 
-const nameOf = ({ name }: HeadDesign, lids: Lids, side: number): string =>
-  `${name}-${lids}-${Math.round(side * sharpness())}`;
+/** A head with its eyes so, by name: asleep all of a shape are the same, whatever their hue. */
+const nameOf = ({ name, soul }: HeadDesign, lids: Lids): string =>
+  `${lids === "open" ? name : soul}-${lids}`;
+const stillName = (name: string, side: number): string =>
+  `${name}-${Math.round(side * sharpness())}`;
 
 /** Where a head's canvas goes in a box of `side` px, on whole pixels of the screen. */
 export const placeIn = ({ head }: HeadDesign, side: number) => {
@@ -37,6 +42,16 @@ export const placeIn = ({ head }: HeadDesign, side: number) => {
   const at = (off: number) =>
     Math.round((side * sharp - wide) / 2 - off * side * sharp) / sharp;
   return { size, wide: wide / sharp, left: at(head.x), top: at(head.y) };
+};
+
+/** Where its still goes over that box, its light with it: as wide as high. */
+export const stillIn = (side: number) => {
+  const sharp = sharpness();
+  const light = Math.round(side * LIGHT * sharp);
+  return {
+    wide: (Math.round(side * sharp) + 2 * light) / sharp,
+    at: -light / sharp,
+  };
 };
 
 /** Lets a head just made find its place. Whether it did: its player waits its turn on a full page. */
@@ -77,6 +92,7 @@ const drawOne = async ({ design, lids, sides }: Wanted) => {
     }
     for (const [side, stays] of sides) {
       const { size, left, top } = placeIn(design, side);
+      const { wide, at } = stillIn(side);
       const canvas = document.createElement("canvas");
       // Read back, so it is kept where that is quick.
       canvas.getContext("2d", { willReadFrequently: true });
@@ -87,10 +103,20 @@ const drawOne = async ({ design, lids, sides }: Wanted) => {
       }
       const sharp = sharpness();
       const picture = document.createElement("canvas");
-      picture.width = Math.round(side * sharp);
+      picture.width = Math.round(wide * sharp);
       picture.height = picture.width;
-      picture.getContext("2d")?.drawImage(canvas, left * sharp, top * sharp);
-      keepStill(nameOf(design, lids, side), picture.toDataURL(), stays);
+      picture
+        .getContext("2d")
+        ?.drawImage(
+          canvas,
+          Math.round((left - at) * sharp),
+          Math.round((top - at) * sharp)
+        );
+      keepStill(
+        stillName(nameOf(design, lids), side),
+        picture.toDataURL(),
+        stays
+      );
     }
     /* oxlint-enable no-await-in-loop */
   } finally {
@@ -120,11 +146,16 @@ const drawNext = async (): Promise<void> => {
   }
 };
 
-const ask = (design: HeadDesign, lids: Lids, side: number, stays: boolean) => {
-  const key = `${design.name}-${lids}`;
-  const wanted = waiting.get(key) ?? { design, lids, sides: new Map() };
+const ask = (
+  name: string,
+  design: HeadDesign,
+  lids: Lids,
+  side: number,
+  stays: boolean
+) => {
+  const wanted = waiting.get(name) ?? { design, lids, sides: new Map() };
   wanted.sides.set(side, stays || wanted.sides.get(side) === true);
-  waiting.set(key, wanted);
+  waiting.set(name, wanted);
   // Once all of this commit have asked: the sizes of one look are drawn together.
   queueMicrotask(() => {
     void drawNext();
@@ -151,7 +182,7 @@ const hear = (tell: () => void) => {
 };
 
 /**
- * A look's still for a box of `side` px, drawn if it isn't there yet; none
+ * A head's still for a box of `side` px, drawn if it isn't there yet; none
  * before the side is known. `stays`: it is kept in the browser for next time.
  */
 export const useStill = (
@@ -160,13 +191,17 @@ export const useStill = (
   side: number,
   stays: boolean
 ): string | undefined => {
+  const name = nameOf(design, lids);
   const picture = useSyncExternalStore(hear, () =>
-    side === 0 ? undefined : keptStill(nameOf(design, lids, side))
+    side === 0 ? undefined : keptStill(stillName(name, side))
   );
+  const want = useEffectEvent((missing: string) => {
+    ask(missing, design, lids, side, stays);
+  });
   useEffect(() => {
     if (side > 0 && picture === undefined) {
-      ask(design, lids, side, stays);
+      want(name);
     }
-  }, [design, lids, side, stays, picture]);
+  }, [name, side, picture]);
   return picture;
 };

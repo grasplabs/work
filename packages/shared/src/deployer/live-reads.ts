@@ -41,31 +41,6 @@ export const within = async <T>(
   }
 };
 
-/** `run` for each of `items`, at most `limit` at once, in order. */
-export const eachLimited = async <T, R>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<R>
-): Promise<R[]> => {
-  const results: R[] = [];
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      const item = items[index];
-      if (item !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time per worker
-        results[index] = await run(item);
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, worker)
-  );
-  return results;
-};
-
 /**
  * `send`, its requests stopped by `signal` too: each keeps its own
  * deadline, which starts as it's sent, and the row's stops it as well.

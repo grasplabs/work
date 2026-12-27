@@ -35,6 +35,8 @@ type Fields = Readonly<Record<string, string>>;
 interface Draft {
   held: Fields;
   refuses: boolean;
+  /** Whether a change of it is on its way, this panel's own or another. */
+  locked: boolean;
   /** What a save waits for. */
   until: Promise<boolean> | undefined;
   /** The fields in the draft as each change beside them was made. */
@@ -65,7 +67,7 @@ const Panel = ({ draft, revision }: { draft: Draft; revision: number }) => {
   const autosave = useAutosave({
     at: `${String(revision)}.${String(saves)}`,
     held: draft.held,
-    locked: false,
+    locked: draft.locked,
     place: "wait:pause",
     has: (key, text) => draft.held[key] === text,
     write: async (texts) => {
@@ -82,6 +84,7 @@ const Panel = ({ draft, revision }: { draft: Draft; revision: number }) => {
         <input
           aria-label={key}
           key={key}
+          readOnly={autosave.held}
           onBlur={autosave.handleLeave}
           onChange={(event) => {
             autosave.type({ [key]: event.target.value });
@@ -172,6 +175,7 @@ const madeBy = async (run: (draft: Draft) => Promise<void>) => {
   const draft: Draft = {
     held: { first: "1", second: "2" },
     refuses: false,
+    locked: false,
     until: undefined,
     made: [],
   };
@@ -393,6 +397,48 @@ const badFirst = async (meanwhile: () => Promise<void>) => {
   });
   return came;
 };
+
+describe("a save of a panel that waited its turn", () => {
+  beforeAll(() => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  it("leaves the panel's fields in reach while it goes, as one that goes at once does", async () => {
+    const reached: unknown[] = [];
+    await madeBy(async (draft) => {
+      draft.locked = true;
+      await draw(draft);
+      await type("first", "one");
+      await leave("first");
+      reached.push(field("first")?.readOnly);
+
+      // The other change ends, and this save goes, locking the draft itself.
+      const gate = Promise.withResolvers<boolean>();
+      draft.until = gate.promise;
+      draft.locked = false;
+      await draw(draft);
+      draft.locked = true;
+      await draw(draft);
+      reached.push(field("first")?.readOnly);
+      // Typed meanwhile and not left yet: not this save's, nor one of its own.
+      await type("second", "tw");
+
+      draft.locked = false;
+      await act$(() => {
+        gate.resolve(true);
+      });
+      await draw(draft);
+      reached.push(draft.held, shown().second);
+    });
+
+    expect(reached).toStrictEqual([
+      true,
+      false,
+      { first: "one", second: "2" },
+      "tw",
+    ]);
+  });
+});
 
 describe("a save of a panel that doesn't go through", () => {
   beforeAll(() => {

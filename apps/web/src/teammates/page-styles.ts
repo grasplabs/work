@@ -27,6 +27,8 @@ export const page = stylex.create({
   },
   /** Where no panel stands at its end. */
   rounded: { borderStartEndRadius: CORNER },
+  /** What fills it down to the card's lower edge. */
+  foot: { borderEndStartRadius: CORNER, borderEndEndRadius: CORNER },
   /** What scrolls under the bar, and holds whatever it lays out of sight. */
   scroll: {
     position: "relative",
@@ -55,7 +57,7 @@ export const page = stylex.create({
     marginBlockStart: { default: space["6"], [media.maxSm]: 0 },
   },
   /** The search beside the first page's title. */
-  search: { width: "16rem" },
+  search: { width: { default: "16rem", [media.maxSm]: "100%" } },
   /** The column of a thread: as wide as the box to write in, with room at its sides. */
   column: {
     boxSizing: "border-box",

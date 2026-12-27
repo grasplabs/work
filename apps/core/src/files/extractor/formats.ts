@@ -1,3 +1,5 @@
+import { readXml } from "@grasp-os/runtime/connector/formats";
+import type { XmlElement } from "@grasp-os/runtime/connector/formats";
 import { parse as parseCsv } from "csv-parse/browser/esm/sync";
 import { unzipSync } from "fflate";
 
@@ -116,7 +118,7 @@ const tags = (text: string, name: string): string[] =>
   text
     .split(`<${name}`)
     .slice(1)
-    .filter((tag) => tag.startsWith(" ") || tag.startsWith("/"))
+    .filter((tag) => /^[\s/>]/u.test(tag))
     .map((tag) => ` ${tag}`);
 
 /** The value of `name` in the first tag of `element`, if it has one. */
@@ -132,18 +134,46 @@ const attribute = (element: string, name: string): string | undefined => {
   return close === -1 ? undefined : xmlText(tag.slice(start, close));
 };
 
-const styleName = /<w:name\s[^<>]*w:val="(?<name>[^"<>]*)"/u;
 const headingName = /^heading (?<level>[1-6])$/iu;
-const outlineLevel = /<w:outlineLvl\s[^<>]*w:val="(?<level>\d)"/u;
-const paragraphStyle = /<w:pStyle\s[^<>]*w:val="(?<id>[^"<>]*)"/u;
-const runContent =
-  /<w:t(?:\s[^<>]*)?>(?<text>[^<]*)<\/w:t>|<w:(?<mark>tab|br)(?:\s[^<>]*)?\/>/gu;
+const outlineValue = /^[0-5]$/u;
 
-/** A heading's level from an outline level, 0 for the top. */
-const levelOfOutline = (element: string): number | undefined => {
-  const level = outlineLevel.exec(element)?.groups?.level;
-  return level !== undefined && Number(level) < 6
-    ? Number(level) + 1
+/** WordprocessingML's namespace: as Word saves it, and as Strict Open XML. */
+const wordNamespaces: ReadonlySet<string> = new Set([
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+  "http://purl.oclc.org/ooxml/wordprocessingml/main",
+]);
+
+/** A WordprocessingML element's local name; `""` for any other element. */
+const wordName = ({ uri, local }: XmlElement): string =>
+  wordNamespaces.has(uri) ? local : "";
+
+const compatibilityNamespace =
+  "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/** WordprocessingML Drawing's namespace: as Word saves it, and as Strict. */
+const drawingNamespaces: ReadonlySet<string> = new Set([
+  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+  "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+]);
+
+/** A WordprocessingML Drawing element's local name; `""` for any other. */
+const drawingName = ({ uri, local }: XmlElement): string =>
+  drawingNamespaces.has(uri) ? local : "";
+
+/** The value of `tag`'s WordprocessingML attribute `local`, if it has one. */
+const wordAttribute = (tag: XmlElement, local: string): string | undefined =>
+  Object.values(tag.attributes).find(
+    (attr) => wordNamespaces.has(attr.uri) && attr.local === local
+  )?.value;
+
+/** A toggle property's values that turn it off (ECMA-376 Part 1, 17.17.4). */
+const offValues: ReadonlySet<string> = new Set(["false", "0", "off"]);
+
+/** A heading's level from an outline-level element, 0 for the top. */
+const outlineLevelOf = (tag: XmlElement): number | undefined => {
+  const value = wordAttribute(tag, "val");
+  return value !== undefined && outlineValue.test(value)
+    ? Number(value) + 1
     : undefined;
 };
 
@@ -154,37 +184,95 @@ const levelOfOutline = (element: string): number | undefined => {
  */
 const headingStyles = (styles: string): Map<string, number> => {
   const levels = new Map<string, number>();
-  for (const style of elements(styles, "<w:style", "</w:style>")) {
-    const id = attribute(style, "w:styleId");
-    const named = headingName.exec(styleName.exec(style)?.groups?.name ?? "")
-      ?.groups?.level;
-    const level = named === undefined ? levelOfOutline(style) : Number(named);
-    if (id !== undefined && level !== undefined) {
-      levels.set(id, level);
-    }
+  if (styles === "") {
+    return levels;
   }
+  const open: string[] = [];
+  let current: { id: string; named?: number; outline?: number } | undefined;
+  readXml(styles, {
+    open: (tag) => {
+      const name = wordName(tag);
+      const parent = open.at(-1);
+      if (name === "style") {
+        const id = wordAttribute(tag, "styleId");
+        current = id === undefined ? undefined : { id };
+      } else if (current !== undefined) {
+        if (parent === "style" && name === "name") {
+          const named = headingName.exec(wordAttribute(tag, "val") ?? "")
+            ?.groups?.level;
+          if (named !== undefined) {
+            current.named = Number(named);
+          }
+        } else if (
+          parent === "pPr" &&
+          open.at(-2) === "style" &&
+          name === "outlineLvl"
+        ) {
+          current.outline = outlineLevelOf(tag);
+        }
+      }
+      open.push(name);
+    },
+    close: () => {
+      const name = open.pop();
+      if (name === "style" && current !== undefined) {
+        const level = current.named ?? current.outline;
+        if (level !== undefined) {
+          levels.set(current.id, level);
+        }
+        current = undefined;
+      }
+    },
+    text: () => {
+      // Styles carry no text.
+    },
+  });
   return levels;
 };
 
-/** A paragraph's text, with its tabs and line breaks. */
-const paragraphText = (paragraph: string): string =>
-  Array.from(paragraph.matchAll(runContent), ({ groups }) => {
-    if (groups?.mark === "tab") {
-      return "\t";
-    }
-    if (groups?.mark === "br") {
-      return "\n";
-    }
-    return xmlText(groups?.text ?? "");
-  })
-    .join("")
-    .trim();
+/**
+ * Elements whose text Word doesn't show: markup-compatibility fallbacks,
+ * tracked deletions and tracked moves' old places.
+ */
+const isUnshown = ({ uri, local }: XmlElement, name: string): boolean =>
+  (uri === compatibilityNamespace && local === "Fallback") ||
+  name === "del" ||
+  name === "moveFrom";
+
+/** Whether a drawing's properties (`wp:docPr`) hide it from view. */
+const isHiddenDrawing = ({ attributes }: XmlElement): boolean => {
+  const hidden = Object.values(attributes).find(
+    ({ uri, local }) => uri === "" && local === "hidden"
+  )?.value;
+  return hidden !== undefined && !offValues.has(hidden);
+};
+
+/**
+ * Whether `tag` is a run property that hides the run's text (`vanish`).
+ * Not `specVanish`, which Word ignores where `vanish` doesn't stand beside it.
+ */
+const hidesRun = (tag: XmlElement, name: string): boolean => {
+  if (name !== "vanish") {
+    return false;
+  }
+  const value = wordAttribute(tag, "val");
+  return value === undefined || !offValues.has(value);
+};
 
 const docxParts = new Set(["word/document.xml", "word/styles.xml"]);
+
+interface WordParagraph {
+  text: string;
+  style?: string;
+  outline?: number;
+}
 
 /**
  * A Word document, a section per heading: each paragraph on its own, a
  * heading's by its style or outline level, a table's cells each as one.
+ * Parsed strictly as XML 1.0 with namespaces (`readXml`) so comments,
+ * fallbacks, tracked deletions, hidden drawings, field codes and vanished
+ * runs can't leak hidden text into the Markdown.
  */
 const docxMarkdown = (bytes: Uint8Array): string => {
   const parts = unzipParts(bytes, (name) => docxParts.has(name));
@@ -194,22 +282,151 @@ const docxMarkdown = (bytes: Uint8Array): string => {
   }
   const headings = headingStyles(parts.get("word/styles.xml") ?? "");
   const markdown = new Markdown();
-  for (const paragraph of elements(document, "<w:p", "</w:p>")) {
-    const text = paragraphText(paragraph);
+  const open: string[] = [];
+  const paragraphs: WordParagraph[] = [];
+  const runs: boolean[] = [];
+  const fields: boolean[] = [];
+  const drawings: boolean[] = [];
+  let inBody = 0;
+  let inUnshown = 0;
+  let inCode = 0;
+
+  const reading = (): boolean =>
+    inBody > 0 &&
+    inUnshown === 0 &&
+    inCode === 0 &&
+    !runs.includes(true) &&
+    !drawings.includes(true);
+
+  const flush = (frame: WordParagraph): void => {
+    const text = frame.text.trim();
+    const { style, outline } = frame;
+    frame.text = "";
+    frame.style = undefined;
+    frame.outline = undefined;
     if (text === "") {
-      continue;
+      return;
     }
-    const style = paragraphStyle.exec(paragraph)?.groups?.id;
     const level =
-      levelOfOutline(paragraph) ??
-      (style === undefined ? undefined : headings.get(style));
+      outline ?? (style === undefined ? undefined : headings.get(style));
     if (markdown.toString() !== "") {
       markdown.append("\n\n");
     }
     markdown.append(
       level === undefined ? text : `${"#".repeat(level)} ${text}`
     );
-  }
+  };
+
+  const addText = (piece: string): void => {
+    const current = paragraphs.at(-1);
+    if (current === undefined) {
+      return;
+    }
+    const added = current.text === "" ? piece.trimStart() : piece;
+    if (added === "") {
+      return;
+    }
+    current.text += added;
+    if (current.text.length > markdown.remaining) {
+      throw new TooLargeError();
+    }
+  };
+
+  const fieldChar = (tag: XmlElement): void => {
+    if (inUnshown > 0) {
+      return;
+    }
+    const type = wordAttribute(tag, "fldCharType");
+    if (type === "begin") {
+      fields.push(true);
+      inCode += 1;
+    } else if (type === "separate" && fields.at(-1) === true) {
+      fields[fields.length - 1] = false;
+      inCode -= 1;
+    } else if (type === "end" && fields.pop() === true) {
+      inCode -= 1;
+    }
+  };
+
+  const trackOpened = (
+    tag: XmlElement,
+    name: string,
+    parent: string | undefined
+  ): void => {
+    const drawing = drawingName(tag);
+    if (drawing === "inline" || drawing === "anchor") {
+      drawings.push(false);
+    } else if (
+      drawing === "docPr" &&
+      drawings.length > 0 &&
+      isHiddenDrawing(tag)
+    ) {
+      drawings[drawings.length - 1] = true;
+    }
+    if (name === "r") {
+      runs.push(false);
+    } else if (parent === "r" && name === "fldChar") {
+      fieldChar(tag);
+    } else if (parent === "rPr" && open.at(-2) === "r" && hidesRun(tag, name)) {
+      runs[runs.length - 1] = true;
+    }
+    const current = paragraphs.at(-1);
+    if (current !== undefined && parent === "pPr" && open.at(-2) === "p") {
+      if (name === "pStyle") {
+        current.style = wordAttribute(tag, "val");
+      } else if (name === "outlineLvl") {
+        current.outline = outlineLevelOf(tag);
+      }
+    }
+  };
+
+  readXml(document, {
+    open: (tag) => {
+      const name = wordName(tag);
+      const parent = open.at(-1);
+      trackOpened(tag, name, parent);
+      open.push(name);
+      inBody += name === "body" ? 1 : 0;
+      inUnshown += isUnshown(tag, name) ? 1 : 0;
+      if (name === "p" && inBody > 0) {
+        // A paragraph nested inside another (a text box) starts a block of its own.
+        const current = paragraphs.at(-1);
+        if (reading() && current !== undefined && current.text !== "") {
+          flush(current);
+        }
+        paragraphs.push({ text: "" });
+      } else if (reading() && parent === "r") {
+        if (name === "tab") {
+          addText("\t");
+        } else if (name === "br" || name === "cr") {
+          addText("\n");
+        }
+      }
+    },
+    close: (tag) => {
+      const name = open.pop();
+      if (name === "r") {
+        runs.pop();
+      }
+      const drawing = drawingName(tag);
+      if (drawing === "inline" || drawing === "anchor") {
+        drawings.pop();
+      }
+      if (name === "p" && inBody > 0) {
+        const frame = paragraphs.pop();
+        if (frame !== undefined) {
+          flush(frame);
+        }
+      }
+      inBody -= name === "body" ? 1 : 0;
+      inUnshown -= isUnshown(tag, name ?? "") ? 1 : 0;
+    },
+    text: (chunk) => {
+      if (reading() && open.at(-1) === "t") {
+        addText(chunk);
+      }
+    },
+  });
   return markdown.toString();
 };
 
@@ -271,10 +488,160 @@ const columnOf = (reference: string | undefined): number | undefined => {
   return column - 1;
 };
 
-/** A cell as its text: a shared or inline string, a boolean, a number as written. */
+/** What a number format shows a number as, where not as its digits. */
+type NumberKind = "date" | "moment" | "time" | "hours" | "percent";
+
+/** The number formats a workbook names without writing them out. */
+const builtInFormats: readonly (readonly [string, NumberKind])[] = [
+  ["9", "percent"],
+  ["10", "percent"],
+  ["14", "date"],
+  ["15", "date"],
+  ["16", "date"],
+  ["17", "date"],
+  ["18", "time"],
+  ["19", "time"],
+  ["20", "time"],
+  ["21", "time"],
+  ["22", "moment"],
+  ["45", "time"],
+  ["46", "hours"],
+  ["47", "time"],
+];
+
+/** Text in a format: quoted, or one character after `\\`, `_` or `*`. */
+const formatText = /"[^"]*"|[\\_*]./gu;
+/** `[h]`, `[m]` or `[s]`: time counted on past a day. */
+const elapsedCode = /\[(?<code>h+|m+|s+)\]/giu;
+/** A colour or language (`[$-413]`), `AM/PM`, or parts of a second. */
+const formatAside = /\[[^[\]<=>]*\]|am\/pm|a\/p|(?<=s)[,.]0+/giu;
+/** Only codes of a date or a time, and what stands between them. */
+const dateCodes = /^[\s,:/.-]*[dmyhs][dmyhs\s,:/.-]*$/iu;
+
+/** What a number format shows a positive number as, by its first section. */
+const kindOf = (format: string): NumberKind | undefined => {
+  const [section = ""] = format.replaceAll(formatText, "").split(";");
+  const counted = section.replaceAll(elapsedCode, "$<code>");
+  const codes = counted.replaceAll(formatAside, "");
+  // A condition (`[<1]0%`): not every number shows by this section.
+  if (codes.includes("[")) {
+    return undefined;
+  }
+  if (codes.includes("%")) {
+    return "percent";
+  }
+  if (!dateCodes.test(codes)) {
+    return undefined;
+  }
+  if (counted !== section) {
+    return "hours";
+  }
+  // Without hours or seconds, `m` is a month.
+  if (!/[hs]/iu.test(codes)) {
+    return "date";
+  }
+  return /[dy]/iu.test(codes) ? "moment" : "time";
+};
+
+/** What each of a workbook's cell styles shows a number as, by its index. */
+const styleKinds = (styles: string): (NumberKind | undefined)[] => {
+  const prefix = prefixOf(styles, "styleSheet");
+  const [own = ""] = elements(
+    styles,
+    `<${prefix}numFmts`,
+    `</${prefix}numFmts>`
+  );
+  const [cells = ""] = elements(
+    styles,
+    `<${prefix}cellXfs`,
+    `</${prefix}cellXfs>`
+  );
+  const kinds = new Map<string | undefined, NumberKind | undefined>([
+    ...builtInFormats,
+    ...tags(own, `${prefix}numFmt`).map(
+      (tag) =>
+        [
+          attribute(tag, "numFmtId"),
+          kindOf(attribute(tag, "formatCode") ?? ""),
+        ] as const
+    ),
+  ]);
+  return tags(cells, `${prefix}xf`).map((tag) =>
+    kinds.get(attribute(tag, "numFmtId"))
+  );
+};
+
+const daySeconds = 86_400;
+
+/** Excel's day 0, as its serial numbers count from 1 March 1900 on. */
+const excelEpoch = Date.UTC(1899, 11, 30);
+
+/**
+ * The first day that counts right: Excel takes 1900 for a leap year, so
+ * the days before 1 March 1900 are off by one.
+ */
+const firstDay = 61;
+
+/** The day after the last, 31 December 9999. */
+const pastDays = 2_958_466;
+
+/** How many days later a workbook that counts from 1904 has its day 0. */
+const days1904 = 1462;
+
+const wholeMinute = /:00$/u;
+
+/**
+ * A number as `kind`, in one notation whatever the format's: `2027-01-14`,
+ * `2027-01-14 09:30`, `09:30:00`, `36:00:00`, `21%`. As written without a kind,
+ * and where Excel has no such day.
+ */
+const numberText = (
+  written: string,
+  kind: NumberKind | undefined,
+  dayZero: number
+): string => {
+  const value = Number(written);
+  if (kind === undefined || written === "" || !Number.isFinite(value)) {
+    return written;
+  }
+  if (kind === "percent") {
+    // Twelve digits, as 0.07 * 100 is 7.000000000000001.
+    return Number.isFinite(value * 100)
+      ? `${Number((value * 100).toPrecision(12))}%`
+      : written;
+  }
+  const seconds = Math.round(value * daySeconds);
+  const day = Math.floor(seconds / daySeconds) + dayZero;
+  const dated = kind === "date" || kind === "moment";
+  if (value < 0 || day >= pastDays || (dated && day < firstDay)) {
+    return written;
+  }
+  const at = new Date(
+    excelEpoch + (dayZero * daySeconds + seconds) * 1000
+  ).toISOString();
+  const date = at.slice(0, 10);
+  // With its seconds, as `mm:ss` shows five minutes as 05:00.
+  const time = at.slice(11, 19);
+  return {
+    date,
+    moment: `${date} ${time.replace(wholeMinute, "")}`,
+    time,
+    hours: `${Math.floor(seconds / 3600)}${time.slice(2)}`,
+  }[kind];
+};
+
+/** The strings a workbook's cells share, and how their numbers show. */
+interface CellContext {
+  shared: string[];
+  styles: (NumberKind | undefined)[];
+  /** How many days after Excel's own day 0 the workbook's is. */
+  dayZero: number;
+}
+
+/** A cell as its text: a shared or inline string, a boolean, a number as it shows. */
 const cellText = (
   cell: string,
-  shared: string[],
+  { shared, styles, dayZero }: CellContext,
   patterns: CellPatterns
 ): string => {
   const type = attribute(cell, "t");
@@ -287,6 +654,10 @@ const cellText = (
   }
   if (type === "b") {
     return value === "1" ? "TRUE" : "FALSE";
+  }
+  if (type === undefined || type === "n") {
+    const kind = styles[Number(attribute(cell, "s") ?? 0)];
+    return numberText(value, kind, dayZero);
   }
   return value;
 };
@@ -350,8 +721,12 @@ const markdownTable = (
   return markdown.toString();
 };
 
-/** A sheet's cells at their columns, with the strings they share. */
-const sheetTable = (sheet: string, shared: string[], limit: number): string => {
+/** A sheet's cells at their columns. */
+const sheetTable = (
+  sheet: string,
+  context: CellContext,
+  limit: number
+): string => {
   const prefix = prefixOf(sheet, "worksheet");
   const patterns = patternsFor(prefix);
   return markdownTable((append) => {
@@ -361,7 +736,7 @@ const sheetTable = (sheet: string, shared: string[], limit: number): string => {
       const cells: string[] = [];
       for (const cell of elements(row, `<${prefix}c`, `</${prefix}c>`)) {
         const column = columnOf(attribute(cell, "r")) ?? cells.length;
-        cells[column] = cellText(cell, shared, patterns);
+        cells[column] = cellText(cell, context, patterns);
       }
       append(cells);
     }
@@ -404,6 +779,7 @@ const workbookParts = new Set([
   "xl/workbook.xml",
   "xl/_rels/workbook.xml.rels",
   "xl/sharedStrings.xml",
+  "xl/styles.xml",
 ]);
 
 /**
@@ -425,10 +801,17 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
     elements(strings, `<${stringsPrefix}si`, `</${stringsPrefix}si>`),
     (item) => texts(item, stringsPatterns)
   );
-  const sheets = tags(
-    workbook,
-    `${prefixOf(workbook, "workbook")}sheet`
-  ).flatMap((tag) => {
+  const prefix = prefixOf(workbook, "workbook");
+  const [properties = ""] = tags(workbook, `${prefix}workbookPr`);
+  const from1904 = ["1", "true"].includes(
+    attribute(properties, "date1904") ?? ""
+  );
+  const context: CellContext = {
+    shared,
+    styles: styleKinds(parts.get("xl/styles.xml") ?? ""),
+    dayZero: from1904 ? days1904 : 0,
+  };
+  const sheets = tags(workbook, `${prefix}sheet`).flatMap((tag) => {
     const name = attribute(tag, "name");
     const target = targets.get(attribute(tag, "r:id") ?? "");
     return name === undefined || target === undefined
@@ -454,7 +837,7 @@ const xlsxMarkdown = (bytes: Uint8Array): string => {
       const sheet = Object.hasOwn(worksheets, path)
         ? worksheets[path]
         : undefined;
-      table = sheetTable(decoder.decode(sheet), shared, markdown.remaining);
+      table = sheetTable(decoder.decode(sheet), context, markdown.remaining);
       tables.set(path, table);
     }
     markdown.append(table);

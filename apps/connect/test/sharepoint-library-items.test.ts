@@ -1048,7 +1048,7 @@ describe("the picked SharePoint libraries' content", () => {
               base64: btoa("small bytes"),
             },
           },
-          // Over 4 MiB, as the native sync reads: never downloaded.
+          // Over 4 MiB: never downloaded.
           { id: "huge", content: null },
           // Its item read, its download refused: a file kept without content.
           { id: "blocked", content: null },

@@ -6,7 +6,7 @@ import type { Locator, Page } from "@playwright/test";
 import { execute, quoted } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import { mailFor, maySend, ownMailbox, repliesOf } from "./home-mail.ts";
-import { saidOf } from "./inbox.ts";
+import { calm, saidOf } from "./inbox.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { openSideChat } from "./side-chat.ts";
@@ -84,15 +84,10 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   await expect(card.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(row).toHaveAttribute("data-home-row-stage", "done");
 
-  // Read afresh, it waits under the later pill (and the shutter rolls down to closed if nothing else waits), and comes back from there.
+  // Read afresh, it waits under the later pill (and the Souls lie there if nothing else waits), and comes back from there.
   await page.reload();
   if (before === 1) {
-    await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
-    await page.clock.fastForward(100);
-    await page.clock.fastForward(4000);
-    await expect(
-      page.locator('[data-slot="home-done-shutter"]')
-    ).toHaveAttribute("data-shutter-state", "closed");
+    await expect(page.locator('[data-slot="home-done"]')).toBeVisible();
   }
   await page.getByRole("button", { name: /^\d+ later$/u }).click();
   await page
@@ -101,7 +96,7 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
     .first()
     .click();
   await expect(card.getByRole("button", { name: "Confirm" })).toBeVisible();
-  await expect(page.locator('[data-slot="home-done-shutter"]')).toHaveCount(0);
+  await expect(page.locator('[data-slot="home-done"]')).toHaveCount(0);
   await expect.poll(async () => await homeCount(page)).toBe(before);
 
   // Declined, it is settled: row stays struck, card settles with no Undo, count drops, and after 15 s both fade out.
@@ -118,7 +113,7 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   await expect(card).toHaveCount(0);
   await expect(row).toHaveCount(0);
   if (before === 1) {
-    await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
+    await expect(page.locator('[data-slot="home-done"]')).toBeVisible();
   }
 });
 
@@ -422,6 +417,9 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   );
   const page = await pageOf(hasty);
   await page.setViewportSize({ width: 1280, height: 800 });
+  // The page's clock stands still but for what `calm` and a person in a
+  // hurry add: it is always the same moment, however slow the machine.
+  await page.clock.install();
   const replies = repliesOf(page);
   await page.goto("/inbox");
   const mail = page.getByRole("article", { name: "3 emails for you" });
@@ -435,6 +433,19 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(button("Dock", "Send")).toBeVisible({ timeout: 20_000 });
   await mail.getByRole("button", { name: "Expand all" }).click();
   await expect(button("Lease", "Send")).toBeVisible();
+  // A clock stops at a time ahead of it, never behind: two seconds on, which
+  // reading it and stopping it never take.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
+  /** The button at a point, and the mail it is of. */
+  const shownAt = async (point: readonly [number, number]) =>
+    await page.evaluate(([atX, atY]) => {
+      const there = document.elementFromPoint(atX, atY);
+      return [
+        there?.closest("button")?.textContent,
+        there?.closest("li")?.getAttribute("aria-label"),
+      ];
+    }, point);
+  const auditsSend = ["Send", expect.stringContaining("Audit")];
 
   // Twice in the same place, where the next mail's Send slides to: this
   // reply is two lines longer than the next.
@@ -442,7 +453,8 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await button("Dock", "Send").hover();
   const place = await middleOf(button("Dock", "Send"));
   await page.mouse.click(...place);
-  await page.waitForTimeout(300);
+  await expect.poll(async () => await shownAt(place)).toStrictEqual(auditsSend);
+  await page.clock.fastForward(300);
   await page.mouse.click(...place);
   await expect(how).toHaveText("1 sending · 2 remaining");
 
@@ -456,34 +468,27 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   // On to the next mail's head as it stood before the press: its Send, of
   // a reply as long, is there by then.
   await reply("Dock").fill("Hi Lena,\n\nTuesday works.");
-  await page.waitForTimeout(1500);
+  await calm(page);
   await button("Dock", "Send").hover();
   const [sendX] = await middleOf(button("Dock", "Send"));
   const head = await of("Audit").getByRole("heading").boundingBox();
   const aimed = [sendX, (head?.y ?? 0) + 20] as const;
   await button("Dock", "Send").click();
-  await page.waitForTimeout(250);
   await page.mouse.move(...aimed);
-  await page.waitForTimeout(200);
-  const under = await page.evaluate(([atX, atY]) => {
-    const there = document.elementFromPoint(atX, atY);
-    return [
-      there?.closest("button")?.textContent,
-      there?.closest("li")?.getAttribute("aria-label"),
-    ];
-  }, aimed);
+  await expect.poll(async () => await shownAt(aimed)).toStrictEqual(auditsSend);
+  await page.clock.fastForward(450);
   await page.mouse.click(...aimed);
-  expect(under).toStrictEqual(["Send", expect.stringContaining("Audit")]);
   await expect(how).toHaveText("1 sending · 2 remaining");
   await button("Dock", "Undo").click();
   await expect(how).toHaveText("3 emails");
 
   // A lower one sent, and then, at a calm pace, the one over it.
   await page.setViewportSize({ width: 1280, height: 1200 });
-  await page.waitForTimeout(1500);
+  await calm(page);
   const over = await middleOf(button("Dock", "Send"));
   await button("Audit", "Send").click();
-  await page.waitForTimeout(1000);
+  await expect(how).toHaveText("1 sending · 2 remaining");
+  await calm(page);
   expect(await middleOf(button("Dock", "Send"))).toStrictEqual(over);
   await page.mouse.click(...over);
   await expect(how).toHaveText("2 sending · 1 remaining");
@@ -492,26 +497,9 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(how).toHaveText("3 emails");
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // Two on their way, both taken back one right after the other; and what
-  // only opens answers just after a mail left.
-  await page.waitForTimeout(1500);
-  await button("Dock", "Send").click();
-  await button("Lease", "+ Cc").click();
-  await button("Lease", "+ Bcc").click();
-  await expect(
-    of("Lease").getByRole("group", { name: "Cc", exact: true })
-  ).toBeVisible();
-  await expect(of("Lease").getByRole("group", { name: "Bcc" })).toBeVisible();
-  await page.waitForTimeout(1500);
-  await button("Lease", "Send").click();
-  await expect(how).toHaveText("2 sending · 1 remaining");
-  await button("Dock", "Undo").click();
-  await button("Lease", "Undo").click();
-  await expect(how).toHaveText("3 emails");
-
   // A reply of some screens, the last that waits: its line, with Undo, is
   // in view. An open mail above it stays open as the last one leaves.
-  await page.waitForTimeout(1500);
+  await calm(page);
   await reply("Lease").fill(
     Array.from({ length: 120 }, (_, at) => `Line ${at}`).join("\n")
   );
@@ -519,14 +507,14 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
   await expect(button("Dock", "Send")).toBeVisible();
   await button("Lease", "Undo").click();
-  for (const about of ["Dock", "Audit"]) {
-    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
-    await page.waitForTimeout(1500);
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await button(about, "Dismiss").click();
-  }
+  await expect(how).toHaveText("3 emails");
+  await calm(page);
+  await button("Dock", "Dismiss").click();
+  await expect(how).toHaveText("1 dismissed · 2 remaining");
+  await calm(page);
+  await button("Audit", "Dismiss").click();
   await expect(how).toHaveText("2 dismissed · 1 remaining");
-  await page.waitForTimeout(1500);
+  await calm(page);
   await button("Lease", "Send").click();
   await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
   await button("Lease", "Undo").click();

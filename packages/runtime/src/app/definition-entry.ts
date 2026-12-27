@@ -18,11 +18,9 @@ export {
 export { emptyDefinition, generatedFiles } from "./definition-types.ts";
 export type {
   AppDefinition,
-  DefinedBindings,
   DefinedField,
   DefinedRule,
   DefinedTable,
-  DefinedWorkflow,
 } from "./definition-types.ts";
 export type {
   FrozenJson,

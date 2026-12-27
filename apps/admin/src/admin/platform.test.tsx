@@ -766,8 +766,8 @@ const beta: ChannelProgress = {
   readAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
 };
 
-/** Platform with Beta, every move applied; what it sent, by function. */
-const openPlatform = async () => {
+/** Platform with Beta, every move applied; what it sent, by function. `read` gives Beta as it is read again. */
+const openPlatform = async (read = () => beta) => {
   const page = await openAdmin("/platform", {
     ...platformAnswers(ready),
     fetchPlatform: {
@@ -776,7 +776,7 @@ const openPlatform = async () => {
       events: [],
       importFailures: [],
     },
-    fetchChannels: [beta],
+    fetchChannels: () => [read()],
     promoteReleaseFn: { done: true, refused: null },
     resumeRolloutFn: { done: true, refused: null },
   });
@@ -884,6 +884,30 @@ describe("moving a channel's organizations", () => {
       reach: true,
       focus: "Cancel",
       // Made only from the release the page showed.
+      sent: [
+        { channel: "beta", releaseId: "39.01.10", fromReleaseId: "39.01.09" },
+      ],
+    });
+  });
+
+  it("promotes only from the release staff were asked about, though someone else moves the channel while they decide", async () => {
+    let now = beta;
+    const page = await openPlatform(() => now);
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.open();
+    });
+    await press(() => betaPanel(page.container), "Promote");
+    now = { ...beta, releaseId: "39.01.11" };
+    await act(() => {
+      FakeLiveSocket.opened.at(-1)?.tell("org:acme");
+    });
+    await settle();
+    const moved = betaPanel(page.container).textContent?.includes("39.01.11");
+    await press(() => question() ?? document, "Promote");
+    await until(() => page.sent("promoteReleaseFn").length > 0);
+
+    expect({ moved, sent: page.sent("promoteReleaseFn") }).toStrictEqual({
+      moved: true,
       sent: [
         { channel: "beta", releaseId: "39.01.10", fromReleaseId: "39.01.09" },
       ],

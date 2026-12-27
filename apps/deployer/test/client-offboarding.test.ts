@@ -32,7 +32,7 @@ import {
   retentionMs,
   takeBackPlacedClient,
 } from "../src/hosting/offboarding.ts";
-import { hasBeenLive, provisionOf } from "../src/hosting/operation.ts";
+import { hasBeenLive, provisionOf } from "../src/hosting/operation/state.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
 import { provisioningProgress } from "../src/hosting/progress.ts";
 import { reconcileClient } from "../src/hosting/reconcile.ts";

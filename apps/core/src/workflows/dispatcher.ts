@@ -4,11 +4,10 @@ import type {
 } from "@grasp-os/workerflow/contracts";
 
 import { runCandidateWorkflow } from "./candidate-runs.ts";
-import { engineCall } from "./engine-asks.ts";
 import type { RunPin } from "./engine.ts";
 import { runFixtureWorkflow } from "./fixture-runs.ts";
-import type { HostHooks, RunStep } from "./host.ts";
 import { runResourceWorkflow } from "./resource-runs.ts";
+import type { HostHooks, RunStep } from "./run-kind.ts";
 import type { RunModelSends } from "./sealed-run.ts";
 
 // What every run executes (run-object.ts): each time the engine activates
@@ -39,35 +38,25 @@ const testRetryDelayOf = (env: Env): number | undefined => {
 /** The engine's `step`, as the host takes it. */
 const runStepOf = (env: Env, step: WorkflowStep): RunStep => {
   const delay = testRetryDelayOf(env);
-  // Each call told to the ask a host handles, if any, as it is made
-  // (engine-asks.ts).
   return {
     do: async (name, config, fn) =>
-      await engineCall(
-        async () =>
-          await step.do(
-            name,
-            delay === undefined || config.retries === undefined
-              ? config
-              : { ...config, retries: { ...config.retries, delay } },
-            fn
-          )
+      await step.do(
+        name,
+        delay === undefined || config.retries === undefined
+          ? config
+          : { ...config, retries: { ...config.retries, delay } },
+        fn
       ),
     sleep: async (name, duration) => {
-      await engineCall(async () => {
-        await step.sleep(name, duration);
-      });
+      await step.sleep(name, duration);
     },
     sleepUntil: async (name, timestamp) => {
-      await engineCall(async () => {
-        await step.sleepUntil(name, timestamp);
-      });
+      await step.sleepUntil(name, timestamp);
     },
     waitForEvent: async (name, options) =>
-      await engineCall(async () => await step.waitForEvent(name, options)),
+      await step.waitForEvent(name, options),
     waitForMatch: async (name, options) =>
-      await engineCall(async () => await step.waitForMatch(name, options)),
-    busy: () => step.busy(),
+      await step.waitForMatch(name, options),
   };
 };
 

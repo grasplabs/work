@@ -42,7 +42,7 @@ import { useState } from "react";
 import { formatDate, formatDayMonth } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { StephenEmpty } from "../souls/stephen-empty.tsx";
+import { EmptySoul } from "../souls/empty-soul.tsx";
 import { useMinute } from "../use-minute.ts";
 import { isBrand } from "./brands.ts";
 import { ProviderMark } from "./provider-mark.tsx";
@@ -167,7 +167,7 @@ const RequestedList = ({ requests }: { requests: Loaded<AppRequest[]> }) => {
     return (
       <Empty size="sm">
         <EmptyHeader>
-          <StephenEmpty />
+          <EmptySoul mood="done" size="sm" />
           <EmptyTitle>{t`No requested apps right now.`}</EmptyTitle>
         </EmptyHeader>
       </Empty>

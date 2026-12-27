@@ -332,10 +332,6 @@ export const sampleKey = ({
     : []),
 ];
 
-/** A cell's words on one line, its basis in brackets: for lists of figures. */
-export const cellText = ({ value, basis }: Cell): string =>
-  basis === undefined || basis === "" ? value : `${value} (${basis})`;
-
 /** "2 of 5", or `none` when there is nothing to count. */
 export const outOf = (count: number, total: number, none: string): Cell =>
   total === 0 ? { value: none } : { value: `${count} of ${total}` };

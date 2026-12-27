@@ -22,11 +22,14 @@ import { useAsk } from "./use-ask.ts";
 
 const styles = stylex.create({
   line: {
+    flexWrap: "wrap",
     gap: space["3"],
     paddingBlockStart: space["1"],
     paddingBlockEnd: space["3"],
   },
-  words: { overflowWrap: "anywhere" },
+  // As wide as its longest word at least, so on a phone the button goes under it before the address breaks.
+  way: { flexGrow: 1, flexBasis: "min-content", gap: space["3"] },
+  words: { overflowWrap: "break-word" },
   answers: { flexWrap: "wrap", paddingBlockEnd: space["4"] },
 });
 
@@ -139,29 +142,31 @@ export const Going = ({
   return (
     <>
       <div {...stylex.props(look.row, layout.edge, styles.line)}>
-        <OutcomeMark
-          mark={delivery.state === "unknown" ? "neutral" : "sending"}
-        />
-        <span {...stylex.props(look.stack, look.grow)}>
-          <output
-            ref={line}
-            tabIndex={-1}
-            {...stylex.props(
-              look.small,
-              look.medium,
-              layout.landing,
-              styles.words
+        <span {...stylex.props(look.row, styles.way)}>
+          <OutcomeMark
+            mark={delivery.state === "unknown" ? "neutral" : "sending"}
+          />
+          <span {...stylex.props(look.stack)}>
+            <output
+              ref={line}
+              tabIndex={-1}
+              {...stylex.props(
+                look.small,
+                look.medium,
+                layout.landing,
+                styles.words
+              )}
+            >
+              {words}
+              {after === undefined ? null : (
+                <span {...stylex.props(visuallyHidden)}>{` ${after}`}</span>
+              )}
+            </output>
+            {who === undefined ? null : (
+              <span {...stylex.props(look.tiny, look.muted)}>{who}</span>
             )}
-          >
-            {words}
-            {after === undefined ? null : (
-              <span {...stylex.props(visuallyHidden)}>{` ${after}`}</span>
-            )}
-          </output>
-          {who === undefined ? null : (
-            <span {...stylex.props(look.tiny, look.muted)}>{who}</span>
-          )}
-          <Failed why={failed} />
+            <Failed why={failed} />
+          </span>
         </span>
         {actions.includes("undoSend") ? (
           <Button

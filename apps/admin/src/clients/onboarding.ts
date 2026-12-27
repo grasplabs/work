@@ -7,18 +7,15 @@
  * check does.
  */
 import "@tanstack/react-start/server-only";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
-import { toHex } from "@grasp-os/shared/encoding";
 import {
   onboardingSummaryPath,
   onboardingSummaryPurpose,
   onboardingSummarySchema,
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
-import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
-const encoder = new TextEncoder();
+import { signedCoreFetch } from "./admin-call.ts";
+import type { ClientCore } from "./admin-call.ts";
 
 /**
  * What a client's onboarding shows: its summary; `unreachable` when its
@@ -30,33 +27,19 @@ export type OnboardingCell = OnboardingSummary | "unreachable" | null;
 
 /** What asking a client's core takes. */
 export interface SummaryRequest {
-  core: CoreAddress;
-  /** The client's admin call secret, the signing key's source. */
-  callSecret: string;
+  core: ClientCore;
   signal: AbortSignal;
 }
 
 /** Client core's onboarding summary, signed for, as `OnboardingCell` says. */
 export const onboardingSummaryOf = async ({
   core,
-  callSecret,
   signal,
 }: SummaryRequest): Promise<OnboardingCell> => {
-  const body = JSON.stringify({ sentAt: new Date().toISOString() });
-  const key = await hkdfHmacKey(callSecret, onboardingSummaryPurpose, ["sign"]);
-  const signature = toHex(
-    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
-  );
-  const response = await core.fetch(`${core.origin}${onboardingSummaryPath}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [platformUpdateSignatureHeader]: signature,
-    },
-    body,
-    // Never followed: a redirect would send the signed body wherever it
-    // points, and take what answers there for the core's answer. A 3xx isn't ok, so it reads as unknown (`null`).
-    redirect: "manual",
+  const response = await signedCoreFetch(core, {
+    path: onboardingSummaryPath,
+    purpose: onboardingSummaryPurpose,
+    request: { sentAt: new Date().toISOString() },
     signal,
   });
   if (response.status === 404) {

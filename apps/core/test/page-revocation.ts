@@ -7,6 +7,7 @@ import { z } from "zod";
 import { retryAccessRevocations } from "../src/access-revocations.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
+import { writes } from "./d1-faults.ts";
 import { apiOf } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";
 import {
@@ -19,7 +20,6 @@ import {
 } from "./page-client.ts";
 import { frameSocket } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
-import { writes } from "./racing-db.ts";
 
 // Revocation's tests' helpers (page-client-revocation*.test.ts): how a
 // page is followed and let go of, and the databases, hosts and clocks
@@ -386,13 +386,11 @@ export const quickRevocations = (
 /**
  * The clock's revocation step alone (`retryAccessRevocations`), on an env
  * with `changes`: the rest of the clock touches many objects, and these
- * tests run it often.
+ * tests run it often. Answers how many it couldn't tell or expand.
  */
 export const revocationsClock = async (
   changes: Partial<Env>
-): Promise<void> => {
-  await retryAccessRevocations({ ...env, ...changes });
-};
+): Promise<number> => await retryAccessRevocations({ ...env, ...changes });
 
 /** A cleared page: its last push a refusal, and core let go of it. */
 export const refusedAndLetGo = { last: "app.not_found", released: true };

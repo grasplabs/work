@@ -3,7 +3,7 @@ import type { Address } from "@grasp-os/runtime/connector/mail-addresses";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
-import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
 import {
   inboundRecipientOf,
@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/shared/inbound-mail";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { inboundMailMaxBytes } from "@grasp-os/shared/mail-ingress";
 import {
   runFileLimits,
   runFileNamed,
@@ -23,10 +24,7 @@ import {
   inputMappingSchema,
   mappedInput,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  inboundEmailMaxBytes as maxMessageBytes,
-  inboundEmailMaxListed as maxListed,
-} from "@grasp-os/shared/workflows";
+import { inboundEmailMaxListed as maxListed } from "@grasp-os/shared/workflows";
 import type { InboundEmail } from "@grasp-os/shared/workflows";
 import { and, eq, isNull, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -139,7 +137,7 @@ import type { StartFiles } from "./start-files.ts";
 //   end; past that the delivery fails for now, for its sender to try again
 //   later, and one held back a day is dropped, audited once.
 // - An oversized or malicious attachment: the message bounces past
-//   `maxMessageBytes`, and nothing of it is kept as a message
+//   `inboundMailMaxBytes`, and nothing of it is kept as a message
 //   (`stored: null`). An attachment reaches the run only as a file of its
 //   own (GRA-1363), copied in as the start is admitted, as an App's file
 //   a page hands its run is (start-files.ts): only where the
@@ -224,7 +222,7 @@ import type { StartFiles } from "./start-files.ts";
 //   (`workflow.email.reply.received`) once, by its event, however often
 //   and on whatever day it is delivered again, bounded by the run's inbox
 //   limits.
-// - An oversized reply: it bounces past `maxMessageBytes`, as any mail;
+// - An oversized reply: it bounces past `inboundMailMaxBytes`, as any mail;
 //   its data is fitted to an event's (`fitted`), its attachments listed,
 //   never kept.
 
@@ -234,12 +232,26 @@ const maxSubjectLength = 1000;
 /** Longest name, address, file name or type a run's input keeps. */
 const maxFieldLength = 256;
 
-const cut = (text: string, max = maxFieldLength): string => text.slice(0, max);
+/** Whether `code` is the first half of a character UTF-16 splits in two. */
+const isHighSurrogate = (code: number): boolean =>
+  code >= 0xd8_00 && code <= 0xdb_ff;
+
+/**
+ * The first `length` code units of `text`, less the first half of a
+ * character split at the end, so no half is left on its own: JSON would
+ * escape it, and it isn't text.
+ */
+const cutWhole = (text: string, length = maxFieldLength): string => {
+  const head = text.slice(0, Math.max(0, length));
+  return isHighSurrogate(head.codePointAt(head.length - 1) ?? 0)
+    ? head.slice(0, -1)
+    : head;
+};
 
 /** `address` as a run's input lists it: a name it has none of is empty. */
 const mailboxIn = ({ name, address }: Address) => ({
-  name: cut(name ?? ""),
-  address: cut(address),
+  name: cutWhole(name ?? ""),
+  address: cutWhole(address),
 });
 
 /** At most `maxListed` of `addresses`, as a run's input lists them. */
@@ -326,22 +338,6 @@ const attachedFiles = async (parsed: Email): Promise<AttachedFile[]> => {
  */
 const overBy = (input: InboundEmail): number =>
   jsonBytes(input) - maxInputBytes;
-
-/** Whether `code` is the first half of a character UTF-16 splits in two. */
-const isHighSurrogate = (code: number): boolean =>
-  code >= 0xd8_00 && code <= 0xdb_ff;
-
-/**
- * The first `length` code units of `text`, less the first half of a
- * character split at the end, so no half is left on its own: JSON would
- * escape it, and it isn't text.
- */
-const cutWhole = (text: string, length: number): string => {
-  const head = text.slice(0, Math.max(0, length));
-  return isHighSurrogate(head.codePointAt(head.length - 1) ?? 0)
-    ? head.slice(0, -1)
-    : head;
-};
 
 /**
  * The longest start of `input`'s text, cut on a character's edge, with
@@ -430,7 +426,7 @@ const entityText: Record<string, string> = {
  * number of times, whatever the HTML.
  */
 const textOfHtml = (full: string): string => {
-  const html = full.slice(0, maxHtmlLength);
+  const html = cutWhole(full, maxHtmlLength);
   const lower = html.toLowerCase();
   const parts: string[] = [];
   let at = 0;
@@ -536,7 +532,7 @@ const messageOf = (
     ),
     to: mailboxes(to),
     cc: mailboxes(cc),
-    subject: cut(parsed.subject ?? "", maxSubjectLength),
+    subject: cutWhole(parsed.subject ?? "", maxSubjectLength),
     date:
       date === null || Number.isNaN(date.getTime()) ? null : date.toISOString(),
     text: parsed.text ?? textOfHtml(parsed.html ?? ""),
@@ -544,8 +540,8 @@ const messageOf = (
     attachments: parsed.attachments
       .slice(0, maxListed)
       .map(({ filename, mimeType, content }, index) => ({
-        filename: filename === null ? null : cut(filename),
-        mimeType: cut(mimeType),
+        filename: filename === null ? null : cutWhole(filename),
+        mimeType: cutWhole(mimeType),
         size: sizeOf(content),
         ...(referenced.has(index)
           ? { file: { id: attachmentRef(index) } }
@@ -616,7 +612,7 @@ interface ReadMessage {
 const readMessage = async (
   message: InboundMessage
 ): Promise<ReadMessage | undefined> => {
-  const raw = await readAtMost(message.raw, maxMessageBytes);
+  const raw = await readAtMost(message.raw, inboundMailMaxBytes);
   if (raw === undefined) {
     message.setReject("The message is too large.");
     return undefined;
@@ -628,7 +624,7 @@ const readMessage = async (
     message.setReject("The message can't be read.");
     return undefined;
   }
-  const id = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)));
+  const id = await sha256HexOfBytes(raw);
   return { raw, read, id };
 };
 

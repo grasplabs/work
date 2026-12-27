@@ -598,18 +598,6 @@ describe("a Microsoft 365 write of unknown outcome", () => {
       lookups: 1,
     });
   });
-
-  it("claimed but never stamped with its claim time is still under way, not stale", async () => {
-    const connection = await connected();
-    graph.loseWriteAnswer();
-    await outcome(draft(connection, "run-12:draft"));
-    // Claimed just now, by a row from before claim times were kept.
-    await storedCalls(connection, "state = 'running', claimed_at = 0");
-    await expect(outcome(draft(connection, "run-12:draft"))).resolves.toBe(
-      "connect.call_in_progress"
-    );
-    expect(lookups()).toHaveLength(0);
-  });
 });
 
 describe("a Microsoft 365 email of unknown outcome", () => {

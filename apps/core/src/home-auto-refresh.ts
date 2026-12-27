@@ -4,6 +4,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { standing } from "./auth/membership-sql.ts";
+import { daysAround } from "./company-day.ts";
 import { memberOf } from "./connections.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
@@ -11,7 +13,7 @@ import {
   homeBriefAutoMinIntervalMs,
   homeCardRetryMs,
 } from "./home-brief-cache.ts";
-import { daysAround, expired, standing } from "./home-brief.ts";
+import { expired } from "./home-brief.ts";
 import { prepareCards } from "./home-drafts.ts";
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
@@ -141,7 +143,7 @@ export const autoRefreshHomeBrief = async (
       return { status: "failed" };
     }
     // Someone erased meanwhile keeps none of it: their object then holds
-    // no card for it to be kept on (workspace.ts `keepHomeCards`).
+    // no card for it to be kept on (home-store.ts `keepHomeCards`).
     await prepareFirst(env, resolved.identity, now);
     return { status: "refreshed" };
   } catch (error) {
@@ -155,6 +157,23 @@ export const autoRefreshHomeBrief = async (
     return { status: "failed" };
   }
 };
+
+/**
+ * The longest a refresh that failed waits before it is tried again: mail
+ * that comes meanwhile waits as long, as it keeps the row's place.
+ */
+const retryMostMs = 30 * 60 * 1000;
+
+/**
+ * When a refresh that failed at `now` is tried again: after as long as its
+ * mail has waited, so a refresh that keeps failing is tried ever less.
+ */
+const retryAfterFailure = (markedAt: Date, now: Date): number =>
+  now.getTime() +
+  Math.min(
+    retryMostMs,
+    Math.max(homeBriefAutoMinIntervalMs, now.getTime() - markedAt.getTime())
+  );
 
 /** Most due rows taken in one run. */
 const rowsPerRun = 100;
@@ -177,11 +196,11 @@ const awayAfterMs = 4 * 24 * 60 * 60 * 1000;
  * Clock task `home.auto_refresh`: refreshes the Homes due in
  * `home_brief_due`, the longest due first, of people who are there. The row
  * of someone away stays as it is, due as they sign in again. Someone in
- * their 5-minute cooldown, or whose brief is being made already, is put off
- * in place, so mail that came meanwhile is never dropped. Each refresh runs
- * in that person's own object (workspace.ts `refreshHome`): every clock task
- * shares this invocation, and what it may ask of D1. `clock` says what time
- * it is.
+ * their 5-minute cooldown, whose brief is being made already, or whose
+ * refresh failed is put off in place, so no mail is dropped. Each refresh
+ * runs in that person's own object (workspace.ts `refreshHome`): every clock
+ * task shares this invocation, and what it may ask of D1. `clock` says what
+ * time it is.
  */
 export const drainDueHomeBriefs = async (
   env: Env,
@@ -236,10 +255,7 @@ export const drainDueHomeBriefs = async (
     } catch (error) {
       // Their object broke off, as at a deploy: later again, behind the rest.
       log.warn("home.auto_refresh_broke_off", errorFields(error));
-      return {
-        status: "reschedule",
-        retryAt: clock().getTime() + homeBriefAutoMinIntervalMs,
-      };
+      return { status: "failed" };
     }
   };
   /** Refreshes one person's Home and settles their row. */
@@ -255,14 +271,18 @@ export const drainDueHomeBriefs = async (
       eq(homeBriefDue.userId, userId),
       eq(homeBriefDue.markedAt, markedAt)
     );
-    await (outcome.status === "reschedule"
-      ? db
-          .update(homeBriefDue)
-          .set({
-            dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
-          })
-          .where(observed)
-      : db.delete(homeBriefDue).where(observed));
+    if (outcome.status === "refreshed" || outcome.status === "ineligible") {
+      await db.delete(homeBriefDue).where(observed);
+      return;
+    }
+    const retryAt =
+      outcome.status === "failed"
+        ? retryAfterFailure(markedAt, clock())
+        : outcome.retryAt;
+    await db
+      .update(homeBriefDue)
+      .set({ dueAt: sql`max(${homeBriefDue.dueAt}, ${retryAt})` })
+      .where(observed);
   };
   const beyond = due.splice(rowsPerRun).length;
   const lastStart = started.getTime() + startForMs;

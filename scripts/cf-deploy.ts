@@ -24,6 +24,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { cfWorker, deployedWorker } from "./cf-worker.ts";
 import type { DeployInputs } from "./cf-worker.ts";
@@ -37,23 +38,6 @@ const workerConfigPath =
 
 /** The Vite plugin's manifest for a bundle whose entry is `index.js`. */
 const manifest = { type: "partial", mainModule: "index.js", modules: {} };
-
-/** `value` with its keys in order, at every depth, so two that say the same print the same. */
-const canonical = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map(canonical);
-  }
-  return typeof value === "object" && value !== null
-    ? Object.fromEntries(
-        Object.entries(value)
-          .toSorted(([a], [b]) => a.localeCompare(b))
-          .map(([key, each]) => [key, canonical(each)])
-      )
-    : value;
-};
-
-const sameJson = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 /** The configs the build should have written in `stage`, from `wranglerText` and the plugin's `version`. */
 export const builtConfigs = (
@@ -91,7 +75,9 @@ export const writeDeployConfigs = (
     [rootConfigPath, expected.root],
     [workerConfigPath, expected.worker],
   ] as const) {
-    if (!sameJson(read(file), config)) {
+    // As the build writes it: JSON leaves out what is undefined.
+    const written = JSON.stringify(config);
+    if (!isDeepStrictEqual(read(file), JSON.parse(written))) {
       throw new Error(
         `${path.join(dir, file)} isn't what the ${stage} build of this checkout writes, so nothing is deployed: either cf's Vite plugin now writes another config (make builtConfigs in scripts/cf-deploy.ts write the same), or the build's output was changed`
       );

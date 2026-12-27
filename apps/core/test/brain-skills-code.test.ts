@@ -3,7 +3,6 @@ import { v } from "@grasp-os/runtime/app";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -13,7 +12,6 @@ import { z } from "zod";
 import { callAppFunction } from "../src/app-functions.ts";
 import { addMember } from "../src/app-members.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import { addOwnSkill } from "../src/brain/index.ts";
 import {
@@ -27,12 +25,7 @@ import {
   reviewDecision,
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import {
-  grantPermission,
-  requestPermission,
-  revokePermission,
-} from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions.ts";
 import {
   approveShare,
   saveOwnSkill,
@@ -58,6 +51,7 @@ import type { Fixture } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import { newTeam } from "./teams.ts";
+import { granted } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The Brain's skills for code (GRA-1830; the threat model is on the
@@ -90,29 +84,6 @@ type Member = Awaited<ReturnType<typeof person>>;
 
 /** A task the release's file-an-expense skill is for. */
 const task = "File the expense for the client lunch";
-
-const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
-
-/** A permission `by` asks for and `admin` grants, for App `version` if any. */
-const granted = async (
-  by: Identity,
-  admin: Identity,
-  request: PermissionRequest,
-  version: number | null = null
-): Promise<string> => {
-  const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version });
-  return asked.id;
-};
 
 /** The Brain's grant for `subject`, as an admin gives it. */
 const brainGrant = (

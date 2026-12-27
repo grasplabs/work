@@ -1,6 +1,6 @@
 /**
  * Stephen's eval (GRA-720): what people at Noordkade ask Stephen, and what
- * a good turn does, beside the Brain baseline's tasks (brain-tasks.ts).
+ * a good turn does.
  * The first 70 cases: the prototype's Bench v3 hard cases (`bench-v3`,
  * `teams-tools-bench.ts`) on Microsoft 365, Outlook as the person's own
  * and the register in Excel through the company's account, and its 30
@@ -20,7 +20,7 @@
  * the calls a good turn makes, and its answer, given only once the
  * evidence it rests on reached the model.
  */
-import { normalized } from "../brain-scoring.ts";
+import { normalized } from "../normalized.ts";
 import {
   crmTools,
   financeDrive,

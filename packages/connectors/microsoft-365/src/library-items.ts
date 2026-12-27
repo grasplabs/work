@@ -1,7 +1,11 @@
 import {
   brainItem,
+  codeOf,
   fromBase64,
+  isPathSegment,
+  restart,
   sync,
+  syncPageLimits,
   toBase64,
   ToolError,
   v,
@@ -14,17 +18,10 @@ import type {
   PlaceChoices,
 } from "@grasp-os/sdk/connector";
 
-import {
-  codeOf,
-  driveContent,
-  drivePage,
-  itemId,
-  requestsPerRead,
-  restart,
-} from "./drive-delta.ts";
+import { driveContent, drivePage } from "./drive-delta.ts";
 import type { DriveFeed, DriveFiles } from "./drive-delta.ts";
 import { fileTools } from "./files.ts";
-import { drive, nextOf, positionOf } from "./graph.ts";
+import { drive, isSameDrive, nextOf, positionOf } from "./graph.ts";
 
 // A shared connection's picked SharePoint document libraries, as the
 // Brain's items (GRA-1759): each library an admin picked is a place, read
@@ -32,11 +29,9 @@ import { drive, nextOf, positionOf } from "./graph.ts";
 // library (`/drives/{drive}`, which connect's egress binds to it). It
 // reads nothing under `/me`.
 //
-// It replaced the native sync of the same libraries (GRA-2311), and says
-// what that sync said of each item exactly (its ID, the eTag as its
-// version, its title, when it changed, who changed it, no readers), so
-// the Brain kept every item it held under the same key. It is named
-// `libraries`, the name the admins' picks are kept by.
+// The Brain keeps an item under its ID and its eTag as its version, and the
+// admins' picks are kept by the sync's name, `libraries`: changing any of
+// them would bring every item again, or lose the picks.
 //
 // What a place is: a drive whose `driveType` is `documentLibrary`, which
 // Graph gives SharePoint's document libraries alone ("OneDrive personal
@@ -119,7 +114,7 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
     }
     throw error;
   }
-  if (library.id !== place || library.driveType !== libraryType) {
+  if (!isSameDrive(library.id, place) || library.driveType !== libraryType) {
     throw new ToolError("Not a SharePoint document library", {
       code: "failed",
     });
@@ -169,7 +164,7 @@ export const libraryContent = async (
   await driveContent(api, libraryFiles(args.place), {
     ids,
     deadline,
-    requests: requestsPerRead,
+    requests: syncPageLimits.requests,
   });
 
 /** A place the engine takes (`syncPlaceSchema`). */
@@ -361,12 +356,7 @@ const listSites = async (
     for (const site of sites.value.slice(start)) {
       // Someone's OneDrive, or a site no path can name (the egress's own
       // rule for a segment): no libraries of it are offered.
-      const named = itemId["~standard"].validate(site.id);
-      if (
-        isPersonal(site) ||
-        named instanceof Promise ||
-        named.issues !== undefined
-      ) {
+      if (isPersonal(site) || !isPathSegment(site.id)) {
         listing.after = site.id;
       } else {
         // oxlint-disable-next-line no-await-in-loop -- one site after another

@@ -63,8 +63,12 @@ const cornerInsetEnd = `calc(${size.appShellPageInline} - (${size.sidebarIconBut
 
 /** A page in the card that draws the card itself (own-card.stylex.ts). */
 const OWN_CARD = ":has([data-own-card])";
-/** A page in the card that is dark in both themes where the chat's button lies over it. */
-const NIGHT = ":has([data-night])";
+/** A page in the card that is dark in both themes where the frame's start button lies over it. */
+const NIGHT =
+  ':has([data-night]):not(:has([data-slot="app-shell-page-in-card"]))';
+/** Where the chat's button at the card's end also lies over that night, not over a side panel. */
+const NIGHT_END =
+  ':has([data-night]):not(:has([data-slot="app-shell-page-panel"], [data-slot="app-shell-page-in-card"]))';
 
 /** The card's margin less its edge, which a page drawing the card itself lies over. */
 const ownCardMargin = `calc(${size.sidebarCardGap} - ${size.hairline})`;
@@ -105,22 +109,22 @@ const styles = stylex.create({
     zIndex: 25,
     [ghostVars.ink]: {
       default: colors.foreground,
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "#fff",
     },
     [ghostVars.hover]: {
       default: colors.accent,
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "transparent",
+      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "transparent",
     },
     [ghostVars.active]: {
       default: colors.accentActive,
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "transparent",
+      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "transparent",
     },
   },
   // The round it stands on there, as the page's own buttons do.
   chatDisc: {
     display: {
       default: "none",
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "block",
+      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "block",
     },
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${space["10"]}) / 2)`,
@@ -138,6 +142,15 @@ const styles = stylex.create({
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+    },
+    "--damsko-foreground": {
+      default: null,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+    },
+    "--damsko-sidebar-hover": {
+      default: null,
+      [stylex.when.ancestor(NIGHT, cardMarker)]: "rgb(255 255 255 / 14%)",
     },
     zIndex: 25,
   },

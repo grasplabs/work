@@ -6,6 +6,7 @@ import type { Worked } from "../drafts/publish-review.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+import { laterDraft } from "./use-workflow-editing.ts";
 
 // A workflow's draft as its page shows it, for its builders
 // (`workflowResources.draft`: its text, what keeps it from publishing, its
@@ -19,13 +20,6 @@ import { useCore } from "../use-core.ts";
 
 /** The pauses before a read of the draft that failed is made again. */
 const againMs = [1000, 2000, 4000] as const;
-
-/** Of `held` and `next`, the one at the later revision. */
-const later = (
-  held: WorkflowDraft | undefined,
-  next: WorkflowDraft
-): WorkflowDraft =>
-  held !== undefined && held.revision > next.revision ? held : next;
 
 /**
  * Workflow `workflow`'s draft: the page's read (`loaded`), or a later one,
@@ -49,7 +43,7 @@ const useWorkflowDraft = (
   /** The revision it couldn't be read for, until it is asked again. */
   const [missed, setMissed] = useState<number>();
   const read = loaded?.state === "ready" ? loaded.data : undefined;
-  const draft = read === undefined ? held : later(held, read);
+  const draft = read === undefined ? held : laterDraft(held, read);
   const at = draft?.revision;
   const behind = revision !== undefined && (at === undefined || revision > at);
   const failed = behind && missed === revision;
@@ -75,7 +69,7 @@ const useWorkflowDraft = (
           (error) => !left && isTransient(error)
         );
         if (!left) {
-          setHeld((before) => later(before, next));
+          setHeld((before) => laterDraft(before, next));
           setMissed(next.revision < revision ? revision : undefined);
         }
       } catch {
@@ -92,7 +86,7 @@ const useWorkflowDraft = (
   return {
     draft,
     hold: (next) => {
-      setHeld((before) => later(before, next));
+      setHeld((before) => laterDraft(before, next));
     },
     failed,
     again: () => {

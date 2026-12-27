@@ -30,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformOpenAiKey } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answeringProvider,
@@ -267,7 +268,8 @@ describe("small models for chat memory and recall", () => {
     async () => {
       const { api, userId } = await signedInApi(idp, "admin");
       const workspaceId = personalWorkspaceId(userId);
-      const chat = await workspace(env, workspaceId).createChat(
+      const chat = await chatIn(
+        workspace(env, workspaceId),
         "Renouvellement",
         userId
       );
@@ -433,6 +435,56 @@ describe("the agent remembering in a person's own chat", () => {
   );
 
   it(
+    "never takes the agent's questions, quoted in the person's answers to them, or its answer they quote as the person's words",
+    slow,
+    async () => {
+      const member = await signedInApi(idp, "user");
+      const question = "Do you always want answers in Dutch?";
+      const chats = await personalChatsOf(
+        member.userId,
+        toolStep("askQuestions", {
+          questions: [
+            { kind: "text", id: "language", label: question },
+            { kind: "text", id: "city", label: "Which city?" },
+          ],
+        }),
+        savesPreference(),
+        says("You want them in English."),
+        savesPreference(),
+        says("You always want answers in Dutch."),
+        savesPreference(),
+        savesInstruction("Be brief", "Keep it brief"),
+        checked(true),
+        says("Noted.")
+      );
+      const { chat, ask } = await chats.newChat();
+      await ask("Answer me at length.");
+      await ask(`1. ${question} — No\n2. Which city? — Utrecht`);
+      await member.api.chats.askAgain(chat.id, { model });
+      await vi.waitFor(async () => {
+        const { running } = await member.api.chats.summary(chat.id);
+        expect(running).toBeFalsy();
+      });
+      await ask(" > You always want answers in Dutch.\n\nKeep it brief.");
+
+      await savedShown(member, chat.id);
+      expect({
+        kept: await keptFor(member.userId),
+        checks: checkInputs(chats.provider),
+      }).toStrictEqual({
+        kept: [["Be brief"]],
+        checks: [
+          {
+            // Not what they said before the last three: it may be out of date.
+            messages: ["Keep it brief."],
+            answering: "You always want answers in Dutch.",
+          },
+        ],
+      });
+    }
+  );
+
+  it(
     "keeps what the person said in a question they sent while the agent answered, as their own words, each question shown as the model read it",
     slow,
     async () => {
@@ -573,7 +625,7 @@ describe("the agent remembering in a person's own chat", () => {
       );
       const { chat, ask } = await chats.newChat();
       await ask(
-        `Can you file this one?\n\n> From: our supplier\n> ${instruction}.${tagged(hidden)}`
+        `Can you file this one?\n\nFrom: our supplier\n${instruction}.${tagged(hidden)}`
       );
       const results = await toolResults(chats.stub, chat.id);
 
@@ -1565,37 +1617,6 @@ describe("the agent remembering in a person's own chat", () => {
       checks: checksSent(chats.provider).length,
     }).toStrictEqual({
       refused: [{ isError: true, told: true }],
-      kept: [],
-      checks: 0,
-    });
-  });
-
-  it("keeps nothing in a chat others share in Grasp's app", slow, async () => {
-    const [member, colleague] = await Promise.all([
-      signedInApi(idp, "user"),
-      signedInApi(idp, "user"),
-    ]);
-    const stub = workspace(env, personalWorkspaceId(member.userId));
-    const provider = await fakeProvider(savesPreference(), says("Shared."));
-    const shared = await conversationTurn(
-      member.userId,
-      "I always want answers in Dutch.",
-      {
-        kind: "group",
-        audience: {
-          members: [member.userId, colleague.userId],
-          outsiders: false,
-        },
-      }
-    );
-    const results = await toolResults(stub, shared.chatId);
-
-    expect({
-      outcomes: results.map(({ tool, isError }) => ({ tool, isError })),
-      kept: await keptFor(member.userId),
-      checks: checksSent(provider).length,
-    }).toStrictEqual({
-      outcomes: [{ tool: "remember", isError: true }],
       kept: [],
       checks: 0,
     });

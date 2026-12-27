@@ -89,7 +89,7 @@ export const adminLinkSchema = z.object({
   remindedAt: isoTime.nullable(),
   /** When they deleted their interview, while their link stays theirs. */
   deletedAt: isoTime.nullable(),
-  /** As the prototype's admin says it (`personStateOf`). */
+  /** Where they stand, as core works it out (its admin-snapshot.ts). */
   state: z.enum([...personStates, "waiting"]),
   /**
    * Their latest mail, when it failed for good: what staff can send again
@@ -323,12 +323,10 @@ export const adminSuggestedServerSchema = z.object({
   address: z.string(),
   suggestedAt: isoTime,
 });
-export type AdminSuggestedServer = z.output<typeof adminSuggestedServerSchema>;
 
 /** What core doesn't hold yet: null. */
 const notYetHeld = z.null();
 
-/** Everything Grasp's admin reads of one client. */
 /**
  * How Stephen fared in the chat apps over a window (core's
  * src/channels/signals.ts), every platform together: counts and answer
@@ -348,7 +346,7 @@ export const adminStephenSignalsSchema = z.object({
   busy: z.int().nonnegative(),
   /** Answers or lines the platform didn't take. */
   sendFailed: z.int().nonnegative(),
-  /** Of those, the ones the platform refused with 403: the app uninstalled. */
+  /** Of those, the ones the platform refused as the app was uninstalled. */
   uninstalled: z.int().nonnegative(),
   /**
    * Answer times, from the person's message to the answer posted, in
@@ -412,7 +410,6 @@ export const adminGraspAiModelSchema = z.object({
   /** Where its calls run, in plain words. */
   whereItRuns: z.string(),
 });
-export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
 
 /** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
@@ -464,6 +461,17 @@ export const adminGraspAiSchema = z.object({
 });
 export type AdminGraspAi = z.output<typeof adminGraspAiSchema>;
 
+/**
+ * A background job that fails run after run, or doesn't run on time: the
+ * name the code gives it, and how often it failed in a row.
+ */
+export const adminFailingJobSchema = z.object({
+  name: z.string().min(1).max(64),
+  failures: z.int().min(0),
+});
+export type AdminFailingJob = z.infer<typeof adminFailingJobSchema>;
+
+/** Everything Grasp's admin reads of one client. */
 export const adminSnapshotSchema = z.object({
   /** Core's clock when it answered: what the admin counts days to. */
   now: isoTime,
@@ -565,8 +573,8 @@ export const adminSnapshotSchema = z.object({
    */
   integrations: adminIntegrationsSchema.nullable(),
   /**
-   * The apps the company asked Grasp to add, oldest first: what Grasp's
-   * admin lists as apps asked for.
+   * The latest apps the company asked Grasp to add, oldest of them first:
+   * what Grasp's admin lists as apps asked for.
    */
   asked: z.array(adminAppAskedSchema),
   /**
@@ -592,6 +600,14 @@ export const adminSnapshotSchema = z.object({
    * core.
    */
   souls: adminSoulSignalsSchema.nullable().default(null),
+  /**
+   * The background jobs that don't do their work, core's and connect's; a
+   * clock that didn't answer as `core.clock` or `connect.clock`. A core
+   * older than the release that sends them answers without, read as none:
+   * the admin deploys before the cores it reads. Remove the default in the
+   * first release after this one is on every production core.
+   */
+  failingJobs: z.array(adminFailingJobSchema).default([]),
   /**
    * What the company's interview reviews come to (GRA-2604): totals only,
    * never one interview's; null while too few are reviewed to show any

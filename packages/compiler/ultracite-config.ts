@@ -112,7 +112,7 @@ export const sdkTestOverride = () => {
  * order, then the SDK's test blocks (`sdkTestOverride`) and the pages'
  * own rules (`pageOverride`); less `leftOut`, and
  * the presets' `ignorePatterns`, which pick files (Grasp picks what it
- * lints itself: save-builds.ts `lintedFiles`). Only the overrides for
+ * lints itself: draft-check-builds.ts `lintedFiles`). Only the overrides for
  * TypeScript: Astro's pages have their own.
  */
 const ultraciteLint = (): LintConfig => {

@@ -2,9 +2,11 @@ import type {
   DiagramScope,
   DiagramTask,
 } from "@grasp-os/shared/workflow-diagrams";
+import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { emailReplyContract, loadExpressionParser } from "../workflow-edit.ts";
+import { loadExpressionParser } from "../expression-reads.ts";
+import { emailReplyContract } from "../step-bindings.ts";
 import { stepDeciders, stepSummaries } from "./step-summaries.ts";
 
 // What a step's card says of it, from the draft: its own words, or what it
@@ -179,14 +181,14 @@ describe("what a step's card says of it", () => {
 
     expect(
       Object.fromEntries(
-        stepDeciders(JSON.stringify({ steps: [...steps, halt, late] }))
+        stepDeciders(JSON.stringify({ steps: [...steps, halt, late] }), i18n)
       )
     ).toStrictEqual({
       admins: "Admins · 1 day",
       several: "Admins and Builders · 2 weeks",
       untimed: "Users",
     });
-    expect([...stepDeciders("{")]).toStrictEqual([]);
+    expect([...stepDeciders("{", i18n)]).toStrictEqual([]);
   });
 
   it("says which date a wait lasts until, and to choose one where it has none, leaving a time and a formula to the card", () => {

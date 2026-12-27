@@ -11,13 +11,19 @@ import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { StarterTip } from "../../chat/starter-tip.tsx";
+import { SoulHead } from "../../souls/soul-head.tsx";
+import { useMediaQuery } from "../../use-media-query.ts";
 import { wordsOf } from "../../voice/timing.ts";
 import { perform } from "./stephen-performance.ts";
 
 const highlighted = `color-mix(in oklch, ${colors.pine} 9%, ${colors.muted})`;
+
+/** The side of his head's box, and where its middle stays on his stage, in px. */
+const HEAD = 42;
+const PLACE = 90;
 
 const styles = stylex.create({
   perch: {
@@ -39,12 +45,24 @@ const styles = stylex.create({
     fontFamily: font.sans,
   },
   interactive: { cursor: "pointer" },
-  canvas: {
+  // It ends on the card's edge: under that nobody sees him.
+  stage: {
     position: "absolute",
-    insetInlineEnd: 0,
+    right: 0,
     insetBlockEnd: 0,
     width: "112px",
     height: "68px",
+    clipPath: "inset(-32px -32px 0)",
+    pointerEvents: "none",
+  },
+  // His chin is a little over the foot of his box.
+  him: {
+    position: "absolute",
+    left: PLACE - HEAD / 2,
+    insetBlockEnd: HEAD * -0.1,
+    width: HEAD,
+    height: HEAD,
+    transformOrigin: "50% 90%",
   },
   speech: {
     position: "relative",
@@ -85,15 +103,8 @@ const styles = stylex.create({
   waiting: { opacity: 0 },
 });
 
-// Don't acquire the shared renderer when the illustration would be hidden.
+// Nothing of him is loaded where he would be hidden.
 const hidePerch = "(width < 40rem), (height < 32rem), (forced-colors: active)";
-const watchPerch = (changed: () => void) => {
-  const query = window.matchMedia(hidePerch);
-  query.addEventListener("change", changed);
-  return () => {
-    query.removeEventListener("change", changed);
-  };
-};
 
 interface PerchProps {
   command: string;
@@ -110,21 +121,14 @@ const Perch = ({ command, connector, reason, onTry }: PerchProps) => {
     : t`Connect ${connector} to use this skill.`;
   const words = wordsOf(prompt);
   const [spoken, setSpoken] = useState(0);
-  const button = useRef<HTMLButtonElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const him = useRef<HTMLSpanElement>(null);
   const still = useReducedMotion();
   useLayoutEffect(() => {
-    if (!canvas.current) {
+    if (!him.current) {
       return nothing;
     }
-    return perform(
-      canvas.current,
-      interactive ? button.current : null,
-      still,
-      words.length,
-      setSpoken
-    );
-  }, [interactive, still, words.length]);
+    return perform(him.current, still, words.length, setSpoken);
+  }, [still, words.length]);
   const content = (
     <>
       <span
@@ -158,19 +162,16 @@ const Perch = ({ command, connector, reason, onTry }: PerchProps) => {
           <path d="M0 0H8C8 6.4 8.3 10.1 11.6 13.2C11.9 13.5 11.7 14 11.2 14C6.5 13.9 2.4 12.2 0 9Z" />
         </svg>
       </span>
-      <canvas
-        aria-hidden="true"
-        ref={canvas}
-        width={224}
-        height={136}
-        {...stylex.props(styles.canvas)}
-      />
+      <span aria-hidden="true" {...stylex.props(styles.stage)}>
+        <span ref={him} {...stylex.props(styles.him)}>
+          <SoulHead look="stephen" size="fill" />
+        </span>
+      </span>
     </>
   );
   return interactive ? (
     <StarterTip reason={reason}>
       <button
-        ref={button}
         type="button"
         aria-label={prompt}
         onClick={onTry}
@@ -190,11 +191,7 @@ const Perch = ({ command, connector, reason, onTry }: PerchProps) => {
 };
 
 export const StephenPerch = (props: PerchProps) => {
-  const hidden = useSyncExternalStore(
-    watchPerch,
-    () => window.matchMedia(hidePerch).matches,
-    () => true
-  );
+  const hidden = useMediaQuery(hidePerch);
   if (!hidden) {
     return <Perch {...props} />;
   }

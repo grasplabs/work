@@ -17,15 +17,11 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoOf } from "../../connections/saved-logos.ts";
-import { firstPathOf } from "../workflow-edit.ts";
-import { layoutOf } from "./canvas-layout.ts";
+import { firstPathOf } from "../choice-paths.ts";
+import { layoutOf, END_ID, START_ID } from "./canvas-layout.ts";
+import { useUnderFlow } from "./panel-place.ts";
 import { catalogOf } from "./step-app.tsx";
-import {
-  END_ID,
-  START_ID,
-  useUnderFlow,
-  WorkflowCanvas,
-} from "./workflow-canvas.tsx";
+import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
 // A workflow's canvas, as a person moves round it: what it does with the
 // UI SDK's viewport and roving focus (`createViewport` and `spatialMove`
@@ -1172,7 +1168,7 @@ describe("a workflow's canvas", () => {
     await drawn(routing, [], {
       onTrigger: nothing,
       onEnd: nothing,
-      unsaved: new Set([START_ID, END_ID, "ada"]),
+      unsaved: [START_ID, END_ID, "ada"],
     });
     const unsaved = [
       ...document.querySelectorAll<HTMLElement>(
@@ -1383,7 +1379,7 @@ describe("a workflow's canvas", () => {
         ["ask", "Admins · 1 day"],
         ["held", "Admins"],
       ]),
-      unsaved: new Set(["held"]),
+      unsaved: ["held"],
     });
     expect(["ask", "held"].map((id) => card(id).textContent)).toStrictEqual([
       "askReady to send?Admins · 1 day",
@@ -1674,6 +1670,52 @@ describe("a workflow's canvas", () => {
     });
   });
 
+  it("opens a step of 200, or says one isn't saved, without drawing the others again", async () => {
+    const read: string[] = [];
+    const many: WorkflowDiagram = {
+      tasks: Array.from({ length: 200 }, (_, index) => {
+        const id = `step${String(index)}`;
+        return {
+          ...step(id),
+          // Read as its card is drawn, and by nothing else.
+          get guarded() {
+            read.push(id);
+            return false;
+          },
+        };
+      }),
+    };
+    const editing: ComponentProps<typeof WorkflowCanvas>["editing"] = {
+      locked: false,
+      members: [],
+      lackOf: () => null,
+      onInsert: nothing,
+      onDuplicate: nothing,
+      onDelete: nothing,
+    };
+    const unsaved = ["step3"];
+    const onStep = nothing;
+    const names = catalogOf([]);
+    const adding = { catalog: names, editing, onStep };
+    const { redraw } = await drawn(many, [], adding);
+    const first = new Set(read).size;
+    read.length = 0;
+    await redraw(many, "step7");
+    const opening = new Set(read);
+    read.length = 0;
+    Object.assign(adding, { unsaved });
+    await redraw(many, "step7");
+
+    expect({
+      first,
+      others: [...opening].filter((id) => id !== "step7"),
+      unsaved: [...new Set(read)].filter((id) => id !== "step3"),
+      menus: [
+        ...document.querySelectorAll("[data-slot='workflow-canvas-menu']"),
+      ].length,
+    }).toStrictEqual({ first: 200, others: [], unsaved: [], menus: 200 });
+  });
+
   it("shows the app a step acts in by its logo and in its line, the product's own mark, else the logo the web app ships or core serves once it has loaded, else the step's kind, as for a step whose app isn't known", async () => {
     const madeFromUrl = `mcp_${"0".repeat(32)}`;
     const broken = `mcp_${"1".repeat(32)}`;
@@ -1842,7 +1884,7 @@ describe("a workflow's canvas", () => {
       ],
     };
     const { opened, redraw } = await drawn(diagram, [], {
-      unsaved: new Set(["first"]),
+      unsaved: ["first"],
       summaries: new Map([
         ["first", "Total ≤ 10"],
         ["second", "Total ≤ 20"],

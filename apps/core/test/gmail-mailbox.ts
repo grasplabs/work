@@ -69,10 +69,13 @@ export const gmailHeld = async () => {
   };
 };
 
-/** Text as Gmail's API encodes a part's data: its UTF-8 in base64url, unpadded. */
-const base64Url = (text: string): string => {
+const bytesOf = (data: string | Uint8Array): Uint8Array =>
+  typeof data === "string" ? new TextEncoder().encode(data) : data;
+
+/** A part's data as Gmail's API encodes it: its bytes (a text's UTF-8) in base64url, unpadded. */
+const base64Url = (data: string | Uint8Array): string => {
   let binary = "";
-  for (const byte of new TextEncoder().encode(text)) {
+  for (const byte of bytesOf(data)) {
     binary += String.fromCodePoint(byte);
   }
   return btoa(binary)
@@ -83,13 +86,14 @@ const base64Url = (text: string): string => {
 
 /**
  * A message as Gmail holds it (`format=full`): `subject`, and `body`, and
- * with `attachment` a text file in its part `1` too.
+ * with `attachment` a file in its part `1` too, a text file unless its
+ * `type` says otherwise.
  */
 export const gmailMessage = (
   id: string,
   subject: string,
   body: string,
-  attachment?: { name: string; text: string }
+  attachment?: { name: string; data: string | Uint8Array; type?: string }
 ) => {
   const headers = [
     { name: "From", value: "Ben <ben@acme.test>" },
@@ -120,10 +124,10 @@ export const gmailMessage = (
               {
                 partId: "1",
                 filename: attachment.name,
-                mimeType: "text/plain",
+                mimeType: attachment.type ?? "text/plain",
                 body: {
-                  size: new TextEncoder().encode(attachment.text).byteLength,
-                  data: base64Url(attachment.text),
+                  size: bytesOf(attachment.data).byteLength,
+                  data: base64Url(attachment.data),
                 },
               },
             ],

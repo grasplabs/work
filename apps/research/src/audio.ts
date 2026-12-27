@@ -6,6 +6,7 @@ import {
   labRecordingMaxBytes,
 } from "@grasp-os/shared/interview-lab";
 import type { LabRecordingClip } from "@grasp-os/shared/interview-lab";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import {
   and,
   asc,
@@ -71,29 +72,6 @@ const pcm = (wav: ArrayBuffer) => {
   } as const;
 };
 
-const boundedWav = async (request: Request) => {
-  if (
-    !request.body ||
-    Number(request.headers.get("content-length")) > labRecordingMaxBytes
-  ) {
-    await request.body?.cancel();
-    return null;
-  }
-  const buffer = new Uint8Array(labRecordingMaxBytes);
-  let length = 0;
-  for await (const chunk of request.body) {
-    if (
-      !(chunk instanceof Uint8Array) ||
-      length + chunk.byteLength > labRecordingMaxBytes
-    ) {
-      return null;
-    }
-    buffer.set(chunk, length);
-    length += chunk.byteLength;
-  }
-  return buffer.buffer.slice(0, length);
-};
-
 export interface Upload {
   clip: LabRecordingClip;
   pass: string;
@@ -109,10 +87,11 @@ export const readUpload = async (
   if (!id.success || !/^\d{13}$/u.test(at) || !/^[\w-]{43}$/u.test(pass)) {
     return 400;
   }
-  const wav = await boundedWav(request);
-  if (!wav) {
+  const body = await boundedBytes(request.body, labRecordingMaxBytes);
+  if (body === undefined) {
     return 413;
   }
+  const wav = body.buffer;
   const format = pcm(wav);
   return format
     ? { clip: { ...format, id: id.data, at: Number(at) }, pass, wav }

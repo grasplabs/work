@@ -1,6 +1,7 @@
 // Where a person's data lives in core's databases, and what erasing them
 // does to each place (GRA-903, GRA-1189; the inventory on GRA-903). Every
-// table of every database is listed here, under one of:
+// table of every database is listed here, and every other store
+// (`storesWithoutTables`), under one of:
 //
 // - `erased`: theirs alone, taken out by an erasure area (person-erasure.ts)
 //   or by removing them first (`removal`, members.ts); `via` names the
@@ -12,7 +13,8 @@
 // - `expires`: a person's data with no key that names them (an outside
 //   system's event, say), so erasure can't find their rows: core deletes
 //   every row on its own within a bounded window, and erasure relies on
-//   that, with why;
+//   that, with why; or one that ends so soon that erasure leaves it to
+//   its end (`storesWithoutTables`);
 // - `none`: no person in it, with why when a column's name suggests one.
 //
 // A person hides in columns of every name (a JSON event, a scope's key),
@@ -88,6 +90,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // again each time; until then nobody reads it (`#erased`).
   "teammate.drafts": { erased: "teammates" },
   "teammate.playbook_versions": { company: "remove author reference" },
+  // What people had a Soul keep about one person goes with either of them.
+  "teammate.facts": { erased: "teammates" },
   "teammate.erasure_cleanup": { kept: "keyed replay exclusions and progress" },
   "teammate.audit_outbox": { kept: "identifier-only events awaiting delivery" },
   "core.users": { erased: "identity" },
@@ -245,7 +249,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.dependency_requests": { company: "package requests and decisions" },
   "core.hidden_connectors": { company: "connectors an admin hid" },
   "core.tool_class_settings": { company: "settings an admin changed" },
-  "core.app_pointers": { company: "settings an admin changed" },
   "core.shared_mailbox_pointers": { company: "settings an admin changed" },
   "core.connection_brain_audiences": { company: "settings an admin changed" },
   // What agents read through a shared connection, kept for its audience,
@@ -276,13 +279,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // its event written.
   "core.brain_sync_sources": { erased: "connect" },
   "core.brain_sync_items": { erased: "connect" },
-  "core.brain_sync_catch_ups": noPerson,
   // The places an admin picked on a shared connection (no person), and the
   // places a person's own account lists (a mailbox's folders), kept as
   // theirs (`person_id`) and deleted by it, with their sources.
   "core.brain_sync_picks": { erased: "connect" },
-  "core.capture_generations": { erased: "connect" },
-  "core.capture_consents": { erased: "connect" },
+  "core.forgotten_captures": { erased: "connect" },
   "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
@@ -477,7 +478,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // rather than wait out the minute.
   "core.app_frame_codes": { erased: "apps" },
   "core.app_test_fixtures": noPerson,
-  "core.business_store_versions": noPerson,
   "core.channel_signals": noPerson,
   "core.onboarding_gate": noPerson,
   "core.organizations": noPerson,
@@ -485,7 +485,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_lineage_accounts": noPerson,
   "core.run_lineage_children": noPerson,
   "core.run_lineages": noPerson,
-  "core.screen_policies": noPerson,
   "core.sdk_artifact_refs": noPerson,
   "core.sdk_artifacts": noPerson,
   "core.sdk_release_manifests": noPerson,
@@ -618,7 +617,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.opinion_candidates": { erased: "interview" },
   "onboarding.opinion_backers": { erased: "interview" },
   // A hash over people's lines and ids, no person named: dropped whenever
-  // what it was taken over loses one (the store's `#forgetOpinionsOf`).
+  // what it was taken over loses one (`OnboardingOpinions.forget`).
   "onboarding.opinion_inputs": { erased: "interview" },
   "onboarding.opinion_people": { erased: "interview" },
   // An interview's (`link:<person>`) go with it; an admin's
@@ -659,12 +658,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_opinions": {
     company: "what five or more across the company say, no team, names out",
   },
-  "onboarding.checked_differences": {
-    company: "a team's difference as its people told each way, names out",
-  },
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
-  "onboarding.settled_works": noPerson,
   "onboarding.team_counts": noPerson,
   "onboarding.usage": noPerson,
   "onboarding.referrals": { erased: "interview" },
@@ -675,7 +670,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "keeps someone erased off the staff list, as keyed hashes of their addresses, by ID, and whether their erasure found an entry by one",
   },
   "onboarding.more_voices": {
-    none: "work to hear more about; who asked is the audit log's",
+    none: "work to hear more about; who asked is in the logs",
   },
   // Each App's store.
   "dataStore.sdk_store": { none: "who deleted the store, a process" },
@@ -867,6 +862,90 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
 };
 
 /**
+ * What core keeps outside those tables: each Durable Object class with no
+ * schema of ours, as `object.<class>`, and each prefix of its buckets, as
+ * `<binding>/<prefix>`. The test holds the classes and the buckets to
+ * wrangler.jsonc; a new prefix is listed here by whoever adds it.
+ */
+export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
+  "object.App": {
+    company:
+      "the App's error log, as its pages reported it, and by ID who ran its actions (one whose end was never told stays) and who removed it",
+  },
+  "object.Builtins": noPerson,
+  "object.Clock": noPerson,
+  "object.WorkflowClock": noPerson,
+  "object.Embedder": noPerson,
+  // The engine deletes a run's own record 30 days after it ended
+  // (`runRetentionDays`, workflows/retention.ts).
+  "object.WorkflowRuns": { company: "what a run read and made (D3)" },
+  // `core.action_invocations` names each one's person, but erasure leaves
+  // it to its own end. The answer goes 15 minutes after the action ended
+  // (`streamRetentionMs`). What is left goes a day later
+  // (`streamTombstoneMs`): who started it, a hash of the input and, where
+  // the App's webhooks couldn't be told of a form, what the form held.
+  "object.ActionInvocation": {
+    expires: "an action's answer and who started it, for about a day",
+  },
+  // The Chat SDK's keys, by the platform's own IDs, and core's, some by
+  // the person's: erasure leaves both to their end. Teams' adapter ties
+  // someone's Teams ID to their Entra object ID for 30 days after they
+  // last wrote (`CACHE_TTL_MS`) and keeps their name and address for an
+  // hour; Slack's keeps names, pictures and who wrote in a thread for 8
+  // days, never an address (channels/slack.ts). Core's keep a question
+  // that waits for an account and what the directory says of its asker for
+  // an hour, and that something was seen, offered, told or pressed for 30
+  // days at most (channels/door.ts, connect-own.ts, reach.ts, press.ts).
+  // Every key core or an adapter sets has a lifetime: one without would
+  // stay for good, so it must not hold a person. Core follows no thread
+  // (`subscribe`), which has none.
+  "object.ChatState": {
+    expires: "what the chat apps' adapters and core remember, 30 days at most",
+  },
+  "FILES/apps/": { company: "each App's code and its picture" },
+  "FILES/app-files/": { company: "the App's files they own" },
+  "FILES/artifacts/": { company: "what a release or a draft was built to" },
+  "FILES/blueprints/": noPerson,
+  // Builds, by hashes: swept 30 days after they were last used (builds.ts,
+  // page-frame.ts), or gone with the preview that holds them.
+  "FILES/build-cache/": { company: "what a build made of an App's code" },
+  "FILES/page-frames/": { company: "what a build made of an App's pages" },
+  "FILES/page-modules/": { company: "what a build made of an App's pages" },
+  "FILES/kit-files/": noPerson,
+  "FILES/package-files/": noPerson,
+  "FILES/chat-files/": { erased: "workspace" },
+  // An email's attachments until the run it starts has them: kept by day,
+  // and deleted a day later (workflows/kept-email.ts).
+  "FILES/inbound-email/": {
+    expires: "attachments of mail that starts a run, for two days at most",
+  },
+  "FILES/organization/logo/": noPerson,
+  "FILES/run-files/": { company: "files of runs (D3)" },
+  // Their interview's lines, found by the keys their interview keeps
+  // (`onboarding.spoken_keys`); any other line goes after 30 days
+  // (`spokenKeepMs`).
+  "FILES/spoken-lines/": { erased: "interview" },
+  "AUDIT_ARCHIVE/": {
+    kept: "the audit log past its retention, for seven years (`archiveRetentionDays`)",
+  },
+  "BRAIN_OBJECTS/sources/": { company: "the company's own documents" },
+  // From before the Brain's migration 0039: written no more, emptied by the
+  // store itself, and gone from here with `oldVectorsPrefix`.
+  "BRAIN_OBJECTS/vectors/": { company: "vectors of the company's documents" },
+  "BRAIN_OBJECTS/exports/": {
+    company:
+      "exports an admin asked for; one started before a member's erasure is deleted",
+  },
+  "BRAIN_OBJECTS/erasures/": {
+    kept: "the Brain's record of what was erased, by hash, so a restore brings none back",
+  },
+  // Each person's own store's files, under a hash of their ID; the record
+  // that the store was erased stays there, and holds a reason and a time.
+  "BRAIN_OBJECTS/people/": { erased: "brain_sources" },
+  "MODEL_FILES/": noPerson,
+};
+
+/**
  * The columns of each table that name or hold a person
  * (@grasp-os/shared/person-columns), as they were reviewed when the table
  * was classified above; a table with none isn't listed. A column added to
@@ -904,7 +983,6 @@ export const reviewedPersonColumns: Readonly<
   "core.app_integrations": ["added_by"],
   "core.app_frame_codes": ["user_id"],
   "core.app_members": ["added_by", "member_id", "member_type"],
-  "core.app_pointers": ["changed_by"],
   "core.app_request_askers": ["user_id"],
   "core.app_requests": ["requested_by"],
   "core.run_state_writers": ["writer_run_id"],
@@ -939,8 +1017,7 @@ export const reviewedPersonColumns: Readonly<
   "core.connection_brain_audiences": ["changed_by"],
   "core.connection_brain_erasures": ["actor"],
   "core.brain_sync_picks": ["person_id"],
-  "core.capture_generations": ["person_id"],
-  "core.capture_consents": ["person_id"],
+  "core.forgotten_captures": ["person_id"],
   "core.brain_sync_sources": ["person_id"],
   "core.brain_sync_disconnects": ["actor"],
   "core.dependency_requests": [
@@ -996,6 +1073,7 @@ export const reviewedPersonColumns: Readonly<
   "teammate.messages": ["person_id"],
   "teammate.drafts": ["copied_by", "decided_by"],
   "teammate.playbook_versions": ["updated_by"],
+  "teammate.facts": ["person_id"],
   "core.users": ["email", "email_verified"],
   "core.binding_approvals": [
     "approved_by",

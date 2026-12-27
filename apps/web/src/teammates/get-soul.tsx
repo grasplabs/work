@@ -16,8 +16,6 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { beginWith } from "./composer.tsx";
 import { look } from "./look-styles.ts";
 import { tellDesks } from "./sync.ts";
 
@@ -68,17 +66,21 @@ export const WhiteButton = ({
   label,
   busy = false,
   quiet = false,
+  expanded,
   onPress,
   children,
 }: {
   label?: string;
   busy?: boolean;
   quiet?: boolean;
+  /** Whether what it opens is open. */
+  expanded?: boolean;
   onPress: () => void;
   children: ReactNode;
 }) => (
   <button
     aria-busy={busy}
+    aria-expanded={expanded}
     aria-label={label}
     disabled={busy}
     onClick={onPress}
@@ -106,7 +108,6 @@ export const GetSoul = ({
   place: "card" | "page" | "row";
 }) => {
   const { t } = useLingui();
-  const core = useCore();
   const navigate = useNavigate();
   const { busy, run } = useCoreAction();
   // One key however often it is pressed, so a press made again after a dropped connection makes no second one.
@@ -123,7 +124,6 @@ export const GetSoul = ({
       { repeatable: true }
     );
     if (got !== undefined) {
-      beginWith(core, got.teammateId);
       await navigate({ to: "/teammates", search: { item: got.teammateId } });
     }
     // Refused too: what its owner shares may be something else by now.

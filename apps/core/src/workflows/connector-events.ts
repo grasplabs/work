@@ -50,8 +50,8 @@ import { stampedEventRun } from "./mail-stamps.ts";
 // (`listenersOf`), which is where connect listens and nowhere else, then
 // takes the events connect read, delivers each here, and settles them
 // (`pumpConnectorEvents`). The event types a connection reports, and
-// their read actions, are connect's to say (its events.ts); each trigger
-// keeps its event's as it was created (trigger-resources.ts).
+// their read actions, are connect's to say (its event-listening.ts); each
+// trigger keeps its event's as it was created (trigger-resources.ts).
 //
 // A message a run sent to a mailbox it watches carries the run's stamp
 // (mail-stamps.ts): the run never gets the stamp, and the triggers decide
@@ -249,7 +249,8 @@ interface Read {
   read: Delivered;
 }
 
-// Trigger starts get 300 of the alarm's 1,000 D1 queries. The cost of
+// Trigger starts get 300 of the 1,000 D1 queries one alarm may make
+// (`queriesPerInvocationMax`). The cost of
 // each turn depends on its bindings and outcome. The "a minute's delivery"
 // tests in connector-event-waits.test.ts measure those paths through D1.
 // countedWork reserves a full drain for each potential audit outbox write,
@@ -313,8 +314,8 @@ const turnAt = async (
  * triggers that started drop out of its takers then (`connectorTakers`),
  * and those held back take their turn again first. An event cut off
  * where it was the minute's first to take turns, none of them getting
- * anywhere (each to be tried again: held back at its hourly limit, core
- * failing), is delivered again (`failed`), its attempt counted: left, it
+ * anywhere (each to be tried again: held back at its hourly limit or for
+ * a refusal that may pass, core failing), is delivered again (`failed`), its attempt counted: left, it
  * would spend every minute's share the same way, and connect would never
  * give up on it. An event all of whose triggers had their turn, one of
  * which may go another time, is delivered again whole (`failed`).
@@ -394,19 +395,22 @@ const triggersStarted = async (
 
 /**
  * Routes `each` to waiting runs (`routeConnectorEvent`), its stamp read
- * if its triggers didn't read it now (`stamped`): whether it is done, and
+ * if its triggers didn't read it now (`stampedOf`): whether it is done, and
  * the D1 queries it made, counted on a copy of `env` whose `DB` counts
  * them (a proxy, so the env stays its object's own).
  */
 const routedOne = async (
   env: Env,
   each: Read,
-  stamped: Stamped | undefined
+  stampedOf: Started["stampedOf"]
 ): Promise<{ done: boolean; queries: number }> => {
   const { counted, spent } = countedWork(env);
   try {
-    const run =
-      stamped ?? (await stampedEventRun(counted, each.read.delivered));
+    // Read already, and most often of no run: its entry says so.
+    const { id } = each.outboxed;
+    const run = stampedOf.has(id)
+      ? stampedOf.get(id)
+      : await stampedEventRun(counted, each.read.delivered);
     const outcome = await routeConnectorEvent(
       counted,
       each.read.event,
@@ -466,11 +470,7 @@ const routedAll = async (
       }
     } else {
       // oxlint-disable-next-line no-await-in-loop -- one event at a time
-      const { done, queries } = await routedOne(
-        env,
-        each,
-        triggers.stampedOf.get(id)
-      );
+      const { done, queries } = await routedOne(env, each, triggers.stampedOf);
       spent += queries;
       if (failedBefore) {
         // Delivered again whole, its triggers with it.
@@ -497,7 +497,7 @@ const routedAll = async (
  * events it read, and settles them.
  * Those read before are delivered even when telling connect fails.
  *
- * Connect hands two queues (connect's events.ts `takeConnectorEvents`):
+ * Connect hands two queues (connect's event-outbox.ts `takeConnectorEvents`):
  * events whose triggers haven't started, oldest first, and events whose
  * triggers started and whose routing to waiting runs was put off
  * (`triggered`), each connection's oldest first. Triggers are never held

@@ -2,14 +2,14 @@ import type { SoulDesign } from "@grasp-os/souls/draw";
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-// What a Soul in a line stands on, in its own colours: a small shadow, and
-// under the one that is pointed at a ring. The ring is one still picture,
-// softer towards its far side, so no blur is worked out as it comes or goes.
+// What the Soul in a line that is pointed at stands on: a ring in its own
+// colours. It is one still picture, softer towards its far side, so no blur is
+// worked out as it comes or goes.
 
 /** The ring as it is drawn, and the room round it for its blur, in px; how deep it lies, as a part of its width. */
 const WIDTH = 108;
 const EDGE = 28;
-const DEPTH = 0.25;
+const DEPTH = 0.18;
 
 const styles = stylex.create({
   box: (width: string, ground: string) => ({
@@ -20,12 +20,6 @@ const styles = stylex.create({
     height: `calc(${width} * ${(WIDTH * DEPTH + 2 * EDGE) / WIDTH})`,
     translate: "-50% 50%",
     pointerEvents: "none",
-  }),
-  shadow: (colour: string) => ({
-    position: "absolute",
-    insetInline: "33%",
-    insetBlock: "40%",
-    backgroundImage: `radial-gradient(closest-side, color-mix(in srgb, ${colour} 24%, transparent), transparent)`,
   }),
   // It comes and goes as a transition, so one turned round halfway goes on
   // from where it is: a sweep over the line leaves no ring behind.
@@ -76,12 +70,7 @@ export const SoulRing = ({
   ground: string;
   shown: boolean;
 }) => (
-  <span
-    aria-hidden="true"
-    data-part="ground"
-    {...stylex.props(styles.box(width, ground))}
-  >
-    <span {...stylex.props(styles.shadow(colours[3]))} />
+  <span aria-hidden="true" {...stylex.props(styles.box(width, ground))}>
     <span
       {...stylex.props(styles.ring(pictureOf(colours)), shown && styles.shown)}
     />

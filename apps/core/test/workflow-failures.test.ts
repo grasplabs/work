@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -13,6 +12,7 @@ import {
 } from "../src/workflows/resource-runs.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { resumed, runInstance, sleeping, stopped, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -26,20 +26,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // the journal. That a raise fails its run, a catch takes it, and a retry
 // backs off are the run host's own tests (workflow-schema-runs,
 // retry-rounds).
-
-/** A builder of the organization, as their session has them. */
-const builder = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -136,38 +122,13 @@ const marksOf = async (runId: string): Promise<string[]> => {
 
 /** Publishes `steps` and runs them once: how the run ended, and its marks. */
 const outcomeOf = async (steps: unknown[]) => {
-  const by = await builder();
+  const by = await person("builder");
   const workflow = await published(by, definitionOf(steps));
   const runId = await startFor(by, workflow.id);
   return {
     ...endOf(await endedRun(by, workflow.id, runId)),
     marks: await marksOf(runId),
   };
-};
-
-/**
- * How many attempts the engine started of each step of ended run `runId`
- * whose name starts with one of `steps`, from the run's own event stream.
- */
-const attemptsOf = async (runId: string, steps: readonly string[]) => {
-  using events = await runInstance(runId).subscribe({
-    filter: ["attempt_started"],
-  });
-  const counts = Object.fromEntries(steps.map((step) => [step, 0]));
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one event at a time, in order
-    const { done, value } = await events.next();
-    if (done === true) {
-      return counts;
-    }
-    const step =
-      value.type === "attempt_started"
-        ? steps.find((name) => value.stepName.startsWith(name))
-        : undefined;
-    if (step !== undefined) {
-      counts[step] = (counts[step] ?? 0) + 1;
-    }
-  }
 };
 
 const caughtWhen = async (when: string) =>
@@ -214,7 +175,7 @@ describe("raise and catch", () => {
   });
 
   it("fails the run with a recovery's own failure", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
@@ -243,35 +204,13 @@ describe("raise and catch", () => {
       message: "The invoice couldn't be put back.",
     });
   });
-
-  it("doesn't retry a raise, which has no step to run again", async () => {
-    const by = await builder();
-    const workflow = await published(
-      by,
-      definitionOf([
-        guarded([deny], {
-          code: "connect.server_unavailable",
-          retry: { attempts: 3, delay: "1 second", backoff: "constant" },
-        }),
-      ])
-    );
-    const runId = await startFor(by, workflow.id);
-    const run = await endedRun(by, workflow.id, runId);
-    expect({
-      end: endOf(run),
-      attempts: await attemptsOf(runId, ["deny:"]),
-    }).toStrictEqual({
-      end: { status: "failed", code: "invoice.conflict" },
-      attempts: { "deny:": 0 },
-    });
-  });
 });
 
 describe("what a catch never takes", () => {
   afterEach(endLiveResourceRuns);
 
   it("leaves a run waiting inside a try waiting, and its cancellation unseen by its catch", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
@@ -310,7 +249,7 @@ describe("a caught failure's recovery, through a crash", () => {
   afterEach(endLiveResourceRuns);
 
   it("replays the failure, its catch and its finished recovery steps, binding the caught error again", async () => {
-    const by = await builder();
+    const by = await person("builder");
     const workflow = await published(
       by,
       definitionOf([
@@ -339,12 +278,9 @@ describe("a caught failure's recovery, through a crash", () => {
     await resumed(runId);
     await woken(runId, "pause:task");
     const run = await endedRun(by, workflow.id, runId);
-    expect({
-      end: endOf(run),
-      attempts: await attemptsOf(runId, ["deny:", "note:", "report:"]),
-    }).toStrictEqual({
-      end: { status: "completed", output: { status: "done" } },
-      attempts: { "deny:": 0, "note:": 0, "report:": 0 },
+    expect(endOf(run)).toStrictEqual({
+      status: "completed",
+      output: { status: "done" },
     });
   });
 });

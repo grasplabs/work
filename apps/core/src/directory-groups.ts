@@ -10,11 +10,9 @@ import type {
   DirectoryGroupsApi,
 } from "@grasp-os/shared/directory";
 import { identifierSchema } from "@grasp-os/shared/ids";
-import { log } from "@grasp-os/shared/log";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import {
@@ -22,15 +20,17 @@ import {
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/membership-sql.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import {
   directoryGroupTeams,
   directoryPeople,
   teams,
 } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
+import { everyPage } from "./directory-people.ts";
 import { unneededGroupRows } from "./directory-reader-groups.ts";
 import { connectionOf } from "./onboarding/directory.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -55,26 +55,6 @@ import type { SessionCheck } from "./session-check.ts";
 //   only when it changed something, by IDs alone.
 
 const provider = "microsoft-directory";
-
-/** Refuses anyone but an admin of the client, logged. */
-const requireAdmin = (by: Identity): void => {
-  if (!isAdmin(by.role)) {
-    log.warn("directory_group.refused", { actor: by.userId });
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
-/** That `userId` is an admin of the organization now, as SQL. */
-const isActiveAdmin = (env: Pick<Env, "SIGN_IN">, userId: string): SQL =>
-  activeMember(env, userId, ["admin"]);
-
-/** Whether `userId` is an admin of the organization now. */
-const stillAdmin = async (env: Env, userId: string): Promise<boolean> => {
-  const row = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${isActiveAdmin(env, userId)} AS admin`
-  );
-  return row.admin === 1;
-};
 
 /** A group's Entra object ID as the client named it, lower case. */
 const groupIdOf = (groupId: unknown): string => {
@@ -181,28 +161,26 @@ const preview = async (
   const id = groupIdOf(groupId);
   const connection = await entraDirectory(env);
   const first = await firstPage(env, connection, id);
-  const users = new Set(first.users);
-  let { nestedGroups } = first;
-  const followed = new Set<string>();
-  let cursor = first.next;
-  while (cursor !== null) {
-    // A next link handed back before is Graph failing: never read again.
-    if (followed.has(cursor)) {
-      throw directoryErrors.create("directory.provider_failed");
+  const users = new Set<string>();
+  let nestedGroups = 0;
+  await everyPage(
+    // No deadline: the admin waits for it, and nothing else does.
+    Number.POSITIVE_INFINITY,
+    async (cursor) =>
+      cursor === null
+        ? first
+        : await env.CONNECT.readDirectoryGroup({
+            connectionId: connection.id,
+            groupId: id,
+            cursor,
+          }),
+    (page) => {
+      for (const user of page.users) {
+        users.add(user);
+      }
+      nestedGroups += page.nestedGroups;
     }
-    followed.add(cursor);
-    // oxlint-disable-next-line no-await-in-loop -- each page goes on from the last
-    const page = await env.CONNECT.readDirectoryGroup({
-      connectionId: connection.id,
-      groupId: id,
-      cursor,
-    });
-    for (const user of page.users) {
-      users.add(user);
-    }
-    nestedGroups += page.nestedGroups;
-    cursor = page.next;
-  }
+  );
   const mapped = await mappedTeams(env);
   return {
     group: first.group,
@@ -267,7 +245,7 @@ const map = async (
   const ofGroup = sql`${directoryGroupTeams.provider} = ${provider} AND ${directoryGroupTeams.groupId} = ${id}`;
   // Written only while the admin is one and the team exists, and only
   // when it changes the group's team: what the event records too.
-  const changes = sql`${isActiveAdmin(env, by.userId)}
+  const changes = sql`${stillAdminSql(env, by)}
     AND EXISTS (
       SELECT 1 FROM ${teams}
       WHERE ${teams.id} = ${team.data} AND ${teams.organizationId} = ${organizationId}
@@ -326,9 +304,7 @@ const map = async (
   if (now?.teamId === team.data) {
     return mappingOf(now);
   }
-  if (!(await stillAdmin(env, by.userId))) {
-    throw roleErrors.create("role.forbidden");
-  }
+  await requireStillAdmin(env, by);
   throw directoryErrors.create("directory.team_not_found");
 };
 
@@ -341,9 +317,7 @@ const unmap = async (
   const id = groupIdOf(groupId);
   const before = await mappingNow(env, id);
   if (before === undefined) {
-    if (!(await stillAdmin(env, by.userId))) {
-      throw roleErrors.create("role.forbidden");
-    }
+    await requireStillAdmin(env, by);
     return { unmapped: false };
   }
   const db = drizzle(env.DB);
@@ -353,7 +327,7 @@ const unmap = async (
     eq(directoryGroupTeams.provider, provider),
     eq(directoryGroupTeams.groupId, id),
     eq(directoryGroupTeams.teamId, before.teamId),
-    isActiveAdmin(env, by.userId)
+    stillAdminSql(env, by)
   );
   const [deleted] = await auditedBatch(env, db, [
     db
@@ -370,8 +344,8 @@ const unmap = async (
     // reader groups' read's (directory-reader-groups.ts).
     unneededGroupRows(db, id),
   ]);
-  if (deleted.length === 0 && !(await stillAdmin(env, by.userId))) {
-    throw roleErrors.create("role.forbidden");
+  if (deleted.length === 0) {
+    await requireStillAdmin(env, by);
   }
   return { unmapped: deleted.length > 0 };
 };
