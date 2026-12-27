@@ -8,7 +8,7 @@ import {
   workflowState,
 } from "./interviews.ts";
 import type {
-  EvidenceState,
+  KnownState,
   PersonState,
   Phase,
   RecordField,
@@ -615,7 +615,7 @@ export interface WorkEvidence extends WorkflowEvidence {
   small: boolean;
   /** Everyone who does it has talked: nobody is left to ask. */
   everyone: boolean;
-  state: EvidenceState;
+  state: KnownState;
   /** So many interviews without settling that it is better split in two. */
   split: boolean;
   /** People describe a step two ways, and both were heard. */
@@ -733,7 +733,7 @@ export const evidenceAt = (
       unexplained: differs && !explained ? 1 : 0,
     };
     // With nobody left to ask, more interviews cannot add facts: the workflow is as known as it gets. Without a step drawn it is not known at all.
-    let byRules: EvidenceState = "mapping";
+    let byRules: KnownState = "mapping";
     if (work.steps.length > 0) {
       byRules = everyone
         ? workflowState({ ...evidence, lastNew: 0 }, own)

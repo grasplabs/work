@@ -83,7 +83,7 @@ export interface WorkflowEvidence {
   unexplained: number;
 }
 
-export type EvidenceState =
+export type KnownState =
   | "mapping"
   | "saturating"
   | "complete"
@@ -117,7 +117,7 @@ export const STARTING_RULES: WorkflowRules = {
 export const workflowState = (
   workflow: WorkflowEvidence,
   rules: WorkflowRules = STARTING_RULES
-): EvidenceState => {
+): KnownState => {
   if (workflow.approved < rules.minInterviews) {
     return "mapping";
   }

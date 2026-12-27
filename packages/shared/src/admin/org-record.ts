@@ -50,8 +50,6 @@ export interface KeptDocument {
   reading?: DocumentReading;
   /** Why it could not be read. */
   problem?: string;
-  /** Their answer to the one question Stephen had about it. */
-  answer?: string;
 }
 
 /** Where the company's own admin is in their onboarding, and what they shared. */

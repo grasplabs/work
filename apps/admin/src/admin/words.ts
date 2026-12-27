@@ -7,7 +7,7 @@
  * its leads' and its works'), never anything someone wrote or said.
  */
 import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
-import type { Phase, EvidenceState } from "@grasp-os/shared/admin/interviews";
+import type { Phase, KnownState } from "@grasp-os/shared/admin/interviews";
 import type {
   Agreed,
   LinkState,
@@ -290,7 +290,7 @@ export const stageWords: Record<OnboardingStage, string> = {
 };
 
 /** How far a piece of work is known. */
-export const workflowWords: Record<EvidenceState, string> = {
+export const workflowWords: Record<KnownState, string> = {
   mapping: "Still mapping",
   saturating: "Nearly complete",
   complete: "Complete",

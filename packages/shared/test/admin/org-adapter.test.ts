@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { healthOf } from "../../src/admin/admin-health.ts";
 import { talkedByDay } from "../../src/admin/admin-interviews.ts";
 import { logItemsOf } from "../../src/admin/admin-log.ts";
-import { organizationOf } from "../../src/admin/admin-organization.ts";
+import { orgChartOf } from "../../src/admin/admin-organization.ts";
 import { todosAt } from "../../src/admin/admin-todo.ts";
 import { MODEL_NAMES, PRICES, valueOf } from "../../src/admin/admin-usage.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
@@ -261,7 +261,7 @@ describe("a real organization as the admin reads it", () => {
     });
     // Four are asked: the director's team is left out. The leads stage waits for Mark only.
     expect([view.asked, view.stages.leads]).toStrictEqual([4, "now"]);
-    expect(organizationOf(view)).toMatchObject({
+    expect(orgChartOf(view)).toMatchObject({
       taking: 2,
       leadsNamed: 2,
       leadsTalked: 1,
@@ -382,7 +382,7 @@ describe("a real organization as the admin reads it", () => {
   });
 
   it("names the work as a title, with who does it, the apps it is done in and the team it goes to", () => {
-    const chart = organizationOf(view);
+    const chart = orgChartOf(view);
     const service = chart.teams.find(
       (team) => team.view.team.id === "t-service"
     );

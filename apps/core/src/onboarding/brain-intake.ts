@@ -1,4 +1,4 @@
-import type { EvidenceState } from "@grasp-os/shared/admin/interviews";
+import type { KnownState } from "@grasp-os/shared/admin/interviews";
 import { dayOf } from "@grasp-os/shared/admin/org-record";
 import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
 import type { StatementKind } from "@grasp-os/shared/brain";
@@ -122,7 +122,7 @@ export interface TeamIntake {
      * `Dated` is: it reads only who it holds, whatever their id.
      */
     agreed: ReadonlyMap<string, string>;
-    state: EvidenceState;
+    state: KnownState;
     /** Who named it: the lead, when the team has one. */
     namedBy: string[];
     /** Whose facts it was drawn with as context: the lead's. */

@@ -63,7 +63,7 @@ export interface ChartTeam {
   flags: TeamFlag[];
 }
 
-export interface Organization {
+export interface OrgChart {
   teams: ChartTeam[];
   /** Work that goes from one of its teams to another. */
   between: Handoff[];
@@ -113,7 +113,7 @@ const isKnown = (work: WorkEvidence) =>
 const toolsOf = (view: OrgView, work: Work): string[] =>
   view.org.real.tools.get(work.id) ?? [];
 
-export const organizationOf = (view: OrgView): Organization => {
+export const orgChartOf = (view: OrgView): OrgChart => {
   const { org } = view;
   const doing = (work: Work, person: PersonView) =>
     org.real.doers.get(work.id)?.includes(person.person.id) === true;
