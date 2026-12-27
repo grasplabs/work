@@ -9,9 +9,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {

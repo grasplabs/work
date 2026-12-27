@@ -33,7 +33,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
-import { activeMember } from "./auth/auth.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import {
   apps,
   brainGapStates,

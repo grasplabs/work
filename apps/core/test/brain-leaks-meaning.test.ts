@@ -6,6 +6,7 @@ import {
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import {
   brainWorkOverview,
   eraseSource,
@@ -212,7 +213,7 @@ describe(
         access: { kind: "audience", group: "company" },
         text: "Harbour equipment.",
       });
-      await store.putVectors({
+      await putVectorsIn(store, {
         model: codes,
         vectors: [
           {
@@ -229,7 +230,7 @@ describe(
           "\n\n"
         ),
       });
-      await store.putVectors({
+      await putVectorsIn(store, {
         model: codes,
         vectors: Array.from({ length: 256 }, (_, position) => ({
           chunk: { source: "upload:team", version: 1, position },
