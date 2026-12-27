@@ -27,7 +27,7 @@ import { PlanCard } from "./plan-card.tsx";
 // Making something new in a chat (any chat): the plan Grasp's agent
 // proposes (plan-card.tsx), with Build it while it waits for the person,
 // off while a connection it needs isn't there yet (read again whenever
-// the window comes back, from connecting it on the integration's page).
+// the window comes back, from connecting it on the connector's page).
 // Build it makes what the plan lists. A chat started to make it is about it
 // from then on: the person lands on it at once, with this chat docked
 // beside it, where the agent goes on building it and the page says it is

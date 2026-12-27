@@ -7,7 +7,10 @@ import type {
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import type { AppTool, AppToolChoice } from "./app/model.ts";
+import type {
+  ConnectorTool,
+  ConnectorToolChoice,
+} from "./connector-page/model.ts";
 // An app's tools as the app parts (app/) draw them: a connector's or a
 // suite's from what core answers for one connection (GRA-2383), or for an
 // admin's block view. Kept apart from the screens so what they submit can
@@ -39,13 +42,13 @@ export const toolWords = (name: string, app: string): string => {
  * An app's tools as the app parts (app/) draw them: each in plain words,
  * reading where its provider says it only reads. A connector's or a
  * suite's choices aren't in the connection (`chosenToolsOf`): each is
- * Never here, shown as counts alone (`App.chosen`).
+ * Never here, shown as counts alone (`ConnectorDetails.chosen`).
  */
-export const appToolsOf = (
+export const connectorToolsOf = (
   tools: readonly CatalogTool[],
   app: string
-): AppTool[] =>
-  tools.map((tool): AppTool => ({
+): ConnectorTool[] =>
+  tools.map((tool): ConnectorTool => ({
     id: tool.name,
     name: toolWords(tool.name, app),
     ...(tool.description === null ? {} : { description: tool.description }),
@@ -80,15 +83,15 @@ export const chosenToolsOf = (
   tools: readonly ConnectionToolChoice[],
   app: string,
   own: boolean
-): AppTool[] =>
-  tools.map((tool): AppTool => {
-    let unavailable: AppTool["unavailable"];
+): ConnectorTool[] =>
+  tools.map((tool): ConnectorTool => {
+    let unavailable: ConnectorTool["unavailable"];
     if (tool.blocked) {
       unavailable = "blocked";
     } else if (tool.classOff !== undefined) {
       unavailable = "class-off";
     }
-    let choices: readonly AppToolChoice[] = ["never", "write"];
+    let choices: readonly ConnectorToolChoice[] = ["never", "write"];
     if (tool.readOnly && tool.paid !== true) {
       choices = own ? ["never", "read"] : ["never", "read", "write"];
     }
@@ -113,8 +116,8 @@ export const blockToolsOf = (
   tools: readonly ConnectorToolView[],
   app: string,
   goneGroup: string
-): AppTool[] =>
-  tools.flatMap((tool): AppTool[] =>
+): ConnectorTool[] =>
+  tools.flatMap((tool): ConnectorTool[] =>
     tool.class === "never"
       ? []
       : [

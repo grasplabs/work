@@ -181,7 +181,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.sso_providers": { none: "stays empty: providers come from config" },
   "core.permissions": { company: "grants they asked for or gave" },
   "core.apps": { company: "Apps they own or changed" },
-  "core.app_integrations": { company: "integrations they added" },
+  "core.app_connectors": { company: "connectors they added" },
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
   "core.blueprints": { company: "blueprints they marked" },
@@ -300,10 +300,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.agent_reach": { company: "settings an admin changed" },
   "core.agent_wakes": { erased: "workspace" },
   "core.agent_tool_classes": { company: "settings an admin changed" },
-  "core.app_requests": { company: "Apps they asked Grasp for" },
+  "core.connector_requests": { company: "connectors they asked Grasp for" },
   // Who else asked for an app after the first to ask: the same record as
   // the request's own `requested_by`, kept as it is.
-  "core.app_request_askers": { company: "Apps they asked Grasp for" },
+  "core.connector_request_askers": {
+    company: "connectors they asked Grasp for",
+  },
   // Their asks to share a skill (a waiting one holds their text) are
   // deleted; on asks they decided as an admin, `decided_by` is cleared,
   // and the decision stays.
@@ -983,11 +985,11 @@ export const reviewedPersonColumns: Readonly<
   "core.agent_reach": ["changed_by"],
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
-  "core.app_integrations": ["added_by"],
+  "core.app_connectors": ["added_by"],
   "core.app_frame_codes": ["user_id"],
   "core.app_members": ["added_by", "member_id", "member_type"],
-  "core.app_request_askers": ["user_id"],
-  "core.app_requests": ["requested_by"],
+  "core.connector_request_askers": ["user_id"],
+  "core.connector_requests": ["requested_by"],
   "core.run_state_writers": ["writer_run_id"],
   "core.skill_shares": ["decided_by", "requested_by"],
   "core.skill_decisions": ["decided_by"],

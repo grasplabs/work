@@ -43,14 +43,14 @@ import type { ComponentProps, ReactNode } from "react";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 import { TrustLine } from "./permissions/parts.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 import { RedirectAddress } from "./redirect-address.tsx";
 import { ScopeCards } from "./scope-cards.tsx";
 
 // Connecting an app, in one dialog wherever it opens (onboarding, the
-// Integrations page, an app's page): the app's logo and name, what
+// Connectors page, an app's page): the app's logo and name, what
 // happens, the one choice it takes, a trust line, and the main action pinned
 // in the footer. A native provider (a suite's connector) asks an admin who
 // uses it, then signs in. A connector an admin made from a URL is connected
@@ -62,7 +62,7 @@ import { ScopeCards } from "./scope-cards.tsx";
 // role can do. The corner's close cancels.
 
 /**
- * Where a flow sends the browser back to: the integration's own page, which
+ * Where a flow sends the browser back to: the connector's own page, which
  * says the app is connected again when `again`.
  */
 export const returnToOf = (key: string, again = false): string =>
@@ -76,12 +76,12 @@ export const goTo = (started: { url: string } | undefined): void => {
 };
 
 /**
- * Whether a member connects an account of their own to `integration` while
+ * Whether a member connects an account of their own to `connector` while
  * it is offered; else only an admin connects it, and members use the
  * connections admins share.
  */
-export const membersConnect = (integration: Integration): boolean =>
-  canConnect({ ...integration, offered: true }, { role: "user" });
+export const membersConnect = (connector: Connector): boolean =>
+  canConnect({ ...connector, offered: true }, { role: "user" });
 
 /**
  * Whether an admin connects it for this person: they can't connect it, and
@@ -89,36 +89,32 @@ export const membersConnect = (integration: Integration): boolean =>
  * waiting for an admin.
  */
 export const waitsForAdmin = (
-  integration: Integration,
+  connector: Connector,
   identity: Identity
 ): boolean =>
-  !canConnect(integration, identity) &&
-  canConnect(integration, { role: "admin" });
+  !canConnect(connector, identity) && canConnect(connector, { role: "admin" });
 
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
-  integration: Pick<
-    Integration,
-    "offered" | "auth" | "hosts" | "companyClient"
-  >,
+  connector: Pick<Connector, "offered" | "auth" | "hosts" | "companyClient">,
   identity: Pick<Identity, "role">
-): boolean => canSignInAgain(connection, integration, identity);
+): boolean => canSignInAgain(connection, connector, identity);
 
 /**
- * The connection an integration's page offers to sign in to again: the
+ * The connection a connector's page offers to sign in to again: the
  * first whose access ran out that this person may sign in to again. An
  * active one has nothing to sign in to again: connect refuses it as
  * already connected.
  */
 export const signInAgainTarget = (
-  integration: Integration,
+  connector: Connector,
   identity: Pick<Identity, "role">
 ): ListedConnection | undefined =>
-  integration.connections.find(
+  connector.connections.find(
     (connection) =>
       connection.status === "needs_reauth" &&
-      canReconnect(connection, integration, identity)
+      canReconnect(connection, connector, identity)
   );
 
 const styles = stylex.create({
@@ -212,12 +208,12 @@ const takingLongMs = 6000;
  * or it was rotated there.
  */
 const replacesClient = (
-  integration: Pick<Integration, "companyClient">,
+  connector: Pick<Connector, "companyClient">,
   identity: Pick<Identity, "role">,
   again: ListedConnection | undefined
 ): boolean =>
   again === undefined &&
-  integration.companyClient === "entered" &&
+  connector.companyClient === "entered" &&
   isAdmin(identity.role);
 
 /** The way to enter the company's client again, until it was chosen. */
@@ -373,7 +369,7 @@ const MainAction = ({
 
 /** The dialog's parts: its head, the body that scrolls, and the footer that stays. */
 const Parts = ({
-  integration,
+  connector,
   title,
   description,
   children,
@@ -381,7 +377,7 @@ const Parts = ({
   trust,
   action,
 }: {
-  integration: Integration;
+  connector: Connector;
   title: string;
   description: string;
   children?: ReactNode;
@@ -394,9 +390,9 @@ const Parts = ({
     <DialogHeader>
       <div {...stylex.props(styles.title)}>
         <ProviderMark
-          id={integration.id}
-          logo={integration.logo}
-          name={integration.name}
+          id={connector.id}
+          logo={connector.logo}
+          name={connector.name}
           size="default"
         />
         <DialogTitle>{title}</DialogTitle>
@@ -423,9 +419,9 @@ const Parts = ({
 
 /** Which accounts it takes, for a server of one of its vendor's regions. */
 const RegionNote = ({
-  integration: { name: app, region },
+  connector: { name: app, region },
 }: {
-  integration: Integration;
+  connector: Connector;
 }) => {
   const { t } = useLingui();
   if (region === undefined) {
@@ -506,7 +502,7 @@ const KeyEntry = ({
  * admin's: connect refuses one from anyone else.
  */
 const useEnteredClient = (
-  integration: Pick<Integration, "companyClient">,
+  connector: Pick<Connector, "companyClient">,
   identity: Pick<Identity, "role">,
   again: boolean
 ) => {
@@ -514,8 +510,8 @@ const useEnteredClient = (
   const [secret, setSecret] = useState("");
   const needed =
     isAdmin(identity.role) &&
-    (integration.companyClient === "needed" ||
-      (again && integration.companyClient === "entered"));
+    (connector.companyClient === "needed" ||
+      (again && connector.companyClient === "entered"));
   const typed = { id: id.trim(), secret: secret.trim() };
   return {
     needed,
@@ -783,7 +779,7 @@ const HostFields = ({
 };
 
 /** Where the catalog lists what a key or a login's fields connect: a native app, or a connector. */
-const keySource = ({ source }: Integration): "native" | "connector" =>
+const keySource = ({ source }: Connector): "native" | "connector" =>
   source === "native" ? "native" : "connector";
 
 /**
@@ -860,13 +856,13 @@ const useHostEntry = (
  * is nothing to choose.
  */
 const NativeConnect = ({
-  integration,
+  connector,
   identity,
   again,
   newClient,
   returnTo,
 }: {
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
   /** The connection to sign in to again, keeping its scope. */
   again: ListedConnection | undefined;
@@ -876,9 +872,9 @@ const NativeConnect = ({
 }) => {
   const { attempt, begin, busy, failure } = useSignInStart();
   const { t } = useLingui();
-  const address = integration.companyNetwork;
-  const { login, hosts, sharedOnly } = integration;
-  const app = integration.name;
+  const address = connector.companyNetwork;
+  const { login, hosts, sharedOnly } = connector;
+  const app = connector.name;
   // Grasp's staff make no connection of their own (connect refuses it):
   // only one for the company, with nothing to choose. Nor does anyone of
   // an app connected for the company alone: a login's, whose account
@@ -890,23 +886,23 @@ const NativeConnect = ({
   );
   const [key, setKey] = useState("");
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
-  const replaceable = replacesClient(integration, identity, again);
+  const replaceable = replacesClient(connector, identity, again);
   const [renewing, setRenewing] = useState(newClient);
-  const entered = useEnteredClient(integration, identity, renewing);
-  const clientWords = useClientWords(integration.name, identity);
+  const entered = useEnteredClient(connector, identity, renewing);
+  const clientWords = useClientWords(connector.name, identity);
   const fields = login === undefined ? undefined : loginFields(login);
   const formId = useId();
-  const withKey = integration.auth === "key";
+  const withKey = connector.auth === "key";
   // Where its sign-in page is, as the catalog names it: any public host
   // can draw a look-alike one.
-  const host = integration.signInHost;
+  const host = connector.signInHost;
   const {
     fields: hostFields,
     ready: hostsReady,
     given,
     refusal: hostRefusal,
   } = useHostEntry(hosts, { app, login: login !== undefined, disabled: busy });
-  const source = keySource(integration);
+  const source = keySource(connector);
   // Something the start needs is still to be typed.
   const missing = (): boolean =>
     !hostsReady ||
@@ -919,7 +915,7 @@ const NativeConnect = ({
         async (session) =>
           await session.connections.connectWithKey({
             source,
-            provider: integration.id,
+            provider: connector.id,
             scope,
             fields: values,
             ...given,
@@ -949,14 +945,14 @@ const NativeConnect = ({
         withKey
           ? await session.connections.connectWithKey({
               source,
-              provider: integration.id,
+              provider: connector.id,
               scope,
               key,
               ...given,
               returnTo,
             })
           : await session.connections.start({
-              provider: integration.id,
+              provider: connector.id,
               scope,
               returnTo,
               ...entered.sent,
@@ -985,7 +981,7 @@ const NativeConnect = ({
     if (login !== undefined) {
       return t`Sign in with the ${app} account Grasp should use. It is connected once, for everyone: your company uses it through the permissions you grant.`;
     }
-    if (withKey && integration.source === "native") {
+    if (withKey && connector.source === "native") {
       return sharedOnly === true
         ? t`Connect it with a key from ${app}. It is connected once, for everyone: your company uses it through the permissions you grant.`
         : t`Connect it with a key from ${app}. Grasp keeps the access in your deployment and uses it only for what you allow.`;
@@ -1039,19 +1035,19 @@ const NativeConnect = ({
       }
       description={description()}
       failure={failure}
-      integration={integration}
+      connector={connector}
       title={titleOf()}
       trust={<TrustLine words={trust()} />}
     >
-      {urlConnectorIdSchema.safeParse(integration.id).success ? (
+      {urlConnectorIdSchema.safeParse(connector.id).success ? (
         <Alert variant="warning">
           <AlertTitle>{t`Your company added this server itself, and Grasp hasn't reviewed it.`}</AlertTitle>
         </Alert>
       ) : null}
-      {again === undefined ? <RegionNote integration={integration} /> : null}
+      {again === undefined ? <RegionNote connector={connector} /> : null}
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeCards
-          integration={integration}
+          connector={connector}
           onScope={setScope}
           person={identity.name === "" ? identity.email : identity.name}
           scope={scope}
@@ -1108,12 +1104,12 @@ const NativeConnect = ({
 };
 
 /**
- * The dialog: connecting `integration`, or signing in again to `again`.
+ * The dialog: connecting `connector`, or signing in again to `again`.
  * Open only for someone `canConnect` or `canReconnect` allows. The flow
- * sends the browser back to `returnTo`: by default the integration's page.
+ * sends the browser back to `returnTo`: by default the connector's page.
  */
 export const ConnectDialog = ({
-  integration,
+  connector,
   identity,
   again,
   newClient = false,
@@ -1123,7 +1119,7 @@ export const ConnectDialog = ({
   onLeaving,
   finalFocus,
 }: {
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
   /**
    * Runs once the sign-in has started, before the browser leaves for it: what the page keeps of
@@ -1153,10 +1149,10 @@ export const ConnectDialog = ({
           <NativeConnect
             again={again}
             identity={identity}
-            integration={integration}
+            connector={connector}
             newClient={newClient}
             returnTo={
-              returnTo ?? returnToOf(integration.key, again !== undefined)
+              returnTo ?? returnToOf(connector.key, again !== undefined)
             }
           />
         ) : null}

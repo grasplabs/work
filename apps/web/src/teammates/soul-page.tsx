@@ -465,8 +465,8 @@ const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
               {...(leads === undefined
                 ? { to: "/connectors" }
                 : {
-                    to: "/connectors/$integration",
-                    params: { integration: leads },
+                    to: "/connectors/$connector",
+                    params: { connector: leads },
                   })}
               {...stylex.props(styles.app, focusRing)}
             >

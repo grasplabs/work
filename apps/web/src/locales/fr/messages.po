@@ -91,7 +91,7 @@ msgid "{account} · Only you"
 msgstr "{account} · Vous seul"
 
 #. {account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{account} is signed out."
 msgstr "{account} est déconnecté."
 
@@ -104,7 +104,7 @@ msgid "{account} on {name}, {resource}"
 msgstr "{account} sur {name}, {resource}"
 
 #. {account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{account} stopped working."
 msgstr "{account} ne fonctionne plus."
 
@@ -185,7 +185,7 @@ msgstr "{app} est connecté"
 msgid "{app} is connected again"
 msgstr "{app} est de nouveau connecté"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "{app} is now in Grasp's catalog."
 msgstr "{app} est désormais dans le catalogue de Grasp."
 
@@ -205,7 +205,7 @@ msgstr "{app}, compte personnel de {whose}"
 msgid "{app}, shared: {whose}"
 msgstr "{app}, partagé : {whose}"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "{app}'s tools"
 msgstr "Les outils de {app}"
 
@@ -221,7 +221,7 @@ msgstr "{approvals, plural, one {Il lui faut encore # approbation, que vous pouv
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
 msgstr "{archivedCount, plural, one {# discussion} other {# discussions}}"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "{asker} already asked for it on {askedOn}."
 msgstr "{asker} l’a déjà demandée le {askedOn}."
 
@@ -581,7 +581,7 @@ msgstr "{count, plural, one {# remarque sur les outils} other {# remarques sur l
 msgid "{count, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
 msgstr "{count, plural, one {# réponse est prête à vérifier} other {# réponses sont prêtes à vérifier}}"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
 msgstr "{count, plural, one {# app demandée} other {# apps demandées}}"
 
@@ -638,7 +638,7 @@ msgstr "{count, plural, one {# à vérifier} other {# à vérifier}}"
 msgid "{count, plural, one {# to place} other {# to place}}"
 msgstr "{count, plural, one {# à placer} other {# à placer}}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{count, plural, one {# tool} other {# tools}}"
 msgstr "{count, plural, one {# outil} other {# outils}}"
 
@@ -686,7 +686,7 @@ msgstr "{count, plural, one {Revenir à la question} other {Revenir aux # questi
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Le Cerveau de l’entreprise, en lecture seule. Cette App peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que l’équipe {teamNames} peut lire, dans la mesure où la personne pour qui elle travaille fait partie de cette équipe, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes de cette équipe peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Cerveau. Chaque lecture est enregistrée} other {Le Cerveau de l’entreprise, en lecture seule. Cette App peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que les équipes {teamNames} peuvent lire, dans la mesure où la personne pour qui elle travaille en fait partie, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes qui font partie de toutes ces équipes peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Cerveau. Chaque lecture est enregistrée}}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{count, plural, one {Connected account} other {Connected accounts}}"
 msgstr "{count, plural, one {Compte connecté} other {Comptes connectés}}"
 
@@ -1705,7 +1705,7 @@ msgstr "{name} connaît déjà le travail. Un instant."
 msgid "{name} leads the team"
 msgstr "{name} dirige l’équipe"
 
-#: src/connections/app-logo.tsx
+#: src/connections/connector-logo.tsx
 msgid "{name} logo"
 msgstr "Logo {name}"
 
@@ -1967,7 +1967,7 @@ msgstr "{people, plural, one {# personne l’a demandé} other {# personnes l’
 msgid "{people, plural, one {# person} other {# people}}"
 msgstr "{people, plural, one {# personne} other {# personnes}}"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "{people, plural, one {Asked for by # person} other {Asked for by # people}}"
 msgstr "{people, plural, one {Demandée par # personne} other {Demandée par # personnes}}"
 
@@ -2068,7 +2068,7 @@ msgid "{removed} removed"
 msgstr "{removed} retirées"
 
 #: src/apps/app-settings.tsx
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 #: src/connections/connector-row.tsx
 msgid "{rest, plural, one {# more} other {# more}}"
 msgstr "{rest, plural, one {# autre} other {# autres}}"
@@ -2214,7 +2214,7 @@ msgid "{started, plural, one {Started # workflow} other {Started # workflows}}"
 msgstr "{started, plural, one {A lancé # workflow} other {A lancé # workflows}}"
 
 #. Accessible name of the Connected button that disconnects on press: its current state and its action.
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 msgid "{state}. {action}"
 msgstr "{state}. {action}"
 
@@ -2741,7 +2741,7 @@ msgctxt "a webhook event: someone sent a form on one of the App's pages"
 msgid "A form is sent"
 msgstr "Un formulaire est envoyé"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "A former member"
 msgstr "Un ancien membre"
 
@@ -3379,7 +3379,7 @@ msgstr "Ajouter un commentaire…"
 msgid "Add a connection"
 msgstr "Ajouter une connexion"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Add a connector"
 msgstr "Ajouter un connecteur"
 
@@ -3793,13 +3793,17 @@ msgstr "Apports"
 msgid "Added {name}"
 msgstr "Ajout de {name} effectué"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Added {name} to the list"
 msgstr "{name} ajouté à la liste"
 
 #: src/activity/audit-words.ts
 msgid "Added a connector by its server's address"
 msgstr "A ajouté un connecteur par l’adresse de son serveur"
+
+#: src/activity/audit-words.ts
+msgid "Added a connector to an App"
+msgstr "A ajouté un connecteur à une application"
 
 #: src/activity/audit-words.ts
 msgid "Added a document to an agent"
@@ -3825,11 +3829,7 @@ msgstr "A ajouté un webhook à une application"
 msgid "Added an AI provider's key"
 msgstr "A ajouté la clé d’un fournisseur d’IA"
 
-#: src/activity/audit-words.ts
-msgid "Added an integration to an App"
-msgstr "A ajouté une intégration à une application"
-
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgctxt "why a connector is one of an App's"
 msgid "Added by hand"
 msgstr "Ajouté à la main"
@@ -4160,7 +4160,7 @@ msgid "Allow {app} in this chat"
 msgstr "Autoriser {app} dans cette discussion"
 
 #: src/chat/connection-requests.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Allow {name}"
 msgstr "Autoriser {name}"
 
@@ -4206,7 +4206,7 @@ msgstr "Outils autorisés"
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Déjà couvert par <0><1>{app}</1></0> : une modification de celle-ci, rien de nouveau."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Already here, in case you mean one of these"
 msgstr "Déjà là, au cas où vous penseriez à l’une d’elles"
 
@@ -4304,12 +4304,12 @@ msgstr "Un compte qui peut lancer un workflow demande que vous vous y reconnecti
 msgid "An admin can still delete a specific document."
 msgstr "Un administrateur peut toujours supprimer un document précis."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "An admin connects this"
 msgstr "Un admin le connecte"
 
-#: src/connections/app-page.tsx
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-page.tsx
 msgid "An admin connects this for everyone."
 msgstr "Un admin le connecte pour tout le monde."
 
@@ -4758,7 +4758,7 @@ msgstr "Clé API (en-tête HTTP)"
 
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/home/home-item-details.ts
 #: src/pages/page-frame.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
@@ -4782,7 +4782,7 @@ msgstr "L’app a un problème · Corriger"
 
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "App not found"
 msgstr "Application introuvable"
 
@@ -5364,7 +5364,7 @@ msgstr "A demandé à un serveur ce qu’il faut pour l’ajouter comme connecte
 msgid "Asked a Soul for a new draft"
 msgstr "Nouveau brouillon demandé à un Soul"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Asked by {asker}"
 msgstr "Demandée par {asker}"
 
@@ -5380,7 +5380,7 @@ msgstr "Demandé par {name}"
 msgid "Asked by {requester} on {date}"
 msgstr "Demandé par {requester} le {date}"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Asked by a former member"
 msgstr "Demandée par un ancien membre"
 
@@ -5689,7 +5689,7 @@ msgstr "En attente d’approbation"
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
 #: src/chat/plan-card.tsx
-#: src/connections/integrations-sidebar.tsx
+#: src/connections/connectors-sidebar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
 #: src/guest-sign-in.tsx
@@ -5723,7 +5723,7 @@ msgstr "De retour le {date}"
 msgid "Back on Home: {title}"
 msgstr "De retour dans l’accueil : {title}"
 
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 #: src/frame/back-pill.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/teammates/work-top.tsx
@@ -5883,7 +5883,7 @@ msgstr "Bloc"
 msgid "Block tools"
 msgstr "Bloquer des outils"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Blocked for your company"
 msgstr "Bloqué pour votre entreprise"
 
@@ -6219,7 +6219,7 @@ msgstr "Calcul"
 msgid "Calendar"
 msgstr "Calendrier"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Calendar"
 msgstr "Calendrier"
@@ -6308,7 +6308,7 @@ msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuv�
 #: src/chat/delete-chat-dialog.tsx
 #: src/chat/package-requests.tsx
 #: src/connections/add-connector.tsx
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
@@ -6809,16 +6809,16 @@ msgctxt "a list of changes"
 msgid "Changes"
 msgstr "Modifications"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a service's tools that change something"
 msgid "Changes"
 msgstr "Modifications"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Changes always ask in chat first."
 msgstr "Les modifications demandent toujours d’abord dans le chat."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Changes and anything that costs money always ask in chat first."
 msgstr "Les modifications et tout ce qui coûte de l’argent demandent toujours d’abord dans le chat."
 
@@ -6912,7 +6912,7 @@ msgstr "Discuter avec {name}"
 msgid "Chats"
 msgstr "Discussions"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Chats"
 msgstr "Discussions"
@@ -7345,7 +7345,7 @@ msgstr "Choisir ce qui le lance"
 msgid "Choose when it runs."
 msgstr "Choisissez quand il s’exécute."
 
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 msgid "Choose which account to disconnect."
 msgstr "Choisissez le compte à déconnecter."
 
@@ -7385,7 +7385,7 @@ msgid "Chosen"
 msgstr "Sélectionnée"
 
 #. What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Chosen for each connection"
 msgstr "Choisi pour chaque connexion"
 
@@ -7455,12 +7455,12 @@ msgstr "Pointer, demander des congés et trouver des collègues"
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
 #: src/chat/picture-view.tsx
-#: src/connections/app/skills.tsx
-#: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/connector-page/skills.tsx
+#: src/connections/connector-page/words.ts
 #: src/connections/remove-connector.tsx
-#: src/connections/request-app-dialog.tsx
-#: src/connections/requested-apps.tsx
+#: src/connections/request-connector-dialog.tsx
+#: src/connections/requested-connectors.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/panels/head.tsx
@@ -7814,9 +7814,9 @@ msgstr "Confirmé. Continue."
 #: src/apps/resource-bindings.tsx
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/plan-card.tsx
-#: src/connections/app/words.ts
-#: src/connections/integration-item.tsx
-#: src/connections/request-app-dialog.tsx
+#: src/connections/connector-item.tsx
+#: src/connections/connector-page/words.ts
+#: src/connections/request-connector-dialog.tsx
 #: src/home/home-connect-suite.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
@@ -7839,13 +7839,13 @@ msgid "Connect {account}"
 msgstr "Connecter {account}"
 
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-item.tsx
 #: src/connections/connector-row.tsx
-#: src/connections/integration-item.tsx
 #: src/home/home-connect-suite.tsx
 msgid "Connect {app}"
 msgstr "Connecter {app}"
 
-#: src/connections/app/stephen-perch.tsx
+#: src/connections/connector-page/stephen-perch.tsx
 msgid "Connect {connector} to use this skill."
 msgstr "Connectez {connector} pour utiliser ce skill."
 
@@ -7879,11 +7879,11 @@ msgstr "Reconnecter {signIn}"
 msgid "Connect {systems} first."
 msgstr "Connectez d’abord {systems}."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Connect again"
 msgstr "Reconnecter"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Connect an account to choose what Grasp may do."
 msgstr "Connectez un compte pour choisir ce que Grasp peut faire."
 
@@ -7907,7 +7907,7 @@ msgstr "Connecter une app"
 msgid "Connect an app, and Grasp reads it for you."
 msgstr "Connectez une app, et Grasp la lit pour vous."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Connect another account"
 msgstr "Connecter un autre compte"
 
@@ -7923,11 +7923,11 @@ msgstr "Connectez d’abord"
 msgid "Connect first: {systems}."
 msgstr "Connectez d'abord : {systems}."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Connect it there from now on. Accounts connected here keep working."
 msgstr "Connectez-le désormais là-bas. Les comptes connectés ici continuent de fonctionner."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Connect it there, then remove this connector. Accounts connected here keep working until you remove it."
 msgstr "Connectez-le là-bas, puis supprimez ce connecteur. Les comptes connectés ici continuent de fonctionner jusqu’à ce que vous le supprimiez."
 
@@ -7935,7 +7935,7 @@ msgstr "Connectez-le là-bas, puis supprimez ce connecteur. Les comptes connect�
 msgid "Connect it to use it here."
 msgstr "Connectez-la pour l’utiliser ici."
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Connect it under Resources below to grant access."
 msgstr "Connectez-le ci-dessous dans Ressources pour accorder l'accès."
 
@@ -8000,7 +8000,7 @@ msgctxt "setup"
 msgid "Connected"
 msgstr "Connecté"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/workflows/files-and-apps.tsx
 msgctxt "state of one app"
 msgid "Connected"
@@ -8023,11 +8023,11 @@ msgctxt "what a workflow uses"
 msgid "connected apps"
 msgstr "apps connectées"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connected for the company"
 msgstr "Connecté pour l’entreprise"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connected for you"
 msgstr "Connecté pour vous"
 
@@ -8105,28 +8105,28 @@ msgstr "Service des connexions"
 
 #: src/apps/binding-connect.ts
 #: src/apps/resource-bindings.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Connector"
 msgstr "Connecteur"
 
 #: src/chat/mentions.tsx
-#: src/connections/integrations-sidebar.tsx
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-sidebar.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/frame/app-sidebar.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connectors"
 msgstr "Connecteurs"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Connectors it needs"
 msgstr "Connecteurs dont elle a besoin"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connects with a key"
 msgstr "Se connecte avec une clé"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connects with sign-in details"
 msgstr "Se connecte avec des identifiants"
 
@@ -8144,7 +8144,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Contact"
 msgstr "Contact"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Contacts"
 msgstr "Contacts"
@@ -8477,7 +8477,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Cost"
 msgstr "Coût"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a service's tools whose every use costs the company money"
 msgid "Costs money"
 msgstr "Coûte de l’argent"
@@ -9671,14 +9671,14 @@ msgstr "Abandonner les modifications"
 msgid "Discarded a draft"
 msgstr "A abandonné un brouillon"
 
-#: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/connector-page/words.ts
 #: src/onboarding/ai-choice.tsx
 msgid "Disconnect"
 msgstr "Déconnecter"
 
-#: src/connections/app-page.tsx
 #: src/connections/connection-list.tsx
+#: src/connections/connector-page.tsx
 msgid "Disconnect {label}"
 msgstr "Déconnecter {label}"
 
@@ -10330,7 +10330,7 @@ msgstr "Chaque utilisation de cette action coûte de l’argent à votre entrepr
 msgid "Each use of this tool costs your company money, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 msgstr "Chaque utilisation de cet outil coûte de l’argent à votre entreprise, il ne peut donc pas être mis sur Lecture. Mettez-le sur Écriture, où la personne dans le chat confirme chaque utilisation, ou sur Jamais."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Each use of this tool now costs money. Turn it on to be asked each time."
 msgstr "Chaque utilisation de cet outil coûte désormais de l’argent. Activez-le pour qu’il vous demande à chaque fois."
 
@@ -10721,8 +10721,8 @@ msgstr "Saisissez un type d’événement."
 msgid "Enter the address to let in again."
 msgstr "Saisissez l'adresse à autoriser de nouveau."
 
-#: src/connections/app/words.ts
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-page/words.ts
 msgid "Enter the client again"
 msgstr "Saisir à nouveau le client"
 
@@ -11602,7 +11602,7 @@ msgstr "fichiers"
 msgid "Files"
 msgstr "Fichiers"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Files"
 msgstr "Fichiers"
@@ -12062,11 +12062,11 @@ msgstr "Pour tout le monde dans l'entreprise"
 msgid "For example Customer service"
 msgstr "Par exemple Service client"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "For example Personio or Twinfield"
 msgstr "Par exemple Personio ou Twinfield"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
 msgstr "Par exemple : lire les nouvelles recrues et préparer leur premier jour"
 
@@ -12083,8 +12083,8 @@ msgstr "Pour la plupart des rôles fictifs, une analyse par IA estime dans quell
 msgid "For schedules and the times Grasp shows"
 msgstr "Pour les planifications et les heures qu'affiche Grasp"
 
-#: src/connections/app-page.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page.tsx
+#: src/connections/connector-page/words.ts
 #: src/connections/scope-cards.tsx
 msgid "For the company"
 msgstr "Pour l’entreprise"
@@ -12160,7 +12160,7 @@ msgstr "Formule"
 msgid "Forward 10 seconds"
 msgstr "Avancer de 10 secondes"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Forwarded to our team"
 msgstr "Transmise à notre équipe"
 
@@ -12284,11 +12284,11 @@ msgstr "D’après ce que disent des personnes de toute l’entreprise, version 
 msgid "From what your team said, version {version}"
 msgstr "D’après ce qu’a dit votre équipe, version {version}"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "D’après votre {suite}, vos documents et ce que les gens ont demandé."
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "From your documents and what people asked for."
 msgstr "D’après vos documents et ce que les gens ont demandé."
 
@@ -12768,11 +12768,11 @@ msgstr "Grasp ne peut plus lire l’annuaire de votre entreprise. Un administrat
 msgid "Grasp can reach it"
 msgstr "Grasp peut y accéder"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp can search and read, never send, create, or edit anything, or spend money."
 msgstr "Grasp peut rechercher et lire, mais jamais envoyer, créer ni modifier quoi que ce soit, ni dépenser de l’argent."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp can search and read, never send, create, or edit anything."
 msgstr "Grasp peut rechercher et lire, mais jamais envoyer, créer ni modifier quoi que ce soit."
 
@@ -12910,11 +12910,11 @@ msgstr "Grasp ne peut pas vérifier votre accès aux données de cette applicati
 msgid "Grasp chat"
 msgstr "Chat dans Grasp"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Grasp checks what it takes to connect each app."
 msgstr "Grasp vérifie ce qu’il faut pour connecter chaque app."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgctxt "“Requested apps” is the icon button beside the search on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested apps."
 msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Apps demandées."
@@ -13287,11 +13287,11 @@ msgstr "Grasp l’ajoute à la liste du personnel. Grasp n’envoie pas d’e-ma
 msgid "Grasp reaches it through your company network at {address}. It is connected once, for everyone: your company uses it through the permissions you grant."
 msgstr "Grasp l’atteint via le réseau de votre entreprise à {address}. Il est connecté une seule fois, pour tout le monde : votre entreprise l’utilise via les autorisations que vous accordez."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp reads on its own and asks in chat before sending or editing."
 msgstr "Grasp lit de lui-même et demande dans le chat avant d’envoyer ou de modifier."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp reads on its own and asks in chat before sending, editing, or spending money."
 msgstr "Grasp lit de lui-même et demande dans le chat avant d’envoyer, de modifier ou de dépenser de l’argent."
 
@@ -13644,7 +13644,7 @@ msgstr "Bonjour {name}, ravi de vous retrouver. Je suis Stephen, un intervieweur
 msgid "Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Bonjour, ravi de vous retrouver. Je suis Stephen, un intervieweur IA qui travaille pour Grasp. Je suis là pour regarder avec vous comment le travail se fait chez {at}."
 
-#: src/connections/app/stephen-perch.tsx
+#: src/connections/connector-page/stephen-perch.tsx
 msgid "Hey! Want to try {command}? Click me."
 msgstr "Bonjour ! On essaie {command} ? Cliquez sur moi."
 
@@ -14292,7 +14292,7 @@ msgstr "dans {minutes} min"
 msgid "In {team} from the directory."
 msgstr "Dans {team} par l’annuaire."
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "In {teams} documents"
 msgstr "Dans les documents de {teams}"
 
@@ -14327,7 +14327,7 @@ msgstr "Dans l’archive"
 msgid "In the brain"
 msgstr "Dans le Cerveau"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "In the company's documents"
 msgstr "Dans les documents de l’entreprise"
 
@@ -14742,7 +14742,7 @@ msgstr "Elle disparaît définitivement : ses pages, versions et membres, et ce 
 msgid "It is kept as it was, and nobody works on it, until a builder restores it."
 msgstr "Elle reste telle quelle, et personne n'y travaille, jusqu'à ce qu'un créateur la restaure."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "It is not one of these"
 msgstr "Ce n’est aucune d’elles"
 
@@ -14759,15 +14759,15 @@ msgstr "La quantité à chiffrer n’est pas claire : {items}. Nommez chaque pro
 msgid "It isn’t clear whether this reply was sent. Check your sent mail first."
 msgstr "On ne sait pas si cette réponse a été envoyée. Vérifiez d’abord vos e-mails envoyés."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."
 msgstr "Il n’est pas encore proposé à votre entreprise : proposez-le avant de le connecter."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "It isn't offered to your company."
 msgstr "Il n’est pas proposé à votre entreprise."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "It isn't offered to your company. Accounts connected here keep working."
 msgstr "Il n’est pas proposé à votre entreprise. Les comptes connectés ici continuent de fonctionner."
 
@@ -15025,7 +15025,7 @@ msgstr "Ses liaisons"
 msgid "Its code can't be read"
 msgstr "Son code ne peut pas être lu"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Son code l’utilise"
@@ -15066,7 +15066,7 @@ msgstr "Son hôte et son port sont la seule adresse que Grasp atteint dans votre
 msgid "Its key was accepted and saved."
 msgstr "Sa clé a été acceptée et enregistrée."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Its link"
 msgstr "Son lien"
 
@@ -15365,7 +15365,7 @@ msgstr "Type d’étape"
 msgid "Kind of this field"
 msgstr "Type de ce champ"
 
-#: src/connections/integrations-sidebar.tsx
+#: src/connections/connectors-sidebar.tsx
 msgid "Kinds of app"
 msgstr "Types d’app"
 
@@ -15659,11 +15659,11 @@ msgstr "A laissé expirer des événements de webhook qu’aucune exécution n�
 msgid "Let whoever builds this workflow know: they can see where it stopped and change it."
 msgstr "Prévenez la personne qui crée ce workflow : elle voit où il s’est arrêté et peut le modifier."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Let your team use {app} with their own accounts. When this is off, no one can use it in chats, Apps or workflows."
 msgstr "Permettez à votre équipe d’utiliser {app} avec ses propres comptes. Si cette option est désactivée, personne ne peut l’utiliser dans les chats, Apps ou workflows."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Let your team use {app}. When this is off, no one can use it in chats, Apps or workflows."
 msgstr "Permettez à votre équipe d’utiliser {app}. Si cette option est désactivée, personne ne peut l’utiliser dans les chats, Apps ou workflows."
 
@@ -15870,7 +15870,7 @@ msgstr "À l’écoute"
 msgid "Listening is busy right now. Type your answer, or try again in a moment."
 msgstr "L’écoute est occupée pour le moment. Tapez votre réponse, ou réessayez dans un instant."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Lists"
 msgstr "Listes"
@@ -15937,7 +15937,7 @@ msgstr "Chargement"
 msgid "Loading {many}"
 msgstr "Chargement des {many}"
 
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-skeleton.tsx
 msgid "Loading connectors"
 msgstr "Chargement des connecteurs"
 
@@ -15957,7 +15957,7 @@ msgstr "Chargement d’autres {many}"
 msgid "Loading more chats"
 msgstr "Chargement d’autres chats"
 
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
 msgstr "Chargement de l’app"
@@ -16339,7 +16339,7 @@ msgstr "Madrid"
 msgid "Mail"
 msgstr "E-mail"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "Courrier"
@@ -16415,8 +16415,8 @@ msgid "Makes a file later steps can send."
 msgstr "Crée un fichier que les étapes suivantes peuvent envoyer."
 
 #: src/apps/app-settings.tsx
-#: src/connections/app/words.ts
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
+#: src/connections/connector-page/words.ts
 #: src/settings/ai-provider-list.tsx
 #: src/settings/chat-apps-settings.tsx
 msgid "Manage"
@@ -16427,7 +16427,7 @@ msgctxt "a tool's connection, on the Brain's list of tools"
 msgid "Manage"
 msgstr "Gérer"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Manage {app}"
 msgstr "Gérer {app}"
 
@@ -16528,7 +16528,7 @@ msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Gérer la connexion à {tool}"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Manage the connector added by address"
 msgstr "Gérer le connecteur ajouté par adresse"
 
@@ -16622,7 +16622,7 @@ msgstr "Moyen"
 msgid "Meeting preparation"
 msgstr "Préparation des réunions"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Meetings"
 msgstr "Réunions"
@@ -17331,7 +17331,7 @@ msgstr "À traiter"
 msgid "Needs sign-in"
 msgstr "Connexion requise"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Needs signing in again"
 msgstr "Reconnexion nécessaire"
 
@@ -17339,7 +17339,7 @@ msgstr "Reconnexion nécessaire"
 msgid "Needs someone to sign in again"
 msgstr "Quelqu’un doit se reconnecter"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Needs you"
 msgstr "A besoin de vous"
@@ -17365,7 +17365,7 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nouveau"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "New accounts are connected there from now on. Accounts connected here keep working."
 msgstr "Les nouveaux comptes sont désormais connectés là-bas. Les comptes connectés ici continuent de fonctionner."
 
@@ -17705,11 +17705,11 @@ msgstr "Pas de connexion. Ce que vous avez dit est conservé, et la conversation
 msgid "No connector yet"
 msgstr "Pas encore de connecteur"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "No connectors match your search."
 msgstr "Aucun connecteur ne correspond à votre recherche."
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "No connectors yet."
 msgstr "Pas encore de connecteurs."
 
@@ -17992,7 +17992,7 @@ msgstr "Aucune réponse ne peut encore arriver à cette étape"
 msgid "No reply in time?"
 msgstr "Pas de réponse à temps ?"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "No requested apps right now."
 msgstr "Aucune app demandée pour le moment."
 
@@ -18427,7 +18427,7 @@ msgstr "Non demandé"
 msgid "Not assessed"
 msgstr "Non évaluée"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Not available yet"
 msgstr "Pas encore disponible"
 
@@ -18447,7 +18447,7 @@ msgstr "Non vérifié"
 msgid "Not checked yet"
 msgstr "Pas encore vérifié"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/settings/ai-provider-list.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Not connected"
@@ -18490,7 +18490,7 @@ msgid "Not drawn yet"
 msgstr "Pas encore cartographié"
 
 #: src/frame/page-states.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 #: src/routes/_shell.teammates.tsx
 #: src/routes/decisions.$decision.tsx
 msgid "Not found"
@@ -18551,11 +18551,11 @@ msgstr "Non chargé"
 msgid "Not mine"
 msgstr "Ce n’est pas le mien"
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Not offered in your company yet. Open to enable it."
 msgstr "Pas encore proposé dans votre entreprise. Ouvrez-le pour l’activer."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Not offered in your company. Ask an admin to enable it."
 msgstr "Non proposé dans votre entreprise. Demandez à un administrateur de l’activer."
 
@@ -19113,7 +19113,7 @@ msgctxt "a trigger that is off"
 msgid "Off"
 msgstr "Désactivé"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "what Grasp may do"
 msgid "Off"
 msgstr "Désactivé"
@@ -19356,7 +19356,7 @@ msgstr "L’un de ces paquets de code est connu pour être malveillant : Grasp l
 msgid "One recent input"
 msgstr "Données initiales d’une exécution récente"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Une règle pour {app}, appliquée à toutes les connexions de votre entreprise."
 
@@ -19518,7 +19518,7 @@ msgstr "Seulement quand une app est surchargée"
 msgid "Only work accounts at {domain}"
 msgstr "Uniquement les comptes professionnels de {domain}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Only you"
 msgstr "Vous seul"
 
@@ -19568,7 +19568,7 @@ msgstr "Seules vos propres exécutions apparaissent ici."
 
 #: src/chat/connector-proposal-card.tsx
 #: src/chat/sidebar-chats.tsx
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/home/home-notice-body.tsx
 #: src/teammates/soul-page.tsx
 msgid "Open"
@@ -19605,7 +19605,7 @@ msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Ouvrir"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Open {app}"
 msgstr "Ouvrir {app}"
 
@@ -19999,7 +19999,7 @@ msgstr "Oslo"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/settings/ai-spend.tsx
 msgid "Other"
 msgstr "Autres"
@@ -20452,7 +20452,7 @@ msgctxt "memories of a kind"
 msgid "People"
 msgstr "Personnes"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "Microsoft 365's contacts and directory, a group of tools"
 msgid "People"
 msgstr "Personnes"
@@ -20522,7 +20522,7 @@ msgid "Permissions"
 msgstr "Autorisations"
 
 #: src/connections/suite-access.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Permissions Grasp asks for"
 msgstr "Autorisations demandées par Grasp"
 
@@ -21216,7 +21216,7 @@ msgstr "La publication a pris trop de temps et ne s’est pas terminée. Publiez
 msgid "Publishing took too long and didn't finish. Publish again."
 msgstr "La publication a pris trop de temps et ne s’est pas terminée. Publiez à nouveau."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull requests"
@@ -21373,7 +21373,7 @@ msgstr "Vous préférez écrire ? Cliquez ici."
 msgid "Raw score"
 msgstr "Score brut"
 
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 msgid "Reached through your company network at {address}."
 msgstr "Accessible via le réseau de votre entreprise à {address}."
 
@@ -21402,13 +21402,13 @@ msgstr "{path} lu"
 msgid "Read {path} in the docs"
 msgstr "{path} lu dans la documentation"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "what Grasp may do"
 msgid "Read & ask"
 msgstr "Lire et demander"
 
 #. A service whose reads and changes are allowed, but for {count} of its tools turned off.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Read & ask · {count} off"
 msgstr "Lire et demander · {count, plural, one {# désactivé} other {# désactivés}}"
 
@@ -21527,13 +21527,13 @@ msgstr "Lire la suite"
 msgid "Read only"
 msgstr "Lecture seule"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "what Grasp may do"
 msgid "Read only"
 msgstr "Lecture seule"
 
 #. A service whose reads alone are allowed, but for {count} of them turned off.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Read only · {count} off"
 msgstr "Lecture seule · {count, plural, one {# désactivé} other {# désactivés}}"
 
@@ -21707,7 +21707,7 @@ msgstr "Lecture des emplacements que {label} peut ouvrir…"
 msgid "Reading what changed at a connection failed"
 msgstr "La lecture de ce qui a changé sur une connexion a échoué"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a service's tools that only read"
 msgid "Reads"
 msgstr "Lectures"
@@ -21724,23 +21724,23 @@ msgstr "Les lectures se font seules · les modifications et tout ce qui coûte d
 msgid "Reads run on their own · changes ask first"
 msgstr "Les lectures se font seules · les modifications demandent d'abord"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes always ask in chat first."
 msgstr "Les lectures se font d’elles-mêmes ; les modifications demandent toujours d’abord dans le chat."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes and anything that costs money always ask in chat first."
 msgstr "Les lectures se font d’elles-mêmes ; les modifications et tout ce qui coûte de l’argent demandent toujours d’abord dans le chat."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes and anything that costs money are off."
 msgstr "Les lectures se font d’elles-mêmes ; les modifications et tout ce qui coûte de l’argent sont désactivés."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes are off."
 msgstr "Les lectures se font d’elles-mêmes ; les modifications sont désactivées."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own."
 msgstr "Les lectures se font d’elles-mêmes."
 
@@ -21815,14 +21815,14 @@ msgstr "Exécutions récentes"
 msgid "Recent runs tested"
 msgstr "Exécutions récentes testées"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/frame/ui-words.tsx
 #: src/settings/ai-provider-fields.tsx
 #: src/settings/ai-providers.tsx
 msgid "Recommended"
 msgstr "Recommandés"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgctxt "apps to connect first"
 msgid "Recommended"
 msgstr "Recommandées"
@@ -22159,7 +22159,7 @@ msgstr "Retirez un sujet d’abord."
 msgid "Remove amount {number}"
 msgstr "Retirer le montant {number}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/connections/remove-connector.tsx
 msgid "Remove connector"
 msgstr "Supprimer le connecteur"
@@ -22288,13 +22288,17 @@ msgctxt "a changed line"
 msgid "Removed"
 msgstr "Retirée"
 
+#: src/apps/app-connectors.tsx
+msgid "Removed {connectorName} from the list"
+msgstr "{connectorName} retiré de la liste"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Removed {date}"
 msgstr "Retiré le {date}"
 
-#: src/apps/app-integrations.tsx
-msgid "Removed {integrationName} from the list"
-msgstr "{integrationName} retiré de la liste"
+#: src/activity/audit-words.ts
+msgid "Removed a connector from an App"
+msgstr "A retiré un connecteur d’une application"
 
 #: src/activity/audit-words.ts
 msgid "Removed a connector, with every account connected to it"
@@ -22327,10 +22331,6 @@ msgstr "Supprimé au bout d’une semaine"
 #: src/activity/audit-words.ts
 msgid "Removed an App"
 msgstr "A retiré une application"
-
-#: src/activity/audit-words.ts
-msgid "Removed an integration from an App"
-msgstr "A retiré une intégration d’une application"
 
 #: src/brain/shared-uploads.tsx
 msgid "Removed by its uploader, {removed}"
@@ -22496,7 +22496,7 @@ msgstr "Demander l'accès"
 msgid "Request again"
 msgstr "Redemander"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request an app"
 msgstr "Demander une app"
@@ -22520,7 +22520,7 @@ msgstr "ID de la requête"
 msgid "requested"
 msgstr "demandé"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Requested {date}"
 msgstr "Demandée le {date}"
 
@@ -22532,7 +22532,7 @@ msgstr "Accès demandé à {providerLabel}"
 msgid "Requested access to the Brain"
 msgstr "Accès demandé au Cerveau"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Requested apps"
 msgstr "Apps demandées"
 
@@ -23780,8 +23780,8 @@ msgstr "Rechercher appels, résumés et tâches de suivi"
 msgid "Search chats"
 msgstr "Rechercher dans les chats"
 
-#: src/apps/app-integrations.tsx
-#: src/connections/integrations-skeleton.tsx
+#: src/apps/app-connectors.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Rechercher des connecteurs"
@@ -24105,7 +24105,7 @@ msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Voir {list}"
 
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "See {names}"
 msgstr "Voir {names}"
 
@@ -24343,7 +24343,7 @@ msgctxt "words an action is searched by, apart by spaces"
 msgid "send reply notify"
 msgstr "envoyer répondre notifier"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Send request"
 msgstr "Envoyer la demande"
 
@@ -24597,7 +24597,7 @@ msgstr "Préparation de {name}…"
 
 #: src/apps/app-page.tsx
 #: src/apps/app-tiles.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
 #: src/routes/_shell.settings.tsx
@@ -24800,7 +24800,7 @@ msgctxt "an app's settings section"
 msgid "Sharing"
 msgstr "Partage"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "Google's spreadsheets, a group of tools"
 msgid "Sheets"
 msgstr "Sheets"
@@ -25072,9 +25072,9 @@ msgstr "Barre latérale"
 msgid "Sign in"
 msgstr "Se connecter"
 
-#: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
+#: src/connections/connector-page/words.ts
 #: src/home/home-decision-body.tsx
 msgid "Sign in again"
 msgstr "Se reconnecter"
@@ -25096,7 +25096,7 @@ msgid "Sign in to {app}"
 msgstr "Se connecter à {app}"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 #: src/home/home-item-text.ts
 msgid "Sign in to {app} again"
 msgstr "Se reconnecter à {app}"
@@ -25210,7 +25210,7 @@ msgstr "S’est connecté pour la première fois, après avoir rejoint depuis l�
 msgid "Signed in to a connection again"
 msgstr "S’est reconnecté à une connexion"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Signed out"
 msgstr "Déconnecté"
@@ -25266,7 +25266,7 @@ msgstr "Effectif modifié : {people}"
 msgid "Size changed to unknown"
 msgstr "Effectif modifié : inconnu"
 
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "Skill"
 msgstr "Skill"
 
@@ -25286,8 +25286,8 @@ msgstr "Skill : {name}"
 
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
-#: src/connections/app-page.tsx
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "Skills"
 msgstr "Skills"
 
@@ -25512,8 +25512,8 @@ msgstr "Quelqu’un de votre entreprise"
 msgid "Someone it is no longer shared with"
 msgstr "Quelqu’un avec qui elle n’est plus partagée"
 
-#: src/connections/app-of.tsx
-#: src/connections/app-page.tsx
+#: src/connections/connector-details.tsx
+#: src/connections/connector-page.tsx
 msgid "Someone no longer here"
 msgstr "Quelqu’un qui n’est plus là"
 
@@ -26246,7 +26246,7 @@ msgstr "A cessé de proposer une application comme blueprint"
 msgid "Stopped the Brain using someone's workflow results, as they lost the workflow"
 msgstr "A cessé d'utiliser dans le Cerveau les résultats de workflow d'une personne, car elle a perdu le workflow"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Stopped working"
 msgstr "Ne fonctionne plus"
@@ -26545,9 +26545,9 @@ msgstr "Tables"
 msgid "Tablet"
 msgstr "Tablette"
 
-#: src/apps/app-integrations.tsx
-msgid "Take {integrationName} off {appName}"
-msgstr "Retirer {integrationName} de {appName}"
+#: src/apps/app-connectors.tsx
+msgid "Take {connectorName} off {appName}"
+msgstr "Retirer {connectorName} de {appName}"
 
 #: src/brain/memory-share.tsx
 msgid "Take back"
@@ -26714,7 +26714,7 @@ msgstr "L'équipe {team} peut lire ce fichier importé."
 msgid "Team {teamName}"
 msgstr "Équipe {teamName}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Team access"
 msgstr "Accès de l’équipe"
 
@@ -27472,15 +27472,15 @@ msgstr "Le processus métier que sert {name}"
 msgid "The calendar couldn’t be checked, so there are no times in it."
 msgstr "L’agenda n’a pas pu être consulté, il n’y a donc pas de créneaux."
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "The catalog can’t be read right now, so nothing can be added. Try again in a moment."
 msgstr "Le catalogue ne peut pas être lu pour l’instant, donc rien ne peut être ajouté. Réessayez dans un instant."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "The catalog doesn't list {app}, so its tools can't be shown."
 msgstr "Le catalogue ne contient pas {app} : ses outils ne peuvent pas être affichés."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "The catalog of connectors couldn't be read, so this page shows only what your accounts say about it."
 msgstr "Le catalogue des connecteurs n’a pas pu être lu : cette page ne montre donc que ce que vos comptes en disent."
 
@@ -29062,11 +29062,11 @@ msgstr "Cette connexion utilise maintenant un autre compte qu’au moment de la 
 msgid "This connection stopped working and needs to be connected again."
 msgstr "Cette connexion ne fonctionne plus et doit être reconnectée."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "This connector is turned off for your company, so no one can use it. An admin can turn it on again."
 msgstr "Ce connecteur est désactivé pour votre entreprise, personne ne peut donc l’utiliser. Un administrateur peut le réactiver."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "This connector is turned off for your company, so no one can use it. Turn on Team access in its settings to use it again."
 msgstr "Ce connecteur est désactivé pour votre entreprise, personne ne peut donc l’utiliser. Activez Accès de l’équipe dans ses paramètres pour l’utiliser à nouveau."
 
@@ -29902,7 +29902,7 @@ msgid "This skill can't look things up with this workflow. It has to be live in 
 msgstr "Ce skill ne peut rien consulter avec ce workflow. Le workflow doit être en ligne dans la version que le skill indique, seulement lire vos applications, recevoir une adresse et répondre par des enregistrements."
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "This skill has no instructions yet."
 msgstr "Ce skill n'a pas encore d'instructions."
 
@@ -30059,11 +30059,11 @@ msgstr "Cela a mis trop de temps à atteindre Grasp. Vérifiez votre connexion i
 msgid "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 msgstr "Cet outil peut modifier quelque chose, il ne peut donc pas être mis sur Lecture. Mettez-le sur Écriture, où la personne dans le chat confirme chaque utilisation, ou sur Jamais."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "This tool no longer needs to ask first. Turn it on to let it run on its own."
 msgstr "Cet outil n’a plus besoin de demander d’abord. Activez-le pour qu’il s’exécute de lui-même."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "This tool now makes changes. Turn it on to allow changes after confirmation."
 msgstr "Cet outil apporte désormais des modifications. Activez-le pour autoriser les modifications après confirmation."
 
@@ -30837,7 +30837,7 @@ msgid "try catch fail error retry"
 msgstr "essayer intercepter échec erreur réessayer try catch"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/connections/app/stephen-perch.tsx
+#: src/connections/connector-page/stephen-perch.tsx
 msgid "Try in chat"
 msgstr "Essayer dans le chat"
 
@@ -30945,7 +30945,7 @@ msgstr "A activé ou désactivé une autorisation demandée par Grasp"
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "A activé ou désactivé un agent, ou modifié qui peut le joindre"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Turned off"
 msgstr "Désactivé"
@@ -31359,11 +31359,11 @@ msgstr "Comptes des États-Unis uniquement"
 msgid "Use {app}"
 msgstr "Utiliser {app}"
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Use {app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes."
 msgstr "Utilisez {app} dans Grasp grâce à ses outils connectés. Grasp lit de lui-même et demande avant de faire des modifications."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Use {app} in Grasp to read data and take approved actions directly from chat."
 msgstr "Utilisez {app} dans Grasp pour lire des données et effectuer des actions approuvées directement depuis le chat."
 
@@ -31375,7 +31375,7 @@ msgstr "Utiliser une app connectée"
 msgid "Use AI"
 msgstr "Utiliser l’IA"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Use an address that starts with http:// or https://."
 msgstr "Utilisez une adresse qui commence par http:// ou https://."
 
@@ -31427,7 +31427,7 @@ msgstr "Utiliser des données initiales récentes"
 msgid "Use skill"
 msgstr "Utiliser le skill"
 
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "Use the {command} skill."
 msgstr "Utilise le skill {command}."
 
@@ -31492,7 +31492,7 @@ msgstr "Un workflow utilisé"
 msgid "Used an app"
 msgstr "App utilisée"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Used by"
 msgstr "Utilisé par"
 
@@ -32435,11 +32435,11 @@ msgstr "Ce que Grasp sait de l’entreprise, espace par espace."
 msgid "What Grasp knows about us"
 msgstr "Ce que Grasp sait de nous"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "What Grasp may do"
 msgstr "Ce que Grasp peut faire"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "What Grasp may do: {name}"
 msgstr "Ce que Grasp peut faire : {name}"
 
@@ -32658,7 +32658,7 @@ msgstr "Que doit écrire {name} ? Collez le message ou dites-le en quelques mots
 msgid "What should change?"
 msgstr "Que faut-il changer ?"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "What should Grasp do there?"
 msgstr "Que doit faire Grasp là-bas ?"
 
@@ -33073,7 +33073,7 @@ msgstr "Où c’est allé ce mois-ci"
 msgid "Where people can reach Stephen"
 msgstr "Où joindre Stephen"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "D’où viennent les données de l’application. Les sources demandées par son code apparaissent automatiquement ; ajoutez toute autre source dont elle a besoin. En ajouter une ne connecte rien."
 
@@ -33126,11 +33126,11 @@ msgstr "Quelle IA utiliser"
 msgid "Which apps"
 msgstr "Quelles apps"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Which Apps and agents hold permissions"
 msgstr "Quelles Apps et quels agents ont des autorisations"
 
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"
 msgstr "Quels connecteurs"
@@ -33199,7 +33199,7 @@ msgstr "Quelles équipes afficher"
 msgid "Which tickets have waited longest for an answer, and why?"
 msgstr "Quels tickets attendent une réponse depuis le plus longtemps, et pourquoi ?"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Which tools are blocked"
 msgstr "Quels outils sont bloqués"
 
@@ -33604,7 +33604,7 @@ msgstr "Déterminé par une formule"
 
 #: src/apps/app-workflows.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.runs.tsx
 msgid "Workflow"
@@ -34005,8 +34005,8 @@ msgstr "Hier"
 msgid "Yesterday {time}"
 msgstr "Hier {time}"
 
-#: src/connections/app-of.tsx
-#: src/connections/app-page.tsx
+#: src/connections/connector-details.tsx
+#: src/connections/connector-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
 #: src/workflows/runs.tsx
@@ -34358,7 +34358,7 @@ msgstr "Vous vous êtes retiré. Rien de ce que vous avez dit n’est utilisé �
 msgid "You withdrew. What the Brain kept of it is being removed."
 msgstr "Vous vous êtes retiré. Ce que le Cerveau en a gardé est en cours de suppression."
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "You work in {name}"
 msgstr "Vous travaillez avec {name}"
 
@@ -34601,7 +34601,7 @@ msgstr "Votre entreprise"
 msgid "Your company added this server itself, and Grasp hasn't reviewed it."
 msgstr "Votre entreprise a ajouté ce serveur elle-même, et Grasp ne l’a pas vérifié."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Your company decides what Grasp may do with its account."
 msgstr "Votre entreprise décide de ce que Grasp peut faire avec son compte."
 

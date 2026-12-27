@@ -17,11 +17,8 @@ import { msg, t } from "@lingui/core/macro";
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
 import { draftOf } from "../chat/held-drafts.ts";
 import { summaryOf, tellingOf } from "../chat/held-summary.ts";
+import { connectionLabel, connectorKey } from "../connections/connectors.ts";
 import { eventNameOf } from "../connections/event-names.ts";
-import {
-  connectionLabel,
-  integrationKey,
-} from "../connections/integrations.ts";
 import { toolWords } from "../connections/tool-choices.ts";
 import type { Directory } from "../directory.ts";
 import { formatList } from "../format.ts";
@@ -150,8 +147,8 @@ const accountTarget = ({
   account === null
     ? undefined
     : {
-        kind: "integration",
-        integration: integrationKey(account.source, account.provider),
+        kind: "connector",
+        connector: connectorKey(account.source, account.provider),
       };
 
 /** Whom a share of a skill is for, as its title says it. */
@@ -455,14 +452,14 @@ export const itemText = (
       return { title: question, context: owner, target: { kind: "brain" } };
     }
     case "signInAgain": {
-      const { connection, integration } = subject;
-      const app = connectionLabel(connection, integration);
+      const { connection, connector } = subject;
+      const app = connectionLabel(connection, connector);
       return {
         title: t`Sign in to ${app} again`,
         context: app,
         target: {
-          kind: "integration",
-          integration: integrationKey(integration.source, integration.id),
+          kind: "connector",
+          connector: connectorKey(connector.source, connector.id),
         },
       };
     }

@@ -24,6 +24,11 @@ export const rpcParamNames: ParamNames = {
     "mark": ["app","version"],
     "unmark": ["blueprint"],
   },
+  "AppConnectorsRpc": {
+    "add": ["app","entry"],
+    "list": ["app"],
+    "remove": ["app","entry"],
+  },
   "AppDataRpc": {
     "export": ["app","table"],
     "history": ["app","table","version","id","before"],
@@ -32,11 +37,6 @@ export const rpcParamNames: ParamNames = {
     "record": ["app","table","version","id"],
     "records": ["app","table","version","cursor"],
     "tables": ["app"],
-  },
-  "AppIntegrationsRpc": {
-    "add": ["app","entry"],
-    "list": ["app"],
-    "remove": ["app","entry"],
   },
   "AppMembersRpc": {
     "add": ["app","member"],
@@ -208,7 +208,6 @@ export const rpcParamNames: ParamNames = {
     "agentDocuments": ["agentId"],
     "agents": [],
     "allowReadTools": ["connectionId"],
-    "appRequests": [],
     "audiences": [],
     "blockConnectorTools": ["request"],
     "blockSuiteTools": ["request"],
@@ -228,7 +227,8 @@ export const rpcParamNames: ParamNames = {
     "pointSharedMailbox": ["mailbox","audience"],
     "removeAgentDocument": ["agentId","documentId"],
     "removeConnector": ["connector"],
-    "requestApp": ["request"],
+    "requestConnector": ["request"],
+    "requestedConnectors": [],
     "revocationsByHand": [],
     "setAudience": ["connectionId","audience","from","acknowledged"],
     "setOffered": ["source","id","offered"],

@@ -943,11 +943,11 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "app.member.removed", text: msg`Removed a member from an App` },
   {
     action: "app.integration.added",
-    text: msg`Added an integration to an App`,
+    text: msg`Added a connector to an App`,
   },
   {
     action: "app.integration.removed",
-    text: msg`Removed an integration from an App`,
+    text: msg`Removed a connector from an App`,
   },
   { action: "app.link_opened", text: msg`Opened a link from an App's page` },
   { action: "app.link_set", text: msg`Set a link of an App's own` },

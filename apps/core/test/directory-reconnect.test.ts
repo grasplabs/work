@@ -264,7 +264,7 @@ describe("connecting the directory again from Settings", () => {
     await directoryHolds([user()]);
     await readAt(nextDay());
     const { id } = await connectionOf(subject);
-    // As Integrations disconnects it; the clock's next quarter hour, a
+    // As Connectors disconnects it; the clock's next quarter hour, a
     // day before the next read is due, says so.
     await admin.api.connections.disconnect(id);
     await readAt(new Date(Date.now() + 15 * 60 * 1000));

@@ -290,7 +290,7 @@ describe("connecting an account", () => {
     );
   });
 
-  it("returns a failed sign-in started elsewhere to the Integrations page", async () => {
+  it("returns a failed sign-in started elsewhere to the Connectors page", async () => {
     const anna = await person();
     const { url } = await anna.connections.start({
       provider: "microsoft",

@@ -121,7 +121,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "app.member_invalid": msg`This App can't be shared with this person.`,
   "app.responsible_invalid": msg`Choose someone in your company who can open this App.`,
   "app.audience_invalid": msg`An App can only be shared with a person or a team in your company.`,
-  "app.integrations_full": msg`This App already has the most connectors it can have. Remove one to add another.`,
+  "app.connectors_full": msg`This App already has the most connectors it can have. Remove one to add another.`,
   "app.share_unreadable": msg`This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.`,
   "app.guest_sources": msg`This App reads company data, from a connection or the Brain, so it can't be shared with a guest.`,
   "app.guest_outside": msg`This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company.`,

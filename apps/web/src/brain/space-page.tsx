@@ -23,7 +23,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { AppLogo } from "../connections/app-logo.tsx";
+import { ConnectorLogo } from "../connections/connector-logo.tsx";
 import { formatDay } from "../format.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { TEAM_FOLDER } from "./brain-atlas.ts";
@@ -459,7 +459,7 @@ export const SpacePage = ({
                 to="/brain/$noteId"
                 {...stylex.props(styles.toolPill, focusRing)}
               >
-                <AppLogo name={tool.name} size="xs" />
+                <ConnectorLogo name={tool.name} size="xs" />
                 <span>{tool.name}</span>
               </Link>
             ))}

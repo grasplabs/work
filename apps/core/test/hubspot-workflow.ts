@@ -1,6 +1,6 @@
 // An independent workflow bound to HubSpot, a connector an admin added by
 // its URL, as an admin connects it and approves the binding: what Grasp's
-// admin snapshot and Integrations read of the workflows that use a
+// admin snapshot and Connectors read of the workflows that use a
 // connection.
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";

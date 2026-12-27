@@ -1180,13 +1180,13 @@ export const apps = sqliteTable(
 );
 
 /**
- * The integrations a builder added to an App by hand (apps/integrations.ts):
+ * The connectors a builder added to an App by hand (apps/connectors.ts):
  * catalog entries by source and ID, for what it needs besides those it
  * holds permissions on. One row each; taking one off deletes it, and who
  * did which is in the audit log. Grants and connects nothing.
  */
-export const appIntegrations = sqliteTable(
-  "app_integrations",
+export const appConnectors = sqliteTable(
+  "app_connectors",
   {
     appId: text("app_id")
       .notNull()
@@ -3217,11 +3217,11 @@ export const stephenPlaces = sqliteTable("stephen_places", {
 
 /**
  * Apps people asked Grasp to add, as the catalog doesn't have them
- * (staff/catalog-requests.ts): one row each, by its name in lower case, so the
- * same app asked for twice is one request.
+ * (staff/connector-requests.ts): one row each, by its name in lower case, so
+ * the same app asked for twice is one request.
  */
-export const appRequests = sqliteTable(
-  "app_requests",
+export const connectorRequests = sqliteTable(
+  "connector_requests",
   {
     id: text().primaryKey(),
     name: text().notNull(),
@@ -3232,18 +3232,18 @@ export const appRequests = sqliteTable(
     requestedAt: timestamp("requested_at").notNull(),
   },
   (table) => [
-    uniqueIndex("app_requests_name_key_idx").on(table.nameKey),
-    index("app_requests_requested_at_idx").on(table.requestedAt),
+    uniqueIndex("connector_requests_name_key_idx").on(table.nameKey),
+    index("connector_requests_requested_at_idx").on(table.requestedAt),
   ]
 );
 
 /**
  * Everyone who asked for an app after the first to ask for it
- * (staff/catalog-requests.ts), once each: the first is on the request itself
+ * (staff/connector-requests.ts), once each: the first is on the request itself
  * (`requested_by`).
  */
-export const appRequestAskers = sqliteTable(
-  "app_request_askers",
+export const connectorRequestAskers = sqliteTable(
+  "connector_request_askers",
   {
     requestId: text("request_id").notNull(),
     userId: text("user_id").notNull(),

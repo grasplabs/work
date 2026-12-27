@@ -568,7 +568,7 @@ export type GrantReview = z.infer<typeof grantReviewSchema>;
  * A connection a permission names, as its reader may see it: by its
  * provider and its account as connect has them, the account null where
  * connect has none (`named`), where connect lists it to them, a shared one
- * or their own, so the page names it by its integration and its account
+ * or their own, so the page names it by its connector and its account
  * (the same address often signs in to several); as another person's own
  * (`personal`), never by its account, which is usually that person's
  * address, and by its owner only where the request already shows them,

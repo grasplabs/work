@@ -51,7 +51,7 @@ export type KeptChatMake = ChatMake | { kind: "agent" };
 
 /**
  * A connection a part of a plan needs to do what it says (sending mail
- * through Outlook, say), as the integrations name it: who carries it out
+ * through Outlook, say), as the connectors name it: who carries it out
  * (`native` connect, or a `connector`, one made from its server's URL or
  * a vendor's MCP built-in), its provider (`microsoft`, a connector's ID)
  * and the name the person knows it by.

@@ -20,10 +20,10 @@ export interface Directory {
   /** Only explicit, verified erasures in the audit trail. */
   deletedTeammates?: ReadonlySet<string>;
   /**
-   * Integrations' names by provider ID, where the page read the catalog
-   * (the Inbox's requests, `integrationNames`).
+   * Connectors' names by provider ID, where the page read the catalog
+   * (the Inbox's requests, `connectorNames`).
    */
-  integrations?: ReadonlyMap<string, string>;
+  connectors?: ReadonlyMap<string, string>;
 }
 
 /**

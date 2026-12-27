@@ -13,12 +13,12 @@ import { connectDb } from "./test-env.ts";
 
 // An App's settings besides its code: its name and description, who
 // answers for it, whom it is made for, the business process it serves,
-// and the integrations added to it by hand. What could go wrong: someone without the right changes them (a
+// and the connectors added to it by hand. What could go wrong: someone without the right changes them (a
 // user of the App, someone it isn't shared with); someone answers for it who can't open it, or isn't in the
 // organization; it is made for a team or person who isn't the
 // organization's; naming who answers for it hands over what only its
 // owner holds (its builder role, whom its runs act for); a change goes
-// unrecorded, or overwrites one made meanwhile; and the integrations list
+// unrecorded, or overwrites one made meanwhile; and the connectors list
 // lets out whose connection the App holds.
 
 const idp = mockIdp();
@@ -565,7 +565,7 @@ describe("the business process an App serves", slow, () => {
   });
 });
 
-describe("an App's integrations", slow, () => {
+describe("an App's connectors", slow, () => {
   it("are those it holds permissions on and those its builders add, listed to its users as entries only", async () => {
     const [owner, user, outsider] = await Promise.all([
       personApi("builder"),
@@ -589,51 +589,51 @@ describe("an App's integrations", slow, () => {
     });
 
     const audited = await auditedDuring(async () => {
-      await owner.api.apps.integrations.add(app, {
+      await owner.api.apps.connectors.add(app, {
         source: "connector",
         id: "hubspot",
       });
-      await owner.api.apps.integrations.add(app, {
+      await owner.api.apps.connectors.add(app, {
         source: "native",
         id: "microsoft",
       });
       // Again: nothing changes, nothing is recorded.
-      await owner.api.apps.integrations.add(app, {
+      await owner.api.apps.connectors.add(app, {
         source: "connector",
         id: "hubspot",
       });
     });
-    const listed = await user.api.apps.integrations.list(app);
+    const listed = await user.api.apps.connectors.list(app);
     const refused = {
       user: await outcome(
-        user.api.apps.integrations.add(app, {
+        user.api.apps.connectors.add(app, {
           source: "connector",
           id: "slack",
         })
       ),
-      outsider: await outcome(outsider.api.apps.integrations.list(app)),
+      outsider: await outcome(outsider.api.apps.connectors.list(app)),
       malformed: await outcome(
-        owner.api.apps.integrations.add(app, {
+        owner.api.apps.connectors.add(app, {
           source: "connector",
           id: "../slack",
         })
       ),
       unknownSource: await outcome(
         // @ts-expect-error: not a catalog source, as a client could send it
-        owner.api.apps.integrations.add(app, { source: "zapier", id: "slack" })
+        owner.api.apps.connectors.add(app, { source: "zapier", id: "slack" })
       ),
     };
     const removed = await auditedDuring(async () => {
-      await owner.api.apps.integrations.remove(app, {
+      await owner.api.apps.connectors.remove(app, {
         source: "native",
         id: "microsoft",
       });
-      await owner.api.apps.integrations.remove(app, {
+      await owner.api.apps.connectors.remove(app, {
         source: "connector",
         id: "salesforce",
       });
     });
-    const after = await owner.api.apps.integrations.list(app);
+    const after = await owner.api.apps.connectors.list(app);
 
     expect({
       audited: said(audited),
@@ -680,30 +680,30 @@ describe("an App's integrations", slow, () => {
     });
   });
 
-  it(`are added by hand up to ${appLimits.addedIntegrations}`, async () => {
+  it(`are added by hand up to ${appLimits.addedConnectors}`, async () => {
     const owner = await personApi("builder");
     const app = await newApp(owner);
     const now = Date.now();
     await env.DB.batch(
-      Array.from({ length: appLimits.addedIntegrations }, (_, index) =>
+      Array.from({ length: appLimits.addedConnectors }, (_, index) =>
         env.DB.prepare(
-          "INSERT INTO app_integrations (app_id, source, connector_id, added_by, added_at) VALUES (?, 'connector', ?, ?, ?)"
+          "INSERT INTO app_connectors (app_id, source, connector_id, added_by, added_at) VALUES (?, 'connector', ?, ?, ?)"
         ).bind(app, `connector-${index}`, owner.userId, now)
       )
     );
 
     const refused = await outcome(
-      owner.api.apps.integrations.add(app, { source: "connector", id: "slack" })
+      owner.api.apps.connectors.add(app, { source: "connector", id: "slack" })
     );
     // One it has is no new one.
     const again = await outcome(
-      owner.api.apps.integrations.add(app, {
+      owner.api.apps.connectors.add(app, {
         source: "connector",
         id: "connector-0",
       })
     );
     expect({ refused, again }).toStrictEqual({
-      refused: "app.integrations_full",
+      refused: "app.connectors_full",
       again: "ok",
     });
   });

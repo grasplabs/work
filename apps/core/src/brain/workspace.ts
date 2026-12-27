@@ -624,7 +624,7 @@ const toolsIn = ({ facts, records, teams }: BrainCore): Tool[] =>
  * The brain's tools and its teams' names, as `person` may read them, as
  * `readBrain` reads them (`brain.tools`). Narrower than `readBrain`: no
  * connections, so connect isn't asked, and a slow connect never holds
- * Integrations' Recommended back.
+ * Connectors' Recommended back.
  */
 export const readBrainTools = async (
   env: Env,

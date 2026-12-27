@@ -82,7 +82,7 @@ export type ChatConnectionProposal = z.infer<
 
 /**
  * A catalog entry by its source and its ID there, as something other than
- * a connection names it (an App's integrations): a native provider, or a
+ * a connection names it (an App's connectors): a native provider, or a
  * connector's ID. Checked for form only, so it stays valid while the
  * catalog doesn't list it.
  */

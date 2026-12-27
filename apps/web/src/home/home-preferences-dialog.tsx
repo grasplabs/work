@@ -44,7 +44,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import type { Integration } from "../connections/integrations.ts";
+import type { Connector } from "../connections/connectors.ts";
 import { suitesOf } from "../connections/personal-suite.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
@@ -98,7 +98,7 @@ interface Read {
   unreadable: boolean;
   sources: HomeSourceConnection[];
   /** The work accounts to suggest while the person has nothing to choose. */
-  suites: Integration[];
+  suites: Connector[];
 }
 
 /** Each connection the person may choose, marked as the catalog marks its app. */

@@ -84,7 +84,7 @@ import { useResourceAccess } from "./resource-access.ts";
 import type { ShownResource } from "./resource-access.ts";
 
 // What an App's actions reach through its declared resources (core's
-// bindings/resource-bindings.ts): the models, integrations and the Brain
+// bindings/resource-bindings.ts): the models, connectors and the Brain
 // its current version declares, whether an approval serves each now and,
 // when it doesn't, why. An admin approves what serves each one that
 // waits, as the inbox and a workflow's page do (binding-approvals.tsx),
@@ -190,8 +190,8 @@ const styles = stylex.create({
 type Decide = (change: (session: Session) => Promise<unknown>) => Promise<void>;
 
 /**
- * A connection as an admin binds it: "<account> on <integration>" (its
- * integration's name for an account it has none of), with the one
+ * A connection as an admin binds it: "<account> on <connector>" (its
+ * connector's name for an account it has none of), with the one
  * resource a permission is limited to, where it is.
  */
 const useConnectorName = () => {
@@ -403,8 +403,8 @@ const ConnectorQuickResolve = ({
       <div {...stylex.props(styles.actionRow)}>
         <Button size="sm" variant="outline" asChild>
           <RouterLink
-            params={{ integration: parsed.integrationKey }}
-            to="/connectors/$integration"
+            params={{ connector: parsed.connectorKey }}
+            to="/connectors/$connector"
           >
             {t`Connect ${providerLabel}`}
           </RouterLink>

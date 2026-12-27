@@ -16,9 +16,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { ConnectDialog } from "./connect-dialog.tsx";
-import { IntegrationItem } from "./integration-item.tsx";
-import { integrationsOf } from "./integrations.ts";
-import type { Integration } from "./integrations.ts";
+import { ConnectorItem } from "./connector-item.tsx";
+import { connectorsOf } from "./connectors.ts";
+import type { Connector } from "./connectors.ts";
 
 // The connect dialog against core's connections as the page reaches them
 // over RPC, faked: a native provider says where its
@@ -89,19 +89,19 @@ const setDialogOpen = async (open: boolean): Promise<void> => {
   });
 };
 
-/** The dialog on `integration` for `who`, open while its host says so. */
+/** The dialog on `connector` for `who`, open while its host says so. */
 const DialogUnderTest = ({
-  integration,
+  connector,
   who,
 }: {
-  integration: Integration;
+  connector: Connector;
   who: Identity;
 }) => {
   const open = useSyncExternalStore(dialog.subscribe, () => dialog.open);
   return (
     <ConnectDialog
       identity={who}
-      integration={integration}
+      connector={connector}
       onOpenChange={() => {
         // The test reads what was sent, not the dialog closing.
       }}
@@ -121,16 +121,16 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The dialog open on `integration`, with `more` of core's connections. */
+/** The dialog open on `connector`, with `more` of core's connections. */
 const opened = async (
-  integration: Integration | undefined,
+  connector: Connector | undefined,
   more: Record<string, unknown> = {},
   who: Identity = admin,
-  /** The dialog itself, or the integration's row in a list, which opens it. */
+  /** The dialog itself, or the connector's row in a list, which opens it. */
   shown: "dialog" | "row" = "dialog"
 ): Promise<void> => {
-  if (integration === undefined) {
-    throw new Error("No integration");
+  if (connector === undefined) {
+    throw new Error("No connector");
   }
   dialog.open = true;
   const connections = { ...more };
@@ -142,9 +142,9 @@ const opened = async (
   const rootRoute = createRootRoute({
     component: () =>
       shown === "row" ? (
-        <IntegrationItem identity={who} integration={integration} />
+        <ConnectorItem identity={who} connector={connector} />
       ) : (
-        <DialogUnderTest integration={integration} who={who} />
+        <DialogUnderTest connector={connector} who={who} />
       ),
   });
   const router = createRouter({
@@ -240,7 +240,7 @@ describe("connecting a connector whose server takes a key", () => {
 
   it("sends the key typed, for whom it was chosen, and nothing before one is typed", async () => {
     const id = `mcp_${"0".repeat(32)}`;
-    const [keyed] = integrationsOf(
+    const [keyed] = connectorsOf(
       [{ ...entry("connector", id, "Keyed"), auth: "key" }],
       []
     );
@@ -270,8 +270,8 @@ describe("connecting a connector whose server takes a key", () => {
 const canva = (
   companyClient?: "needed" | "entered",
   connections: ListedConnection[] = []
-): Integration => {
-  const [made] = integrationsOf(
+): Connector => {
+  const [made] = connectorsOf(
     [
       {
         ...entry("connector", "canva", "Canva"),
@@ -281,7 +281,7 @@ const canva = (
     connections
   );
   if (made === undefined) {
-    throw new Error("No integration");
+    throw new Error("No connector");
   }
   return made;
 };
@@ -301,7 +301,7 @@ describe("a server the company added itself", () => {
   ])(
     "is said not to be reviewed by Grasp to whoever connects it: $of",
     async ({ id, says }) => {
-      const [made] = integrationsOf([entry("connector", id, "Notes")], []);
+      const [made] = connectorsOf([entry("connector", id, "Notes")], []);
       await opened(made, {});
       expect(
         document
@@ -334,7 +334,7 @@ describe("a server of one of its vendor's regions", () => {
   ])(
     "says whose accounts it takes to whoever connects it: $region",
     async ({ region, says }) => {
-      const [made] = integrationsOf(
+      const [made] = connectorsOf(
         [
           {
             ...entry("connector", "notes", "Notes"),
@@ -587,7 +587,7 @@ describe("connecting an app that signs in with a login", () => {
     },
     sharedOnly: true as const,
   };
-  const [erp] = integrationsOf([erpEntry], []);
+  const [erp] = connectorsOf([erpEntry], []);
 
   /** The company's connection to it, whose access ran out. */
   const ranOut: ListedConnection = {
@@ -766,7 +766,7 @@ describe("connecting an app that signs in with a login", () => {
   });
 
   it("connects on Enter at a server of the company's own only once its address is typed, not while it is spaces alone", async () => {
-    const [atServer] = integrationsOf(
+    const [atServer] = connectorsOf(
       [{ ...erpEntry, hosts: [{ template: "{host}", under: null }] }],
       []
     );
@@ -810,7 +810,7 @@ describe("connecting an app that signs in with a login", () => {
   });
 
   it("is signed in to again by an admin from its row, for the company, with the fields typed", async () => {
-    const [expired] = integrationsOf([erpEntry], [ranOut]);
+    const [expired] = connectorsOf([erpEntry], [ranOut]);
     const asked: unknown[] = [];
     await opened(
       expired,
@@ -847,7 +847,7 @@ describe("connecting an app that signs in with a login", () => {
 
   it("is connected by an admin alone", () => {
     if (erp === undefined) {
-      throw new Error("No integration");
+      throw new Error("No connector");
     }
     expect([
       canConnect(erp, admin),
@@ -880,10 +880,10 @@ describe("connecting an app at an address of the company's own", () => {
     hosts: [{ template: "{host}", under: null }],
     sharedOnly: true as const,
   };
-  const [ledger] = integrationsOf([serverEntry], []);
+  const [ledger] = connectorsOf([serverEntry], []);
 
   /** An app at the company's own name under the vendor's. */
-  const [books] = integrationsOf(
+  const [books] = connectorsOf(
     [
       {
         ...entry("native", "books", "Books"),
@@ -962,7 +962,7 @@ describe("connecting an app at an address of the company's own", () => {
   it("is connected at a whole server's address by an admin alone, and at a name under the vendor's by anyone, for themselves", () => {
     const member: Identity = { ...admin, role: "user" };
     if (ledger === undefined || books === undefined) {
-      throw new Error("No integration");
+      throw new Error("No connector");
     }
     expect([
       canConnect(ledger, admin),
@@ -1012,7 +1012,7 @@ describe("connecting an app at an address of the company's own", () => {
   });
 
   it("names the domain of each of several addresses under vendors' names, and says to enter each as its field says when one isn't one Grasp can use, never a whole server's example", async () => {
-    const [twice] = integrationsOf(
+    const [twice] = connectorsOf(
       [
         {
           ...entry("native", "books", "Books"),
@@ -1026,7 +1026,7 @@ describe("connecting an app at an address of the company's own", () => {
       []
     );
     if (twice === undefined) {
-      throw new Error("No integration");
+      throw new Error("No connector");
     }
     await opened(twice, refusing("connection.host_invalid", []));
     const labels = [...document.querySelectorAll("label")]
@@ -1063,7 +1063,7 @@ describe("connecting as one of Grasp's staff", () => {
 
   it("connects for the company alone, never just for them, with no choice offered", async () => {
     const id = `mcp_${"2".repeat(32)}`;
-    const [keyed] = integrationsOf(
+    const [keyed] = connectorsOf(
       [{ ...entry("connector", id, "Keyed"), auth: "key" }],
       []
     );
@@ -1110,7 +1110,7 @@ describe("connecting a connector reached through the company network", () => {
 
   it("connects it for everyone, with no choice of who uses it, and says where it goes", async () => {
     const id = `mcp_${"1".repeat(32)}`;
-    const [inside] = integrationsOf(
+    const [inside] = connectorsOf(
       [
         {
           ...entry("connector", id, "Ledger"),

@@ -27,11 +27,11 @@ import {
   listApps,
 } from "./apps.ts";
 import { AppBlueprintsRpc } from "./blueprints.ts";
+import { AppConnectorsRpc } from "./connectors.ts";
 import { AppDataRpc } from "./data.ts";
 import { exportAppDefinition } from "./definition-export.ts";
 import { AppPreviewRpc } from "./drafts/preview-rpc.ts";
 import { defineDraft, draftDataModel, reviewChanges } from "./drafts/review.ts";
-import { AppIntegrationsRpc } from "./integrations.ts";
 import { AppMembersRpc } from "./members.ts";
 import { openAppLink, setAppLink } from "./own-links.ts";
 import { setPicture } from "./pictures.ts";
@@ -44,7 +44,7 @@ import { AppWebhooksRpc } from "./webhooks.ts";
 
 /**
  * A signed-in person's `apps`, with `apps.releases`,
- * `apps.members`, `apps.blueprints`, `apps.integrations`, `apps.webhooks`,
+ * `apps.members`, `apps.blueprints`, `apps.connectors`, `apps.webhooks`,
  * `apps.data` and `apps.preview`, in SessionRpc's form. An App's draft and
  * versions are every subject's (`drafts`, `versions`). The App
  * functions check the person's role in the App and validate what the
@@ -56,7 +56,7 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
   readonly #releases: AppReleasesRpc;
   readonly #members: AppMembersRpc;
   readonly #blueprints: AppBlueprintsRpc;
-  readonly #integrations: AppIntegrationsRpc;
+  readonly #connectors: AppConnectorsRpc;
   readonly #webhooks: AppWebhooksRpc;
   readonly #data: AppDataRpc;
   readonly #preview: AppPreviewRpc;
@@ -69,7 +69,7 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
     this.#releases = new AppReleasesRpc(env, check);
     this.#members = new AppMembersRpc(env, check);
     this.#blueprints = new AppBlueprintsRpc(env, check);
-    this.#integrations = new AppIntegrationsRpc(env, check);
+    this.#connectors = new AppConnectorsRpc(env, check);
     this.#webhooks = new AppWebhooksRpc(env, check);
     this.#data = new AppDataRpc(env, check);
     this.#preview = new AppPreviewRpc(env, check, sessionId);
@@ -87,8 +87,8 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
     return this.#blueprints;
   }
 
-  get integrations(): AppIntegrationsRpc {
-    return this.#integrations;
+  get connectors(): AppConnectorsRpc {
+    return this.#connectors;
   }
 
   get webhooks(): AppWebhooksRpc {

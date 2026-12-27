@@ -321,7 +321,7 @@ describe("an app that signs in with a login", () => {
         const { items } = await who.api.waiting.list();
         return items.flatMap((item) =>
           item.kind === "signInAgain" && item.connection.id === connectionId
-            ? [item.integration]
+            ? [item.connector]
             : []
         );
       };

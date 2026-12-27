@@ -120,7 +120,7 @@ const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
         app = { ...app, archived: false };
         return app;
       },
-      integrations: { list: async () => await Promise.resolve([]) },
+      connectors: { list: async () => await Promise.resolve([]) },
       answerers: async () =>
         await Promise.resolve([{ id: "user-1", name: "Ada" }]),
       members: {
