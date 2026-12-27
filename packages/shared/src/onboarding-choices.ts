@@ -20,14 +20,8 @@ export const documentSourceIdSchema = z.enum(documentSourceIds);
 export type DocumentSourceId = z.infer<typeof documentSourceIdSchema>;
 
 /** The HR platforms the onboarding offers by name. */
-export const hrPlatforms = [
-  "Personio",
-  "AFAS",
-  "HiBob",
-  "Nmbrs",
-  "Loket",
-] as const;
-export const hrPlatformSchema = z.enum(hrPlatforms);
+const hrPlatforms = ["Personio", "AFAS", "HiBob", "Nmbrs", "Loket"] as const;
+const hrPlatformSchema = z.enum(hrPlatforms);
 
 /** The most places the admin can ask for by name. */
 export const sourcesWantedMax = 10;

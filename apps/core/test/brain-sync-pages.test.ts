@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { eraseSource } from "../src/brain/index.ts";
-import { runSync, syncForStaff } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
+import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {

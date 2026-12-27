@@ -30,7 +30,7 @@
  */
 import { channelIds } from "@grasp-os/shared/deployer/channel-ids";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { log } from "@grasp-os/shared/log";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
@@ -890,7 +890,7 @@ export const rolloutPass = async (
   env: Env,
   clock: () => Date = () => new Date()
 ): Promise<void> => {
-  if (clientDomain(env) === null) {
+  if (configuredClientDomain(env) === null) {
     return;
   }
   const db = adminDatabase(env.DB);

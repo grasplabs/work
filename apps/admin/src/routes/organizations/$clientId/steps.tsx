@@ -1,5 +1,5 @@
 import { STAGES } from "@grasp-os/shared/admin/onboarding-admin";
-import type { Stage } from "@grasp-os/shared/admin/onboarding-admin";
+import type { OnboardingStage } from "@grasp-os/shared/admin/onboarding-admin";
 import { defaultFlow, flowInterviews } from "@grasp-os/shared/onboarding-flow";
 import {
   Tabs,
@@ -28,7 +28,7 @@ const styles = stylex.create({
 
 interface StepsSearch {
   /** The step that is open; the one the organization is at when none is. */
-  stage?: Stage;
+  stage?: OnboardingStage;
   /** The Flow, how much onboarding the company goes through, in place of its steps. */
   tab?: "flow";
 }

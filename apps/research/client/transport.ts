@@ -16,10 +16,10 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import type { ResearchInvite } from "@grasp-os/web/interview/research";
 
-import { ClipRefusedError } from "../../web/src/interview/research-clip.ts";
-import { readResearchMetrics } from "../../web/src/interview/research-metrics.ts";
-import type { ResearchInvite } from "../../web/src/interview/research.tsx";
+import { ClipRefusedError } from "./clip-refused.ts";
+import { readResearchMetrics } from "./metrics.ts";
 
 /**
  * What claiming a private link answers: the interview's language and

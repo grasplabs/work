@@ -744,7 +744,7 @@ const channels: ErasureStep = {
         .where(eq(chatWorkflowOffers.userId, userId)),
       ...theirInvitations,
       db.delete(notifications).where(eq(notifications.personId, userId)),
-      // What they set aside of their feed (waiting-rpc.ts), by item ID, and any pending Home refresh mark.
+      // What they set aside of their feed (home-set-aside.ts), by item ID, and any pending Home refresh mark.
       db.delete(homeItemState).where(eq(homeItemState.userId, userId)),
       db.delete(homeBriefDue).where(eq(homeBriefDue.userId, userId)),
       db.delete(teamMembers).where(eq(teamMembers.userId, userId)),
@@ -794,7 +794,7 @@ const connect: ErasureStep = {
     // once none is left, and none is kept after their erasure began.
     await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
-    // What sync read through their connections from (brain/sync.ts): whose
+    // What sync read through their connections from (brain/sync/): whose
     // they were and the account's address; and with them, in the same
     // batch, the last page applied at each of their places, the places
     // their own accounts list (a mailbox's folders), the rows of what

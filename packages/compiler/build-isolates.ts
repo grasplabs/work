@@ -200,24 +200,24 @@ export const buildChecker = async (): Promise<string> => {
 };
 
 /**
- * The call runtime's module (the runtime's src/app/call-runtime.ts), which
- * core adds to every isolate of an App's server functions, whatever SDK
+ * The call runtime's module (the runtime's src/app/isolate/call-runtime.ts),
+ * which core adds to every isolate of an App's server functions, whatever SDK
  * the App's release sealed: `node:async_hooks` is the isolate's own
  * (`nodejs_als`).
  */
 export const buildCallRuntime = async (): Promise<string> =>
   await oneModule(
-    isolateBuild(path.join(runtime, "src/app/call-runtime.ts"), []),
+    isolateBuild(path.join(runtime, "src/app/isolate/call-runtime.ts"), []),
     "The call runtime"
   );
 
 /**
- * The hardening module (the runtime's src/app/hardening.ts), which core
- * adds to every isolate of an App's server functions before the call
+ * The hardening module (the runtime's src/app/isolate/hardening.ts), which
+ * core adds to every isolate of an App's server functions before the call
  * runtime, with Hardened JavaScript (SES) bundled in.
  */
 export const buildHardening = async (): Promise<string> =>
   await oneModule(
-    isolateBuild(path.join(runtime, "src/app/hardening.ts"), []),
+    isolateBuild(path.join(runtime, "src/app/isolate/hardening.ts"), []),
     "The hardening module"
   );

@@ -1232,7 +1232,7 @@ const pagesHeldFor = async (
     .where(
       and(
         eq(connectorEvents.connectionId, connectionId),
-        sql`json_extract(${connectorEvents.key}, '$[0]') = ${source}`
+        eq(connectorEvents.sourceId, source)
       )
     );
   return [...new Set(rows.map(({ event }) => pageOfEvent(event)))];

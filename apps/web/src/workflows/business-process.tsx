@@ -73,7 +73,14 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
   },
-  picker: { display: "flex", flexDirection: "column", gap: space["1"] },
+  // As wide as its row's column, as the row's other fields are.
+  picker: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    justifySelf: "stretch",
+    minWidth: 0,
+  },
 });
 
 /**

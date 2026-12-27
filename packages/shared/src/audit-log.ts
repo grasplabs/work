@@ -192,7 +192,7 @@ const typeRules: readonly {
   { action: "brain.shared_reads", type: "action" },
   // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
-  // disconnected (core's brain/sync.ts, GRA-1758): the connection, its
+  // disconnected (core's brain/sync/, GRA-1758): the connection, its
   // sync and counts, never an item.
   { action: "brain.sync", type: "action" },
   // An App, a workflow's run or a chat's code recalling from the Brain

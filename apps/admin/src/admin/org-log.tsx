@@ -22,18 +22,6 @@
  * doesn't carry; and exporting what is shown.
  */
 
-import {
-  LOG_ACTORS,
-  LOG_TOPICS,
-  logDays,
-  logHours,
-  logItemsOf,
-} from "@grasp-os/shared/admin/admin-log";
-import type {
-  LogItem,
-  LogItemEvent,
-  LogTopic,
-} from "@grasp-os/shared/admin/admin-log";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -73,6 +61,14 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useState } from "react";
 
+import {
+  LOG_ACTORS,
+  LOG_TOPICS,
+  logDays,
+  logHours,
+  logItemsOf,
+} from "./admin-log.ts";
+import type { LogItem, LogItemEvent, LogTopic } from "./admin-log.ts";
 import { Choice } from "./choice.tsx";
 import { actorWords, logLine, topicWords } from "./log-words.ts";
 import { PagePart } from "./page-part.tsx";

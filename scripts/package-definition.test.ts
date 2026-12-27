@@ -20,7 +20,7 @@ import {
   generateModules,
   readAppManifest,
 } from "../packages/runtime/src/app/host.ts";
-import { serverFunctionsIn } from "../packages/runtime/src/app/server-syntax.ts";
+import { serverFunctionsIn } from "../packages/runtime/src/app/host/server-syntax.ts";
 import {
   ROOT,
   notesFiles,

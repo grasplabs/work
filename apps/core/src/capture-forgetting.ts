@@ -12,7 +12,7 @@ import {
   isBrainRestoring,
   ownCaptureKeyState,
 } from "./brain/index.ts";
-import { closed as disconnected } from "./brain/sync.ts";
+import { disconnectedSql } from "./brain/sync/rows.ts";
 import {
   connectionOfCapture,
   mayHoldCapturesOf,
@@ -49,8 +49,8 @@ import { insertWhere } from "./db/insert-where.ts";
 //   that failed or was cut off is finished by the clock
 //   (`completeOwedForgets`), or by asking again.
 // - Recorded only while the person may act, their erasure hasn't begun,
-//   and no disconnect of the connection was drained (brain/sync.ts
-//   `closed`, written by that drain before it erases the connection's
+//   and no disconnect of the connection was drained (brain/sync/rows.ts
+//   `disconnectedSql`, written by that drain before it erases the connection's
 //   captures, and kept for good) or, as connect says, is about to be.
 // - Only the person's own captures, through a connection connect says is
 //   theirs and of the kind capture keeps reads from (`mayHoldCapturesOf`),
@@ -173,7 +173,7 @@ export const forgetCapture = async (
           erasing: true,
           triedAt: null,
         },
-        sql`NOT ${disconnected(connectionId)} AND NOT ${erasureBegan(personId)} AND ${memberMayAct(personId)}`
+        sql`NOT ${disconnectedSql(connectionId)} AND NOT ${erasureBegan(personId)} AND ${memberMayAct(personId)}`
       ).onConflictDoNothing(),
       outboxedIfChanged(db, {
         actor: { type: "person", userId: personId },

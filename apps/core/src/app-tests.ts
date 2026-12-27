@@ -758,7 +758,7 @@ const waitedTooLong = (): Error =>
  * Runs a suite's calls one at a time, in the order they came: on-prem,
  * where each runs in a child session of the suite's, and the sandbox runs
  * one child of a session and lets one more wait, refusing any past them
- * (scripts/workerd-sandbox.ts, `#childRoom`). A test that makes three at
+ * (packages/sandbox/src/pool.ts, `#childRoom`). A test that makes three at
  * once (`Promise.all`, or a live query read again meanwhile) would have
  * the third refused for the sandbox's reasons, not its own.
  */

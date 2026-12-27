@@ -150,7 +150,7 @@ export const reachMic = async (): Promise<boolean> => {
 /** Why the microphone wasn't given the last time it was asked for; nothing when it was. */
 export const micProblem = (): MicProblem | null => problem;
 
-/** The microphone's stream while it is held, for a research recording (research-audio.ts). */
+/** The microphone's stream while it is held, for a research recording (recorder.ts). */
 export const micStream = (): MediaStream | null => stream;
 
 /** Lets go of the microphone: the browser's own sign that it is on goes out. */

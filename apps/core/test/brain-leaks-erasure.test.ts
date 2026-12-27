@@ -38,8 +38,8 @@ import {
 import type { Finding } from "./brain-leaks-harness.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
-import { recallFixture } from "./brain-surfaces.ts";
-import type { Probe, Probing } from "./brain-surfaces.ts";
+import type { Probe, Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
