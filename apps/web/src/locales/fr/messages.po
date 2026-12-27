@@ -250,11 +250,11 @@ msgstr "{at} sur {whole}"
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# tentative} other {# tentatives}}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "{backup} reads everything {name} is asked and writes, the older work too."
 msgstr "{backup} lit tout ce qui est demandé à {name} et tout ce que {name} écrit, même l’ancien."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "{backup} will read everything {name} was asked and wrote, the older work too, and can copy and finish it."
 msgstr "{backup} pourra lire tout ce qui a été demandé à {name} et tout ce que {name} a écrit, même l’ancien, et pourra le copier et le terminer."
 
@@ -1625,7 +1625,7 @@ msgstr "{name} est un fichier de trop."
 msgid "{name} is paused."
 msgstr "{name} est en pause."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 #: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
 msgid "{name} is paused. Nothing runs."
@@ -1709,7 +1709,7 @@ msgstr "{name} dirige l’équipe"
 msgid "{name} logo"
 msgstr "Logo {name}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "{name} looks in your calendar for free times. It isn’t connected yet."
 msgstr "{name} cherche des créneaux libres dans votre agenda. Il n’est pas encore connecté."
 
@@ -1721,7 +1721,7 @@ msgstr "{name} ne peut pas écrire à des personnes extérieures à l’entrepri
 msgid "{name} offers no tools."
 msgstr "{name} ne propose aucun outil."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} voit seulement quand vous êtes libre ou occupé."
 
@@ -2546,7 +2546,7 @@ msgstr "Impossible de retirer {who} de {name}. Réessayez."
 msgid "{who}, {when}"
 msgstr "{who}, {when}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "{whom} will see everything {name} was asked and wrote. {name} is paused until {whom} wakes it up, and has no backup any more."
 msgstr "{whom} verra tout ce qui a été demandé à {name} et ce qui a été rédigé. {name} reste en pause jusqu’à son réveil par {whom} et n’a plus de remplaçant."
 
@@ -2605,7 +2605,7 @@ msgstr "2 Inventaire"
 msgid "5 minutes left"
 msgstr "Plus que 5 minutes"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "A backup checks for you when you’re away."
 msgstr "Un remplaçant vérifie pour vous en votre absence."
 
@@ -4137,7 +4137,7 @@ msgstr "Toutes les étapes sont terminées"
 msgid "All tests"
 msgstr "Tous les tests"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 msgid "All the work {name} did goes with it. You can’t undo this."
 msgstr "Tout le travail de {name} disparaît aussi. Cette action est irréversible."
 
@@ -5786,7 +5786,7 @@ msgstr "Revenir à votre version"
 msgid "Background"
 msgstr "Arrière-plan"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Backup"
 msgstr "Remplaçant"
 
@@ -6229,7 +6229,7 @@ msgctxt "words an action is searched by, apart by spaces"
 msgid "calendar event meeting appointment"
 msgstr "calendrier agenda événement réunion rendez-vous"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Calendars"
 msgstr "Agendas"
 
@@ -6328,7 +6328,9 @@ msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuv�
 #: src/teammates/anew.tsx
 #: src/teammates/asks.tsx
 #: src/teammates/checking.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
+#: src/teammates/details/looks.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 #: src/teammates/share.tsx
 #: src/workflows/files-and-apps.tsx
@@ -6475,7 +6477,7 @@ msgstr "Modifier l’e-mail"
 msgid "Change example"
 msgstr "Modifier l’exemple"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Change how {name} works"
 msgstr "Modifier la façon de travailler de {name}"
 
@@ -6495,7 +6497,7 @@ msgstr "Modifier ensuite :"
 msgid "Change own mail, calendar and files"
 msgstr "Modifier ses mails, son agenda et ses fichiers"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Change owner"
 msgstr "Changer de responsable"
 
@@ -7246,7 +7248,7 @@ msgid "Choose an image of at most 512 KB."
 msgstr "Choisissez une image de 512 Ko au plus."
 
 #: src/home/home-handover-body.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 #: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
 msgid "Choose an owner"
@@ -7295,7 +7297,7 @@ msgstr "Choisissez-en un"
 msgid "Choose Save privately on a workflow result to find it here."
 msgstr "Choisissez « Enregistrer en privé » sur le résultat d’un workflow pour le retrouver ici."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Choose someone"
 msgstr "Choisir quelqu’un"
 
@@ -7924,7 +7926,7 @@ msgstr "Connecter le Cerveau"
 msgid "Connect this before this app can use it."
 msgstr "Connectez ceci avant que cette app puisse l'utiliser."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Connect your calendar"
 msgstr "Connecter votre agenda"
 
@@ -9067,7 +9069,7 @@ msgstr "délai attente pause"
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
@@ -9096,14 +9098,14 @@ msgstr "Supprimer {file}"
 msgid "Delete {file}?"
 msgstr "Supprimer {file} ?"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 msgid "Delete {name}"
 msgstr "Supprimer {name}"
 
 #: src/apps/app-remove.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 #: src/workflows/delete-workflow.tsx
 msgid "Delete {name}?"
 msgstr "Supprimer {name} ?"
@@ -10319,7 +10321,7 @@ msgstr "Messages précédents"
 msgid "Earlier messages didn't load. Try again"
 msgstr "Les messages précédents ne se sont pas chargés. Réessayer"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Earlier versions"
 msgstr "Versions précédentes"
 
@@ -10327,7 +10329,7 @@ msgstr "Versions précédentes"
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/thread-question.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 msgid "Edit"
 msgstr "Modifier"
@@ -11192,7 +11194,7 @@ msgstr "Tous ceux qui ont le rôle {name}"
 msgid "Everyone with the {role} role"
 msgstr "Tous ceux qui ont le rôle {role}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
 msgstr "Tout ce qui a été demandé à {name} et rédigé pour cette adresse disparaît. Cette action est irréversible, et {name} ne pourra plus lui écrire. Ce qui a été dit dans une discussion est conservé et peut encore être utilisé. Supprimer cette discussion l’en retire."
 
@@ -12358,7 +12360,7 @@ msgstr "Donnez à {name} la question d’un client. {name} cherche l’informati
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Donnez à {name} une demande de démo. {name} trouve des créneaux libres et rédige la réponse."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Give {name} to {whom}?"
 msgstr "Donner {name} à {whom} ?"
 
@@ -12386,7 +12388,7 @@ msgstr "Indiquez les deux durées en minutes, ou laissez-les vides toutes les de
 msgid "Give each field a name."
 msgstr "Donnez un nom à chaque champ."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Give it a name first."
 msgstr "Donnez-lui d’abord un nom."
 
@@ -12394,7 +12396,7 @@ msgstr "Donnez-lui d’abord un nom."
 msgid "Give it a name of at most 80 characters."
 msgstr "Donnez-lui un nom de 80 caractères au plus."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Give it a name people can call it by."
 msgstr "Donnez un nom par lequel on peut l’appeler."
 
@@ -12438,7 +12440,7 @@ msgstr "Donnez un nom à ce champ."
 msgid "Give this to the sender"
 msgstr "Donnez ceci à l’expéditeur"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Give to {whom}"
 msgstr "Donner à {whom}"
 
@@ -13786,7 +13788,7 @@ msgid "How {about} is compared"
 msgstr "Comment {about} est comparé"
 
 #: src/chat/soul-card.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
 
@@ -13834,7 +13836,7 @@ msgid "How it waits"
 msgstr "Comment elle attend"
 
 #: ../research/client/interview.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/share.tsx
 msgid "How it works"
 msgstr "Comment ça marche"
@@ -15555,7 +15557,7 @@ msgstr "Similaires masqués"
 msgid "Legal hold: {hold}"
 msgstr "Conservation légale : {hold}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Let {name} look in {label}"
 msgstr "Laisser {name} consulter {label}"
 
@@ -15563,7 +15565,7 @@ msgstr "Laisser {name} consulter {label}"
 msgid "Let {name}’s old address in again?"
 msgstr "Réadmettre l’ancienne adresse de {name} ?"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Let {whom} check"
 msgstr "Laisser {whom} vérifier"
 
@@ -16358,7 +16360,7 @@ msgstr "Appliquer les modifications directement"
 msgid "Make it"
 msgstr "Le créer"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Make owner"
 msgstr "Nommer responsable"
 
@@ -17152,7 +17154,7 @@ msgstr "Moi-même"
 #: src/settings/profile-name.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
@@ -17167,7 +17169,7 @@ msgstr "Nom (facultatif)"
 msgid "Name a model this endpoint serves first to check it."
 msgstr "Indiquez d’abord un modèle proposé par ce point de terminaison pour le vérifier."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Name and look"
 msgstr "Nom et apparence"
 
@@ -17225,7 +17227,7 @@ msgstr "Nom, par exemple status"
 
 #: src/settings/invitations.tsx
 #: src/teammates/composer.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "name@company.com"
 msgstr "nom@entreprise.fr"
 
@@ -17391,7 +17393,7 @@ msgstr "Nouveau message"
 msgid "New option"
 msgstr "Nouvelle option"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "New owner"
 msgstr "Nouveau responsable"
 
@@ -17884,7 +17886,7 @@ msgid "No opportunities match “{trimmed}”"
 msgstr "Aucune opportunité ne correspond à « {trimmed} »"
 
 #: src/teammates/company.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 #: src/teammates/soul-cards.tsx
 #: src/teammates/soul-page.tsx
 msgid "No owner"
@@ -18170,7 +18172,7 @@ msgstr "Non : il a été modifié, ou n’est pas lié à l’événement préc�
 #: src/apps/access-view.tsx
 #: src/connections/connection-audience.tsx
 #: src/settings/stephen-audience.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Nobody"
 msgstr "Personne"
 
@@ -20098,7 +20100,7 @@ msgstr "Vue d’ensemble"
 msgid "Own list or tool"
 msgstr "Liste ou outil personnel"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Owner"
 msgstr "Propriétaire"
@@ -22057,7 +22059,7 @@ msgstr "Relancée aujourd’hui"
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/ai-provider-list.tsx
 #: src/settings/guests.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -22070,7 +22072,7 @@ msgstr "Retirer"
 msgid "Remove {address}"
 msgstr "Retirer {address}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Remove {backupName}"
 msgstr "Retirer {backupName}"
 
@@ -22135,7 +22137,7 @@ msgstr "Retirer {what} du cerveau ?"
 msgid "Remove {who}’s message: {words}"
 msgstr "Retirer le message de {who} : {words}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove {whom}?"
 msgstr "Supprimer {whom} ?"
 
@@ -22143,7 +22145,7 @@ msgstr "Supprimer {whom} ?"
 msgid "Remove {words}"
 msgstr "Retirer {words}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove a customer’s data"
 msgstr "Supprimer les données d’un client"
 
@@ -22241,7 +22243,7 @@ msgstr "Supprimer le webhook vers {url} ?"
 msgid "Remove them from your company first: only someone removed can be erased."
 msgstr "Retirez d’abord cette personne de votre entreprise : seule une personne retirée peut être effacée."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove this customer"
 msgstr "Supprimer ce client"
 
@@ -23438,7 +23440,8 @@ msgstr "Fichier d’exemple. L’étape qui le lit fournit le texte."
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
 #: src/settings/org-card.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/resource-params.tsx
 #: src/workflows/trigger-add.tsx
@@ -23638,7 +23641,7 @@ msgstr "Dire que c'est arrivé ?"
 msgid "Say something. The bar moves when your microphone hears you."
 msgstr "Dites quelque chose. La barre bouge quand votre micro vous entend."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Say what it does first."
 msgstr "Dites d’abord ce qu’il fait."
 
@@ -24782,7 +24785,7 @@ msgstr "Partagé avec l’équipe {team}."
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Partagé. Ceux avec qui vous l’avez partagé le voient sous le même nom."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Shared. The owner still has to say yes."
 msgstr "Partagé. Le responsable doit encore accepter."
 
@@ -27602,7 +27605,7 @@ msgstr "Le secret actuel cesse aussitôt de fonctionner : l’expéditeur doit s
 msgid "The current version of the App no longer uses these, so they do nothing for now."
 msgstr "La version actuelle de l’application ne les utilise plus : ils ne font donc rien pour l’instant."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "The customer’s email address"
 msgstr "L’adresse e-mail du client"
 
@@ -28960,7 +28963,7 @@ msgstr "Ceci a changé entre-temps. Rechargez la page."
 msgid "This changed just now. Read it again before you send it."
 msgstr "Cela vient de changer. Relisez avant d’envoyer."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
 msgstr "Ceci a changé depuis que vous avez commencé. En enregistrant, votre texte prend sa place et l’autre reste dans Versions précédentes."
 
@@ -31446,7 +31449,7 @@ msgstr "Utilisez le compte professionnel auquel votre invitation a été envoyé
 msgid "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
 msgstr "Servez-vous de ces notes quand elles conviennent. Inutile de les apprendre par cœur ou de tout aborder. Pendant l’entretien, ouvrez votre rôle en haut de l’écran pour voir les notes liées à la dernière question."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Use this again"
 msgstr "Réutiliser cette version"
 
@@ -32050,7 +32053,7 @@ msgstr "Réveiller {name}"
 msgid "Walk through “{title}”."
 msgstr "Expliquer « {title} » étape par étape."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Wants to share it with {name}"
 msgstr "Souhaite le partager avec {name}"
 
@@ -32488,7 +32491,7 @@ msgstr "Ce qu'il demande"
 msgid "What it can do couldn't be loaded."
 msgstr "Les actions disponibles n’ont pas pu être chargées."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 #: src/teammates/routines.tsx
 msgid "What it does"
 msgstr "Ce qu’il fait"
@@ -32543,7 +32546,7 @@ msgstr "Ce que le workflow conserve"
 msgid "What it leaves to you"
 msgstr "Ce qui vous revient"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 msgid "What it may do"
 msgstr "Ce que ce Soul peut faire"
 
@@ -33202,7 +33205,7 @@ msgstr "Quels outils sont bloqués"
 msgid "Which tools to show"
 msgstr "Quels outils afficher"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 msgid "While {name} is paused, nobody can give it work."
 msgstr "Tant que {name} est en pause, personne ne peut lui donner de travail."
 
@@ -33270,7 +33273,7 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Qui peut l'utiliser"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Who checks"
 msgstr "Qui vérifie"
 
@@ -33827,7 +33830,7 @@ msgstr "Rédiger des devis"
 msgid "Write short release notes from this week's work"
 msgstr "Rédige de courtes notes de version à partir du travail de cette semaine"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 msgid "Write to people outside the company"
 msgstr "Écrire à des personnes hors de l’entreprise"
 
@@ -34290,7 +34293,7 @@ msgstr "Vous avez trop de tâches en cours dans cette application. Attendez qu�
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "Vous avez trop d’exécutions de test de ce workflow en cours. Attendez qu’une se termine ou arrêtez-en une."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "You haven’t changed anything yet."
 msgstr "Vous n’avez encore rien modifié."
 
