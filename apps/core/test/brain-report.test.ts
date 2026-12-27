@@ -46,6 +46,7 @@ import {
 } from "./model-provider.ts";
 import { recordedUsage } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import {
   auditedDuring,
   routed,
@@ -724,9 +725,11 @@ describe("recall, as staff see it", () => {
       personal: false,
     });
     const { report: before } = await readReport();
-    await scheduler.wait(5);
     await killStore();
-    const { report: after } = await readReport();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+    const { report: after } = await readReport().finally(() => {
+      vi.useRealTimers();
+    });
 
     expect({
       counted: (before?.recall.ways.words.recalls ?? 0) > 0,
@@ -921,13 +924,14 @@ describe("the Brain's actions", () => {
       readers: { kind: "team", teamId },
     });
     const recalled = async (): Promise<number> => {
-      const { items } = await brainOf(
-        inJurisdiction(env, env.BRAIN_STORE)
-      ).recall({
-        question: marked,
-        reader: { person, groups: [`team:${teamId}`] },
-        budget: { tokens: 1000 },
-      });
+      const { items } = await recallFrom(
+        brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+        {
+          question: marked,
+          reader: { person, groups: [`team:${teamId}`] },
+          budget: { tokens: 1000 },
+        }
+      );
       return items.length;
     };
 

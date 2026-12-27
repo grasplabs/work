@@ -2311,7 +2311,7 @@ export class AppPreview extends CoreObject {
   /**
    * What the preview of the draft at `revision` ran into, and what its
    * server code logged, for the agent's checks of the draft
-   * (agent-builds.ts): while someone has it open, waiting up to `waitMs`
+   * (app-draft-check.ts): while someone has it open, waiting up to `waitMs`
    * for it to report on that revision at all, as a check may come right
    * after the write. `seen` is false when it didn't: nobody has it open
    * (answered at once), or its pages neither called the server nor

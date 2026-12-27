@@ -111,7 +111,13 @@ export const sourceVersions = sqliteTable(
       table.source,
       table.version
     ),
-    index("source_versions_reader_set_idx").on(table.readerSet),
+    // A set of readers' versions, newest last: what the list of sources
+    // walks a page of (listing.ts).
+    index("source_versions_reader_set_added_idx").on(
+      table.readerSet,
+      table.addedAt,
+      table.source
+    ),
     index("source_versions_file_idx").on(table.file),
   ]
 );
@@ -315,8 +321,10 @@ export const chunkBlocks = sqliteTable(
 // code per embedding model: a 1-bit code that every search scans, and an
 // 8-bit code that re-scores the best candidates. A code takes the set of
 // readers of its chunk's version, never one a caller names, and codes are
-// grouped by model and set of readers, so a search reads only the groups
-// its reader is in.
+// grouped by set of readers and model, so a search reads only the groups
+// its reader is in. The groups' indexes lead with the set, so one that
+// nothing points at is dropped (erasure.ts `dropUnusedReaderSet`) without a
+// scan, by the statement and by the foreign keys' own check alike.
 
 /**
  * An embedding model, named with its build by the caller: codes of one
@@ -351,7 +359,7 @@ export const vectorBlocks = sqliteTable(
     bits: blob({ mode: "buffer" }).notNull(),
   },
   (table) => [
-    index("vector_blocks_group_idx").on(table.model, table.readerSet),
+    index("vector_blocks_group_idx").on(table.readerSet, table.model),
     // 1,024 float64 chunk rows per full block (vectors.ts).
     uniqueIndex("vector_blocks_partial_idx")
       .on(table.model, table.readerSet)
@@ -408,8 +416,8 @@ export const vectorCodes = sqliteTable(
     primaryKey({ columns: [table.chunk, table.model] }),
     // A search reads a group's tail; a pack counts and takes it.
     index("vector_codes_group_idx").on(
-      table.model,
       table.readerSet,
+      table.model,
       table.block
     ),
     // Dropping a model takes its unpacked codes in bounded steps.
@@ -1616,7 +1624,7 @@ export const memoryVectorBlocks = sqliteTable(
     bits: blob({ mode: "buffer" }).notNull(),
   },
   (table) => [
-    index("memory_vector_blocks_group_idx").on(table.model, table.readerSet),
+    index("memory_vector_blocks_group_idx").on(table.readerSet, table.model),
   ]
 );
 
@@ -1641,8 +1649,8 @@ export const memoryVectorCodes = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.memory, table.model] }),
     index("memory_vector_codes_group_idx").on(
-      table.model,
       table.readerSet,
+      table.model,
       table.block
     ),
     index("memory_vector_codes_block_idx").on(table.block),

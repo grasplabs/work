@@ -70,6 +70,12 @@ const styles = stylex.create({
 /** A step as the draft holds it. */
 export type StepRecord = Readonly<Record<string, unknown>>;
 
+/** An unchecked draft can name a property inherited from Object. */
+export const ownKind = <T,>(
+  kinds: Record<string, T>,
+  kind: string
+): T | undefined => (Object.hasOwn(kinds, kind) ? kinds[kind] : undefined);
+
 /** `value` as a record, or none. */
 export const recordOf = (value: unknown): Record<string, unknown> | undefined =>
   isRecord(value) ? value : undefined;

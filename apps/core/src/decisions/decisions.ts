@@ -46,8 +46,8 @@ import {
   outboxedIfChanged,
   outboxedWhere,
 } from "../audit-outbox.ts";
-import { mayAct, organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
+import { mayAct, organizationId } from "../auth/membership-sql.ts";
 import { tellInChat } from "../channels/reach.ts";
 import { say } from "../channels/words.ts";
 import {

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { decisionEventType } from "../src/decisions/decisions.ts";
-import { waitKeyOf, waitStep } from "../src/workflows/host.ts";
 import { shownWaits, tasksByKey } from "../src/workflows/run-waits.ts";
 import type { Pending, WaitContext } from "../src/workflows/run-waits.ts";
+import { waitKeyOf, waitStep } from "../src/workflows/step-waits.ts";
 
 // Which of a run's open waits a page is shown, by the steps its build's
 // table of tasks names (sealed-steps.ts): names the run's code chose are
