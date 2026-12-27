@@ -356,7 +356,8 @@ export const gmailSignature = async (
   if (html === null || html === "") {
     return null;
   }
-  const { htmlToPlainText } = await import("./home-brief.ts");
+  // Imported here, as it pulls in an HTML parser only a signature needs.
+  const { htmlToPlainText } = await import("./html-text.ts");
   const text = htmlToPlainText(html, true)
     .toWellFormed()
     .split("\n")

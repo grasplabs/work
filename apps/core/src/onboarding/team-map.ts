@@ -2,11 +2,8 @@ import type {
   InterviewLocale,
   RosterPerson,
 } from "@grasp-os/shared/onboarding";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { companyNameIn } from "../company-name.ts";
-import { organizations } from "../db/core/schema.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
 import { promptJsonOf } from "../prompt-text.ts";
 import { tookOf } from "./took.ts";
@@ -169,20 +166,6 @@ export const mapOf = (
           : Math.round(100 / works.length) / 100,
     })),
   };
-};
-
-/**
- * What the company is called: the deployment's one organization, once
- * someone signed in. Read here rather than through organization.ts, which
- * reaches back to the onboarding store.
- */
-export const companyName = async (env: Env): Promise<string> => {
-  const [row] = await drizzle(env.DB)
-    .select({ name: organizations.name })
-    .from(organizations)
-    .limit(1);
-  // Never the placeholder core made it with: the name its domain spells.
-  return companyNameIn(env, row?.name ?? "") ?? "";
 };
 
 /**

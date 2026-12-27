@@ -21,8 +21,8 @@ import {
   recallPassagesAs,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { syncForStaff } from "../src/brain/sync.ts";
-import { personOf } from "../src/connections.ts";
+import { syncForStaff } from "../src/brain/sync/staff-view.ts";
+import { personOf } from "../src/connection-person.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { pickSyncPlaces } from "../src/sync-picks.ts";
@@ -55,7 +55,7 @@ import {
   syncOn,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdpWith } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -64,7 +64,7 @@ import { connectDb } from "./test-env.ts";
 mockIdpWith(idp);
 
 // What the Brain copies from the places an admin picked on a shared
-// connection (brain/sync.ts, GRA-1719), through core's RPC, the real
+// connection (brain/sync/, GRA-1719), through core's RPC, the real
 // connect and Google Workspace connector, with Google mocked at its
 // host (test/drive-sync-fake.ts); the shared world, fakes and clock are
 // in test/brain-sync-world.ts. These start from the threat model on

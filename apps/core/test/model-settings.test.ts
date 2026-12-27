@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { modelUsage } from "../src/db/core/schema.ts";
 import { monthSpend } from "../src/model-spend.ts";
 import { defaultModelOf, models, modelSettings } from "../src/models.ts";
-import type { ModelCall, ModelsNow } from "../src/models.ts";
+import type { ModelCall } from "../src/models.ts";
 import { mockIdp } from "./idp.ts";
 import {
   askingTasks,
@@ -104,12 +104,6 @@ const lastDayAt = async (now: string) => {
   const { days } = await monthSpend(env, "2025-05", new Date(now));
   return [days.length, days.at(-1)];
 };
-
-/** The model each role gets. */
-const roleIn = (settings: ModelsNow) => ({
-  quick: defaultModelOf(settings),
-  careful: defaultModelOf(settings),
-});
 
 /** Core's env, counting in its own month. */
 const envWith = () => {
@@ -246,7 +240,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     });
   });
 
-  it("give every role the organization's default model, and none until it chose one", async () => {
+  it("have the organization's default first, and none until it chose one", async () => {
     await choose(anthropic, euModel);
     const coreEnv = envWith();
     const { session } = await signedInWithRole(idp, "user");
@@ -254,18 +248,18 @@ describe("model settings", { timeout: 60_000 }, () => {
     const {
       models: [chat],
     } = await core.authenticate().chats.offered();
-    const rolesWith = async () => roleIn(await modelSettings(envWith()));
+    const defaultNow = async () =>
+      defaultModelOf(await modelSettings(envWith()));
 
-    const roles = { chat, ...(await rolesWith()) };
+    const byDefault = await defaultNow();
     await env.DB.prepare(
       "DELETE FROM org_settings WHERE kind = 'ai_models'"
     ).run();
-    const unchosen = await outcome(rolesWith());
+    const unchosen = await outcome(defaultNow());
 
-    expect({ ...roles, unchosen }).toStrictEqual({
+    expect({ chat, byDefault, unchosen }).toStrictEqual({
       chat: anthropic,
-      quick: anthropic,
-      careful: anthropic,
+      byDefault: anthropic,
       unchosen: "model.no_provider",
     });
   });

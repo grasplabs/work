@@ -18,7 +18,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   exactCandidatesMax,
   packItemTokens,
-  personalBrainOf,
   recallBudgetMax,
   recallLimit,
   vectorModelNameOf,
@@ -26,7 +25,9 @@ import {
 import { blockSize, compactTails, repackDue } from "../src/vectors.ts";
 import { repackPerTick } from "../src/work.ts";
 import { noEmbedders, workRequest } from "./quiet-host.ts";
+import { recallFrom, recallWithOwn } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { nearest, nearestIn, putVectorsIn } from "./vectors-in.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
@@ -71,7 +72,7 @@ const putFor = async (
   vector: number[],
   position = 0
 ): Promise<void> => {
-  await store().putVectors({
+  await putVectorsIn(store(), {
     model: {
       name: vectorModelNameOf(model),
       centre: Array.from({ length: dimensions }, () => 0),
@@ -86,7 +87,7 @@ const recall = async (
   vector?: number[],
   more: Partial<RecallRequest> = {}
 ): Promise<Pack> =>
-  await store().recall({
+  await recallFrom(store(), {
     question,
     reader,
     budget: whole,
@@ -120,7 +121,7 @@ const addFile = async (index: number, count: number, access: Access = own) => {
       .trimEnd()
   ).join("\n\n");
   const { source, version } = await added(text, access, `doc:${index}`);
-  await store().putVectors({
+  await putVectorsIn(store(), {
     model: { name: vectorModelNameOf(model), centre: [0.2, 0.1, -0.3] },
     vectors: Array.from({ length: count }, (_, position) => ({
       chunk: { source, version, position },
@@ -138,7 +139,7 @@ const searchRequest = (groups: string[]) => ({
 });
 
 const search = async (groups = reader.groups) =>
-  await store().searchVectors(searchRequest(groups));
+  await nearestIn(store(), searchRequest(groups));
 
 const blockSizes = async () =>
   await runInDurableObject(store(), (_instance, state) =>
@@ -168,9 +169,7 @@ describe("recall by meaning", () => {
     const initial = await vectorLayout();
     const before = await search(groups);
     const single = await search(groups.slice(0, 1));
-    expect([before.chunks.length, single.chunks.length]).toStrictEqual([
-      50, 20,
-    ]);
+    expect([before.length, single.length]).toStrictEqual([50, 20]);
     const during = await runInDurableObject(
       store(),
       async (instance, { storage }) => {
@@ -181,7 +180,7 @@ describe("recall by meaning", () => {
             "SELECT count(*) AS packed FROM vector_blocks"
           )
           .one();
-        const found = await instance.searchVectors(searchRequest(groups));
+        const found = nearest(storage.sql, searchRequest(groups));
         await ticking;
         return { packed, found };
       }
@@ -787,7 +786,7 @@ describe("recall by meaning", () => {
     const person = `person-${crypto.randomUUID()}`;
     // Their own content is in their own store, which their erasure takes
     // whole.
-    const theirStore = personalBrainOf(env.BRAIN_STORE, person);
+    const theirStore = env.BRAIN_STORE.getByName(`person:${person}`);
     const theirs = await theirStore.addSource({
       source: `meaning:${crypto.randomUUID()}`,
       change: crypto.randomUUID(),
@@ -795,7 +794,7 @@ describe("recall by meaning", () => {
       access: { kind: "owner", person },
     });
     await putFor(erased, along(0));
-    await theirStore.putVectors({
+    await putVectorsIn(theirStore, {
       model: {
         name: vectorModelNameOf(model),
         centre: Array.from({ length: dimensions }, () => 0),
@@ -810,7 +809,7 @@ describe("recall by meaning", () => {
     ]);
 
     const asReader = await recall("Wat is er nog?", along(0));
-    const asPerson = await theirStore.recall({
+    const asPerson = await recallWithOwn(theirStore, {
       question: "Wat is er nog?",
       reader: { person, groups: [] },
       budget: whole,
@@ -843,22 +842,19 @@ describe("recall by meaning", () => {
     );
     const question = Array.from({ length: dimensions }, () => 1);
     const centre = Array.from({ length: dimensions }, () => 0);
-    for (let start = 0; start < 300; start += 150) {
-      // oxlint-disable-next-line no-await-in-loop -- one put at a time
-      await store().putVectors({
-        model: { name: vectorModelNameOf(model), centre },
-        vectors: Array.from({ length: 150 }, (_, at) => ({
-          chunk: { ...crowd, position: start + at },
-          vector: question,
-        })),
-      });
-    }
+    await putVectorsIn(store(), {
+      model: { name: vectorModelNameOf(model), centre },
+      vectors: Array.from({ length: 300 }, (_, position) => ({
+        chunk: { ...crowd, position },
+        vector: question,
+      })),
+    });
     await putFor(
       live,
       question.map((value, at) => (at === 0 ? -0.5 : value))
     );
     const found = async (): Promise<string[]> => {
-      const { items } = await store().recall({
+      const { items } = await recallFrom(store(), {
         question: "Unheardof",
         reader: asking,
         budget: whole,

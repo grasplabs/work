@@ -29,17 +29,17 @@ import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { catalogOf } from "./canvas/step-app.tsx";
-import type { CanvasAsk } from "./page-search.ts";
-import type { DraftStore } from "./use-workflow-editing.ts";
-import type { ActionSource } from "./workflow-actions.ts";
 import {
   documentOf,
-  loadExpressionParser,
   stepIdsOf,
   stepRecordAt,
   stepRecordsOf,
-  updateStep,
-} from "./workflow-edit.ts";
+} from "./draft-document.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
+import type { CanvasAsk } from "./page-search.ts";
+import type { DraftStore } from "./use-workflow-editing.ts";
+import type { ActionSource } from "./workflow-actions.ts";
+import { updateStep } from "./workflow-edit.ts";
 import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
 // A workflow's Flow: its builders' draft drawn on its canvas under what

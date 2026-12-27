@@ -22,7 +22,10 @@ import {
 } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { connectStatesWithinMs, syncForStaff } from "../src/brain/sync.ts";
+import {
+  connectStatesWithinMs,
+  syncForStaff,
+} from "../src/brain/sync/staff-view.ts";
 import {
   noticesPerBatch,
   noticeSources,
@@ -56,12 +59,11 @@ mockIdpWith(idp);
 
 // A connector's declared sync (the SharePoint libraries an admin picks on
 // a shared Microsoft 365 connection), which connect reads, as Grasp's
-// staff see it in Brain health (src/brain/sync.ts `syncForStaff`, merged
-// with connect's `brainSyncStates`), and who is told when connect stops
-// reading it (src/connector-source-notices.ts). Through core's RPC and
-// clock, the admin's signed read, the real connect and the Microsoft 365
-// connector, with Graph mocked at its host
-// (test/sharepoint-libraries-fake.ts).
+// staff see it in Brain health (src/brain/sync/staff-view.ts `syncForStaff`,
+// merged with connect's `brainSyncStates`), and who is told when connect stops
+// reading it (src/connector-source-notices.ts). Through core's RPC and clock,
+// the admin's signed read, the real connect and the Microsoft 365 connector,
+// with Graph mocked at its host (test/sharepoint-libraries-fake.ts).
 //
 // The ways it can fail, each held here:
 //

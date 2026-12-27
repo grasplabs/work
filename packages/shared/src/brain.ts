@@ -2,8 +2,8 @@
  * What the company brain is built from: everything steps 1 and 2 of the
  * onboarding collected, as records. The prototype read these from its mock
  * workspace; here they are what core assembles (`brain.read`, core's
- * brain/rpc.ts) and the web app's brain is built from. Only the fields the
- * brain reads are here, as the prototype named them.
+ * brain/workspace.ts) and the web app's brain is built from. Only the fields
+ * the brain reads are here, as the prototype named them.
  */
 
 import { z } from "zod";
@@ -447,7 +447,7 @@ export interface Connection {
   /**
    * Connected, but it can't tell Grasp what changed in it (GRA-1763):
    * only what is done there through Grasp is seen. Absent for one that
-   * can (core's brain/rpc.ts), and for one not connected.
+   * can (core's brain/workspace.ts), and for one not connected.
    */
   activityGap?: true;
 }

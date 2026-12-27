@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { shortModelName, shownModelName } from "./composer.tsx";
+import { shortModelName, shownModelName } from "./model-names.ts";
 
 describe("a model's short name in the box", () => {
   it("drops the maker's prefix, a date and a tag, capitalises each word and joins a version's parts", () => {

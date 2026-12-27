@@ -51,9 +51,9 @@ import {
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { servesRecordedBinding } from "./binding-approvals.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import {

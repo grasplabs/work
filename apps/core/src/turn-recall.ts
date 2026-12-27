@@ -25,10 +25,10 @@ import {
 } from "./brain/search.ts";
 import type { Reads } from "./brain/search.ts";
 import { questionText, withheldSummary } from "./chat-agent.ts";
-import { describeRun } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { models } from "./models.ts";
 import type { AdmittedSession } from "./models.ts";
+import { describeRun } from "./run-result.ts";
 
 // One bounded analysis decides whether the latest request needs the
 // Brain and resolves references from the edited conversation. It never

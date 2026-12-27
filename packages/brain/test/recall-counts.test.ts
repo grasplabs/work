@@ -16,6 +16,8 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { recallBudgetMax, vectorModelNameOf } from "../src/contract.ts";
+import { recallFrom } from "./recalls.ts";
+import { putVectorsIn } from "./vectors-in.ts";
 
 /** This test's store: one of its own. */
 const store = () => env.BRAIN_STORE.getByName("brain");
@@ -41,7 +43,7 @@ const addWithVector = async (text: string): Promise<void> => {
     text,
     access: own,
   });
-  await store().putVectors({
+  await putVectorsIn(store(), {
     model: {
       name: vectorModelNameOf(model),
       centre: Array.from({ length: dimensions }, () => 0),
@@ -52,7 +54,7 @@ const addWithVector = async (text: string): Promise<void> => {
 
 /** Recalls `question` as the reader, whole, with `more`. */
 const recall = async (question: string, more: Partial<RecallRequest> = {}) =>
-  await store().recall({
+  await recallFrom(store(), {
     question,
     reader,
     budget: { tokens: recallBudgetMax },

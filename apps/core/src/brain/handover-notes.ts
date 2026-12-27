@@ -85,7 +85,7 @@ export const handOverProducers = {
     target: "onboarding_drawing",
   },
   // An opinion of the company's, as the onboarding decides it stands
-  // (onboarding/store.ts `#noteOpinions`): what five or more people across
+  // (onboarding/opinions.ts `#note`): what five or more people across
   // the company say, never a team's nor a person's (GRA-1987).
   opinion: {
     actions: ["onboarding.opinion.brain_source"],

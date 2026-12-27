@@ -439,7 +439,7 @@ export const brainReportSchema = z.object({
   /** What the Brain's model calls spent this month, by purpose. */
   modelSpend: brainModelSpendSchema,
   /**
-   * Brain sync (core's brain/sync.ts): how many sources' daily full
+   * Brain sync (core's brain/sync/): how many sources' daily full
    * relist is past its day, where a reader list can be staler than the
    * day the sync promises; and each synced connection, sync by sync
    * (`brainSyncConnectionSchema`). And whether connect answered how the

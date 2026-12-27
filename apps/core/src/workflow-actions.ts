@@ -22,7 +22,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { filesActions } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "./auth/identity.ts";
-import { memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
 import { entryKey, hiddenEntries } from "./hidden-connectors.ts";
 import { callableFunctionsOf } from "./workflow-app-functions.ts";
 import {

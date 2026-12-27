@@ -9,7 +9,7 @@ const readThroughConnection: ReadonlySet<string> = new Set([
   "capture",
   // A shared connection's read, kept for its audience (shared-reads.ts `claimSharedRead`).
   "connected",
-  // What Brain sync copied (brain/sync.ts `keyOf`).
+  // What Brain sync copied (brain/sync/keys.ts `keyOf`).
   "sync",
 ]);
 

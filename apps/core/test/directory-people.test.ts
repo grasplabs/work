@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { directoryKinds, tieDirectoryPeople } from "../src/directory-ties.ts";
 import { says } from "./agent-chat.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt, refusingBatches } from "./d1-faults.ts";
 import {
   connectedDirectory,
   directoryFailsAt,
@@ -362,21 +362,7 @@ describe("the directory's daily read", () => {
     await readAt(nextDay());
     const good = await rows();
     await directoryHolds([user(), user()]);
-    // D1 refusing the read's batch, as it would one past its limits.
-    const refusing = new Proxy(env.DB, {
-      get: (target, key) => {
-        if (key === "batch") {
-          return async (): Promise<never> =>
-            await Promise.reject(new Error("D1_ERROR: refused"));
-        }
-        const value: unknown = Reflect.get(target, key, target);
-        return typeof value === "function"
-          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-          : value;
-      },
-    });
-
-    const outcome = await readAt(nextDay(), { DB: refusing })
+    const outcome = await readAt(nextDay(), { DB: refusingBatches() })
       .then(() => "applied")
       .catch((error: unknown) =>
         error instanceof Error ? error.message : "refused"

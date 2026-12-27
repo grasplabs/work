@@ -42,7 +42,7 @@ import { ChatPanel } from "../chat/chat-panel.tsx";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { wordsOf } from "../test-words.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
 
 // A new workflow Build it made, on its own page, while Grasp's agent builds
 // it in the chat docked beside it, as a new App's workspace shows it

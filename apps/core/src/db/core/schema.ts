@@ -2655,7 +2655,7 @@ export const adminCommands = sqliteTable("admin_commands", {
 });
 
 /**
- * The catalog entries an admin stopped offering (connections.ts): one row
+ * The catalog entries an admin stopped offering (offered-connections.ts): one row
  * each, by its source (`native` or `composio`) and its ID there. Nobody
  * starts connecting a hidden entry or uses a connection to it, admins
  * included, until an admin offers it again, which deletes its row.
@@ -2740,79 +2740,40 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
- * A capture its person forgot (capture-forgetting.ts), by its first key
- * (`source_id`, connection-capture-key.ts `captureIdOf`,
- * `<connection>/<hash>`): the generation its item's reads are keyed under
- * now (each one up names a key never used, as every older one was
- * forgotten and erased for good), whether that generation was forgotten
- * too (`forgotten`: nothing of the item is kept until its person chooses
- * otherwise), and, for one no person forgot but a choice to keep the item
- * again retired as it found a choice core's database lost
- * (`retired_from`), the generation that choice was made from, the last its
- * person forgot: so that choice, cut off, is finished when it is made
- * again, and nothing else ever moves on from it. Whether its erasure is
- * still owed (`erasing`: from the record until both of the Brain's stores
- * returned; nothing of the key is served meanwhile, and the clock finishes
- * it), and the connection's consent revision its generation opened at
- * (`revision`, `capture_consents`, 0 until a choice to keep it again). When
+ * A capture its person forgot (capture-forgetting.ts), by its key
+ * (`source_id`, connection-capture-key.ts `captureIdOf`:
+ * `<connection>/<hash>`, or an older `<connection>/<hash>/<n>`), and
+ * whether its erasure is still owed
+ * (`erasing`: from the record until both of the Brain's stores returned;
+ * nothing of the key is served meanwhile, and the clock finishes it). When
  * the clock last tried an erasure owed (`tried_at`), so it tries the one
  * tried longest ago first. Written before the Brain erases anything, with
  * its audit event, so a forget is recorded once and a retry knows it.
  * Hashes and IDs alone, never what was read. Kept through the
- * connection's disconnect, which closes every key of the connection
- * anyway, so a retried forget still answers as the first did; gone with
- * the person's erasure, once every erasure owed is finished.
+ * connection's disconnect, so a retried forget still answers as the first
+ * did; gone with the person's erasure, once every erasure owed is finished.
  */
-export const captureGenerations = sqliteTable(
-  "capture_generations",
+export const forgottenCaptures = sqliteTable(
+  "forgotten_captures",
   {
     sourceId: text("source_id").primaryKey(),
     personId: text("person_id").notNull(),
     connectionId: text("connection_id").notNull(),
-    generation: integer().notNull(),
-    forgotten: integer({ mode: "boolean" }).notNull(),
-    retiredFrom: integer("retired_from"),
     erasing: integer({ mode: "boolean" }).notNull(),
-    revision: integer().notNull(),
     triedAt: timestamp("tried_at"),
   },
   (table) => [
-    index("capture_generations_person_idx").on(table.personId),
+    index("forgotten_captures_person_idx").on(table.personId),
     // Only the erasures owed: what a read of a person's captures withholds,
     // and what the clock finishes, never every forget there was.
-    index("capture_generations_erasing_idx")
+    index("forgotten_captures_erasing_idx")
       .on(table.personId, table.connectionId)
       .where(sql`erasing = 1`),
     // The erasures owed, in the clock's order (the one tried longest ago
     // first, then by key), so a run reads its share with no sort.
-    index("capture_generations_owed_idx")
+    index("forgotten_captures_owed_idx")
       .on(table.triedAt, table.sourceId)
       .where(sql`erasing = 1`),
-  ]
-);
-
-/**
- * Every choice on a person's own connection to keep a forgotten capture's
- * item again (capture-forgetting.ts `allowCapture`), one row per consent
- * revision of the connection, written with the choice and never changed:
- * the random token it drew (`consent`). A read is kept only if the
- * revision its call saw still holds the token it saw
- * (capture-generations.ts `captureIdAt`): so a later choice, on any item,
- * never costs a read under way of another item, while a revision a restore
- * of core's database lost, and a choice then took again, never matches.
- * IDs and tokens alone; gone with the person's erasure.
- */
-export const captureConsents = sqliteTable(
-  "capture_consents",
-  {
-    connectionId: text("connection_id").notNull(),
-    revision: integer().notNull(),
-    consent: text().notNull(),
-    personId: text("person_id").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.connectionId, table.revision] }),
-    index("capture_consents_person_idx").on(table.personId),
   ]
 );
 
@@ -2886,7 +2847,7 @@ export const brainSyncSources = sqliteTable(
 );
 
 /**
- * Each item Brain sync handed the Brain (brain-sync.ts), by connection,
+ * Each item Brain sync handed the Brain (brain/sync/), by connection,
  * sync and the provider's ID of it (unique within the connection), the
  * place whose source added it (`place`): its source's key under `sync:`
  * (`key`, its `generation` the key's middle part, one up each time the
@@ -2924,7 +2885,13 @@ export const brainSyncItems = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.itemId] }),
-    index("brain_sync_items_store_idx").on(table.connectionId, table.store),
+    // How many items of each sync are held, answered from the index alone
+    // (brain/sync/staff-view.ts `syncForStaff`).
+    index("brain_sync_items_store_idx").on(
+      table.connectionId,
+      table.feed,
+      table.store
+    ),
     index("brain_sync_items_leaving_idx").on(
       table.connectionId,
       table.feed,
@@ -2947,15 +2914,15 @@ export const brainSyncItems = sqliteTable(
  * The places of a shared connection's sync an admin last picked, or of a
  * person's own connection's sync the places its account lists (a
  * mailbox's folders, as connect's last whole listing found them), as core
- * hid what they no longer name (brain-sync.ts `hideUnpickedPlaces`): the
- * version (connect's, one up with each save or listing; one that lands
- * late, after a newer one, changes nothing) and the places, as a JSON
- * array. Whose they are (`personId`): the connection's person for a
- * listing of their own, null for an admin's picks, so neither stands in
- * for the other, and a person's go with their erasure. What starts a
- * source of a declared sync at a place: core keeps a place's row only
- * while this names it, checked in the statement that adds the row, so a
- * page read before an un-pick never makes the place readable again.
+ * hid what they no longer name (brain/sync/dropped-places.ts
+ * `hideUnpickedPlaces`): the version (connect's, one up with each save or
+ * listing; one that lands late, after a newer one, changes nothing) and the
+ * places, as a JSON array. Whose they are (`personId`): the connection's person
+ * for a listing of their own, null for an admin's picks, so neither stands in
+ * for the other, and a person's go with their erasure. What starts a source of
+ * a declared sync at a place: core keeps a place's row only while this names
+ * it, checked in the statement that adds the row, so a page read before an
+ * un-pick never makes the place readable again.
  */
 export const brainSyncPicks = sqliteTable(
   "brain_sync_picks",
@@ -2971,7 +2938,7 @@ export const brainSyncPicks = sqliteTable(
 
 /**
  * The last page core applied of each place of a declared sync
- * (brain-sync.ts `applyBrainPage`), by its place's row in
+ * (brain/sync/pages.ts `applyBrainPage`), by its place's row in
  * `brainSyncSources`, written in the batch that ends the page and gone
  * with that row: its sequence, which connect's index of the place only
  * moves on, a page of that sequence or older changing nothing; the source
@@ -2994,7 +2961,7 @@ export const brainSyncSequences = sqliteTable(
 );
 
 /**
- * The connections a disconnect closed for Brain sync (brain-sync.ts),
+ * The connections a disconnect closed for Brain sync (brain/sync/),
  * one row each, kept for good: nothing is synced or named under one again.
  * The disconnect it serves (connect's event's id), who disconnected and
  * when (`actor`, an audit actor as JSON, cleared once the erasure it owed
@@ -3011,7 +2978,7 @@ export const brainSyncDisconnects = sqliteTable(
     requestedAt: timestamp("requested_at").notNull(),
     erasing: integer({ mode: "boolean" }).notNull(),
     erased: integer().notNull(),
-    /** The run that holds the erase, until when: its token (brain-sync.ts `takeErasure`). */
+    /** The run that holds the erase, until when: its token (brain/sync/disconnects.ts `takeErasure`). */
     leaseId: text("lease_id"),
     leaseUntil: timestamp("lease_until"),
   },
@@ -3470,7 +3437,7 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (waiting-rpc.ts): an item
+ * What a person set aside of what waits on them (home-set-aside.ts): an item
  * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it

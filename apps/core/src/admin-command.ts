@@ -21,8 +21,8 @@ import { and, eq, isNull, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { adminAsked } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";

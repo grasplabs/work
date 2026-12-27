@@ -243,7 +243,7 @@ describe("someone who isn't one of the client's people", () => {
   });
 
   it("is never taken for someone else by a name or an email", async () => {
-    const { teams } = await member(idp);
+    const { person } = await member(idp);
     const impostor = teamsPerson();
     await onRoster(impostor, { userRole: "user", tenantId: acmeTenant });
 
@@ -252,8 +252,8 @@ describe("someone who isn't one of the client's people", () => {
         from: {
           id: impostor.userId,
           aadObjectId: impostor.aadObjectId,
-          name: teams.userId,
-          email: "person@acme.test",
+          name: person.name,
+          email: person.email,
         },
       })
     );

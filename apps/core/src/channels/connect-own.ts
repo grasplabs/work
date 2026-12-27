@@ -7,12 +7,12 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
-import { memberMayAct } from "../auth/membership-sql.ts";
-import { personOf, tenantOf } from "../connections.ts";
+import { memberMayAct, organizationId } from "../auth/membership-sql.ts";
+import { personOf } from "../connection-person.ts";
 import { members, users } from "../db/core/schema.ts";
 import { inJurisdiction } from "../durable-objects.ts";
+import { tenantOf } from "../provider-tenant.ts";
 import { connectOwnCard } from "./cards.tsx";
 import type { Conversation } from "./poster.ts";
 import { channelLocales } from "./words.ts";
