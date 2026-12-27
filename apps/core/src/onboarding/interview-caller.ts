@@ -1,5 +1,6 @@
-import { authFor, mayNotAct } from "../auth/auth.ts";
+import { authFor } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
+import { mayNotAct } from "../auth/membership-sql.ts";
 import type { LinkCaller } from "./store.ts";
 
 // Who calls on someone's interview (GRA-1790): its calls on core's

@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appHost } from "../src/durable-objects.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { requestGranted } from "./apps.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
@@ -273,7 +273,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     try {
       const follower = pageFollower();
       // Refused as it asks, once the role change told the tab's
-      // connection to read its session again (identity-changes.ts), or
+      // connection to read its session again (rpc/identity-changes.ts), or
       // followed and then refused: either way, nothing of the App shows.
       const asked = await outcome(
         frame.watchQuery(
@@ -302,7 +302,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
   });
 
   it("follows again once the App's host restarted, so a revocation after still clears the page", async () => {
-    // The pause before core opens the socket again (upstream.ts), its
+    // The pause before core opens the socket again (rpc/upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

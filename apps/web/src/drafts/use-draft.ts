@@ -10,9 +10,9 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 
 // The draft of an App or a workflow, shared by everyone who builds it
-// (core's drafts.ts), as its page reads it: again whenever core says it
-// was written, whoever wrote it (`drafts.watch`), whenever the chat beside
-// it says its agent wrote (`worked`), and whenever the page changed it
+// (core's apps/drafts/drafts.ts), as its page reads it: again whenever core
+// says it was written, whoever wrote it (`drafts.watch`), whenever the chat
+// beside it says its agent wrote (`worked`), and whenever the page changed it
 // itself (`reread`). So another builder's writes come into the page at
 // once, an App's preview and a workflow's Flow alike. The watch tells the
 // revision each write made: that is handed on at once (`revision`), so a

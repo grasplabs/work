@@ -3,10 +3,10 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
-import { teammateObject } from "../src/durable-objects.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { instructions } from "../src/teammate-lessons.ts";
-import type { Hold } from "../src/teammate-tries.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
+import { instructions } from "../src/teammates/lessons.ts";
+import type { Hold } from "../src/teammates/tries.ts";
 import { says } from "./agent-chat.ts";
 import type { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";

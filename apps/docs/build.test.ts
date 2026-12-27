@@ -11,7 +11,7 @@ import {
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 // The site the docs' build writes (build.ts), as core serves it at /docs
-// (apps/core/src/docs.ts): every inline script, style and `style`
+// (apps/core/src/http/docs.ts): every inline script, style and `style`
 // attribute among the hashes core's policy allows, every link under
 // /docs, and nothing core doesn't serve. TypeDoc's own checks run in
 // the release build.

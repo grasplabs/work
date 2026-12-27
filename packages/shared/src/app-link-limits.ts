@@ -1,6 +1,6 @@
 // An App's external links (spec 10.7.7, 32.3): which URL a page may ask
 // the page to open through its App's `binding.links` declaration, decided
-// the same way by core (page-links.ts), which alone decides, and by
+// the same way by core (apps/pages/links.ts), which alone decides, and by
 // the SDK as a declaration is checked. Apart and with nothing imported
 // but the private-host rule (private-hosts.ts), which imports nothing: the
 // runtime in every page's frame carries the message types, and can't
@@ -167,8 +167,8 @@ export const linkTargetOf = (
 
 /**
  * Whether Grasp may send an App's events to `url`, a company's webhook
- * (core's app-webhooks.ts, connect's webhooks.ts), and the URL to send to
- * when it may: any URL a link could open, under its own origin. So the
+ * (core's apps/webhooks.ts, connect's network/webhooks.ts), and the URL to send
+ * to when it may: any URL a link could open, under its own origin. So the
  * same rules hold: `https:` only, no userinfo, no IP address, no private
  * network name, nothing the parser would quietly rewrite.
  */

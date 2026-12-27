@@ -12,7 +12,6 @@ import { z } from "zod";
 import { appTestDecisions, appTestRuns } from "../db/core/schema.ts";
 import { decisionEventType } from "../decisions/decisions.ts";
 import type { DecisionOutcome } from "../decisions/decisions.ts";
-import { versionBindingsOf } from "../workflow-versions.ts";
 import { callDenied, callInvalid } from "./call-receipts.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
 import { contractOf, requireShape } from "./resource-calls.ts";
@@ -26,6 +25,7 @@ import {
   timeoutOf,
 } from "./resource-decisions.ts";
 import type { BuiltDecision, DecisionAnswer } from "./resource-decisions.ts";
+import { versionBindingsOf } from "./versions.ts";
 
 // The decisions a run an App's test started waits for (`appTest`,
 // fixture-runs.ts): its `grasp.decision` calls, asked of the test's own

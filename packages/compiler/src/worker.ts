@@ -538,7 +538,7 @@ const kitModulesFor = (imported: Iterable<string>, preview = false): string[] =>
   preview
     ? closureOf(
         // The preview runtime loads the page runtime by name, once
-        // React Fast Refresh is in (runtime/src/app/preview-runtime.ts).
+        // React Fast Refresh is in (runtime/src/app/page/preview-runtime.ts).
         [
           ...imported,
           kitModuleName(previewRuntime),
@@ -1170,7 +1170,7 @@ export type AppCodeBuild =
        * Each of its own modules' source map, as a `data:` URL, by flat
        * name: kept beside the modules, never in them, so the isolates that
        * load the modules don't hold them. Read only to place an error in
-       * the App's files (core's app-inspection.ts).
+       * the App's files (core's apps/versions/inspection.ts).
        */
       maps: Record<string, string>;
       /** The indexes its functions read (server-reads.ts). */
@@ -1228,7 +1228,8 @@ const compileAppCodeFile = (
 ): { code: string; map?: string } | { errors: Diagnostic[] } => {
   const { reads, functions, bundled, sourceMap = true } = options;
   // With its source map for built modules, so a stack trace of the module
-  // is read back to the line of the file to fix (core's app-inspection.ts).
+  // is read back to the line of the file to fix (core's
+  // apps/versions/inspection.ts).
   const transformed = stripTypes(path, source, { sourceMap });
   if (transformed.code === null) {
     return { errors: transformErrors(path, transformed, unparsed) };
@@ -1557,7 +1558,7 @@ const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
  * type-checked against the SDK's server side, with the host's generated
  * modules (`.grasp/`) among its files: what it would build to, or why it
  * fails, its type errors included. No DOM: its isolate has none. A seal
- * holds its release to this before anything is sealed (app-releases.ts);
+ * holds its release to this before anything is sealed (core's apps/versions/releases.ts);
  * a build alone, as the seal's first, symbolic inspection makes it,
  * doesn't, since its generated modules are stand-ins without types.
  */
@@ -1579,7 +1580,8 @@ const buildAppCode = (
   // Only tests that build (`compiledAppTests`: what a test may import and
   // name, no directive, suppression or ambient module) join it, so none
   // can steer the server code's check; tests that don't build are
-  // refused where they run, as a version is made current (app-tests.ts).
+  // refused where they run, as a version is made current
+  // (apps/versions/tests.ts).
   const candidates = Object.fromEntries(
     Object.entries(files).filter(([path]) => appCodeKind(path) === "test")
   );
@@ -1608,7 +1610,7 @@ const buildAppCode = (
       found: built.ok ? [] : built.diagnostics,
       unparsed: [...unparsed],
       // A draft whose server code doesn't register is checked against the
-      // stand-ins (core's draft-check-builds.ts).
+      // stand-ins (core's apps/drafts/check-builds.ts).
       lenient: usesSymbolicModules(checked) ? callbackParameters(checked) : [],
     },
   };
@@ -1707,7 +1709,7 @@ const knownTarget = <Target extends string>(
 /**
  * The targets built reusing earlier builds' parts, and how each builds:
  * a draft's pages, which its App's gate builds at every change (core's
- * app-gate.ts). A version's are built whole, once, as it is sealed.
+ * apps/drafts/gate.ts). A version's are built whole, once, as it is sealed.
  */
 const incrementalTargets = {
   "preview-pages": { preview: true },

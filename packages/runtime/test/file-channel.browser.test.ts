@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { channelFiles, fileChannel } from "../src/app/file-channel.ts";
+import { channelFiles, fileChannel } from "../src/app/page/file-channel.ts";
 
 // A frame's own file channel, at its App's address (file-channel.ts): a
 // preview only within its bound, and a stalled body given up on, on a

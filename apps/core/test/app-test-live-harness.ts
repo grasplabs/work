@@ -4,8 +4,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import type { Release } from "../src/app-releases.ts";
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { appOf } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";

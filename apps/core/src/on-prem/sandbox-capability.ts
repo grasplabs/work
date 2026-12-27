@@ -3,7 +3,7 @@
  * (sandbox-session.ts): workerd RpcTargets, each with exactly the methods
  * core named, forwarding to the session's capnweb stub. The isolate calls
  * them over workerd's own RPC; what it passes goes on to core, which
- * bounds and checks every argument where it lands (sandboxed.ts).
+ * bounds and checks every argument where it lands (sandbox/sandboxed.ts).
  */
 import { RpcPromise, RpcStub } from "capnweb";
 // oxlint-disable-next-line no-restricted-imports -- a forwarder to core, which bounds what arrives; it holds nothing itself
@@ -14,7 +14,7 @@ import { RpcTarget } from "cloudflare:workers";
  * argument of a callback into the isolate (a workflow step's attempt
  * host, given to the step's function): `{ [capabilityMarker]: methods,
  * target }`, the target a capnweb stub of core's forwarder. Shared by
- * core, which marks it (apps/core/src/sandbox-session.ts), and this host,
+ * core, which marks it (apps/core/src/sandbox/session.ts), and this host,
  * which turns it into a capability of those methods (`inward`).
  */
 export const capabilityMarker = "grasp:capability";

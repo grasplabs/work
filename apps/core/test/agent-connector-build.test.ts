@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ConnectorBuildApi } from "../src/chat/assistant/connector-build.ts";
-import { connectorDraft } from "../src/durable-objects.ts";
+import { connectorDraft } from "../src/platform/durable-objects.ts";
 import {
   buildingApisIn,
   chatObjectOf,

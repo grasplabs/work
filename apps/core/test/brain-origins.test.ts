@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { addSource, recallAs } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { runSource, uploadSource } from "../src/brain/origins.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { sweepRunDetails } from "../src/workflows/retention.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
@@ -32,6 +32,7 @@ import {
   startedBy,
 } from "./json-workflow-apps.ts";
 import { runMinuteTasks } from "./maintenance.ts";
+import { recallFrom } from "./recall-from.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // Erasure reaching the new Brain from what core deletes (GRA-1727), from
@@ -91,7 +92,7 @@ const markedText = (mark: string): string => `What was said: ${wordOf(mark)}.`;
 
 /** How many passages `reader` recalls for `mark`, as the shared store reads. */
 const recalled = async (reader: Reader, mark: string): Promise<number> => {
-  const { items } = await brain().recall({
+  const { items } = await recallFrom(brain(), {
     question: wordOf(mark),
     reader,
     budget: { tokens: recallBudgetMax },

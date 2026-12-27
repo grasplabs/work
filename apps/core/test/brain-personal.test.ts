@@ -32,8 +32,8 @@ import {
   encodeBrainPin,
 } from "../src/chat/assistant/history-access.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { ageOwnErasure, breakOwnStore } from "./brain-own-store.ts";
 import { holdNextBucketPut, ledgerOf } from "./brain-traces.ts";
 import { answering } from "./chat-env-faults.ts";

@@ -2,7 +2,7 @@ import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 
-import { outboxedWhere } from "../src/audit-outbox.ts";
+import { outboxedWhere } from "../src/audit/outbox.ts";
 import type { StartFile, StartFiles } from "../src/workflows/start-files.ts";
 
 // A run's own files, as a start hands them (workflows/start-files.ts):

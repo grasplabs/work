@@ -20,20 +20,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { StoreHost } from "../src/store-host.ts";
-import type { AnchorValue } from "../src/store-queries.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import type { AnchorValue } from "../src/data-stores/queries.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { tiledPage } from "./split-pages.ts";
 import { accessedManifest, appliedTables } from "./store-schemas.ts";
 
-// Pages of a business store's records and their cursors (store-cursors.ts,
-// store-queries.ts `readPage`), through core's way into a store and its
-// Durable Object, built by `ctx.db` as App code builds them. The cases
-// follow the cursor's threat model: pages that add up to the whole, along
-// any index and order, whatever is left out or null; deep pages that cost
-// what they read; cursors that hold only what the page answered, are
+// Pages of a business store's records and their cursors
+// (data-stores/cursors.ts, data-stores/queries.ts `readPage`), through core's
+// way into a store and its Durable Object, built by `ctx.db` as App code builds
+// them. The cases follow the cursor's threat model: pages that add up to the
+// whole, along any index and order, whatever is left out or null; deep pages
+// that cost what they read; cursors that hold only what the page answered, are
 // refused for another query and expire with their generation; and forged
 // or carried cursors that still read only what their reader may.
 

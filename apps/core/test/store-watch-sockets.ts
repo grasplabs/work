@@ -1,12 +1,12 @@
 import { onTestFinished } from "vite-plus/test";
 
-import type { DataStore } from "../src/data-store.ts";
-import { storeToldSchema, storeWatchUrl } from "../src/store-watches.ts";
+import type { DataStore } from "../src/data-stores/data-store.ts";
+import { storeToldSchema, storeWatchUrl } from "../src/data-stores/watches.ts";
 
 /**
  * A live query's socket to a store, opened as core's Worker opens one
- * (query-subscriptions.ts): the tables it was told of, each telling in
- * turn, and the codes it closed with. Closed when the test ends.
+ * (apps/pages/query-subscriptions.ts): the tables it was told of, each telling
+ * in turn, and the codes it closed with. Closed when the test ends.
  */
 export const watchStore = async (
   object: DurableObjectStub<DataStore>,

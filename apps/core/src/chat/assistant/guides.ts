@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { chatPlanKinds } from "@grasp-os/shared/chat";
+import { chatPlanKinds } from "@grasp-os/shared/chat-plans";
 
 import type { QuestionAbout, TurnContext } from "./agent.ts";
 import { asksToBuild } from "./asks-to-build.ts";
@@ -17,7 +17,7 @@ import { connectorGuideSection, guidesSection } from "./docs.ts";
 // question these rules read wrong costs tokens or a step, never what the
 // agent may or can do.
 //
-// First-turn guides belong in the prefix chats share (prompt-cache.ts).
+// First-turn guides belong in the prefix chats share (models/prompt-cache.ts).
 // Later guides go at the end of the system prompt. That preserves the
 // cached system prefix. Providers that put the whole system prompt before
 // the conversation still have to read the messages again.

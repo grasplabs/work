@@ -1,6 +1,6 @@
+import type { ListedConnection } from "@grasp-os/shared/connections";
 // @vitest-environment happy-dom
-import { canConnect } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";

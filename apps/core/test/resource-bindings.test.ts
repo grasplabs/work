@@ -5,15 +5,15 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { ZodError, z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   approveBinding,
   listBindings,
   revokeBinding,
-} from "../src/binding-approvals.ts";
+} from "../src/bindings/approvals.ts";
+import { reviewAppBindings } from "../src/bindings/resource-bindings.ts";
 import { appMembers, bindingApprovals } from "../src/db/core/schema.ts";
-import { revokeRelease } from "../src/release-retention.ts";
-import { reviewAppBindings } from "../src/resource-bindings.ts";
 import {
   active,
   answer,
@@ -397,7 +397,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       await revokeBinding(env, sealed.owner, subjectOf(sealed), binding.id);
     });
     // An admin demoted since their session was checked changes nothing.
-    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
     const byDemoted = await failure(async () => {
@@ -486,7 +486,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
   it("refuse an approval by an admin demoted since their session was checked", async () => {
     const sealed = await sealedApp(modelFiles());
     const admin = await person("admin");
-    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
     const refused = await failure(
@@ -603,7 +603,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     await approveModel(sealed);
     // A guest (GRA-2235): from outside the company, an App's user only
     // through a share; their identity only the routes open to guests
-    // make (guest-access.ts).
+    // make (organization/guest-access.ts).
     const outsider = await person("user");
     await env.DB.prepare("UPDATE members SET role = 'guest' WHERE user_id = ?")
       .bind(outsider.userId)

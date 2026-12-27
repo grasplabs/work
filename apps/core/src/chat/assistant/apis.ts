@@ -1,8 +1,8 @@
 import { arr, int, nullable, obj, oneOf, str } from "@earendil-works/pi-schema";
 import { z } from "zod";
 
-import { chatSession } from "../../durable-objects.ts";
-import { isChannelWorkspace } from "../../personal-workspace.ts";
+import { chatSession } from "../../platform/durable-objects.ts";
+import { isChannelWorkspace } from "../../platform/personal-workspace.ts";
 import { appsApi } from "./apps.ts";
 import { brainAgentApi } from "./brain-api.ts";
 import { buildApi } from "./builds.ts";

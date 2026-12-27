@@ -19,8 +19,8 @@ import { forgettingSettledCalls } from "../src/chat/held/settled-calls.ts";
 import type { ChatSession } from "../src/chat/session.ts";
 import type { ChatTurn } from "../src/chat/turn-records.ts";
 import { turnScopeOf } from "../src/chat/turn.ts";
-import type { CodeRunStatus } from "../src/code-run-statuses.ts";
-import { withOwnObject } from "../src/durable-objects.ts";
+import type { CodeRunStatus } from "../src/platform/code-run-statuses.ts";
+import { withOwnObject } from "../src/platform/durable-objects.ts";
 import { conversationIn, model } from "./agent-chat.ts";
 import { objectIn } from "./loaded-object.ts";
 

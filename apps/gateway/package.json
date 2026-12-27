@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "deploy": "node ../../scripts/wrangler-deploy.ts",
+    "deploy": "node ../../scripts/deploy/wrangler-deploy.ts",
     "typegen": "wrangler types --include-runtime=false"
   },
   "dependencies": {

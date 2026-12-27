@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
@@ -12,8 +12,8 @@ import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { piTablePrefix } from "../src/chat/entries.ts";
 import { heldOutcomes } from "../src/chat/held/calls.ts";
 import { heldStartMs } from "../src/chat/held/starts.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   codeStep,

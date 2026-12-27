@@ -34,7 +34,7 @@ import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
 // What organization admins report of each finished run of a linked
-// workflow (core's opportunity-workflows.ts): useful or not and, when they
+// workflow (core's opportunities/workflows.ts): useful or not and, when they
 // timed it, the hands-on minutes by hand and with the workflow. Each run
 // opens on its own page, never here: the list holds status and dates only.
 
@@ -465,8 +465,8 @@ export const OutcomeChanges = ({
         <div {...stylex.props(styles.body)}>
           <Text size="sm" color="muted">
             <Trans>
-              Only your organization’s admins see and change these assessments;
-              Grasp staff don’t. Minutes are what admins report, not what Grasp
+              Only your company’s admins see and change these assessments; Grasp
+              staff don’t. Minutes are what admins report, not what Grasp
               measures. Only runs with both minutes count toward time saved or
               lost.
             </Trans>

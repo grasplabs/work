@@ -3,9 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import type { Release } from "../src/app-releases.ts";
-import { reviewDraft, reviewFiles } from "../src/app-review.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
 import {
   transformBatch,
   failedOutside,
@@ -13,9 +12,10 @@ import {
   outputMismatch,
   threwOnRecord,
   transformBatchMaxRows,
-} from "../src/migration-run.ts";
-import type { TransformRow } from "../src/migration-run.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+} from "../src/apps/versions/migration-run.ts";
+import type { TransformRow } from "../src/apps/versions/migration-run.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { SandboxUnavailableError } from "../src/sandbox/sandboxed.ts";
 import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TableSpec, TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -28,7 +28,7 @@ import type { Fixture } from "./sealed-apps.ts";
 // and Loader isolates. What can go wrong, and the test that shows it
 // doesn't (the sandbox's deadline, an unanswering supervisor and the
 // network at run time on plain workerd:
-// scripts/workerd-sandbox-inspection.test.ts):
+// packages/sandbox/test/inspection.test.ts):
 //
 // - A reviewer approves a transform to another schema than the release
 //   seals: "is sealed only when it transforms to the release's schema";
@@ -1013,13 +1013,14 @@ describe("transforming a table with row rules", { timeout: 120_000 }, () => {
 
   it("runs fixtures of different people a batch each as the release is sealed", async () => {
     const { release } = await sealedSalaries();
-    const evidence = new Map(
-      release.manifest.migrationEvidence.map((found) => [
-        found.migration,
-        found,
-      ])
+    const evidence = release.manifest.migrationEvidence.find(
+      ({ migration }) => migration === "carries-amount"
     );
-    expect(evidence.get("carries-amount")?.failure ?? null).toBeNull();
+    expect(evidence).toMatchObject({
+      passed: true,
+      fixtures: 2,
+      failure: null,
+    });
   });
 });
 

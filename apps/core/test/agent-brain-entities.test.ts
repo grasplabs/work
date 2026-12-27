@@ -5,13 +5,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   chatOf,

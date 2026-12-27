@@ -3,8 +3,8 @@ import { z } from "zod";
 import { defineErrorFamily } from "./errors.ts";
 
 // The organization's settings an admin keeps in Grasp (core's
-// org-settings.ts), beside its name and time zone (organization.ts): how
-// it is billed and whether Grasp's staff may sign in, and, read only, how
+// organization/settings.ts), beside its name and time zone (organization.ts):
+// how it is billed and whether Grasp's staff may sign in, and, read only, how
 // its people sign in, which
 // Grasp sets up for the deployment. Only the organization's admins read
 // them, Grasp's staff among them, and change them, but for Grasp's staff
@@ -86,7 +86,7 @@ export interface SignInProvider {
 }
 
 /**
- * Where an install's Apps open (core's app-addresses.ts), as the install
+ * Where an install's Apps open (core's apps/pages/addresses.ts), as the install
  * set it up: the wildcard name every App's address is one label of
  * (`origin`, such as `https://*.apps.example.com`), or null while none is
  * set, when no App opens. Only an install on its own premises has it to
@@ -121,7 +121,7 @@ export const memberTeammatesSettingsSchema = z.strictObject({
 });
 
 /**
- * Whether Grasp's staff may sign in (core's staff-access.ts): on until an
+ * Whether Grasp's staff may sign in (core's auth/staff-access.ts): on until an
  * admin turns it off. While on, they sign in as admins, each thing they
  * do in the audit log; off, they are signed out and refused.
  */
@@ -146,7 +146,7 @@ export interface StaffAccessView extends StaffAccessSettings {
 
 /**
  * What core answers Grasp's admin while the organization keeps Grasp's
- * staff out (core's staff-access.ts): its kickoff, commands, deck and
+ * staff out (core's auth/staff-access.ts): its kickoff, commands, deck and
  * snapshot alike, and what the admin keys on.
  */
 export const staffAccessOffCode = "org_settings.staff_access_off";

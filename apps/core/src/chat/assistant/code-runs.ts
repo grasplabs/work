@@ -6,9 +6,9 @@ import type {
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
-import type { CodeRunStatus } from "../../code-run-statuses.ts";
+import type { CodeRunStatus } from "../../platform/code-run-statuses.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
-import { describeRun } from "./code-mode.ts";
+import { describeRun } from "./run-result.ts";
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./scope.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
 

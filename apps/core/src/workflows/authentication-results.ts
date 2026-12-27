@@ -2,8 +2,8 @@ import { domainToASCII, domainToUnicode } from "node:url";
 
 // What the receiving server found of a message's SPF, DKIM and DMARC: what
 // a reply to a run's mail carries for the workflow to check who sent it
-// (`emailReplyData`, release-contracts.ts). Core refuses no mail on it; it
-// only reports what Email Routing found, and never guesses a verdict.
+// (`emailReplyData`, builtins/release-contracts.ts). Core refuses no mail on
+// it; it only reports what Email Routing found, and never guesses a verdict.
 //
 // Trust rule. Anyone can write results headers into a message they send,
 // so only Email Routing's own are read: the ARC-Authentication-Results
@@ -482,7 +482,7 @@ const trustedResults = (headers: readonly Header[]): ResultInfo[] => {
 //
 // What it can't do: tell a reader that `xn--cme-5cd.test` isn't
 // `acme.test`. A domain verified is the one in A-labels, which those who
-// check a sender compare (release-contracts.ts, `methodResult`).
+// check a sender compare (builtins/release-contracts.ts, `methodResult`).
 
 /** UTS 46's deviation characters: ß, final sigma, ZWNJ and ZWJ. */
 const deviationPattern = /[\u00DF\u03C2\u200C\u200D]/u;

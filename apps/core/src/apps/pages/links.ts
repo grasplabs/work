@@ -1,0 +1,148 @@
+import { declaredBinding } from "@grasp-os/runtime/host";
+import { linkTargetOf } from "@grasp-os/shared/app-link-limits";
+import { frameLinkSchema, linkErrors } from "@grasp-os/shared/app-links";
+import type { LinkDecision } from "@grasp-os/shared/app-links";
+import { versionErrors } from "@grasp-os/shared/app-releases";
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AppId } from "@grasp-os/shared/ids";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { drizzle } from "drizzle-orm/d1";
+
+import { auditedBatch, outboxed } from "../../audit/outbox.ts";
+import { usableApp } from "../apps.ts";
+import { requireInForce } from "../versions/release-in-force.ts";
+import { loadRelease } from "../versions/releases.ts";
+
+// Core's side of an App's links (spec 10.7.7, 32.3): whether a running
+// App's page, through Grasp's page around its frame, may open a URL
+// through one of its App's `binding.links` declarations, and the
+// record of each it opens (`PagesApi.checkLink`, `openConfirmedLink`). Core
+// never fetches or follows the URL: the page opens it in a context of its own,
+// with no opener and no referrer, and the frame hears only that it was opened.
+// The page asks before it asks the person (`check`), and again as the person
+// asked, recorded (`open`).
+//
+// Which URL may open is decided by `linkTargetOf` (app-link-limits.ts,
+// with its own threat model: userinfo, Unicode names, ports, trailing
+// dots, schemes, private networks, redirects). This decides who is
+// asking and through what. Threat model, and how each is closed:
+//
+// - Another site, or an App's frame, asks: only Grasp's own page asks,
+//   over the tab's own connection (src/rpc.ts), which only the deployment's
+//   own origin opens; an App's frame runs at its App's own address,
+//   another origin, and asks the page over its bridge.
+// - Another person signed in, in another tab, while the frame stayed: the
+//   tab's connection stays the person it was opened for, and ends once
+//   their session does (core-connection.ts in the page), so a link is
+//   never checked, opened or recorded as anyone else.
+// - Someone without a role in the App, a version whose release was
+//   revoked, an App archived (nobody uses one): the session, the role and
+//   the App's status (`usableApp`), the current version's release and its
+//   revocation are read on every ask, inside `withDelivery`
+//   (delivery.ts), which checks the build the page names still gets
+//   the App's data before and after. A check and its open each decide anew, so a
+//   revocation while the person reads the confirmation opens nothing.
+// - A page opens what its App didn't declare: the origins are the
+//   current release's `binding.links` declaration's, never what the
+//   page says; a binding of another kind, or none, opens nothing.
+// - A page sends what it read out in a URL: no admin reviews a page's
+//   code, so its links open only once the person confirmed each in the
+//   page's dialog, which shows the whole URL (links.ts in the page).
+// - A flood: each ask counts against the person's requests of the App's
+//   pages (`countedRequest`, rpc.ts) before anything else is read.
+// - The record holds what it shouldn't: each open is audited with its
+//   origin, binding alias and version, never its path or
+//   query, which may carry personal data.
+
+/** What an App's links binding lets open, as its current release says. */
+interface AllowedLink {
+  readonly url: string;
+  readonly origin: string;
+  readonly version: number;
+}
+
+/**
+ * Whether `person` may open `url` through App `app`'s links binding
+ * `alias` now, as its current release declares it (see the header).
+ */
+const resolveLink = async (
+  env: Env,
+  person: Identity,
+  app: AppId,
+  alias: string,
+  url: string
+): Promise<AllowedLink> => {
+  const found = await usableApp(env, person, app, "user");
+  if (found.currentVersion === null) {
+    throw versionErrors.create("version.not_sealed");
+  }
+  const release = await loadRelease(env, found.id, found.currentVersion);
+  await requireInForce(env, found.id, found.currentVersion);
+  const declared = declaredBinding(release.app, alias, "links");
+  if (declared === undefined) {
+    throw linkErrors.create("link.not_allowed");
+  }
+  const target = linkTargetOf(url, declared.origins);
+  if (!target.ok) {
+    throw linkErrors.create(
+      target.reason === "invalid" ? "link.invalid" : "link.not_allowed"
+    );
+  }
+  return {
+    url: target.url,
+    origin: target.origin,
+    version: found.currentVersion,
+  };
+};
+
+/** Records that `person` opened `opened` through `alias`. */
+const auditOpen = async (
+  env: Env,
+  person: Identity,
+  app: AppId,
+  alias: string,
+  opened: AllowedLink
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    outboxed(db, {
+      actor: actorOf(person),
+      action: "app.link_opened",
+      target: { type: "app", id: app },
+      detail: {
+        resource: alias,
+        origin: opened.origin,
+        version: opened.version,
+      },
+    }),
+  ]);
+};
+
+/**
+ * What `person` asked of a link through App `app`'s links binding
+ * `resource`, its alias (see the header): whether `url` may open, or,
+ * once they confirmed it (`confirmed`), that it opens now, recorded.
+ * Answers the URL to open and its origin; for a page whose request was counted,
+ * and whose build gets the App's data, which `PagesRpc` checks around it.
+ */
+export const pageLink = async (
+  env: Env,
+  person: Identity,
+  app: AppId,
+  request: { resource: unknown; url: unknown },
+  { confirmed }: { confirmed: boolean }
+): Promise<LinkDecision> => {
+  const link = frameLinkSchema.safeParse({
+    resource: request.resource,
+    url: request.url,
+  });
+  if (!link.success) {
+    throw linkErrors.create("link.invalid");
+  }
+  const { resource: alias, url } = link.data;
+  const allowed = await resolveLink(env, person, app, alias, url);
+  if (confirmed) {
+    await auditOpen(env, person, app, alias, allowed);
+  }
+  return { url: allowed.url, origin: allowed.origin };
+};

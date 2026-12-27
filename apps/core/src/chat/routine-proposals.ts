@@ -20,8 +20,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
-import { conversation, workspace } from "../durable-objects.ts";
-import { soulsOf } from "../teammate-access.ts";
+import { conversation, workspace } from "../platform/durable-objects.ts";
+import { soulsOf } from "../teammates/access.ts";
 import { readableIn } from "./ask-soul.ts";
 import type { TurnContext } from "./assistant/agent.ts";
 import { defineCapability } from "./assistant/capabilities.ts";

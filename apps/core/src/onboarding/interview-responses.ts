@@ -3,7 +3,7 @@ import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 
-import { errorResponse } from "../errors.ts";
+import { errorResponse } from "../http/errors.ts";
 import type { NoCaller } from "./interview-caller.ts";
 
 // What the interview's plain routes answer: a line said (speech.ts) and

@@ -38,11 +38,14 @@ import {
   outboxedEventWhere,
   outboxedIfChanged,
   uuidFromHash,
-} from "../audit-outbox.ts";
-import { currentMembership } from "../auth/auth.ts";
+} from "../audit/outbox.ts";
 import { isStaffUser, memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
-import { activeMember, organizationId } from "../auth/membership-sql.ts";
+import {
+  activeMember,
+  currentMembership,
+  organizationId,
+} from "../auth/membership-sql.ts";
 import {
   brainUploads,
   members,
@@ -54,7 +57,7 @@ import { inList } from "../db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { logErasureOwed } from "../owed-erasures.ts";
+import { logErasureOwed } from "../platform/owed-erasures.ts";
 import { landed } from "./audited.ts";
 import {
   addSource,

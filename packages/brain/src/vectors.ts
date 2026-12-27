@@ -1,12 +1,10 @@
 import { recallLimit } from "./contract.ts";
 import type {
+  ChunkRef,
   Finding,
   FoundChunk,
   Reader,
   VectorModel,
-  VectorsFound,
-  VectorSearch,
-  VectorsToPut,
 } from "./contract.ts";
 import { byNearness } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
@@ -393,6 +391,20 @@ export const reuseCodes = <
   return missing;
 };
 
+/** Vectors of chunks to keep, from one model, each as long as its centre. */
+export interface VectorsToPut {
+  model: VectorModel;
+  vectors: {
+    chunk: ChunkRef;
+    vector: number[];
+    /**
+     * The SHA-256 of the text the vector was made of: kept only if the
+     * chunk still holds that text.
+     */
+    hash?: string;
+  }[];
+}
+
 /**
  * Keeps the codes of each vector for its chunk, if that chunk is of a
  * current version and has none for the model yet, then packs the tails
@@ -634,10 +646,12 @@ export interface DroppingModel {
 export const replacedModels = "name <> ?1";
 
 /**
- * Removes up to `blocks` blocks of codes, with their marks, and up to
- * `blockSize` tail codes, of the first model kept that isn't `keep`: a
- * build the host no longer runs. Run it in one transaction; null when
- * every model kept is `keep`. Its row stays until `forgetModel`.
+ * Removes up to `blocks` blocks of codes of passages and as many of
+ * memories, with their marks, and up to `blockSize` tail codes of each (of
+ * memories only once their blocks are gone), of the first model kept that
+ * isn't `keep`: a build the host no longer runs. Run it in one
+ * transaction; null when every model kept is `keep`. Its row stays until
+ * `forgetModel`.
  */
 export const dropVectorsStep = (
   sql: SqlStorage,
@@ -689,18 +703,31 @@ export const dropVectorsStep = (
     model.id,
     blocks
   );
-  sql.exec(
-    `DELETE FROM memory_vector_codes WHERE rowid IN (
-    SELECT rowid FROM memory_vector_codes WHERE model=? AND block IS NULL LIMIT ?)`,
-    model.id,
-    blockSize
-  );
+  // Once its blocks are gone, every code left is an unpacked one: before,
+  // finding those would walk the packed ones too, step after step.
+  const packed = sql
+    .exec(
+      "SELECT 1 FROM memory_vector_blocks WHERE model = ? LIMIT 1",
+      model.id
+    )
+    .toArray();
+  if (packed.length === 0) {
+    sql.exec(
+      `DELETE FROM memory_vector_codes WHERE rowid IN (
+        SELECT rowid FROM memory_vector_codes WHERE model = ? LIMIT ?)`,
+      model.id,
+      blockSize
+    );
+  }
+  // A passage's packed code has its block here still, so only the unpacked
+  // ones are asked for, by their index (`vector_codes_tail_idx`).
   const left = sql
     .exec(
       `SELECT 1 FROM memory_vector_codes WHERE model=?1
       UNION ALL SELECT 1 FROM memory_vector_blocks WHERE model=?1
       UNION ALL SELECT 1 FROM vector_blocks WHERE model = ?1
-      UNION ALL SELECT 1 FROM vector_codes WHERE model = ?1 LIMIT 1`,
+      UNION ALL SELECT 1 FROM vector_codes
+        WHERE model = ?1 AND block IS NULL LIMIT 1`,
       model.id
     )
     .toArray();
@@ -1094,43 +1121,10 @@ const closestOf = (
 };
 
 /**
- * The chunks of current versions `reader` may read whose codes for the
- * model are nearest `vector`, nearest first (`closestOf`); none for a
- * model with no codes. Refused for a vector of other dimensions than the
- * model's.
- */
-export const searchVectors = (
-  sql: SqlStorage,
-  { model, vector, reader, limit }: VectorSearch,
-  withheld?: ReadonlySet<string>
-): VectorsFound => {
-  const stored = storedModel(sql, model);
-  if (stored === undefined) {
-    return { chunks: [] };
-  }
-  if (vector.length !== stored.centre.length) {
-    throw new Error(
-      `The Brain refused it: the model's vectors have ${stored.centre.length} dimensions`
-    );
-  }
-  return {
-    chunks: closestOf(
-      sql,
-      stored,
-      vector,
-      reader,
-      limit,
-      withheld === undefined || withheld.size === 0
-        ? undefined
-        : JSON.stringify([...withheld])
-    ).map(({ found }) => found),
-  };
-};
-
-/**
- * For recall: the chunks `searchVectors` finds for the model named
- * `model`, nearest first, at most `limit`, with their rows and texts, of
- * those whose cosine is at least `floor`, the model's (contract.ts
+ * For recall: the chunks of current versions `reader` may read whose codes
+ * for the model named `model` are nearest `vector` (`closestOf`), nearest
+ * first, at most `limit`, with their rows and texts, of those whose cosine
+ * is at least `floor`, the model's (contract.ts
  * `RecallRequest`): a nearest chunk below it is unrelated, however few
  * others there are. Each chunk is judged on its
  * own cosine alone, so what several stores find, merged, is what one

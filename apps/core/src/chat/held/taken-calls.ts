@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatPlanSchema, chatSecretInputSchema } from "@grasp-os/shared/chat";
+import { chatSecretInputSchema } from "@grasp-os/shared/chat-asks";
+import { chatPlanSchema } from "@grasp-os/shared/chat-plans";
 import { z } from "zod";
 
 // The calls of a chat's agent a person's press takes, each once

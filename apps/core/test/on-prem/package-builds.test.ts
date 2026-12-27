@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildCachePrefix } from "../../src/build-cache.ts";
-import { inspectAppCode, buildPages } from "../../src/builds.ts";
+import { buildCachePrefix } from "../../src/apps/versions/build-cache.ts";
+import { inspectAppCode, buildPages } from "../../src/apps/versions/builds.ts";
 import { builderVersion } from "../../src/packages/builder.ts";
 import { packageFileKey } from "../../src/packages/files.ts";
 import { appFiles, approved, chart, maths } from "../app-packages-harness.ts";
@@ -10,7 +10,7 @@ import { appWith } from "../sealed-apps.ts";
 import { onPrem } from "./builds-harness.ts";
 
 // An App's approved packages on-prem: built by the package builder the
-// sandbox supervisor serves beside the sandbox (scripts/workerd-sandbox.ts),
+// sandbox supervisor serves beside the sandbox (packages/sandbox),
 // which answers its version and names it on each answer as the gateway
 // does on Cloudflare, so core keeps what it made the same way.
 

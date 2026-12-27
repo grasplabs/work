@@ -8,7 +8,7 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource, recallAs } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { mockIdp } from "./idp.ts";
@@ -397,7 +397,7 @@ describe("the new Brain, inside core", { timeout: 60_000 }, () => {
     const [atMost, overMost] = await Promise.all([person(), person()]);
     // A member's reader holds the company's group too, and the members'
     // (what members read as themselves alone, a team's claim), and, read
-    // as themselves, the tenant they sign in from (source-readers.ts; an
+    // as themselves, the tenant they sign in from (brain/source-readers.ts; an
     // account's own only once a copied list names it).
     await inTeams(atMost, readerGroupsMax - 3);
     await inTeams(overMost, readerGroupsMax - 2);

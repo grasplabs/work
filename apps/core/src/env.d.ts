@@ -28,11 +28,6 @@ interface __BaseEnv_Env {
   /** On-prem, the secret of the install's own Google app (src/auth/config.ts). */
   GOOGLE_CLIENT_SECRET?: string;
   /**
-   * The change that made this version (src/platform-updates.ts): JSON,
-   * `{by, what, release, at}`, set by the admin on every version it
-   * deploys.
-   */
-  /**
    * For testing only, on a staging deployment: the providers whose
    * platform features go to their usual host, not their EU data residency
    * host, comma-separated (`usualHostProviders`, @grasp-os/shared/
@@ -40,6 +35,11 @@ interface __BaseEnv_Env {
    * production.
    */
   PLATFORM_AI_USUAL_HOSTS?: unknown;
+  /**
+   * The change that made this version (src/builtins/platform-updates.ts): JSON,
+   * `{by, what, release, at}`, set by the admin on every version it
+   * deploys.
+   */
   PLATFORM_CHANGE?: unknown;
   /**
    * The flow the company's onboarding starts with (src/onboarding/store.ts):
@@ -52,7 +52,7 @@ interface __BaseEnv_Env {
   /**
    * The name staff gave the client in Grasp's admin: what the company is
    * called while its organization has no name of its own
-   * (src/company-name.ts). Unset where staff gave none.
+   * (src/organization/company-name.ts). Unset where staff gave none.
    */
   CLIENT_NAME?: unknown;
   /**
@@ -63,28 +63,30 @@ interface __BaseEnv_Env {
    * gate was never moved; unset, a deployment starts open.
    */
   ONBOARDING_CLOSED_FROM?: unknown;
-  /** Who core's mail is from (src/mail.ts): JSON, `{name, address}`. */
+  /**
+   * Who core's mail is from (src/platform/mail.ts): JSON, `{name, address}`.
+   */
   MAIL_FROM?: unknown;
   /**
-   * The one address the organization receives mail at (src/mail.ts,
+   * The one address the organization receives mail at (src/platform/mail.ts,
    * `mailInbox`): text, such as `acme@joingrasp.email`.
    */
   MAIL_INBOX?: unknown;
   /**
    * For tests only: how long a streamed model request may go without a
    * byte from its provider, in milliseconds, where that is less than the
-   * gateway's own (src/models.ts, `streamIdleMs`).
+   * gateway's own (src/models/models.ts, `streamIdleMs`).
    */
   MODEL_STREAM_IDLE_MS?: string;
   /**
    * For tests only: the longest a streamed model request may take in all,
    * in milliseconds, where that is less than the gateway's own
-   * (src/models.ts, `streamCeilingMs`).
+   * (src/models/models.ts, `streamCeilingMs`).
    */
   MODEL_STREAM_CEILING_MS?: string;
   /**
-   * Where the Apps' addresses are (src/app-addresses.ts): the origin every
-   * App's is made from, `*` standing for its label
+   * Where the Apps' addresses are (src/apps/pages/addresses.ts): the origin
+   * every App's is made from, `*` standing for its label
    * (@grasp-os/shared/app-addresses), such as
    * `https://*-acme.graspusercontent.com`, as the admin deploys it, or an
    * install's own `https://*.apps.example.com`. Unset, no App opens.
@@ -104,31 +106,32 @@ interface __BaseEnv_Env {
    */
   CLIENT_ID?: string;
   /**
-   * On-prem only: the sandbox supervisor (scripts/workerd-sandbox.ts), as an
+   * On-prem only: the sandbox supervisor (packages/sandbox), as an
    * external service, where untrusted isolates run in workerd processes of
-   * their own with a deadline (src/sandboxed.ts). Plain workerd enforces no
-   * CPU limit. Unbound, core loads them itself only on Cloudflare, or where
-   * `SANDBOX_IN_PROCESS` says so; anywhere else it refuses.
+   * their own with a deadline (src/sandbox/sandboxed.ts). Plain workerd
+   * enforces no CPU limit. Unbound, core loads them itself only on Cloudflare,
+   * or where `SANDBOX_IN_PROCESS` says so; anywhere else it refuses.
    */
   SANDBOX_HOST?: Fetcher;
   /**
    * On-prem only: the install's release directory's model files
    * (`blobs/models/<sha256>`), read-only, as workerd's disk service
-   * (scripts/workerd-model-files.ts). The clock copies the model's files
-   * from it into `MODEL_FILES` (src/embedder.ts). On Cloudflare the admin's
-   * deploy copies them, and this is unbound.
+   * (scripts/workerd/workerd-model-files.ts). The clock copies the model's files
+   * from it into `MODEL_FILES` (src/models/embedder.ts). On Cloudflare the
+   * admin's deploy copies them, and this is unbound.
    */
   MODEL_SOURCE?: Fetcher;
   /**
-   * Tests only: a shorter deadline for a sandboxed call (src/sandboxed.ts),
-   * and for an extraction, a page build and a package build on the
-   * sandbox host (src/files/extract.ts, src/platform-sandbox.ts).
+   * Tests only: a shorter deadline for a sandboxed call
+   * (src/sandbox/sandboxed.ts), and for an extraction, a page build and a
+   * package build on the sandbox host (src/files/extract.ts,
+   * src/sandbox/platform-sandbox.ts).
    */
   SANDBOX_DEADLINE_MS?: string;
   /**
    * `unbounded` where core may run untrusted isolates itself without
    * `SANDBOX_HOST` off Cloudflare, accepting that nothing bounds their CPU:
-   * tests and local development only, never on-prem (src/sandboxed.ts).
+   * tests and local development only, never on-prem (src/sandbox/sandboxed.ts).
    * No isolate core loads prints anything (@grasp-os/shared/quiet-loader):
    * what a draft's preview writes is recorded in the isolate and handed
    * back with each call's answer rather than printed (GRA-919). That holds as long as the
@@ -138,16 +141,19 @@ interface __BaseEnv_Env {
    * who sets this doesn't serve core so (GRA-939).
    */
   SANDBOX_IN_PROCESS?: string;
-  /** `none` where Durable Objects have no jurisdiction (src/durable-objects.ts). */
+  /**
+   * `none` where Durable Objects have no jurisdiction
+   * (src/platform/durable-objects.ts).
+   */
   DURABLE_OBJECT_JURISDICTION?: string;
   /**
    * Tests only: a shorter bound on one load of a workflow build, before it
-   * is taken for abandoned (src/workflow-builds.ts).
+   * is taken for abandoned (src/workflows/builds.ts).
    */
   WORKFLOW_BUILD_READ_MS?: string;
   /**
    * Tests only: a shorter first wait before a run tries a step again
-   * (src/workflows/host.ts).
+   * (src/workflows/step-waits.ts).
    */
   WORKFLOW_OFF_WAIT_MS?: string;
   /**
@@ -157,7 +163,7 @@ interface __BaseEnv_Env {
   TEST_QUOTA_LIMITS?: unknown;
   /**
    * Tests only: a shorter hold for a run waiting for a working AI provider
-   * key (src/workflows/host.ts).
+   * key (src/workflows/step-waits.ts).
    */
   WORKFLOW_AI_KEY_HOLD_MS?: string;
   /**
@@ -172,7 +178,7 @@ interface __BaseEnv_Env {
   WORKFLOW_RETRY_DELAY_MS?: string;
   /**
    * Tests only: the UTC month model spend counts in, such as `2031-01`
-   * (src/model-spend.ts).
+   * (src/models/spend.ts).
    */
   SPEND_MONTH?: string;
   /**
@@ -197,38 +203,50 @@ interface __BaseEnv_Env {
    * before it is stopped as overdue (`turnIdleMs`, src/chat/harness.ts).
    */
   CHAT_TURN_IDLE_MS?: string;
-  /** Tests only: a shorter limit for one call into an App (src/app.ts). */
+  /** Tests only: a shorter limit for one call into an App (src/apps/app.ts). */
   APP_CALL_TIMEOUT_MS?: string;
   /**
    * Tests only: shorter limits on an App's tests, in milliseconds,
-   * `test/suite/run/cleanup/cpu` (src/app-tests.ts): never longer than
-   * the defaults; a part left empty keeps its default.
+   * `test/suite/run/cleanup/cpu` (src/apps/versions/tests.ts): never longer
+   * than the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
-  /** Tests only: a shorter bound on one build of an App's code (src/builds.ts). */
+  /**
+   * Tests only: a shorter bound on one build of an App's code
+   * (src/apps/versions/builds.ts).
+   */
   BUILD_WAIT_MS?: string;
   /**
    * Tests only: a shorter bound on one load of a release, before it is
-   * taken for abandoned (src/app-releases.ts).
+   * taken for abandoned (src/apps/versions/releases.ts).
    */
   RELEASE_READ_MS?: string;
   /**
    * Tests only: lowers how many bytes of text a definition export packages
-   * (src/definition-export.ts); never raises it.
+   * (src/apps/definition-export.ts); never raises it.
    */
   DEFINITION_EXPORT_MAX_BYTES?: string;
   /**
    * Tests only: a lower live-read budget of a person's pages,
-   * `burst/perMinute` (`liveReadLimitsOf`, src/app.ts); never higher.
+   * `burst/perMinute` (`liveReadLimitsOf`, src/apps/app.ts); never higher.
    */
   LIVE_READ_LIMITS?: string;
-  /** The router secret before the current one, while rotating (src/router-secret.ts). */
+  /**
+   * The router secret before the current one, while rotating
+   * (src/http/router-secret.ts).
+   */
   ROUTER_SECRET_PREVIOUS?: string;
-  /** What the admin's calls are signed from; unset on premises, where core refuses them (src/console-signed.ts). */
+  /**
+   * What the admin's calls are signed from; unset on premises, where core
+   * refuses them (src/http/console-signed.ts).
+   */
   ADMIN_CALL_SECRET?: string;
-  /** The admin's call secret before the current one, while rotating (src/console-signed.ts). */
+  /**
+   * The admin's call secret before the current one, while rotating
+   * (src/http/console-signed.ts).
+   */
   ADMIN_CALL_SECRET_PREVIOUS?: string;
-  /** Local dev only (src/router-secret.ts). */
+  /** Local dev only (src/http/router-secret.ts). */
   DEV_SKIP_ROUTER_SECRET?: string;
   /** Local dev and e2e only: a stand-in for Entra (src/auth/config.ts). */
   DEV_IDP_ORIGIN?: string;
@@ -239,8 +257,9 @@ interface __BaseEnv_Env {
  * Vite and in `vp run dev` (`--define` in package.json's `dev:start`),
  * `false` in wrangler.jsonc's `define`, which every release bundles with.
  * Code behind it is gone from a release (esbuild drops the dead branch;
- * apps/core/dev-shortcuts.bundle.node.test.ts checks it), so a local stack's
- * shortcuts can't be switched on in a deployment by setting a variable.
+ * apps/core/build-steps/dev-shortcuts.bundle.node.test.ts checks it), so a
+ * local stack's shortcuts can't be switched on in a deployment by setting a
+ * variable.
  */
 interface ImportMetaEnv {
   readonly DEV: boolean;

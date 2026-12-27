@@ -1,11 +1,12 @@
-import { chatMakeSchema, chatStartSchema } from "@grasp-os/shared/chat";
+import { chatStartSchema } from "@grasp-os/shared/chat";
 import type {
-  ChatMake,
   ChatMessage,
   ChatQuestion,
   ChatQueued,
   ChatStart,
 } from "@grasp-os/shared/chat";
+import { chatMakeSchema } from "@grasp-os/shared/chat-plans";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { chatQuestionCredentials, modelEfforts } from "@grasp-os/shared/models";
 import { chatAboutSchema, chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";
@@ -133,7 +134,7 @@ const keptForMs = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * How long a question may be sent again: core knows its key for a day
- * (chat/workspace.ts `requestKeyMs`), after which it would take it twice. An
+ * (workspace.ts `requestKeyMs`), after which it would take it twice. An
  * hour less, for a slow send.
  */
 const sentAgainForMs = 23 * 60 * 60 * 1000;

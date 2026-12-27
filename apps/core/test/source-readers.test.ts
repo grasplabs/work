@@ -20,21 +20,21 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
-  readableSources,
-  brainVersionRead,
-} from "../src/chat/assistant/history-access.ts";
-import { chatAgentId } from "../src/chat/assistant/scope.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import worker from "../src/index.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import {
   claimConnectedTokens,
   heldPrincipalsOf,
   keepSignInAddress,
   rememberPersonalAccount,
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
-} from "../src/source-readers.ts";
+} from "../src/brain/source-readers.ts";
+import {
+  readableSources,
+  brainVersionRead,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import worker from "../src/index.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { says } from "./agent-chat.ts";
 import { objectsHolding, tablesHolding } from "./brain-traces.ts";
 import {

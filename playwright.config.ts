@@ -259,7 +259,7 @@ const inTurn = (projects: readonly Project[], before: string[]): Project[] =>
  * stack, unless CI splits it. Playwright runs a project's dependencies in
  * full on every shard, so `--shard` alone can't split a suite whose
  * serial tail depends on everything before it. CI runs the parallel part
- * in parts (`parallel`, with a test list of each, scripts/e2e-parts.ts:
+ * in parts (`parallel`, with a test list of each, scripts/test-runs/e2e-parts.ts:
  * Chromium's tests in five, Firefox's and WebKit's a part each), each of
  * `brain-meaning`, `interview` and `journeys` on a stack of its own, and
  * the other serial projects in turn on one more (`serial`): they run one
@@ -389,7 +389,7 @@ export default defineConfig({
         // was lost) checking every 2 s at first, not every minute, so a
         // test sees it go on once they decided.
         devVar("WORKFLOW_OFF_WAIT_MS", "2000"),
-        // Who core's mail is from (src/mail.ts), as a deployment sets it:
+        // Who core's mail is from (src/platform/mail.ts), as a deployment sets it:
         // the onboarding names its domain for the admin to let through.
         devVar(
           "MAIL_FROM",

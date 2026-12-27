@@ -17,11 +17,11 @@ import type {
   EntryRecord,
   Storage,
 } from "@earendil-works/pi-durable";
-import { shownMentionSchema } from "@grasp-os/shared/chat";
-import type { ShownMention } from "@grasp-os/shared/chat";
+import { shownMentionSchema } from "@grasp-os/shared/chat-mentions";
+import type { ShownMention } from "@grasp-os/shared/chat-mentions";
 import { z } from "zod";
 
-import { noUsage } from "../models.ts";
+import { noUsage } from "../models/models.ts";
 import { noticeKind, questionText, runTextOf } from "./assistant/chat-agent.ts";
 import { turnRecallTool } from "./assistant/turn-recall.ts";
 import { questionKind, ShownDoc } from "./entries.ts";

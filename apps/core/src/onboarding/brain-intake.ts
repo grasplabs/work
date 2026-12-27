@@ -1,4 +1,4 @@
-import type { WorkflowState } from "@grasp-os/shared/admin/interviews";
+import type { KnownState } from "@grasp-os/shared/admin/interviews";
 import { dayOf } from "@grasp-os/shared/admin/org-record";
 import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
 import type { StatementKind } from "@grasp-os/shared/brain";
@@ -33,7 +33,7 @@ import { inUnitOf, lowerMedianOf } from "./work-drawing.ts";
 // it or how many did:
 //
 // - No source per person: one per team, served live by the Brain page
-//   (brain/rpc.ts), never with who or how many it rests on.
+//   (brain/onboarding-facts.ts), never with who or how many it rests on.
 // - A claim is the team's, never one person's fact, nor their words
 //   (`text`) or quote; never resting on the lead, whose role alone says
 //   who they are; a name on the staff list in it is taken out; and it
@@ -122,7 +122,7 @@ export interface TeamIntake {
      * `Dated` is: it reads only who it holds, whatever their id.
      */
     agreed: ReadonlyMap<string, string>;
-    state: WorkflowState;
+    state: KnownState;
     /** Who named it: the lead, when the team has one. */
     namedBy: string[];
     /** Whose facts it was drawn with as context: the lead's. */
@@ -327,7 +327,10 @@ const rangeOf = (
   };
 };
 
-/** One person's own count of a piece of work, as an opportunity sizes it (opportunities.ts). */
+/**
+ * One person's own count of a piece of work, as an opportunity sizes it
+ * (opportunities/opportunities.ts).
+ */
 export interface OwnCount {
   weekly: number;
   minutes: number | null;
@@ -421,10 +424,11 @@ const volumesOf = (
   }
   // No team count: the middle of what they gave as their own, a quiet and a busy one, from one
   // person's count up (`ownCountsLeast`, Grasp's owner, 2026-11-29), said as their own count.
-  // Times how many do the work, it sizes the work (opportunities.ts).
-  // Only counts one person could do in a working week, by the time they say one takes: one that
-  // can't be is a slip (a count per month taken per week, the team's taken as their own) and
-  // would size the work at hundreds of hours (a simulated run, 2026-11-29).
+  // Times how many do the work, it sizes the work
+  // (opportunities/opportunities.ts). Only counts one person could do in a
+  // working week, by the time they say one takes: one that can't be is a slip
+  // (a count per month taken per week, the team's taken as their own) and would
+  // size the work at hundreds of hours (a simulated run, 2026-11-29).
   const doable = told.filter(([, each]) => fitsAWeek(each, per));
   const ownOf = (value: "quiet" | "busy"): Middle => {
     const given = givenOf(

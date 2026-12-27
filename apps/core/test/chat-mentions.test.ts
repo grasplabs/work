@@ -1,5 +1,6 @@
-import type { ChatMention, ChatQuestion } from "@grasp-os/shared/chat";
-import { chatMentionsMax } from "@grasp-os/shared/chat";
+import type { ChatQuestion } from "@grasp-os/shared/chat";
+import type { ChatMention } from "@grasp-os/shared/chat-mentions";
+import { chatMentionsMax } from "@grasp-os/shared/chat-mentions";
 import type { SkillAudienceAsked } from "@grasp-os/shared/skills";
 import { describe, expect, it, vi } from "vite-plus/test";
 

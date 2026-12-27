@@ -146,7 +146,7 @@ const answerOf = (
 
 /**
  * Whether a code step's `result` says it waited on held calls
- * (chat/assistant/code-mode.ts `held`).
+ * (chat/assistant/run-result.ts `held`).
  */
 const waited = (result: string | undefined): boolean => {
   try {

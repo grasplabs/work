@@ -1,8 +1,12 @@
-import { codePointEscape, escapeStart, unseenCharacter } from "./chat.ts";
+import {
+  codePointEscape,
+  escapeStart,
+  unseenCharacter,
+} from "./visible-text.ts";
 
 // What a model reads of text someone else may have written: what a code
 // run hands the chat's model, and its person is shown of the same step
-// (core's chat/assistant/code-mode.ts `describeRun`); a person's question, as
+// (core's chat/assistant/run-result.ts `describeRun`); a person's question, as
 // each request sends it (core's chat/assistant/chat-agent.ts); a source the
 // Brain reads (brain's extraction.ts). Characters nobody sees as text
 // (`unseenCharacter`) let text from outside carry what a model reads and

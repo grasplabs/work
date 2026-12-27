@@ -2,7 +2,7 @@ import {
   adminSnapshotPath,
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
-import { appRequestsListed } from "@grasp-os/shared/connect";
+import { appRequestsListed } from "@grasp-os/shared/connections";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
@@ -14,10 +14,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { adminSummaryOf } from "../src/admin-summary.ts";
-import { clock } from "../src/clock-start.ts";
+import { clock } from "../src/clock/start.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { adminSummaryOf } from "../src/staff/summary.ts";
 import {
   ask,
   askAsConsole,
@@ -51,7 +51,7 @@ import {
 } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// Grasp's admin's read of a client (src/admin-snapshot.ts): only Grasp's
+// Grasp's admin's read of a client (src/staff/snapshot.ts): only Grasp's
 // staff, through the admin, read it, and what they read has no word
 // anyone said in it. The ways it can fail, tried first:
 //

@@ -130,7 +130,7 @@ export const PersonMenu = ({
         // now chosen: one, until Grasp lets a person be in more.
         {
           choices: {
-            label: t`Switch organization`,
+            label: t`Switch company`,
             icon: ArrowLeftRightIcon,
             choices: [{ label: organization, value: "current", avatar: true }],
             value: "current",

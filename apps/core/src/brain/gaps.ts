@@ -18,8 +18,8 @@ import {
   outboxedEventWhere,
   outboxedIfChanged,
   storedEvent,
-} from "../audit-outbox.ts";
-import { activeMember } from "../auth/auth.ts";
+} from "../audit/outbox.ts";
+import { activeMember } from "../auth/membership-sql.ts";
 import {
   brainGapStates,
   brainRecords,
@@ -28,9 +28,9 @@ import {
 } from "../db/core/schema.ts";
 import { holds } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { notificationWhere } from "../notifications.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
+import { notificationWhere } from "../organization/notifications.ts";
 import type { GapRecord } from "./records.ts";
 
 // What became of the brain's gaps (`brain.askAboutGap`, `answerGap`,
@@ -48,7 +48,7 @@ import type { GapRecord } from "./records.ts";
 //   user id, and the brain shows that person's name as it is now.
 // - An answer that can't be erased: an admin redacts one; a person's
 //   erasure forgets them as anyone's answerer (`eraseGapAnswerer`, from
-//   person-erasure.ts's `brain` area).
+//   organization/erasure/person-erasure.ts's `brain` area).
 // - An answer written over, or a closed gap reopened: every close is
 //   guarded in SQL (`closed_at IS NULL`), so of two racing answers one
 //   lands and the other is refused, and nothing reopens a gap.
@@ -229,8 +229,8 @@ const ownersOf = async (env: Env, owner: string): Promise<string[]> => {
  * Asks `gapId` of the members who hold its owner's role (`ownersOf`), as
  * `person`: for admins. The ask is kept with a notification for
  * each of them in one batch, so the gap shows as asked only once its
- * question is theirs to read (notifications.ts): never when nobody holds
- * the role, nor when none of them is a member by the time it is written.
+ * question is theirs to read (organization/notifications.ts): never when nobody
+ * holds the role, nor when none of them is a member by the time it is written.
  * An open gap may be asked again, of who holds the role by then: the ask
  * kept is the newest, and each owner's one notification of the gap is
  * unread and current again. A closed gap is refused, closed before the
@@ -457,8 +457,8 @@ export const redactGapAnswer = async (
 
 /**
  * Forgets `userId` as anyone's answerer, as `actor`, when they are erased
- * (person-erasure.ts): their answers stay, as the company's, said by no
- * one.
+ * (organization/erasure/person-erasure.ts): their answers stay, as the
+ * company's, said by no one.
  */
 export const eraseGapAnswerer = async (
   env: Env,

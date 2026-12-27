@@ -4,32 +4,34 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, recallAs } from "../src/brain/index.ts";
-import { noChoice } from "../src/capture-generations.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
-import { sharedReadHashOf } from "../src/connection-capture-key.ts";
-import { captureRead } from "../src/connection-capture.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { completeOwedErasures, keptOf } from "../src/shared-reads.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { captureRead } from "../src/connections/captures/capture.ts";
+import { sharedReadHashOf } from "../src/connections/captures/key.ts";
+import {
+  completeOwedErasures,
+  keptOf,
+} from "../src/connections/captures/shared-reads.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
-import { afterFirstRead } from "./d1-after-first-read.ts";
+import { afterFirstRead } from "./d1-faults.ts";
 import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // What agents read through a shared connection, kept in the shared Brain
-// for the audience an admin chose for it (GRA-1831, src/connection-
-// capture.ts, its shared lane). From the threat model on the issue: a
-// record kept while nobody is the audience, or for a wider audience than
-// the one held; one kept during an erasure or after a disconnect; a read
-// of others' things kept; the same record kept twice, once per member;
+// for the audience an admin chose for it (GRA-1831,
+// src/connections/captures/capture.ts, its shared lane). From the threat model
+// on the issue: a record kept while nobody is the audience, or for a wider
+// audience than the one held; one kept during an erasure or after a disconnect;
+// a read of others' things kept; the same record kept twice, once per member;
 // someone who made an agent read it reading it back from outside the
 // audience. Through the real connect for a chat, with only Google
 // faked; races through the capture itself, with the
@@ -179,7 +181,6 @@ const capturedWith = async (
         provenance: [marker],
         keep: true,
       },
-      seen: noChoice,
       readAt,
     }
   );
@@ -302,7 +303,6 @@ describe("what agents read through a shared connection", setUpTime, () => {
       { userId: "sales@acme.test", id: message },
       {
         result: { output, provenance: [message], keep: true },
-        seen: noChoice,
         readAt: new Date(),
       }
     );

@@ -6,11 +6,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 // Steering a client's onboarding from its pages (src/clients/commands.ts).
@@ -19,7 +18,7 @@ import { callServerFn } from "./pages.ts";
 // asked for (or isn't deployed), and a company that keeps Grasp's staff
 // out. Each client's core is the fake's: it checks the signature with
 // that client's own key for commands, as core does (core's
-// src/admin-command.ts, whose own tests try the signature's attacks and
+// src/staff/command.ts, whose own tests try the signature's attacks and
 // deliver the same command twice).
 
 const token = "test-deployer-token-admin-commands-7c2d9a";
@@ -29,19 +28,6 @@ mockAccess();
 
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
-
-/** An active client running a new release, as a deploy made it live. */
-const liveClient = async () => {
-  const release = await placedRelease("feat(core): commands");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name: `Noordkade ${clientId}`,
-    signIn: null,
-  });
-  core.admin = emptyAdminSnapshot("Noordkade");
-  return { clientId, core };
-};
 
 const pause: AdminCommand = { type: "onboarding.pause", payload: {} };
 
@@ -70,8 +56,8 @@ describe("commands from an organization's pages", () => {
   });
 
   it("go to no core for a caller Access doesn't vouch for, a command the admin can't make, an id that isn't one, or an organization not deployed", async () => {
-    const { clientId, core } = await liveClient();
-    const offboarded = await liveClient();
+    const { clientId, core } = await liveClient(cloudflare);
+    const offboarded = await liveClient(cloudflare);
     await db
       .update(clients)
       .set({ status: "offboarded" })
@@ -113,8 +99,8 @@ describe("commands from an organization's pages", () => {
   });
 
   it("go to the organization asked for alone, signed with its own key, under the id the page gave, naming the staff member", async () => {
-    const asked = await liveClient();
-    const other = await liveClient();
+    const asked = await liveClient(cloudflare);
+    const other = await liveClient(cloudflare);
     const remind: AdminCommand = {
       type: "onboarding.remind",
       payload: { people: ["lisa", "tom"] },
@@ -128,7 +114,7 @@ describe("commands from an organization's pages", () => {
     const paused = await give(asked.clientId, pause, staff.email, pauseId);
     // Given again a minute after an answer that didn't come: the same id,
     // issued as of when it was first given, so core applies it once (core's
-    // src/admin-command.ts).
+    // src/staff/command.ts).
     const again = await give(
       asked.clientId,
       pause,
@@ -171,7 +157,7 @@ describe("commands from an organization's pages", () => {
   });
 
   it("say why the company's core didn't apply one", async () => {
-    const { clientId, core } = await liveClient();
+    const { clientId, core } = await liveClient(cloudflare);
     const askIn: AdminCommand = {
       type: "onboarding.ask_in",
       payload: { team: "labs" },

@@ -1,7 +1,6 @@
 import {
   brainOf,
   listPageMax,
-  personalBrainOf,
   recallBudgetMax,
 } from "@grasp-os/brain/contract";
 import type {
@@ -25,9 +24,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   handOverNotes,
   loneNotesPerDrain,
@@ -54,8 +53,9 @@ import {
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { chatTurnOf } from "../src/chat/source-keys.ts";
 import { Workspace } from "../src/chat/workspace.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   codeStep,
@@ -1005,9 +1005,8 @@ describe("repeated private requests", () => {
   it("offers a paraphrased request across live chats and ignores the hand-over placeholder", async () => {
     const person = await signedInApi(idp, "user");
     const mine = person.api.brainMemories;
-    const store = personalBrainOf(
-      inJurisdiction(env, env.BRAIN_STORE),
-      person.userId
+    const store = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${person.userId}`
     );
     const ask = async (text: string) => {
       const chat = await startedChat(person, "Orders");
@@ -1018,7 +1017,7 @@ describe("repeated private requests", () => {
         text,
         readers: { kind: "owner", personId: person.userId },
       });
-      await store.putVectors({
+      await putVectorsIn(store, {
         model: { name: "orders@1", centre: [0, 0] },
         vectors: [
           {

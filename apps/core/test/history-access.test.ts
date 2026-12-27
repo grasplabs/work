@@ -21,8 +21,8 @@ import {
 } from "../src/chat/assistant/history-access.ts";
 import type { Pin } from "../src/chat/assistant/history-access.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { newTeam, leaveTeam } from "./teams.ts";

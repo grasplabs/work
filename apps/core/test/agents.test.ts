@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { readAgent } from "../src/agents.ts";
+import { readAgent } from "../src/agents/agents.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 
 // The company's agents as core reads them. These start from the ways the

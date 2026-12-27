@@ -2,7 +2,7 @@ import { v } from "@grasp-os/runtime/app";
 import {
   connectorEventDayMs,
   eventListenersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   connectionIdSchema,
@@ -24,29 +24,23 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { drainQueries, isOutboxWrite } from "../src/audit-outbox.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connections.ts";
+import { drainQueries, isOutboxWrite } from "../src/audit/outbox.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { WorkflowClock, workflowClocks } from "../src/clock/workflow-clock.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { personOf } from "../src/connections/person.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { createEventSource } from "../src/event-sources.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { retryErasures } from "../src/person-erasure.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
 import {
   listenersOf,
@@ -54,7 +48,9 @@ import {
   startQueries,
 } from "../src/workflows/connector-events.ts";
 import { maxHeldMs } from "../src/workflows/connector-triggers.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { matchHashOf } from "../src/workflows/event-matches.ts";
+import { createEventSource } from "../src/workflows/event-sources.ts";
 import {
   connectorEventIdOf,
   deliveryQueries,
@@ -71,8 +67,12 @@ import {
 } from "../src/workflows/event-waits.ts";
 import { keptPerStatement } from "../src/workflows/kept-events.ts";
 import { stampedEventRun, stampedMail } from "../src/workflows/mail-stamps.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
@@ -88,7 +88,7 @@ import {
 } from "./connector-outbox.ts";
 import type { Settlement } from "./connector-outbox.ts";
 import { countingQueries } from "./counting-queries.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   jsonWorkflowAppsOf,
@@ -525,7 +525,7 @@ const keptRowsOf = async (
 /**
  * How many disconnects of `connectionId` connect's outbox holds still: a
  * drain appends each to the log, and keeps it until what must be done
- * before it leaves is done (audit-drains.ts).
+ * before it leaves is done (clock/audit-drains.ts).
  */
 const disconnectsHeld = async (connectionId: string): Promise<number> => {
   const row = await connectDb()

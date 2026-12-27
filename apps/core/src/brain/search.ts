@@ -13,7 +13,7 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { errorName, log } from "@grasp-os/shared/log";
 import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import {
   brainReadsAreCompanyWide,
   brainVersionRead,
@@ -30,9 +30,9 @@ import {
 import type { AgentScope } from "../chat/assistant/scope.ts";
 import { markPrivateRead } from "../chat/private-reads.ts";
 import { chatTurnOf } from "../chat/source-keys.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
-import { soulsOf } from "../teammate-access.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
+import { soulsOf } from "../teammates/access.ts";
 import {
   asQuestion,
   memoryTypes,

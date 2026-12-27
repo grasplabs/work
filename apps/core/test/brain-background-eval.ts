@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { vi } from "vite-plus/test";
 
-import { aiSmallModelKind } from "../src/ai-model-choice.ts";
 import { asQuestion } from "../src/brain/index.ts";
 import { isTheirWords, statedByThem } from "../src/chat/assistant/remember.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
@@ -14,8 +13,9 @@ import {
   analysisPurpose,
 } from "../src/chat/assistant/turn-recall.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { aiSmallModelKind } from "../src/models/ai-model-choice.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   isReadCall,
   labelledExtractionReply,

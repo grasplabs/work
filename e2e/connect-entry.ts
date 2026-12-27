@@ -28,7 +28,7 @@ const fakes = new Map(
   ])
 );
 
-/** Where connect asks DNS (apps/connect/src/mcp-discovery.ts). */
+/** Where connect asks DNS (apps/connect/src/mcp/mcp-discovery.ts). */
 const dnsResolverHost = "cloudflare-dns.com";
 
 /** Their names, which resolve to a public address. */

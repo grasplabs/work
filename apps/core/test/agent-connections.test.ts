@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { PendingAction } from "@grasp-os/shared/connect";
 import { utf8Bytes } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -1052,7 +1052,7 @@ describe("a chat's connections", setUpTime, () => {
 });
 
 // A person's own connections, read with no grant in their own chat
-// (GRA-2203, ungranted-reads.ts). The ways it can fail, first: a
+// (GRA-2203, permissions/ungranted-reads.ts). The ways it can fail, first: a
 // write goes out with no grant; a turn nobody started, or another
 // person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
@@ -1322,8 +1322,8 @@ const readBy = async (personId: string, connectionId: string) => {
 };
 
 // A shared connection, read with no grant in a person's own chat when its
-// audience holds them (GRA-2219, ungranted-reads.ts). The ways it can
-// fail, first: someone outside the audience reads it; a team's connection
+// audience holds them (GRA-2219, permissions/ungranted-reads.ts). The ways it
+// can fail, first: someone outside the audience reads it; a team's connection
 // is read by someone not in the team, or still once they left it; a
 // write goes out with no grant; a read leaves no trace naming the person.
 describe(
@@ -1697,7 +1697,8 @@ describe(
         says("It needs connecting again.")
       );
       await chat.ask("Find the mail.");
-      // The provider refused the grant (connect's tokens.ts `markDead`).
+      // The provider refused the grant (connect's credentials/tokens.ts
+      // `markDead`).
       await connectDb()
         .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
         .bind(mail.id)

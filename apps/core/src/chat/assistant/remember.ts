@@ -23,8 +23,8 @@ import {
 } from "../../brain/index.ts";
 import type { Remembered } from "../../brain/index.ts";
 import { rememberFor } from "../../brain/memory-actions.ts";
-import { models } from "../../models.ts";
-import type { AdmittedSession } from "../../models.ts";
+import { models } from "../../models/models.ts";
+import type { AdmittedSession } from "../../models/models.ts";
 import { resultLimits } from "./code-mode.ts";
 import { rememberName } from "./messages.ts";
 import { chatAuthority, chatWork } from "./scope.ts";

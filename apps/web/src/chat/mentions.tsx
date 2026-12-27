@@ -1,13 +1,10 @@
-import {
-  chatMentionKinds,
-  fileReference,
-  needsFileSpace,
-} from "@grasp-os/shared/chat";
+import { fileReference, needsFileSpace } from "@grasp-os/shared/chat-files";
+import { chatMentionKinds } from "@grasp-os/shared/chat-mentions";
 import type {
   ChatMention,
   ChatMentionKind,
   ShownMention,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-mentions";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import type { PromptInputProps } from "@grasp-os/ui/components/prompt-input";

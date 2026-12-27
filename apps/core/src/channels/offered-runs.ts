@@ -1,4 +1,4 @@
-import { chatChannelSchema } from "@grasp-os/shared/chat";
+import { chatChannelSchema } from "@grasp-os/shared/chat-platforms";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

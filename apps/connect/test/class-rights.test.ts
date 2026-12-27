@@ -1,17 +1,15 @@
 import googleWorkspace from "@grasp-os/connector-google-workspace";
 import microsoft365 from "@grasp-os/connector-microsoft-365";
-import { toolClassOf } from "@grasp-os/shared/connect";
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
+import { finishConnection } from "../src/credentials/oauth.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { finishConnection } from "../src/oauth.ts";
 import {
   auditEvents,
   classesNow,
@@ -301,8 +299,8 @@ describe("Read others' words", () => {
 
 /**
  * A mail tool's class in its person's own mailbox, as core checks its
- * agent's call there (core's tool-classes.ts): what the company keeps
- * together is the person's own in their own mailbox.
+ * agent's call there (core's connections/tool-classes.ts): what the company
+ * keeps together is the person's own in their own mailbox.
  */
 const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
   "read-own": "read-own",
@@ -465,7 +463,7 @@ describe("a class turned on", () => {
 const googleScope = (name: string): string =>
   `https://www.googleapis.com/auth/${name}`;
 
-// The sign-in, and the groups the account is in (reader-groups.ts).
+// The sign-in, and the groups the account is in (sync/reader-groups.ts).
 const googleSignIn = [
   "openid",
   "email",

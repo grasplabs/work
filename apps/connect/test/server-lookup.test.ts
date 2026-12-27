@@ -1,4 +1,4 @@
-import type { ServerSearch } from "@grasp-os/shared/connect";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -14,7 +14,7 @@ import {
 } from "./mcp-connectors-harness.ts";
 
 // An app's server looked for by its website (the threats are on
-// src/server-lookup.ts): which addresses are asked and what counts as
+// src/mcp/server-lookup.ts): which addresses are asked and what counts as
 // found, and the ways looking could be abused: by a member, with a text
 // that is no company's domain, at a name that leads inside a network,
 // through a redirect or another's metadata, by a server that never answers,

@@ -9,7 +9,7 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../brain/index.ts";
-import { eraseOpportunitiesOn } from "../opportunities.ts";
+import { eraseOpportunitiesOn } from "../opportunities/opportunities.ts";
 import { opinionSource } from "./company-opinions.ts";
 import { drawingText, routineFacts } from "./routine.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -68,10 +68,10 @@ import { claimSource } from "./team-claims.ts";
 // erasure follows.
 //
 // What no longer stands is erased with `eraseSource`, directly: at once
-// after anything that takes an interview out (interview-rpc.ts, admin-command.ts,
-// person-erasure.ts), and on core's clock until done
-// (`settleOnboardingBrain`). An add that lands after the erasure is
-// refused by the closed key.
+// after anything that takes an interview out (interview-rpc.ts,
+// staff/command.ts, organization/erasure/person-erasure.ts), and on core's
+// clock until done (`settleOnboardingBrain`). An add that lands after the
+// erasure is refused by the closed key.
 
 /** An interview's source, by the store's id for it. */
 export const interviewSource = (id: string): SourceRef => ({
@@ -390,8 +390,8 @@ export const settleOnboardingBrain = async (env: Env): Promise<void> => {
  * Erases every interview the Brain holds under `account` that no longer
  * stands, whoever's link it came from, then throws while any is still
  * owed: for core's erasure of that account, which lets go only once none
- * is (person-erasure.ts). Keyed by the account alone, so it never reaches
- * the interview of whoever holds that link now.
+ * is (organization/erasure/person-erasure.ts). Keyed by the account alone, so
+ * it never reaches the interview of whoever holds that link now.
  */
 export const eraseOnboardingAccount = async (
   env: Env,

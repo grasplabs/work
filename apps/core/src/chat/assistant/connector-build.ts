@@ -21,18 +21,20 @@ import type {
   ClientConnectorFromSpecAnswer,
 } from "@grasp-os/shared/client-connectors";
 import {
-  clientConnectorIdSchema,
   specSchemeMaxLength,
   specSchemePattern,
   specUrlMaxLength,
   toolReaches,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import type { DraftCheck } from "@grasp-os/shared/drafts";
 import { isRecord } from "@grasp-os/shared/json";
 import { requireBuilder } from "@grasp-os/shared/roles";
 
+import { filesOfObject } from "../../apps/drafts/object-drafts.ts";
+import type { ChatWriter } from "../../apps/drafts/store.ts";
 import type { Acting } from "../../auth/identity.ts";
-import type { AgentWrite } from "../../client-connectors.ts";
+import type { AgentWrite } from "../../connections/client-connectors.ts";
 import {
   checkConnectorDraft,
   connectorDrafted,
@@ -40,10 +42,8 @@ import {
   createClientConnectorFromSpec,
   listClientConnectors,
   writeConnectorDraft,
-} from "../../client-connectors.ts";
-import type { ChatWriter } from "../../draft-store.ts";
-import { conversation } from "../../durable-objects.ts";
-import { filesOfObject } from "../../object-drafts.ts";
+} from "../../connections/client-connectors.ts";
+import { conversation } from "../../platform/durable-objects.ts";
 import { buildingAs } from "./builds.ts";
 import { defineCapability } from "./capabilities.ts";
 import { chatFileOf } from "./chat-files.ts";
@@ -56,7 +56,8 @@ import { requireTarget } from "./targets.ts";
 // (apis.ts `buildingApiNames`): `await tools.connectorBuildList()`.
 // Each call acts as the chat's person, who must be an admin or a builder,
 // with the agent as the audit log's actor, under the same rules as their
-// own calls (client-connectors.ts). Threat model, and how each is closed:
+// own calls (connections/client-connectors.ts). Threat model, and how each is
+// closed:
 //
 // - A prompt in a spec, a file or a page telling the agent to act: it can
 //   do only what its person may do with connectors here, all of it in a
@@ -65,8 +66,8 @@ import { requireTarget } from "./targets.ts";
 //   puts a connector in the catalogue or reaches its vendor: what connect
 //   will run is decided there, by an admin.
 // - A spec, or code in a draft, that is hostile: read and built only in
-//   the sandbox, as a person's would be (connector-check.ts); what its
-//   check answers is data, never instructions, as the summary tells it.
+//   the sandbox, as a person's would be (connections/connector-check.ts); what
+//   its check answers is data, never instructions, as the summary tells it.
 // - A run that ended, or lost a revocation, still writing: each write is
 //   admitted against the chat's open code run right before it is sent,
 //   after the draft it writes over was read (`admitEffect`, handed to the

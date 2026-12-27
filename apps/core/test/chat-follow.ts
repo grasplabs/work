@@ -1,20 +1,19 @@
 import { waitingOf } from "@grasp-os/shared/chat";
 import type {
   ChatConnectionRequest,
-  ChatHeldStep,
   ChatUpdate,
   ChatWaitingKind,
   ChatWaitingKinds,
   ChatWaits,
   ChatWork,
-  HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatHeldStep, HeldAppCall } from "@grasp-os/shared/chat-held";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { chatSession } from "../src/durable-objects.ts";
+import type { chatSession } from "../src/platform/durable-objects.ts";
 
 // A page's follow of a chat, as the tests open it: a socket on the chat's
 // own object (chat/session.ts `fetch`), sent the chat's updates as JSON

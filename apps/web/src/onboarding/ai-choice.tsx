@@ -243,7 +243,8 @@ export const firstWay = (ai: AiReadiness | null): AiWay => {
 
 /**
  * Our own system chosen in core: admin-only, audited, and refused where
- * this deployment has no key of Grasp's for it (ai-providers.ts setSource).
+ * this deployment has no key of Grasp's for it (core's
+ * models/ai-providers.ts setSource).
  * True once it's set and the page has read it again.
  */
 export const useChooseGrasp = () => {
@@ -404,8 +405,8 @@ export const AiChoice = ({
     },
     {
       value: "own",
-      label: t`Organization AI`,
-      description: t`Your organization pays its provider directly.`,
+      label: t`Company AI`,
+      description: t`Your company pays its provider directly.`,
     },
   ];
   return (

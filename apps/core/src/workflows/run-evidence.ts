@@ -59,9 +59,9 @@ export const runEvidenceMaxRows = 1000;
 
 /**
  * Erasure replaces a person's pins on each run and pending event with
- * one anonymous pin (person-erasure.ts). Without it the run or event
- * would appear to have read nothing. An erased pin refuses the event,
- * the run that took it and runs that started from its kept state.
+ * one anonymous pin (organization/erasure/person-erasure.ts). Without it the
+ * run or event would appear to have read nothing. An erased pin refuses the
+ * event, the run that took it and runs that started from its kept state.
  * No real pin names an empty source. Retention releases this pin with
  * the evidence it replaced.
  */
@@ -315,7 +315,7 @@ export const recordRunVersions = async (
 /**
  * The query of what the runs `ofRuns` picks (a condition on the run's ID
  * column) were handed, as their evidence keeps it: for a caller that
- * reads it in one batch with what names them (workflow-state.ts).
+ * reads it in one batch with what names them (state.ts).
  */
 export const versionEvidenceQuery = (
   db: DrizzleD1Database,

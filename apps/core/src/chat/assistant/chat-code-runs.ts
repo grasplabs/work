@@ -1,6 +1,6 @@
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
-import { chatToolEventsKept } from "@grasp-os/shared/chat";
-import type { ChatToolEvent } from "@grasp-os/shared/chat";
+import { chatToolEventsKept } from "@grasp-os/shared/chat-tools";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
@@ -8,7 +8,6 @@ import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import type { CodeRunStatus } from "../../code-run-statuses.ts";
 import {
   codeRuns,
   maxToolCallIdChars,
@@ -17,11 +16,13 @@ import {
   toolEvents,
 } from "../../db/chat/schema.ts";
 import { inList } from "../../db/d1.ts";
+import type { CodeRunStatus } from "../../platform/code-run-statuses.ts";
 import type { PendingWrite, PendingWriteRow } from "../held/pending-write.ts";
 import { codeLimits } from "./code-mode.ts";
-import type { OutsideRead, codeRuntime } from "./code-mode.ts";
+import type { codeRuntime } from "./code-mode.ts";
 import { outsideReadOf } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import type { OutsideRead } from "./run-result.ts";
 import type { CodeRunAdmission, CodeRunCall } from "./scope.ts";
 import { toolCallSchema, toolEventOf } from "./tool-events.ts";
 import type { ToolCall } from "./tool-events.ts";

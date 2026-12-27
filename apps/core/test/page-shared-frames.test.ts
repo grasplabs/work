@@ -7,8 +7,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp, pastAccessRecheck } from "./apps.ts";
@@ -41,7 +41,7 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //   same live query; closing one's socket lets go of its callback at
 //   once, and the other is still pushed every change.
 //
-// Each frame's calls carry its own document's mark (app-hosts.ts), so
+// Each frame's calls carry its own document's mark (apps/pages/hosts.ts), so
 // they can't borrow another frame's build: what is shared, and tried
 // here, is the App and the person behind both.
 

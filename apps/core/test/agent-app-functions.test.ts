@@ -7,9 +7,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   callsInto,

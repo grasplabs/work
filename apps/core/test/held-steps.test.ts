@@ -1,12 +1,9 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
-import type {
-  ChatHeldStep,
-  ChatUpdate,
-  ChatWaits,
-} from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -14,7 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResult } from "../src/chat/assistant/agent.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   activeTurnIn,
   chatOf,
@@ -596,7 +593,7 @@ describe("a step that held calls", setUpTime, () => {
       inbox: stillListed.map(({ id }) => id),
     };
     // Declined on a Teams card or in the Inbox: connect decides it, and
-    // tells the chat (pending-actions.ts `tellChat`).
+    // tells the chat (connections/held-actions/pending-actions.ts `tellChat`).
     await person.api.pendingActions.decline(one.id);
     await endOf(chat, asked);
     await toldNow(told, null);

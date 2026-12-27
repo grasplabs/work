@@ -11,10 +11,13 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { accessOf, invocationName } from "../src/action-invocation.ts";
-import type { FunctionRequest } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import {
+  accessOf,
+  invocationName,
+} from "../src/apps/functions/action-invocation.ts";
+import type { FunctionRequest } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

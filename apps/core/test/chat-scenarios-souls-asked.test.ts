@@ -9,7 +9,7 @@ import { askedLeadText } from "../src/chat/assistant/agent.ts";
 import { AgentConversation } from "../src/chat/assistant/conversation.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { Workspace } from "../src/chat/workspace.ts";
-import { conversation, workspace } from "../src/durable-objects.ts";
+import { conversation, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   conversationIn,

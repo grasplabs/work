@@ -15,7 +15,7 @@ import { z } from "zod";
 import { membersAmong } from "../auth/identity.ts";
 import { organizationId } from "../auth/membership-sql.ts";
 import { retiredTeamIds, teams } from "../db/core/schema.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
+import { derivedHmacKey } from "../platform/derived-keys.ts";
 import { sharedPersonErasureSchema } from "./erasure.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { teamsOfAtLeast } from "./share-audiences.ts";
@@ -240,7 +240,7 @@ export const erasePersonShared = async (
  * its id: each full sequence completed by at least `minTeamShown` distinct
  * people of that team, as the Brain holds it in its read (@grasp-os/
  * brain's routines-observed.ts), at most an hour behind it. For admins'
- * opportunities (opportunities.ts).
+ * opportunities (opportunities/opportunities.ts).
  */
 export const observedRoutinesOf = async (
   env: BrainEnv

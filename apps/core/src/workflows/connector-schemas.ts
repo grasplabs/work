@@ -4,7 +4,7 @@ import { jsonOf } from "@grasp-os/shared/functions";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { keepRecent } from "../keep-recent.ts";
+import { keepRecent } from "../platform/keep-recent.ts";
 
 // A host catalog connector operation described by its connector's own JSON
 // Schemas (GRA-982), not an SDK value descriptor: a native connector's
@@ -19,7 +19,7 @@ import { keepRecent } from "../keep-recent.ts";
 //   answer or a test run's fixture (a test run checks fixtures against the
 //   catalog's shapes before any approval): a catalog contract is published
 //   with such schemas only when connect confirms each operation is exactly
-//   a native action of this release (`nativeOperation`, workflow-catalog.ts),
+//   a native action of this release (`nativeOperation`, catalog.ts),
 //   so every pattern core runs is one a connector reviewed in this
 //   repository makes. A server's listed schema never qualifies.
 // - A keyword read but not enforced, giving a bound that isn't there: the
@@ -31,8 +31,8 @@ import { keepRecent } from "../keep-recent.ts";
 //   (exact-values.ts), the descriptor's answer canonically the value.
 // - A connector release changing a schema under an approved binding:
 //   approval compares the stored schema, canonically, with what connect
-//   serves for that very connection (binding-approvals.ts), and a contract
-//   never changes once published (workflow-catalog.ts).
+//   serves for that very connection (bindings/approvals.ts), and a contract
+//   never changes once published (catalog.ts).
 
 /** The JSON Schema `text` holds as an envelope, if it is one. */
 export const envelopedSchema = (text: string | undefined): Json | undefined => {

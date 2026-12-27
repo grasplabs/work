@@ -6,9 +6,9 @@ import { participationNotice } from "@grasp-os/shared/interview-links";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { mailState, queueMail } from "../src/mail-outbox.ts";
-import type { MailState, MailToQueue } from "../src/mail-outbox.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { mailState, queueMail } from "../src/platform/mail-outbox.ts";
+import type { MailState, MailToQueue } from "../src/platform/mail-outbox.ts";
 
 /** A store, as a test reaches it. */
 type Store = ReturnType<typeof onboardingStore>;

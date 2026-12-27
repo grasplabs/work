@@ -10,7 +10,7 @@ import {
   withheldResult,
 } from "../src/chat/assistant/agent.ts";
 import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
-import { chatTurnPurpose } from "../src/model-spend.ts";
+import { chatTurnPurpose } from "../src/models/spend.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,

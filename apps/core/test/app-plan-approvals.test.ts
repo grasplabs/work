@@ -1,10 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
-  ChatAppPlanned,
   ChatMessage,
   ChatPlanStanding,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatAppPlanned } from "@grasp-os/shared/chat-plans";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -12,16 +12,16 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appDraftedAt } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { appDraftedAt } from "../src/apps/drafts/drafted.ts";
+import { writeToObject } from "../src/apps/drafts/object-drafts.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { BuildApi } from "../src/chat/assistant/builds.ts";
 import { ConnectorBuildApi } from "../src/chat/assistant/connector-build.ts";
 import { admitEffect } from "../src/chat/assistant/scope.ts";
 import type { AgentScope } from "../src/chat/assistant/scope.ts";
 import { WorkflowBuildApi } from "../src/chat/assistant/workflow-build.ts";
-import { writeToObject } from "../src/object-drafts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   chatObjectOf,
   codeResults,

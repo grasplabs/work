@@ -6,7 +6,7 @@ import type {
 import { unsafe } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
 import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -14,9 +14,9 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
-import { chatReadAlonePurpose } from "../../model-spend.ts";
-import { models, noUsage } from "../../models.ts";
-import type { AdmittedSession } from "../../models.ts";
+import { models, noUsage } from "../../models/models.ts";
+import type { AdmittedSession } from "../../models/models.ts";
+import { chatReadAlonePurpose } from "../../models/spend.ts";
 import type { CodeTurn } from "./agent.ts";
 import { chatFileText } from "./chat-files.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";

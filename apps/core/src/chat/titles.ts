@@ -8,9 +8,9 @@ import {
   unseenShownNote,
 } from "@grasp-os/shared/unseen-shown";
 
-import { chatTitlePurpose } from "../model-spend.ts";
-import { models } from "../models.ts";
-import type { AdmittedSession } from "../models.ts";
+import { models } from "../models/models.ts";
+import type { AdmittedSession } from "../models/models.ts";
+import { chatTitlePurpose } from "../models/spend.ts";
 import { chatWork } from "./assistant/scope.ts";
 import type { AgentScope } from "./assistant/scope.ts";
 

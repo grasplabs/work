@@ -1,14 +1,10 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type {
-  ChatMake,
-  ChatStart,
-  ChatsApi,
-  ChatSummary,
-} from "@grasp-os/shared/chat";
+import type { ChatStart, ChatsApi, ChatSummary } from "@grasp-os/shared/chat";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { env } from "cloudflare:workers";
 
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 
 /**
  * A new chat of `someone`'s, named `title`, with nothing asked in it yet:

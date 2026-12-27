@@ -2,7 +2,7 @@ import type {
   ChatMention,
   MentionableConnector,
   MentionablePerson,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-mentions";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { memberErrors } from "@grasp-os/shared/members";
 import { isAdmin, roleSchema } from "@grasp-os/shared/roles";
@@ -10,14 +10,18 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appFor } from "../apps.ts";
-import { currentMembership, mayAct, organizationId } from "../auth/auth.ts";
+import { appFor } from "../apps/apps.ts";
 import { teamsOf } from "../auth/identity.ts";
-import { catalogListing } from "../connections.ts";
+import {
+  currentMembership,
+  mayAct,
+  organizationId,
+} from "../auth/membership-sql.ts";
+import { entryKey } from "../connections/hidden-connectors.ts";
+import { catalogListing } from "../connections/offered.ts";
 import { members, users } from "../db/core/schema.ts";
-import { entryKey } from "../hidden-connectors.ts";
-import { chatSkills } from "../skills-rpc.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import { chatSkills } from "../skills/rpc.ts";
+import { requireWorkflowRole } from "../workflows/resources.ts";
 import type { QuestionMention } from "./assistant/agent.ts";
 
 // What a question mentions (`ChatQuestion.mentions`): what the person
@@ -38,7 +42,7 @@ import type { QuestionMention } from "./assistant/agent.ts";
 //   IDs alone; every name in the note is core's.
 // - A mention says more of a member than the person sees: their name and
 //   ID, which whoever shares or starts a workflow picks people by
-//   (workflow-members.ts `candidates`); their role and teams only for the
+//   (workflows/members.ts `candidates`); their role and teams only for the
 //   organization's admins, whose member list shows those.
 
 /** A current member of the organization, by name, or `member.not_found`. */

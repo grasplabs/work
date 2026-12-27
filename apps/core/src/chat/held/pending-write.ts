@@ -6,7 +6,7 @@ import { pendingWrite } from "../../db/chat/schema.ts";
 // That a chat waits on one write held for its person (steps.ts): one
 // row in the chat's own SQLite (`pending_write`), whose table holds one
 // row at most, so a chat never waits on two. Only that it waits: what
-// became of the write is connect's alone (connect's pending.ts). The row
+// became of the write is connect's alone (connect's calls/pending.ts). The row
 // goes only once the chat's agent read what became of it, or the chat
 // declined it itself (chat/harness.ts `#react`), so nothing the Inbox
 // lists is a write the chat forgot, and the chat's card and the Inbox

@@ -10,8 +10,8 @@ import type {
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   chatIdSchema,
   chatKeyOf,
@@ -23,7 +23,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { ChannelConversation } from "../src/channel-conversation.ts";
+import type { ChannelConversation } from "../src/channels/conversation.ts";
 import { resultRunId } from "../src/chat/assistant/agent.ts";
 import { BuildApi } from "../src/chat/assistant/builds.ts";
 import { ConnectorBuildApi } from "../src/chat/assistant/connector-build.ts";
@@ -40,19 +40,19 @@ import type { ChatSession } from "../src/chat/session.ts";
 import { messageIdOf, withheldCopy } from "../src/chat/transcript.ts";
 import { turnStopError } from "../src/chat/turn.ts";
 import type { AskedQuestion } from "../src/chat/turn.ts";
-import { memberOf } from "../src/connections.ts";
+import { declinePendingAction } from "../src/connections/held-actions/pending-actions.ts";
+import { memberOf } from "../src/connections/person.ts";
 import {
   channelConversation,
   chatSession,
   conversation,
   workspace,
-} from "../src/durable-objects.ts";
-import { declinePendingAction } from "../src/pending-actions.ts";
+} from "../src/platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   isChannelWorkspace,
   personOfWorkspace,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
 import { chatIn } from "./contexts.ts";
@@ -196,7 +196,7 @@ export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
 
 /**
  * The object of `stub`'s person's conversation `chatId`: their chat app
- * conversation's, when one of theirs has that ID (channel-threads.ts),
+ * conversation's, when one of theirs has that ID (channels/threads.ts),
  * else their chat's in Grasp.
  */
 const objectOf = async (stub: WorkspaceStub, chatId: string) => {
@@ -238,8 +238,8 @@ export const heldStepIn = async (
 
 /**
  * Declines each of `ids` as their person `personId` does in the Inbox
- * (pending-actions.ts `declinePendingAction`): connect drops them, and
- * tells the chat each was held in.
+ * (connections/held-actions/pending-actions.ts `declinePendingAction`): connect
+ * drops them, and tells the chat each was held in.
  */
 export const declinedByPerson = async (
   personId: string,
@@ -775,7 +775,7 @@ export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
       .toArray()
       .map(({ id }) => id)
   );
-  // And their chat app conversations (channel-threads.ts), after.
+  // And their chat app conversations (channels/threads.ts), after.
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
   )
@@ -980,7 +980,7 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
 };
 
 /**
- * A result as the model reads it, by field (chat/assistant/code-mode.ts
+ * A result as the model reads it, by field (chat/assistant/run-result.ts
  * `describeRun`).
  */
 const resultSchema = z.strictObject({

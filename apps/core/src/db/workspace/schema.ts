@@ -3,10 +3,8 @@ import type { AuditActor } from "@grasp-os/shared/audit";
  * Workspace Durable Object SQLite: chats, agent state, and its person's
  * email preferences. Migrates itself on first wake-up after a release.
  */
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import type { ChatId } from "@grasp-os/shared/ids";
 import type { RoutineDays } from "@grasp-os/shared/routines";
 import { chatAboutKinds } from "@grasp-os/shared/subject";
@@ -62,14 +60,12 @@ export const chats = sqliteTable(
       mode: "json",
     }).$type<CompanyToolClass[]>(),
     /**
-     * The agent a chat started to make one made, whole, the
-     * only one its tools change; null until it is made.
+     * The agent a past setup chat made, if any; nothing writes it any more.
      */
     madeAgentId: text("made_agent_id"),
     /**
-     * The agent such a chat is making, kept before that agent exists and
-     * until it is whole: one still here when the chat makes one again was
-     * cut off, and is deleted first. Null while it makes none.
+     * The agent a past setup chat was still making when it was cut off, if
+     * any; nothing reads or writes it any more.
      */
     makingAgentId: text("making_agent_id"),
     /**
@@ -242,7 +238,7 @@ export const chatSearchRows = sqliteTable(
  * What the person whose workspace this is chose for their Home
  * (@grasp-os/shared/home-preferences): one row, or none before their
  * first save. Only a personal workspace keeps one (`homePreferences` in
- * chat/workspace.ts). `version` counts the saves: each names the one it
+ * home/store.ts). `version` counts the saves: each names the one it
  * replaces, compared in the write itself, so a stale window never
  * overwrites a newer choice. The connections are read again against what
  * the person can use whenever the row is read.
@@ -269,7 +265,7 @@ export const homePreferences = sqliteTable(
 );
 
 /**
- * The Home brief of the person whose workspace this is (home-brief.ts):
+ * The Home brief of the person whose workspace this is (home/brief.ts):
  * one row, or none before they first ask for one. Only a personal
  * workspace keeps one, for that person alone. `claim` is the run making
  * the next one, taken with `claimed_at` in the same statement that finds
@@ -322,7 +318,7 @@ export const homeSources = sqliteTable(
 );
 
 /**
- * Per-thread triage cache for this person's Home brief (home-brief.ts):
+ * Per-thread triage cache for this person's Home brief (home/brief.ts):
  * avoids re-sending unchanged mail threads to the small model on repeated
  * "Look again" or background auto-refresh runs. Each row is keyed by the
  * thread's stable brief key (`mail:...`), stores a fingerprint of its latest
@@ -351,12 +347,12 @@ export const homeBriefThreads = sqliteTable(
 
 /**
  * What was prepared for the mail cards of this person's Home brief
- * (home-drafts.ts), by the card's key. `state` says which state of the card
+ * (home/drafts.ts), by the card's key. `state` says which state of the card
  * it is for (`homeCardStateOf`): once the thread or what it needs changed,
  * it no longer counts. `claim` is the run preparing it, which lapses
  * (`homeCardClaimMs`), so no card is prepared twice at once. `failed_at` is
  * when a run last failed to prepare this state by itself, so the next takes
- * the cards behind it first (home-auto-refresh.ts). Kept while the card is
+ * the cards behind it first (home/auto-refresh.ts). Kept while the card is
  * in the brief, and erased with it.
  */
 export const homeCards = sqliteTable(
@@ -367,7 +363,7 @@ export const homeCards = sqliteTable(
     claim: text(),
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
     failedAt: integer("failed_at", { mode: "timestamp_ms" }),
-    /** JSON: `KeptPrepared` (home-brief-cache.ts). */
+    /** JSON: `KeptPrepared` (home/brief-cache.ts). */
     prepared: text(),
     /**
      * Counts the sends that surely failed: a send's idempotency key names
@@ -385,7 +381,7 @@ export const homeCards = sqliteTable(
 
 /**
  * What this person's Home spent on models on one of the company's days, in
- * millionths of a US dollar at list prices (home-spend.ts): one row a day,
+ * millionths of a US dollar at list prices (home/spend.ts): one row a day,
  * and one for what their own Souls wrote there (`soulsShareOf`), the days
  * before it deleted as the next is written.
  */

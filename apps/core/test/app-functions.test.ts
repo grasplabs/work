@@ -10,18 +10,21 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import type { FunctionAnswer } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { admitCall } from "../src/call-admission.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import type { FunctionAnswer } from "../src/apps/functions/functions.ts";
+import { deliveryOf, deliveryStateOf } from "../src/apps/pages/delivery.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   appMembers,
   appReleaseStores,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import { deliveryOf, deliveryStateOf } from "../src/page-delivery.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -667,8 +670,7 @@ describe("another App's store", { timeout: 120_000 }, () => {
 // doesn't take; a page still open after a publish, calling a function the
 // new version changed or dropped; a build's mark kept from an older
 // version, which never makes core run that version's code
-// (page-delivery.test.ts replays one over a frame's socket). Calls between Apps stay pinned by
-// their reviewed binding (app-function-calls.test.ts).
+// (page-delivery.test.ts replays one over a frame's socket).
 describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
   it.each([
     ["another kind", { kind: "mutation" as const }, "function.kind_mismatch"],

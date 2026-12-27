@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { revokePermission } from "../src/permissions.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { grantReviewed, racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -41,7 +41,7 @@ import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
-// page-workflows.ts; the threat model is on GRA-626): its starts and
+// apps/pages/workflows.ts; the threat model is on GRA-626): its starts and
 // controls as calls of the workflow reference's mutations, sent over
 // the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the

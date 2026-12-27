@@ -16,7 +16,7 @@ export type UnseenCause =
   | "card_refused"
   /**
    * Its turn's notices were never posted: the conversation was erased or
-   * forgotten first (channel-conversation.ts `erasing`).
+   * forgotten first (channels/conversation.ts `erasing`).
    */
   | "no_asker";
 

@@ -7,7 +7,7 @@ import {
   brainStaffReport,
   erasePerson,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 
 // Staff's totals of people's own stores tell nobody apart. A file of its
 // own: the totals are sums over every person's store, so in a file whose

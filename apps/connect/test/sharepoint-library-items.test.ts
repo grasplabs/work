@@ -13,11 +13,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { eventServer } from "../src/connectors/connectors.ts";
 import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
-import { McpError } from "../src/mcp.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { McpError } from "../src/mcp/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import {
   connectAccount,
   heldPicks,

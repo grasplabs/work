@@ -3,6 +3,7 @@ import { teammateDraftAnswerSchema } from "@grasp-os/shared/teammates";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import type { SampleDraft, SampleWords } from "./sample-values.ts";
 import {
   asks,
@@ -11,7 +12,6 @@ import {
   testInputOf,
   testPartsOf,
 } from "./test-samples.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // What a draft's test is given: one answer for each step that would reach
 // outside, under its binding and its own ID, in the form core checks, from

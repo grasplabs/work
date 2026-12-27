@@ -166,7 +166,7 @@ const platformObjectSchema = z.strictObject({
    * the company may read, by ID (a rename changes nothing): its recall
    * reads, of these, the teams the person it acts for is in, and the App
    * is shared only with people in all of them (core's brain/code-recall.ts and
-   * app-provenance.ts). Absent, it reaches the company alone. At most
+   * apps/provenance.ts). Absent, it reaches the company alone. At most
    * `brainTeamsMax`, each once; only on an App's `brain` permission.
    */
   teams: brainTeamsSchema.optional(),
@@ -247,35 +247,38 @@ export const permissionMaxActions = 16;
  * as, a platform binding. Tests check this list against both Workers' env.
  */
 const platformBindingNames: ReadonlySet<string> = new Set([
-  // One foreground action's invocation (core's src/action-invocation.ts).
+  // One foreground action's invocation (core's
+  // src/apps/functions/action-invocation.ts).
   "ACTION_INVOCATIONS",
-  // On-prem, the AI endpoints' network (connect's src/ai-endpoint-route.ts).
+  // On-prem, the AI endpoints' network (connect's src/ai/ai-endpoint-route.ts).
   "AI_NETWORK",
   // A workflow run's own App (its server methods), next to its permissions.
   "APP",
   "APP_CALL_TIMEOUT_MS",
-  // Grasp's OAuth apps at the apps that aren't suites (connect's providers.ts).
+  // Grasp's OAuth apps at the apps that aren't suites (connect's
+  // credentials/providers.ts).
   "APP_OAUTH_CLIENTS",
-  // One App's preview of its draft (core's src/app-preview.ts).
+  // One App's preview of its draft (core's src/apps/drafts/preview.ts).
   "APP_PREVIEWS",
   "APPS",
-  // Where the Apps' addresses are (core's src/app-addresses.ts).
+  // Where the Apps' addresses are (core's src/apps/pages/addresses.ts).
   "APPS_ORIGIN",
   "ASSETS",
   "AUDIT_ARCHIVE",
   "AUDIT_LOG",
   "BETTER_AUTH_SECRET",
-  // What the admin's calls are signed from (core's src/console-signed.ts).
+  // What the admin's calls are signed from (core's src/http/console-signed.ts).
   "ADMIN_CALL_SECRET",
   "ADMIN_CALL_SECRET_PREVIOUS",
   // The writes of each run of a connector that can write (connect's
-  // src/call-writes.ts).
+  // src/calls/call-writes.ts).
   "CALL_WRITES",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
   // One chat's agent (core's src/chat/session.ts).
   "CHAT_SESSIONS",
-  // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
+  // One person's conversation in a chat app thread (core's
+  // src/channels/conversation.ts).
   "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
   // The Brain's store (core's src/brain/index.ts).
@@ -287,50 +290,53 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CF_VERSION_METADATA",
   // The client this deployment is (core's src/provision-probe.ts).
   "CLIENT_ID",
-  // The client's clock (core's src/clock.ts).
+  // The client's clock (core's src/clock/clock.ts).
   "CLOCK",
-  // The route into the company network (connect's src/company-network.ts).
+  // The route into the company network (connect's
+  // src/network/company-network.ts).
   "COMPANY_NETWORK",
   "CONNECT",
   // A client connector's draft and the pages that follow it (core's
-  // src/connector-draft.ts).
+  // src/connections/connector-draft.ts).
   "CONNECTOR_DRAFTS",
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
-  // A workflow's draft and the pages that follow it (core's src/draft-watch.ts).
+  // A workflow's draft and the pages that follow it (core's
+  // src/workflows/draft-object.ts).
   "DRAFT_WATCHES",
   "DURABLE_OBJECT_JURISDICTION",
   "EMAIL",
-  // Our own embedding model's objects (core's src/embedder.ts).
+  // Our own embedding model's objects (core's src/models/embedder.ts).
   "EMBEDDER",
   "ENTRA_CLIENT_SECRET",
-  // What keeps erased people out is keyed from (core's src/erased-people.ts).
+  // What keeps erased people out is keyed from (core's
+  // src/auth/erased-people.ts).
   "ERASURE_KEY",
   "FILES",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
-  // The directory's Google client (connect's providers.ts).
+  // The directory's Google client (connect's credentials/providers.ts).
   "GOOGLE_DIRECTORY_CLIENT_ID",
   "GOOGLE_DIRECTORY_CLIENT_SECRET",
-  // The documents' Google client (connect's providers.ts).
+  // The documents' Google client (connect's credentials/providers.ts).
   "GOOGLE_DOCUMENTS_CLIENT_ID",
   "GOOGLE_DOCUMENTS_CLIENT_SECRET",
-  // A lower live-read budget, which tests set (core's src/app.ts).
+  // A lower live-read budget, which tests set (core's src/apps/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",
   // Who core's mail is from, and the address it receives mail at (core's
-  // src/mail.ts).
+  // src/platform/mail.ts).
   "MAIL_FROM",
   "MAIL_INBOX",
-  // The directory's Entra app (connect's providers.ts).
+  // The directory's Entra app (connect's credentials/providers.ts).
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",
-  // The documents' Entra app (connect's providers.ts).
+  // The documents' Entra app (connect's credentials/providers.ts).
   "MICROSOFT_DOCUMENTS_CLIENT_ID",
   "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
   // The embedding model's files, and on-prem where they come from (core's
-  // src/embedder.ts).
+  // src/models/embedder.ts).
   "MODEL_FILES",
   "MODEL_SOURCE",
   "ONBOARDING",
@@ -344,24 +350,25 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The runtime a Worker runs on: whether Code Mode's CPU limit is
   // enforced (core's src/chat/assistant/code-mode.ts), and whether a client's
   // own connectors may be kept and approved (connect's
-  // src/client-connectors.ts).
+  // src/connectors/client-connectors.ts).
   "RUNTIME_PROFILE",
-  // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
+  // The on-prem sandbox for untrusted isolates (core's
+  // src/sandbox/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",
   "SANDBOX_HOST",
   "SANDBOX_IN_PROCESS",
   "SIGN_IN",
   // The client's own Slack app (core's src/channels/slack.ts, connect's
-  // src/channels.ts).
+  // src/network/channels.ts).
   "SLACK_BOT_TOKEN",
   "SLACK_SIGNING_SECRET",
   // The month model spend counts in, which tests set (core's
-  // src/model-spend.ts).
+  // src/models/spend.ts).
   "SPEND_MONTH",
-  // Each sync source's index (connect's src/sync-index.ts).
+  // Each sync source's index (connect's src/sync/sync-index.ts).
   "SYNC_INDEX",
   "TEAMMATES",
-  // The client's own Teams bot (connect's src/channels.ts).
+  // The client's own Teams bot (connect's src/network/channels.ts).
   "TEAMS_BOT_ID",
   "TEAMS_BOT_SECRET",
   "TEAMS_BOT_TENANT_ID",
@@ -516,7 +523,7 @@ export const blueprintWorkflowMaxLength = 256 * 1024;
 
 /**
  * An independent workflow a built-in blueprint ships (core's
- * app-blueprints.ts): each App created from it gets a workflow of its
+ * apps/blueprints.ts): each App created from it gets a workflow of its
  * creator's own, published from `definition` (workflow/1 JSON)
  * and bound to the App under `alias`, and asks, under `binding`, for the
  * permission to start it. Never a grant: the request waits for an admin,
@@ -733,7 +740,7 @@ export type Authority = z.infer<typeof authoritySchema>;
  * Where an App, agent or independent workflow works: a chat, an App, a run
  * of an independent workflow
  * (`workflowRun`, core's workflows/resource-calls.ts), or the Home of the
- * person it acts for (`home`, core's home-calls.ts). The host sets it, like
+ * person it acts for (`home`, core's home/calls.ts). The host sets it, like
  * the authority.
  */
 const chatContextSchema = chatRefSchema.extend({ type: z.literal("chat") });

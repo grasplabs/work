@@ -11,9 +11,9 @@ import { agentApis } from "../src/chat/assistant/apis.ts";
 import { definitionAnswer } from "../src/chat/assistant/builds.ts";
 import { callableBy } from "../src/chat/assistant/capabilities.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowAskable } from "../src/workflow-resources.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowAskable } from "../src/workflows/resources.ts";
 import {
   askIn,
   chatOf,

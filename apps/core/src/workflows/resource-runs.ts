@@ -36,12 +36,12 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayDispatchForMember } from "../app-access.ts";
+import { mayDispatchForMember } from "../apps/access.ts";
 import {
   mayReadWorkflowData,
   runsWithReadableSources,
   sourceWalkDepth,
-} from "../app-provenance.ts";
+} from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxed,
@@ -49,7 +49,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { activeMember, memberMayAct } from "../auth/membership-sql.ts";
 import { holdsWorkflowSql } from "../brain/run-access.ts";
@@ -61,12 +61,11 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { holds, inList } from "../db/d1.ts";
-import { loadRunVersion } from "../workflow-builds.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
 import { afterCpuKill, trackAttemptCalls } from "./attempt-calls.ts";
 import type { AttemptCall } from "./attempt-calls.ts";
 import { writeJson } from "./bounded-json.ts";
+import { loadRunVersion } from "./builds.ts";
 import { rowsPerAlarm, runDue } from "./clock-batch.ts";
 import {
   markResourceRunStopped,
@@ -82,7 +81,6 @@ import {
   settle,
   unadmitted,
 } from "./host.ts";
-import type { RunStep } from "./host.ts";
 import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
 import type { QuotaAttempt } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
@@ -92,9 +90,11 @@ import {
   isEvidenceRefusal,
   requireResourceRunEvidenceReadable,
 } from "./resource-reads.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
+import type { RunStep } from "./run-kind.ts";
 import { sourcesOf } from "./run-view.ts";
 import { unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
@@ -120,8 +120,8 @@ import { snapshotOf } from "./state-snapshots.ts";
 
 // Runs of independent workflows (platform specification 13.1, 14, 24):
 // a start's receipt admits its run, under the receipt's own ID, in the
-// same statement (workflow-starts.ts), for a version with an executable
-// build (workflow-builds.ts). The run is pinned to that version, its
+// same statement (starts.ts), for a version with an executable
+// build (builds.ts). The run is pinned to that version, its
 // manifest and its build, and acts for the person the start acted for,
 // with the parameter values and bindings the start froze; nothing about
 // it is read again from the workflow as it is now.
@@ -156,7 +156,7 @@ import { snapshotOf } from "./state-snapshots.ts";
 //   runs; the engine's pin names the same manifest, and every activation
 //   checks the row, the receipt and the pin agree before anything runs.
 // - Code that isn't the version's. The build is loaded from the sealed
-//   manifest the pin names, every hash checked (workflow-builds.ts), and
+//   manifest the pin names, every hash checked (builds.ts), and
 //   must be the identity the run was admitted for.
 // - A start lost between its receipt and the engine. The run's row says
 //   `starting` until the engine's first notification; a start sent again
@@ -426,7 +426,7 @@ export const settleControl = async (
 };
 
 /**
- * Settles run `row`'s admitted controls (a page's, page-workflows.ts)
+ * Settles run `row`'s admitted controls (a page's, apps/pages/workflows.ts)
  * by how it ended: its cancel `applied` when it was cancelled after the
  * receipt asked its stop, `superseded` when it ended otherwise first (on
  * its own, or by a builder's terminate before the receipt's stop went
@@ -1685,8 +1685,8 @@ const sendTermination = async (env: Env, runId: string): Promise<void> => {
 /**
  * Stops run `row`, which hasn't ended, as `actor` asks, audited under
  * them: whoever asks has been decided already (`terminateResourceRun`, a
- * builder's; a page's cancel, page-workflows.ts, the run's person's; a
- * lookup's, teammate-lookup.ts, of the run it started itself).
+ * builder's; a page's cancel, apps/pages/workflows.ts, the run's person's; a
+ * lookup's, teammates/lookup.ts, of the run it started itself).
  * See `terminateResourceRun` for how a run still starting is ended.
  */
 export const stopResourceRun = async (
@@ -1834,7 +1834,7 @@ const releaseStop = async (
 /**
  * Stops the unfinished runs of independent workflows that App `app`'s
  * pages or code started (their start receipt names the App as invoker),
- * created by `before`, while the App is archived (app-status.ts): at most
+ * created by `before`, while the App is archived (apps/status.ts): at most
  * `limit`, oldest first, each as a builder's stop is, audited under
  * `actor`. A stop that fails is logged and left to the next pass. Answers
  * how many it asked to stop, and how many of those failed.
@@ -1898,10 +1898,10 @@ export const stopRunsStartedBy = async (
 /**
  * Stops the unfinished runs of independent workflows that ran for
  * `personId` (their principal), as an admin erased them (core's
- * person-erasure.ts): each as a builder's stop is, audited under `actor`,
- * claimed first so no pass asks it twice. A stop that fails is logged and
- * left to the next pass. Answers how many it asked to stop, and how many
- * unfinished runs of theirs no stop was taken for yet (`stopTakenAt`):
+ * organization/erasure/person-erasure.ts): each as a builder's stop is, audited
+ * under `actor`, claimed first so no pass asks it twice. A stop that fails is
+ * logged and left to the next pass. Answers how many it asked to stop, and how
+ * many unfinished runs of theirs no stop was taken for yet (`stopTakenAt`):
  * never asked, or claimed by a pass that may have died before sending it,
  * which a pass asks again once the claim is old (`stopDue`).
  */
@@ -1965,7 +1965,7 @@ export const stopRunsFor = async (
  * it that hasn't ended it (`stopRunsStartedBy`): one in flight, or one
  * whose sender died between the claim and the send. Read by the statement
  * it is part of, so a write can wait for these where it lands
- * (app-removal.ts).
+ * (apps/removal.ts).
  */
 export const stopsUnsettledSql = (app: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${workflowResourceRuns} INNER JOIN ${workflowStartReceipts} ON ${workflowStartReceipts.id} = ${workflowResourceRuns.id} WHERE ${and(
@@ -1977,7 +1977,7 @@ export const stopsUnsettledSql = (app: string): SQL =>
 
 /**
  * Whether App `app` has a stop unsettled (`stopsUnsettledSql`). A restore
- * waits for these (app-status.ts).
+ * waits for these (apps/status.ts).
  */
 export const stopsUnsettled = async (
   env: Env,
@@ -1991,7 +1991,7 @@ export const stopsUnsettled = async (
 
 /**
  * Asks the engine to stop run `runId` for cancel receipt `receiptId` (a
- * page's, page-workflows.ts), as `actor`, unless it ended already,
+ * page's, apps/pages/workflows.ts), as `actor`, unless it ended already,
  * then settles the receipt once the run has ended (`settleCancels`); one
  * whose end isn't told yet stays admitted until it is. Stopping is
  * idempotent, so a cancel whose answer was lost, or whose stop failed, is
@@ -2102,7 +2102,7 @@ export const settleResourceControls = async (
 };
 
 /**
- * Sends an admitted pause or resume (a page's, page-workflows.ts) to
+ * Sends an admitted pause or resume (a page's, apps/pages/workflows.ts) to
  * the engine with its generation, which the engine takes only if no newer
  * control reached the run (engine.ts), and settles it from what the
  * engine then says it took (`settleResourceControls`). One a newer control
@@ -2141,7 +2141,7 @@ export const applyResourceControl = async (
 
 /**
  * How long a page's cancel stays admitted before the repair first applies
- * it (its `next_at` as written, page-workflows.ts): the request that
+ * it (its `next_at` as written, apps/pages/workflows.ts): the request that
  * admitted it applies it at once, unless its stop failed.
  */
 export const cancelRepairAfterMs = 60_000;

@@ -1,5 +1,4 @@
 import type { LinkDecision } from "@grasp-os/shared/app-links";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { authErrors } from "@grasp-os/shared/errors";
 import { outOfForce } from "@grasp-os/shared/in-force";
@@ -10,6 +9,7 @@ import type {
   PageDelivery,
   PreviewStart,
 } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { reconnectDelay, wait as pauseFor } from "../core.ts";
@@ -34,12 +34,12 @@ import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
 // The page's side of an App's page. The page runs in a sandboxed frame
-// at its App's own address (core's page-frame.ts and app-hosts.ts), whose
-// document core serves for the one build it handed the page, and which
-// runs that build's modules and nothing else. The frame reaches its App
-// itself, at that address, as the person its cookie names: its calls,
-// live queries, streams, files and problems never pass through the page
-// (runtime/src/app/frame-link.ts). The page hands it a Cap'n Web bridge
+// at its App's own address (core's apps/pages/frame.ts and
+// apps/pages/hosts.ts), whose document core serves for the one build it handed
+// the page, and which runs that build's modules and nothing else. The frame
+// reaches its App itself, at that address, as the person its cookie names: its
+// calls, live queries, streams, files and problems never pass through the page
+// (runtime/src/app/page/frame-link.ts). The page hands it a Cap'n Web bridge
 // over a `MessagePort` for what is the page's alone (page-bridge.ts): a
 // decision the person confirms in the page's own dialog, a link the page
 // opens, a key that renews the frame's cookie once the session it named
@@ -60,7 +60,7 @@ import type { FrameLink } from "./tab-link.ts";
 //
 // Core hands an App's data to the build it served the frame, as the
 // person viewing it, and to nothing once that build's release was revoked
-// (core's page-delivery.ts), read on every call and push. So a page of a
+// (core's apps/pages/delivery.ts), read on every call and push. So a page of a
 // revoked release isn't started at all (`open` refuses it), and one whose
 // release is revoked while it runs is stopped: when the App's version
 // subscription says access may have dropped, the page asks core about the
@@ -80,7 +80,7 @@ import type { FrameLink } from "./tab-link.ts";
 // switches a page with nothing unsaved at once, and asks once first
 // when it holds unsaved edits (page-frame.tsx). Until it switches, its
 // calls run in the version current now, as that version's own validators
-// accept them (core's app-functions.ts, `publicFunctionOf`).
+// accept them (core's apps/functions/functions.ts, `publicFunctionOf`).
 
 /** How long a rendered frame has to answer whether it is still the document its start loaded. */
 const stillThereMs = 2000;
@@ -97,7 +97,7 @@ const recheckTries = 6;
  * for core to check, as `call` passes its arguments.
  */
 const forCore = (value: unknown): never =>
-  // SAFETY: core checks every value a page sends (pages-rpc.ts); the
+  // SAFETY: core checks every value a page sends (apps/pages/rpc.ts); the
   // page only binds the call to the page's own App and build.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
@@ -491,10 +491,10 @@ export const runFrame = <Bundle extends FrameCode>(
   // before the page hears `ready`, or after), a link to a part of it
   // (WebKit fires one), or the page sending its frame to another address,
   // which the sandbox allows (Grasp's policy keeps it to the Apps'
-  // addresses, core's security-headers.ts), where nothing of ours runs,
+  // addresses, core's http/security-headers.ts), where nothing of ours runs,
   // whatever it says. A browser doesn't say which, so the page asks the
   // frame at each: only the document it started answers (core's
-  // page-frame.ts), and a frame that doesn't in a stage's time is
+  // apps/pages/frame.ts), and a frame that doesn't in a stage's time is
   // stopped. A `load` before `ready` (an empty frame's own) is none of
   // its document's.
   let listening: { origin: string; load: string } | undefined;

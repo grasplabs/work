@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatWorkKept } from "../src/chat/work.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
 import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";

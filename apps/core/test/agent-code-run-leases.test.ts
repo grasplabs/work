@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { codeRuntime } from "../src/chat/assistant/code-mode.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   callsInto,
   chatObjectOf,

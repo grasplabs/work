@@ -23,7 +23,7 @@
  * makes to the client's record carries `stillHolds` in the same
  * statement, so one that lost the client changes nothing.
  */
-import type { RunStatus } from "@grasp-os/shared/deployer/hosting";
+import type { HostingRunStatus } from "@grasp-os/shared/deployer/hosting";
 import type { Workflow } from "@grasp-os/workerflow/binding";
 import type { WorkflowInstance } from "@grasp-os/workerflow/instance";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
@@ -44,7 +44,7 @@ export interface CurrentRun {
   kind: RunKind;
   /** When it was claimed: what's newer belongs to it. */
   claimedAt: Date;
-  status: RunStatus;
+  status: HostingRunStatus;
   /** The run, when the engine has it. */
   instance: WorkflowInstance | null;
 }
@@ -57,7 +57,7 @@ export interface CurrentRun {
 export const startingMs = 60_000;
 
 /** Runs that ended without finishing, or that the engine no longer has: a claim may replace them. */
-const replaceable: ReadonlySet<RunStatus> = new Set([
+const replaceable: ReadonlySet<HostingRunStatus> = new Set([
   "errored",
   "terminated",
   "gone",
@@ -67,14 +67,14 @@ const replaceable: ReadonlySet<RunStatus> = new Set([
  * Whether a run in `status` stopped without finishing (or is gone), so a
  * new claim may replace it: what staff resume.
  */
-export const isReplaceable = (status: RunStatus): boolean =>
+export const isReplaceable = (status: HostingRunStatus): boolean =>
   replaceable.has(status);
 
 /**
  * Whether a run in `status` has ended, finished or not: another kind of
  * runner, such as a deploy, may take the client over from it.
  */
-export const hasEnded = (status: RunStatus): boolean =>
+export const hasEnded = (status: HostingRunStatus): boolean =>
   status === "complete" || isReplaceable(status);
 
 /** Whether `error` is the engine saying it has no run of that id. */
@@ -97,7 +97,7 @@ export const instanceStatus = async (
   workflow: Workflow,
   id: string,
   since: Date
-): Promise<{ status: RunStatus; instance: WorkflowInstance | null }> => {
+): Promise<{ status: HostingRunStatus; instance: WorkflowInstance | null }> => {
   let instance: WorkflowInstance;
   try {
     instance = await workflow.get(id);

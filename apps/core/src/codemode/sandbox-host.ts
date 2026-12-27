@@ -12,8 +12,8 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
 
 import { codeLimits, codeTimeoutMs } from "../chat/assistant/code-mode.ts";
-import { sandbox } from "../sandbox.ts";
-import { sessionHost } from "../sandboxed.ts";
+import { sandbox } from "../sandbox/sandbox.ts";
+import { sessionHost } from "../sandbox/sandboxed.ts";
 import { quickjsAsset, quickjsModule, sandboxAsset } from "./asset.ts";
 import { sessionRemote } from "./sandbox-session.ts";
 

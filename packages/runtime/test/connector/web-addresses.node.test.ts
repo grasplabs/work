@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { webAddressesIn } from "../../src/connector/tool-rules.ts";
+import { webAddressesIn } from "../../src/connector/web-addresses.ts";
 
-// Which web addresses a call names (tool-rules.ts), with no
+// Which web addresses a call names (web-addresses.ts), with no
 // list of tools: by a property whose name says it holds one, and by any
 // value that holds one, as a URL parser would read it. The ways it could
 // fail come first: an address in a field named for something else, one

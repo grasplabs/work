@@ -4,8 +4,8 @@ import type { Permission } from "@grasp-os/shared/permissions";
 
 import { memberOf } from "../../auth/identity.ts";
 import type { Member } from "../../auth/identity.ts";
-import { forSandbox } from "../../bindings.ts";
-import { grantedPermissions } from "../../permissions.ts";
+import { forSandbox } from "../../bindings/bindings.ts";
+import { grantedPermissions } from "../../permissions/permissions.ts";
 import { auditedCall, chatAuthority, requireOpenRun } from "./scope.ts";
 import type { AgentCall, AgentScope, CallOutcome } from "./scope.ts";
 

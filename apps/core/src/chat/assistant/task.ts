@@ -3,8 +3,11 @@ import type { JsonRepresentation } from "@earendil-works/chord/json";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Cursor, EntryRecord, HookApi } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
-import { chatDocumentSchema, chatStepsSchema } from "@grasp-os/shared/chat";
-import type { ChatDocument, ChatSteps } from "@grasp-os/shared/chat";
+import {
+  chatDocumentSchema,
+  chatStepsSchema,
+} from "@grasp-os/shared/chat-task";
+import type { ChatDocument, ChatSteps } from "@grasp-os/shared/chat-task";
 import { lazy } from "@grasp-os/shared/lazy";
 import { z } from "zod";
 

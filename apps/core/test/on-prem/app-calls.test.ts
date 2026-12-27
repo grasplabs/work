@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../../src/app-releases.ts";
-import type { Release } from "../../src/app-releases.ts";
+import { loadRelease } from "../../src/apps/versions/releases.ts";
+import type { Release } from "../../src/apps/versions/releases.ts";
 import {
   chatOf,
   codeResults,

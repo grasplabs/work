@@ -1,17 +1,13 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  HeldCall,
-  PendingAction,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import type { HeldCall, PendingAction } from "@grasp-os/shared/held-actions";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ActionEvent, StateAdapter } from "chat";
 
-import { channelThreadFound } from "../channel-threads.ts";
 import { heldCallOf } from "../chat/assistant/connections.ts";
 import { chatAgentId } from "../chat/assistant/scope.ts";
 import {
@@ -21,12 +17,12 @@ import {
   shownAppCalls,
 } from "../chat/held/app-calls.ts";
 import type { HeldAppCallEnd } from "../chat/held/calls.ts";
-import { memberOf } from "../connections.ts";
 import {
   askChatAfter,
   confirmPendingAction,
   declinePendingAction,
-} from "../pending-actions.ts";
+} from "../connections/held-actions/pending-actions.ts";
+import { memberOf } from "../connections/person.ts";
 import { appLocale } from "./answer.ts";
 import {
   cancelAction,
@@ -46,6 +42,7 @@ import type {
 } from "./cards.tsx";
 import { appViewOf, heldAppCallsIn, inertView, viewOf } from "./held.ts";
 import { pressedChanges } from "./stephen-requests.ts";
+import { channelThreadFound } from "./threads.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 
@@ -180,9 +177,9 @@ type StillHeld = { view: HeldWriteView; at: number } & (
 
 /**
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
- * was made in, as the door keeps it (channel-threads.ts): that thread's;
+ * was made in, as the door keeps it (threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
- * direct message's, which is its channel (door.ts `slackThreadOf`).
+ * direct message's, which is its channel (slack-door.ts `slackThreadOf`).
  */
 const pressedIn = async (
   env: Env,
@@ -360,7 +357,7 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.action_failed": "stoppedRefused",
   "connect.server_unavailable": "stoppedUnavailable",
   // Refused before anything was sent, its list read again at the next
-  // need (connect's mcp-connectors.ts): trying again can work.
+  // need (connect's mcp/mcp-connectors.ts): trying again can work.
   "connect.server_changed": "stoppedUnavailable",
   "connect.server_unsupported": "stoppedUnsupported",
   "connect.connection_inactive": "stoppedConnection",
@@ -443,7 +440,8 @@ const failedAs = (
 /**
  * Confirms, or with `confirm` false declines, one write of the card, as
  * `identity`, `via` `platform`; `unrun`, why one declined was left unrun,
- * which its chat is told (pending-actions.ts `Decided`).
+ * which its chat is told (connections/held-actions/pending-actions.ts
+ * `Decided`).
  */
 const decide = async (
   env: Env,

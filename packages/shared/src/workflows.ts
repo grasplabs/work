@@ -299,7 +299,7 @@ const syncedRecordIdSchema = z.string().min(1).max(syncItemLimits.idLength);
 
 /**
  * The payload of the event a sync's page is told as, `records.changed`
- * (connect's declared-syncs.ts): of a connector's sync (its event's
+ * (connect's sync/declared-syncs.ts): of a connector's sync (its event's
  * `type`, `<connector>/<sync>`), the records the page added or changed,
  * whole, and the IDs of those it deleted, each one the consumer has; an
  * unchanged record is never in it. `sequence` is the page's, which only
@@ -473,7 +473,7 @@ export const isRetryable = (error: unknown): boolean =>
  * (`connect.rate_limited`), or a call its vendor turned away asking to
  * wait (`connect.server_unavailable`). Only for a failure `isRetryable`
  * holds for, and only a wait of more than none. The step waits it out,
- * spending no retry (core's workflows/host.ts), so a pause longer than its
+ * spending no retry (core's workflows/step-waits.ts), so a pause longer than its
  * retries' backoff doesn't fail a run that never reached the vendor.
  */
 export const retryWaitMsOf = (error: unknown): number | undefined => {

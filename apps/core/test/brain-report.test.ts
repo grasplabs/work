@@ -29,9 +29,9 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { brainRecords } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { embedderModel } from "../src/embedder.ts";
-import { models } from "../src/models.ts";
+import { embedderModel } from "../src/models/embedder.ts";
+import { models } from "../src/models/models.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { signerFor } from "./admin-signing.ts";
 import { chatOf, returnedOf, says, toolResults } from "./agent-chat.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
@@ -46,6 +46,7 @@ import {
 } from "./model-provider.ts";
 import { recordedUsage } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import {
   auditedDuring,
   routed,
@@ -923,13 +924,14 @@ describe("the Brain's actions", () => {
       readers: { kind: "team", teamId },
     });
     const recalled = async (): Promise<number> => {
-      const { items } = await brainOf(
-        inJurisdiction(env, env.BRAIN_STORE)
-      ).recall({
-        question: marked,
-        reader: { person, groups: [`team:${teamId}`] },
-        budget: { tokens: 1000 },
-      });
+      const { items } = await recallFrom(
+        brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+        {
+          question: marked,
+          reader: { person, groups: [`team:${teamId}`] },
+          budget: { tokens: 1000 },
+        }
+      );
       return items.length;
     };
 

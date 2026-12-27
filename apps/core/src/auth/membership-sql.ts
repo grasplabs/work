@@ -1,25 +1,28 @@
 import { guestRole } from "@grasp-os/shared/roles";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import {
   accounts,
+  invitations,
   members,
   personErasures,
   teamMembers,
   teams,
   users,
 } from "../db/core/schema.ts";
-import { inList } from "../db/d1.ts";
-import type { MemberColumns } from "../sharing.ts";
-import { staffAccessOnSql } from "../staff-access.ts";
+import { holds, inList } from "../db/d1.ts";
+import type { MemberColumns } from "../organization/sharing.ts";
 import { providerIds, signInConfig } from "./config.ts";
+import { staffAccessOnSql } from "./staff-access.ts";
 
-// Who is a member of the organization now, as SQL: apart from auth.ts,
-// which reaches the access revocations, so the access checks those read
-// can use it without a cycle.
+// Who is a member of the organization now, as SQL, and the two reads that
+// ask one of these alone (`isRemoved`, `mayNotAct`). Apart from auth.ts,
+// which reaches the access revocations and loads the sign-in library, so
+// the access checks those read, and any other, need neither.
 
 /** The deployment's one organization, seeded by migration 0318. */
 export const organizationId = "organization";
@@ -44,7 +47,8 @@ export const notBanned = (
 /**
  * That an admin removed `userId` (an ID, or the column holding one), as
  * a SQL condition: banned for good (`removed`), the one ban the
- * directory never lifts. What erasure needs first (person-erasure.ts).
+ * directory never lifts. What erasure needs first
+ * (organization/erasure/person-erasure.ts).
  */
 export const removedSql = (
   userId: string | SQLiteColumn | SQL
@@ -81,6 +85,33 @@ export const mayAct = (userId: string | SQLiteColumn | SQL): SQL =>
       AND ${standingMembership.userId} = ${userId}
       AND ${standingMembership.role} = ${guestRole}
   )`;
+
+/**
+ * `userId`'s current membership of the organization, as a SQL condition on
+ * `members`: none once they may no longer act (`mayAct`).
+ */
+export const currentMembership = (userId: string): SQL | undefined =>
+  and(
+    eq(members.organizationId, organizationId),
+    eq(members.userId, userId),
+    mayAct(userId)
+  );
+
+/** Whether an admin removed `userId` from the organization (`removedSql`). */
+export const isRemoved = async (env: Env, userId: string): Promise<boolean> => {
+  const row = await drizzle(env.DB).get<{ removed: number }>(
+    sql`SELECT ${removedSql(userId)} AS removed`
+  );
+  return row.removed === 1;
+};
+
+/** Whether `userId` may no longer act or be read as (`mayAct`). */
+export const mayNotAct = async (env: Env, userId: string): Promise<boolean> => {
+  const row = await drizzle(env.DB).get<{ member: number }>(
+    sql`SELECT ${mayAct(userId)} AS member`
+  );
+  return row.member === 0;
+};
 
 /** `members`, as `activeMember` reads it: apart from any caller's. */
 const activeMembership = alias(members, "active_membership");
@@ -140,7 +171,7 @@ export const staffNow = (
  * its own people, never Grasp's staff. For what is a person's own
  * presence in the company rather than an admin's power (who writes from
  * a chat app, who links an account of theirs there), and for what only
- * the company's own admins decide (organization-admin.ts, `companyAdmin`).
+ * the company's own admins decide (organization/admin.ts, `companyAdmin`).
  */
 export const memberMayAct = (
   userId: string | SQLiteColumn | SQL,
@@ -171,9 +202,25 @@ export const activeMember = (
 };
 
 /**
- * That a member row of something shared (sharing.ts) is `userId`'s as the
- * statement runs: their own, or a team's they are in then, whatever teams
- * their session said.
+ * That an invitation (a row of `invitations`) is open at `now`, as SQL: in
+ * the organization, nobody has taken it up or withdrawn it, it hasn't
+ * lapsed, and whoever made it is still an admin, so an admin's demotion or
+ * removal also ends what they invited. Listing, inviting and joining all
+ * read it (`organization/members.ts`), and joining checks it again in the
+ * statements that act on it.
+ */
+export const openInvitationAt = (env: Pick<Env, "SIGN_IN">, now: number): SQL =>
+  and(
+    eq(invitations.organizationId, organizationId),
+    eq(invitations.status, "pending"),
+    sql`${invitations.expiresAt} > ${now}`,
+    activeMember(env, invitations.inviterId, ["admin"])
+  ) ?? sql`0`;
+
+/**
+ * That a member row of something shared (organization/sharing.ts) is `userId`'s
+ * as the statement runs: their own, or a team's they are in then, whatever
+ * teams their session said.
  */
 export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
   sql`((${columns.memberType} = 'person' AND ${columns.memberId} = ${userId})
@@ -187,8 +234,8 @@ export const rowsOfNow = (columns: MemberColumns, userId: string): SQL =>
  * That `userId` builds something shared as the statement runs, as SQL: an
  * admin of the organization, or someone whose role there builds and who
  * owns it (`owns`) or is shared with as a builder (`shared`, whose rows
- * are theirs by `rowsOfNow`). The one rule for Apps (app-access.ts,
- * `stillBuiltBy`) and workflows (workflow-roles.ts,
+ * are theirs by `rowsOfNow`). The one rule for Apps (apps/access.ts,
+ * `stillBuiltBy`) and workflows (workflows/roles.ts,
  * `stillBuildsWorkflow`): role, teams and shares all read by the write it
  * guards, so any of them lost since the caller was let in stops it.
  */
@@ -226,8 +273,15 @@ export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
  * address or account of theirs, carries `NOT` it in its own statement:
  * computed from what was read before the erasure, it writes nothing once
  * the erasure began, and nothing is left after its `identity` area ran
- * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
- * a trigger (migration 0272).
+ * (organization/erasure/person-erasure.ts). Better Auth's own writes of
+ * `accounts` carry it in a trigger (migration 0272).
  */
 export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;
+
+/** Whether `userId` may act now, and no erasure of theirs is recorded. */
+export const standing = async (env: Env, userId: string): Promise<boolean> =>
+  await holds(
+    env,
+    sql`(${activeMember(env, userId)} AND NOT ${erasureBegan(userId)})`
+  );

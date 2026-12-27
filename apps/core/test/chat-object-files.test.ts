@@ -12,7 +12,7 @@ import {
   putChatFile,
   readChatFile,
 } from "../src/chat/file-store.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf, conversationIn, setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

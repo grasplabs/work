@@ -1,6 +1,6 @@
 import type { BrainMemoryOutcome } from "@grasp-os/shared/brain-memories";
 
-import { auditedIdOf } from "../audit-outbox.ts";
+import { auditedIdOf } from "../audit/outbox.ts";
 import { audited } from "./audited.ts";
 import type { MemoryCaller } from "./audited.ts";
 import {

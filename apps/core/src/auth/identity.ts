@@ -15,10 +15,14 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { authFor, currentMembership, organizationId } from "./auth.ts";
+import { authFor } from "./auth.ts";
 import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
-import { staffNow } from "./membership-sql.ts";
+import {
+  currentMembership,
+  organizationId,
+  staffNow,
+} from "./membership-sql.ts";
 
 /**
  * A member's reads as `memberOf` makes them, for one batch with others,
@@ -252,9 +256,9 @@ export const membersAmong = async (
 
 /**
  * Who `userId` is now as someone an App may act for after their call
- * (a committed mutation's notification, app-notifications.ts): a member
- * (`memberOf`), or a guest (guest-access.ts), an App's user in no team.
- * `undefined` for neither. What they may do in the App is then
+ * (a committed mutation's notification, apps/notifications.ts): a member
+ * (`memberOf`), or a guest (organization/guest-access.ts), an App's user in no
+ * team. `undefined` for neither. What they may do in the App is then
  * `functionRoles`' to decide, as for their call itself.
  */
 export const appUserOf = async (
@@ -295,8 +299,8 @@ export interface ReadSession {
  * So is a guest's (roles.ts `guestRole`): their membership makes no member
  * of them, so every route that asks who a request comes from, the ones
  * added later included, answers a guest as nobody signed in. What is
- * open to guests is named in one place (guest-access.ts), which alone
- * reads their identity (`guestIdentity`).
+ * open to guests is named in one place (organization/guest-access.ts), which
+ * alone reads their identity (`guestIdentity`).
  */
 const sessionIdentity = (
   session: ReadSession,
@@ -323,7 +327,7 @@ const sessionIdentity = (
  * marked `guest`. `undefined` for anyone else, a member, Grasp staff and
  * an interview's session among them, and once they are no guest
  * (removed). Only what a guest's session may reach asks this
- * (guest-access.ts): everything else answers a guest as nobody.
+ * (organization/guest-access.ts): everything else answers a guest as nobody.
  */
 const guestIdentity = (
   session: ReadSession,
@@ -429,7 +433,7 @@ export const signedInSession = async (
   }: {
     /**
      * Whether a guest's session counts, as their identity (`guestIdentity`):
-     * only for what guest-access.ts opens to guests.
+     * only for what organization/guest-access.ts opens to guests.
      */
     guests?: boolean;
     /**

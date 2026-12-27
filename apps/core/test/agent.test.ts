@@ -21,7 +21,7 @@ import {
   channelConversation,
   chatSession,
   workspace,
-} from "../src/durable-objects.ts";
+} from "../src/platform/durable-objects.ts";
 import {
   askIn,
   chatObjectOf,

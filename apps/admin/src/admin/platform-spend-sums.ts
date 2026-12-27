@@ -1,6 +1,6 @@
 /**
  * What Grasp's own AI features cost on its keys, summed from what clients'
- * cores report (core's src/ai-status-report.ts): this month and last, in
+ * cores report (core's src/staff/ai-status-report.ts): this month and last, in
  * all, by feature and by model, the dearest first. Pure, for the server's
  * reading (src/clients/platform-spend.ts) and the pages alike
  * (src/admin/platform-spend.tsx).

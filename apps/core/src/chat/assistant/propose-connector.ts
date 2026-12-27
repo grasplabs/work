@@ -3,22 +3,26 @@ import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { urlConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
-import {
-  addConnectorSchema,
-  canConnect,
-  connectorClientIdSchema,
-  connectorUrlMaxLength,
-} from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type {
   CatalogEntry,
   ChatConnectionProposal,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
+import {
+  addConnectorSchema,
+  connectorClientIdSchema,
+  connectorUrlMaxLength,
+} from "@grasp-os/shared/connectors";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { z } from "zod";
 
-import { catalogListing, memberOf } from "../../connections.ts";
-import { entryKey, hiddenEntries } from "../../hidden-connectors.ts";
+import {
+  entryKey,
+  hiddenEntries,
+} from "../../connections/hidden-connectors.ts";
+import { catalogListing } from "../../connections/offered.ts";
+import { memberOf } from "../../connections/person.ts";
 import { resultLimits } from "./code-mode.ts";
 import { proposeAddMcpName, proposeConnectAppName } from "./messages.ts";
 import type { AgentScope } from "./scope.ts";

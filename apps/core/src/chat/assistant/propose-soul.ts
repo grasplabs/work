@@ -7,8 +7,8 @@ import {
 } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
-import { kindsOfWork, playbookGuide } from "../../soul-playbook.ts";
-import { rightsOf } from "../../teammate-access.ts";
+import { rightsOf } from "../../teammates/access.ts";
+import { kindsOfWork, playbookGuide } from "../../teammates/playbook.ts";
 import { resultLimits } from "./code-mode.ts";
 import { proposeSoulName } from "./messages.ts";
 import type { AgentScope } from "./scope.ts";

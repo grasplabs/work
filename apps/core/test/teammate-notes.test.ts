@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
-import { teammateObject, workspace } from "../src/durable-objects.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { toldTo } from "../src/teammate-lessons.ts";
+import { teammateObject, workspace } from "../src/platform/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
+import { toldTo } from "../src/teammates/lessons.ts";
 import { pausedReply, says, toolResults, toolStep } from "./agent-chat.ts";
 import { ask, member, openTab, settled, startChat } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";

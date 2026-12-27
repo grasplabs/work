@@ -2,13 +2,13 @@ import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Key, Setup } from "@grasp-os/shared/teammates";
 
 import type { Member } from "../auth/identity.ts";
-import { teammateObject } from "../durable-objects.ts";
+import { teammateObject } from "../platform/durable-objects.ts";
 import {
-  live,
+  requireTeammate,
   readsPlaybook,
   refuse,
   reviewsTeammate,
-} from "../teammate-access.ts";
+} from "../teammates/access.ts";
 import type { SoulNamed, TurnContext } from "./assistant/agent.ts";
 import type { AgentScope } from "./assistant/scope.ts";
 import { isRoutineKey } from "./entries.ts";
@@ -143,7 +143,13 @@ export const helpersIn = (
 export const mayChatWith = async (env: Env, personId: string, id: string) => {
   const parsed = teammateIdSchema.safeParse(id);
   return parsed.success
-    ? await live(env, personId, { teammateId: parsed.data }, "public", "others")
+    ? await requireTeammate(
+        env,
+        personId,
+        { teammateId: parsed.data },
+        "public",
+        "workingOrOwned"
+      )
     : refuse("not_found");
 };
 
@@ -179,10 +185,10 @@ export const chatTeammate = async (
       return told;
     }
     const key = { teammateId: row.id };
-    const desk = teammateObject(env, key.teammateId);
+    const teammate = teammateObject(env, key.teammateId);
     try {
       // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
-      return { ...told, playbook: await desk.instructions(personId, key) };
+      return { ...told, playbook: await teammate.instructions(personId, key) };
     } catch (error) {
       if (
         attempt === 1 ||

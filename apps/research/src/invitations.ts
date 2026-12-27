@@ -494,7 +494,7 @@ export class Invitations {
         recordingEnabled: false,
         trainingAllowed: false,
       },
-      build: env.VERSION_METADATA?.id ?? "local",
+      build: env.CF_VERSION_METADATA?.id ?? "local",
       createdAt,
       expiresAt:
         createdAt + Math.min(labInviteDays, invite.retentionDays) * day,

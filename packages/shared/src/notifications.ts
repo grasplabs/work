@@ -8,14 +8,14 @@ export const notificationErrors = defineErrorFamily({
 });
 
 // What core tells a signed-in person in the product (core's
-// notifications.ts): that an admin asked them one of the brain's open
-// questions, that a
+// organization/notifications.ts): that an admin asked them one of the brain's
+// open questions, that a
 // schedule trigger of theirs stopped, that someone else made another
 // version of a workflow their triggers start live, that connect stopped hearing a
 // mailbox or drive their triggers listen to, or that packages of an App
 // or workflow they build or approved were revoked as malware, or what an
 // App's server code told them (`ctx.notifyPeople`, core's
-// app-notifications.ts).
+// apps/notifications.ts).
 // Only they see their own; nobody else is told.
 
 /**
@@ -56,7 +56,7 @@ export interface TriggerStoppedNotification {
 
 /**
  * Someone else made another version of a workflow the person's triggers
- * start live (core's workflow-publish.ts): their triggers start it from
+ * start live (core's workflows/publish.ts): their triggers start it from
  * then on, acting as them. Listed while the trigger is still theirs and
  * not deleted.
  */
@@ -101,8 +101,8 @@ export type EventsStopReason = (typeof eventsStopReasons)[number];
  * why (`EventsStopReason`). Their triggers there start nothing new
  * meanwhile. Or it stopped reading a source the Brain syncs, for as long
  * (`readFor`), which tells the connection's owner, or a company
- * connection's admins (core's connector-source-notices.ts): nothing new
- * from there reaches the Brain meanwhile.
+ * connection's admins (core's workflows/connector-source-notices.ts): nothing
+ * new from there reaches the Brain meanwhile.
  */
 export interface EventsStoppedNotification {
   id: string;
@@ -122,11 +122,11 @@ export interface EventsStoppedNotification {
 }
 
 /**
- * What connect's audit events of a source say of it (connect's events.ts
- * `sourceEntry`), as core reads them to tell the owners of the triggers
- * listening there (core's connector-source-notices.ts): its event type
- * and part (none for the account's own) and whose it is (`consumer`); on
- * a poll's record, since when
+ * What connect's audit events of a source say of it (connect's
+ * events/event-sources.ts `sourceEntry`), as core reads them to tell the owners
+ * of the triggers listening there (core's
+ * workflows/connector-source-notices.ts): its event type and part (none for the
+ * account's own) and whose it is (`consumer`); on a poll's record, since when
  * the source has been leaving records out (`droppingSince`); and on a
  * stop for failures in a row, what the last of them was where no change
  * to the connection helps: the service not switched on for Grasp
@@ -141,8 +141,8 @@ export const sourceEventDetailSchema = z.object({
   /**
    * Whose source it is: the workflows' or the Brain's. No trigger's owner
    * is told of the Brain's: its stop tells the connection's owner, or a
-   * company connection's admins (core's connector-source-notices.ts). An
-   * event that names neither tells nobody.
+   * company connection's admins (core's workflows/connector-source-notices.ts).
+   * An event that names neither tells nobody.
    */
   consumer: z.enum(["workflows", "brain"]),
   droppingSince: z.number().optional(),
@@ -156,8 +156,8 @@ export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
 /**
  * Connect began leaving out records where the person's triggers listen,
  * as they don't fit what the connection's connector says the event holds
- * (connect's events.ts `keepRead`): their triggers start nothing for
- * those, and connect never reads them again. It goes on reading the rest.
+ * (connect's events/event-polling.ts `keepRead`): their triggers start nothing
+ * for those, and connect never reads them again. It goes on reading the rest.
  * Told once each time it begins, after a poll kept every record it read.
  */
 export interface EventsDroppedNotification {
@@ -207,7 +207,7 @@ export interface PackageNotification {
 
 /**
  * What an App's server code told the person (`ctx.notifyPeople`, core's
- * app-notifications.ts): its title and body; it opens the App.
+ * apps/notifications.ts): its title and body; it opens the App.
  * Listed while they can still open the App, by its name now.
  */
 export interface AppMessageNotification {

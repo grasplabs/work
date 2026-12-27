@@ -1,7 +1,5 @@
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

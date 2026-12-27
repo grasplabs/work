@@ -1,4 +1,4 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { directoryLimits } from "@grasp-os/shared/directory";
 import { hrErrors, hrLimits } from "@grasp-os/shared/hr";
 import { exports } from "cloudflare:workers";

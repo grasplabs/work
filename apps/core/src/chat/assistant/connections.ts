@@ -12,19 +12,20 @@ import {
   unknown,
 } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { companyToolClasses, connectErrors } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectResult, PendingReference } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import type {
   ActionShape,
-  ConnectionOwner,
   ConnectionTool,
-  ConnectResult,
+} from "@grasp-os/shared/connector-contracts";
+import { isExpectedError } from "@grasp-os/shared/errors";
+import type {
   HeldCall,
   HeldOutcome,
-  PendingReference,
-  ToolClass,
   UnwaitedRequest,
-} from "@grasp-os/shared/connect";
-import { isExpectedError } from "@grasp-os/shared/errors";
+} from "@grasp-os/shared/held-actions";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -33,6 +34,7 @@ import {
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import { serviceWordsOf } from "@grasp-os/shared/service-words";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -42,35 +44,43 @@ import {
   signedCall,
   signedStubCall,
   signedUngrantedCall,
-} from "../../bindings.ts";
-import type { ConnectionGrant, UngrantedRead } from "../../bindings.ts";
+} from "../../bindings/bindings.ts";
+import type {
+  ConnectionGrant,
+  UngrantedRead,
+} from "../../bindings/bindings.ts";
+import { requireActs } from "../../channels/stephen-reach.ts";
 import { textsOf } from "../../channels/stephen-rules.ts";
-import { endOfCompanyDay } from "../../company-day.ts";
-import { connectionAudienceOf, sharedFor } from "../../connection-audiences.ts";
 import {
-  captureConsentOf,
+  connectionAudienceOf,
+  sharedFor,
+} from "../../connections/audiences.ts";
+import {
   captureRead,
   keepsOutputOf,
-} from "../../connection-capture.ts";
+} from "../../connections/captures/capture.ts";
 import {
   connectionAccessOf,
   connectionOwnersOf,
-} from "../../connection-owners.ts";
-import { channelConversation, conversation } from "../../durable-objects.ts";
-import { grantedPermissions } from "../../permissions.ts";
-import { mailboxesFor } from "../../shared-mailboxes.ts";
-import { requireActs } from "../../stephen-reach.ts";
+} from "../../connections/owners.ts";
+import { mailboxesFor } from "../../connections/shared-mailboxes.ts";
 import {
   classOf,
   readsOnly,
   toolKey,
   toolsClassedOn,
-} from "../../tool-classes.ts";
+} from "../../connections/tool-classes.ts";
+import { endOfCompanyDay } from "../../organization/company-day.ts";
+import { grantedPermissions } from "../../permissions/permissions.ts";
 import {
   readsWithoutGrant,
   ungrantedConnection,
   ungrantedRead,
-} from "../../ungranted-reads.ts";
+} from "../../permissions/ungranted-reads.ts";
+import {
+  channelConversation,
+  conversation,
+} from "../../platform/durable-objects.ts";
 import { typedAddressesOf } from "../addresses.ts";
 import { askInChat, callableConnections, grantableIn } from "../connections.ts";
 import type { AskedConnection } from "../connections.ts";
@@ -105,13 +115,13 @@ import type {
 // Connections for a chat's code: `await tools.connectionsCall({ connection:
 // "OUTLOOK", action: "mail.search", input: { query } })`. A shared connection whose audience holds
 // the person, and their own personal ones for reads, by their IDs with no
-// grant (ungranted-reads.ts); beside them the agent's grants, each under
-// its binding name, one on a shared connection only within its audience.
+// grant (permissions/ungranted-reads.ts); beside them the agent's grants, each
+// under its binding name, one on a shared connection only within its audience.
 // All used as the chat's agent acting for its person:
 // every call is checked against the permission again, signed by core and
 // carried out by connect, which audits it, refuses a personal connection
 // that isn't the person's, and holds every side effect from chat for the
-// person to confirm (bindings.ts). Here, a call that read
+// person to confirm (bindings/bindings.ts). Here, a call that read
 // something is also recorded with the chat, which every later model
 // request carries as provenance: the client's rules for a connection's
 // data (EU only, sensitive) then hold in every later turn.
@@ -188,7 +198,7 @@ export interface AgentCallResult {
  * with the run's stack after them. The run read them from outside (`call`
  * records the error's output as read), so the model reads them as
  * outside data, a value in the run's result whose `readFrom` names the
- * connection (code-mode.ts `describeRun`).
+ * connection (run-result.ts `describeRun`).
  * Words that are only blanks go nowhere. Any other error as it is.
  */
 const withServerWords = (error: unknown): unknown => {
@@ -211,8 +221,8 @@ const withServerWords = (error: unknown): unknown => {
 /**
  * Whether the chat's agent uses `owner` with no grant in the turn of
  * `scope`, as far as the turn goes: a shared one whose audience is in
- * `shared` (connection-audiences.ts `sharedFor`) in any turn, the person's own only in a turn
- * whose answer reaches them alone.
+ * `shared` (connections/audiences.ts `sharedFor`) in any turn, the person's own
+ * only in a turn whose answer reaches them alone.
  */
 const usedWithoutGrant = (
   owner: { id: string; ownerUserId: string | null },
@@ -245,7 +255,7 @@ const bindingsIn = async (env: Env, scope: Omit<AgentScope, "runId">) => {
  * shared connection only while its audience holds its person (`sharedFor`,
  * GRA-2322), so no grant, given to the agent
  * everywhere or in a chat before, lets anyone past the audience. Checked
- * again as each call is signed (bindings.ts `signedCall`).
+ * again as each call is signed (bindings/bindings.ts `signedCall`).
  */
 export const connectionGrants = async (
   env: Env,
@@ -627,7 +637,7 @@ export const heldWritesEnd = async (
 /**
  * The addresses the chat's person sends from through `connectionId`: its
  * account's, when it is their own personal connection, and the shared
- * mailboxes pointed at them (shared-mailboxes.ts), in lower case.
+ * mailboxes pointed at them (connections/shared-mailboxes.ts), in lower case.
  */
 const sendersOf = async (
   env: Env,
@@ -653,9 +663,10 @@ const onlyReads = ({ readOnly, paid }: ActionShape): boolean =>
  * In a chat that came through a chat platform: what connect goes by for
  * `action` (`ActionShape`), after refusing a write, or a read that costs
  * money, which connect holds as one, where Stephen only answers
- * (stephen-reach.ts `requireActs`), and then one the chat's person didn't
- * give the values of (channels/stephen-rules.ts), before connect holds it. `undefined` in Grasp's own app, where the person sees the
- * whole call in Grasp before confirming it.
+ * (channels/stephen-reach.ts `requireActs`), and then one the chat's person
+ * didn't give the values of (channels/stephen-rules.ts), before connect holds
+ * it. `undefined` in Grasp's own app, where the person sees the whole call in
+ * Grasp before confirming it.
  */
 const checkedForChatApp = async (
   env: Env,
@@ -736,8 +747,8 @@ export const markIfNotEveryones = async (
 
 /**
  * A call of `action` of the connection `connectionId` with no grant in
- * the turn of `scope` (ungranted-reads.ts, checked again as it is signed):
- * a shared one whose audience holds its person, or in a turn of its
+ * the turn of `scope` (permissions/ungranted-reads.ts, checked again as it is
+ * signed): a shared one whose audience holds its person, or in a turn of its
  * person's own chat their own, when `action` only reads. Refused as a
  * connection there isn't otherwise.
  */
@@ -861,8 +872,8 @@ export const heldReadOf = async (
   );
   const heldCall = { action: held.action, idempotencyKey: held.idempotencyKey };
   // Or, with none, a call the agent makes with no grant
-  // (ungranted-reads.ts): a write through a shared connection, or a read
-  // held because it would visit a web address or is paid, by the same rule
+  // (permissions/ungranted-reads.ts): a write through a shared connection, or a
+  // read held because it would visit a web address or is paid, by the same rule
   // now.
   const { capability, scope: call } =
     grant === undefined
@@ -1324,16 +1335,6 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
-    // The consent of the connection, for the call's capture
-    // (connection-capture.ts `Read`): read before its admission, so the
-    // admission stays the last check before it is sent, and a read under
-    // way across its item's choice to keep it again is never kept. Never
-    // fails the call.
-    const consent = await captureConsentOf(
-      this.env,
-      grant.connection.connectionId,
-      request.action
-    );
     // What only reads goes on where Stephen only answers.
     const reads = shape !== undefined && onlyReads(shape);
     let sources: string[];
@@ -1352,7 +1353,7 @@ export class ConnectionsApi extends RunApi {
     // The run's result rests on this grant's action and resource, not on
     // the connection: another grant left on it doesn't let it through. A
     // call with no grant rests on the person still using the connection so
-    // (ungranted-reads.ts).
+    // (permissions/ungranted-reads.ts).
     const { connectionId, resource } = grant.connection;
     const read =
       grant.permissionId === null
@@ -1445,7 +1446,6 @@ export class ConnectionsApi extends RunApi {
     waitUntil(
       captureRead(this.env, scope, connectionId, request.action, input, {
         result,
-        seen: consent,
         readAt,
       })
     );

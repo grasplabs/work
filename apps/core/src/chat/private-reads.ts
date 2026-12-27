@@ -2,7 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 
-import { conversation } from "../durable-objects.ts";
+import { conversation } from "../platform/durable-objects.ts";
 import { chatAuthority } from "./assistant/scope.ts";
 import type { AgentScope } from "./assistant/scope.ts";
 
@@ -35,7 +35,7 @@ import type { AgentScope } from "./assistant/scope.ts";
 //   one whose audience isn't everyone (one team, or nobody: GRA-2322), a
 //   call's or a confirmed held call's;
 // - an App's answer, when the App may read through such a connection
-//   (app-provenance.ts `sourcesOf`), as connect lets it for the person
+//   (apps/provenance.ts `sourcesOf`), as connect lets it for the person
 //   the chat acts for (chat/assistant/apps.ts);
 // - another chat of the person's that is marked, when it asks this one for
 //   a part of its work or answers it (ask-soul.ts).
@@ -81,13 +81,13 @@ import type { AgentScope } from "./assistant/scope.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, core's chat/held/starts.ts). Its reads aren't, marked
-//   or not: one goes only to the connection's vendor, who already sees what it
-//   answers, unless its input names a web address the person didn't
-//   type, which is held in every chat (connect's call.ts `visitsOf`).
+//   (connect's calls/call.ts, core's chat/held/starts.ts). Its reads aren't,
+//   marked or not: one goes only to the connection's vendor, who already sees
+//   what it answers, unless its input names a web address the person didn't
+//   type, which is held in every chat (connect's calls/call.ts `visitsOf`).
 // - A query of an App (`tools.appsCall`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a thrown error that quotes
-//   it, as a page reports it: app-error-log.ts), which its builders and
+//   it, as a page reports it: apps/error-log.ts), which its builders and
 //   their agents read: allowed and audited (GRA-1928). A read of a
 //   connection the App makes for it in its own context isn't held for
 //   being asked from a marked chat: GRA-2220.
@@ -136,8 +136,8 @@ export const markPrivateRead = async (
 
 /**
  * Whether the chat of `scope` handed over restricted content, which a
- * held write warns of (pending-actions.ts). Read fresh,
- * from the chat's own object. A chat that can't be found answers as
+ * held write warns of (connections/held-actions/pending-actions.ts). Read
+ * fresh, from the chat's own object. A chat that can't be found answers as
  * marked.
  */
 export const isPrivateRead = async (

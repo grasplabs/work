@@ -11,7 +11,7 @@ import { rememberAs } from "../src/brain/index.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   codeStep,

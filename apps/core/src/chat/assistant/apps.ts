@@ -19,17 +19,20 @@ import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { memberRoleSchema } from "@grasp-os/shared/subject-members";
 
-import { callAppFunction, readFunctionRequest } from "../../app-functions.ts";
-import type { FunctionAnswer } from "../../app-functions.ts";
+import { appFor, listApps, listVersions, readFiles } from "../../apps/apps.ts";
+import {
+  callAppFunction,
+  readFunctionRequest,
+} from "../../apps/functions/functions.ts";
+import type { FunctionAnswer } from "../../apps/functions/functions.ts";
 import {
   heldOnceAnswered,
   sourcesOf,
   unresolvedConnectionOf,
-} from "../../app-provenance.ts";
-import type { AppSources, Held as AppHeld } from "../../app-provenance.ts";
-import { appFor, listApps, listVersions, readFiles } from "../../apps.ts";
-import { grantedPermissions } from "../../permissions.ts";
-import { inTurn, runSessionOf } from "../../run-sessions.ts";
+} from "../../apps/provenance.ts";
+import type { AppSources, Held as AppHeld } from "../../apps/provenance.ts";
+import { grantedPermissions } from "../../permissions/permissions.ts";
+import { inTurn, runSessionOf } from "../../sandbox/run-sessions.ts";
 import { grantsAppAction, holdAppCall } from "../held/app-calls.ts";
 import type { HeldAppCallAnswer } from "../held/app-calls.ts";
 import { markPrivateRead, mustConfirmForOthers } from "../private-reads.ts";
@@ -96,7 +99,7 @@ const byId = (ids: readonly string[]): string[] =>
   ids.toSorted((one, other) => one.localeCompare(other));
 
 /**
- * What an App's answer is noted with as outside data (code-mode.ts
+ * What an App's answer is noted with as outside data (run-result.ts
  * `describeRun`), each once: the connections the call read (`read`:
  * through connect, then what the Brain kept of one, which its Brain
  * reads handed it) first, then every other its sources name, and what
@@ -299,8 +302,8 @@ export class AppsApi extends RunApi {
               return answer;
             }
             // The connections this call read, as connect answered each
-            // (resource-connector.ts): the walk ran before the call, so
-            // a grant approved while it ran reaches only these.
+            // (bindings/resource-connector.ts): the walk ran before the call,
+            // so a grant approved while it ran reaches only these.
             const readNow = (answer.provenance?.connections ?? []).map(
               ({ connectionId }) => connectionId
             );
@@ -308,7 +311,7 @@ export class AppsApi extends RunApi {
               sources.connections.map((connection) => connection.id)
             );
             // An App that may read through its person's own connection
-            // (their mailbox: app-provenance.ts) hands over what only
+            // (their mailbox: apps/provenance.ts) hands over what only
             // they may read: the chat is marked first (chat/private-reads.ts).
             // From the walk before the call, unlike the outside-text
             // note: not covered is a grant on a personal or restricted
@@ -331,7 +334,7 @@ export class AppsApi extends RunApi {
             // What the App holds of each connection it may have read
             // (in its store too, from earlier calls), or that its Brain
             // reads handed it, is a third party's words: the run's
-            // result names each as outside data (code-mode.ts
+            // result names each as outside data (run-result.ts
             // `describeRun`), and what it may hold from a source the
             // platform can't place too, naming none.
             await noteOutsideText(

@@ -12,7 +12,7 @@ import type { SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import {
   permissions,
   triggerResources,
@@ -20,19 +20,15 @@ import {
   workflowResources,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { stopNoticed } from "../notifications.ts";
-import { allowingPermissionSql } from "../permissions.ts";
+import { stopNoticed } from "../organization/notifications.ts";
+import { allowingPermissionSql } from "../permissions/permissions.ts";
+import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
+import { isStaleRefusal, refusedForNow, startWorkflow } from "./starts.ts";
 import {
   connectorApprovalsReady,
   nextOccurrence,
   startStatusSql,
-} from "../trigger-resources.ts";
-import {
-  isStaleRefusal,
-  refusedForNow,
-  startWorkflow,
-} from "../workflow-starts.ts";
-import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
+} from "./trigger-resources.ts";
 
 // Starting the runs of independent schedule triggers (platform
 // specification 15.1, 15.2; trigger-resources.ts) from core's clock, every
@@ -47,11 +43,11 @@ import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
 //   instant in UTC, under the trigger alone (`startKeyOf`), whatever
 //   version of the workflow is live by then, and
 //   a start's receipt is one per trigger, person and key
-//   (workflow-starts.ts): the same occurrence started again is the same
+//   (starts.ts): the same occurrence started again is the same
 //   start, its run the same run, whatever became of it. A run cancelled
 //   since stays cancelled.
 // - A schedule acting on authority it lost. Each start is a trigger's
-//   start as any other (workflow-starts.ts): the trigger live and
+//   start as any other (starts.ts): the trigger live and
 //   enabled, of the workflow's live version, its person still with a
 //   role, and its own
 //   `start` grant active, all read again in the statement that admits it.
@@ -68,8 +64,8 @@ import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
 //   `maxFailedStarts` in a row it stops, keeping no next occurrence,
 //   audited once (`trigger.schedule.stopped`) with the code of the try
 //   that stopped it (`lastCode`), and its owner is told
-//   (notifications.ts), until they enable it again (whether or not it was
-//   disabled): a version published since doesn't start it again, as the
+//   (organization/notifications.ts), until they enable it again (whether or not
+//   it was disabled): a version published since doesn't start it again, as the
 //   failures may not be the workflow's. Core's own failures (its
 //   database away, a decision gone stale as it was admitted) never count:
 //   an outage of core's stops no schedule, it only delays it.
@@ -100,7 +96,7 @@ const minuteMs = 60_000;
  * next occurrence. `start_denied` is a trigger whose person left or lost
  * their role, whose `start` grant was revoked, or whose workflow is gone;
  * `start_invalid` an input the version no longer takes; `paused` a workflow
- * paused (workflow-pause.ts), whose occurrences are skipped and never
+ * paused (pause.ts), whose occurrences are skipped and never
  * counted toward stopping. A trigger disabled or deleted meanwhile
  * (`trigger_unavailable`) is read as due no more, so it is let be.
  */

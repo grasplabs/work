@@ -6,9 +6,9 @@ import { identifierSchema } from "./ids.ts";
 
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
-// every call (apps/core/src/models.ts); connect holds the credentials
-// (apps/connect/src/ai-provider-keys.ts) and makes the provider's HTTP
-// call (apps/connect/src/model-transport.ts). Keys belong to a person
+// every call (apps/core/src/models/models.ts); connect holds the credentials
+// (apps/connect/src/credentials/ai-provider-keys.ts) and makes the provider's
+// HTTP call (apps/connect/src/ai/model-transport.ts). Keys belong to a person
 // or organization (sealed in connect), or to Grasp for platform features
 // (connect Worker secrets, named here).
 //
@@ -67,9 +67,10 @@ export const aiEndpointLabelSchema = z
 
 /**
  * Every provider: an organization's, and ElevenLabs, which only Grasp's
- * own speech feature reaches, on Grasp's key (core's src/platform-ai.ts):
- * the admin's onboarding is said with it, an interview with Mistral,
- * which holds the onboarding interview too, on Grasp's key.
+ * own speech feature reaches, on Grasp's key (core's
+ * src/models/platform-ai.ts): the admin's onboarding is said with it, an
+ * interview with Mistral, which holds the onboarding interview too, on Grasp's
+ * key.
  */
 export const aiProviderIds = [
   ...organizationProviderIds,
@@ -162,7 +163,7 @@ export interface AiProviderSpec {
    * `<provider>/<model>` in pi's catalog. An explicit re-check asks
    * it, and a small call of core's own (a chat's title, core's
    * chat/titles.ts) goes to it for an organization whose default model is
-   * of the same maker and dearer (core's model-catalog.ts,
+   * of the same maker and dearer (core's models/catalog.ts,
    * `smallModelFor`). Never an older generation because it is cheaper, nor
    * a model the provider deprecated: pi's catalog prices each model but
    * says neither, so it is named here and moves with the provider's
@@ -218,7 +219,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
       "openai-completions": "https://api.openai.com/v1",
     },
     // Its audio endpoints too, for Grasp's own speech and transcription
-    // (core's src/platform-ai.ts): models, never files or an account's.
+    // (core's src/models/platform-ai.ts): models, never files or an account's.
     paths: [
       "/v1/responses",
       "/v1/chat/completions",
@@ -1089,7 +1090,7 @@ export interface AiProviderConnectApi {
    * The provider's response as it streams, or connect's own refusal
    * (`aiRefusedHeader`). Stops the request, before its answer began, when
    * a byte arrives on `stop` or it breaks; `stop` closing says the
-   * answer began (core's model-transport-connect.ts). Without one, only
+   * answer began (core's models/transport-connect.ts). Without one, only
    * the call's deadline stops it.
    */
   modelFetch: (

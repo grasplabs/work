@@ -1,3 +1,4 @@
+import type { ChatUpdate } from "@grasp-os/shared/chat";
 import {
   chatFileMaxBytes,
   chatFilePath,
@@ -5,8 +6,8 @@ import {
   chatFilesPerQuestionMax,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
-} from "@grasp-os/shared/chat";
-import type { ChatToolEvent, ChatUpdate } from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
@@ -17,7 +18,7 @@ import { z } from "zod";
 import { picturesPerRequestMaxBytes } from "../src/chat/assistant/chat-agent.ts";
 import { withFileText } from "../src/chat/files.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeResults,
   codeStep,

@@ -19,8 +19,8 @@ import {
   skillsFor,
 } from "../src/brain/skill-selection.ts";
 import type { SkillAt, SkillCardAt } from "../src/brain/skill-selection.ts";
-import releaseSkills from "../src/release-skills.ts";
-import { shippedSkills } from "../src/shipped-skills.ts";
+import releaseSkills from "../src/builtins/release-skills.ts";
+import { shippedSkills } from "../src/builtins/shipped-skills.ts";
 import { allEvents } from "./audit-events.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";

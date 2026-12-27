@@ -1,6 +1,6 @@
 // A model could copy a private tool result into a public query, including
 // after compaction, or try to send an address or token the person typed.
-import { webSourceSchema } from "@grasp-os/shared/chat";
+import { webSourceSchema } from "@grasp-os/shared/web-sources";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

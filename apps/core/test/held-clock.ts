@@ -2,7 +2,7 @@ import { vi } from "vite-plus/test";
 
 /**
  * Holds the date still until disposed, so no reading of a session ages
- * (session-check.ts `sessionRecheckMs`): whatever a test then sees change
+ * (rpc/session-check.ts `sessionRecheckMs`): whatever a test then sees change
  * was told, never found by a reading running out.
  */
 export const heldClock = (): Disposable => {

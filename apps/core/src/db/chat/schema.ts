@@ -4,7 +4,10 @@
  * object, so no table names it. Migrates itself on first wake-up after a
  * release.
  */
-import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+import type {
+  ChatFileType,
+  ChatPictureType,
+} from "@grasp-os/shared/chat-files";
 import type {
   ChatQuestionCredential,
   ModelEffort,
@@ -26,7 +29,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 import type { OutsideTextNote } from "../../chat/assistant/outside-text.ts";
-import { codeRunStatuses } from "../../code-run-statuses.ts";
+import { codeRunStatuses } from "../../platform/code-run-statuses.ts";
 
 export { auditOutbox } from "../object-outbox.ts";
 

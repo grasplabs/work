@@ -11,7 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import type { ChatSession } from "../src/chat/session.ts";
 import { ChatTranscript } from "../src/chat/transcript.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   activeTurnIn,
   chatOf,

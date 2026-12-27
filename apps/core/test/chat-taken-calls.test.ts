@@ -1,9 +1,9 @@
-import type { ChatPlan } from "@grasp-os/shared/chat";
+import type { ChatPlan } from "@grasp-os/shared/chat-plans";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   activeTurnIn,
   chatOf,

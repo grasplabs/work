@@ -10,15 +10,15 @@ import {
   watchEnds,
   watchersOf,
   setWatcherState,
-} from "../socket-watchers.ts";
+} from "../rpc/socket-watchers.ts";
 
 // The pages that follow a chat, as its own object (session.ts) knows
-// them: core's Worker holds a socket to it for each (upstream.ts), which
-// hibernates with it (socket-watchers.ts), so a chat open in a tab with
+// them: core's Worker holds a socket to it for each (rpc/upstream.ts), which
+// hibernates with it (rpc/socket-watchers.ts), so a chat open in a tab with
 // nothing happening costs nothing. Its person is named by the Worker,
 // from the session of the connection that follows, and the chat must be
 // theirs, as the object checks before it accepts (`ChatSession.fetch`);
-// whatever ends their session closes the connection (identity-changes.ts),
+// whatever ends their session closes the connection (rpc/identity-changes.ts),
 // and the Worker closes every socket it held for it.
 //
 // What the page is sent goes by position: each socket carries the last

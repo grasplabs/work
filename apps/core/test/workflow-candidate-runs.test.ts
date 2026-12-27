@@ -18,14 +18,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { sweepReleases } from "../src/release-retention.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { writeWorkflowState } from "../src/workflow-state.ts";
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
 import {
   candidateRunFor,
   candidateRunTrace,
@@ -33,7 +26,14 @@ import {
   sweepCandidateRuns,
   terminateCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { runEngine, runObjectOf } from "../src/workflows/engine.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { writeWorkflowState } from "../src/workflows/state.ts";
 import { aroundTrigger } from "./around-trigger.ts";
 import { allEvents } from "./audit-events.ts";
 import { withCpuKills } from "./cpu-kills.ts";

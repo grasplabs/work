@@ -304,8 +304,8 @@ describe("an app that signs in with a login", () => {
       const connectionId =
         new URL(connected.url).searchParams.get("connection") ?? "";
       // As connect leaves it once the app refuses the login it keeps
-      // (`markDead` in its tokens.ts): its session and fields gone, in the
-      // write that marks it.
+      // (`markDead` in its credentials/tokens.ts): its session and fields gone,
+      // in the write that marks it.
       const db = connectDb();
       await db.batch([
         db

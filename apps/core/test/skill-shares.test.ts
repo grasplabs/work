@@ -19,7 +19,7 @@ import {
   skillsReachOf,
 } from "../src/brain/skill-selection.ts";
 import type { SkillAt, SkillsReach } from "../src/brain/skill-selection.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import type { ChannelPlace } from "../src/channels/door-steps.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   personErasures,
@@ -27,14 +27,14 @@ import {
   skillDeletions,
   skillShares,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   approveShare,
   reconcileSkills,
   retireSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import {
   chatObjectOf,
   chatOf,

@@ -17,19 +17,17 @@ import type {
   Speaker,
 } from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat/source-keys.ts";
-import { connectionAccessOf } from "../connection-owners.ts";
-import { skillDeletions } from "../db/core/schema.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
-import { refusedOr } from "../refused.ts";
-import { connectionOfSource } from "../source-connections.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
+import { forgottenCaptures, skillDeletions } from "../db/core/schema.ts";
+import { refusedOr } from "../http/refused.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
@@ -46,6 +44,7 @@ import type {
 import { owedRecordErasures } from "./record-access.ts";
 import { withheldRunsOf } from "./run-access.ts";
 import { skillOfKey } from "./skill-keys.ts";
+import { connectionOfSource } from "./source-connections.ts";
 import {
   skillsKind,
   sourceKeyOf,
@@ -91,8 +90,35 @@ const readableCapturesOf = async (
   );
 };
 
-// A forget recorded before its erasure (capture-forgetting.ts): its key
-// alone is withheld until both of the Brain's stores erased it, as the
+/**
+ * Of `person`'s captures through `connections`, the keys whose forgetting
+ * is recorded and whose erasure is still owed
+ * (connections/captures/forgetting.ts): withheld from every read of their own
+ * store until it is done. Only those rows, by an index that holds them alone.
+ */
+const owedForgetsOf = async (
+  env: Pick<Env, "DB">,
+  person: string,
+  connections: readonly string[]
+): Promise<string[]> => {
+  if (connections.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({ id: forgottenCaptures.sourceId })
+    .from(forgottenCaptures)
+    .where(
+      and(
+        sql`${forgottenCaptures.erasing} = 1`,
+        eq(forgottenCaptures.personId, person),
+        sql`${forgottenCaptures.connectionId} IN (SELECT value FROM json_each(${JSON.stringify(connections)}))`
+      )
+    );
+  return rows.map(({ id }) => id);
+};
+
+// A forget recorded before its erasure (connections/captures/forgetting.ts):
+// its key alone is withheld until both of the Brain's stores erased it, as the
 // erasure may fail or be cut off and be finished later by the clock. Only
 // the erasures owed are read, by an index that holds them alone. One that
 // can't be read withholds every capture of the read, as a connection
@@ -897,8 +923,8 @@ export const erasedForGoodAs = async (
         : []
     );
   // A capture whose forget is recorded and its erasure still owed
-  // (capture-forgetting.ts) is erased for good once that erasure is
-  // finished, which nothing undoes: told so from the record on, as every
+  // (connections/captures/forgetting.ts) is erased for good once that erasure
+  // is finished, which nothing undoes: told so from the record on, as every
   // read of their store withholds it (`personalSourceAccess`). A record
   // that can't be read throws, as a store does.
   const captureConnections = [

@@ -25,7 +25,7 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addAs,
   addSource,
@@ -45,7 +45,7 @@ import type {
 } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain/search.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import type { ChannelPlace } from "../src/channels/door-steps.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import { encodeBrainPin } from "../src/chat/assistant/history-access.ts";
 import { chatAgentId, recordRunReads } from "../src/chat/assistant/scope.ts";
@@ -63,8 +63,8 @@ import {
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { channelWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { channelWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   askDeclining,
   askIn,
@@ -4559,9 +4559,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const incidental = "Parking is available near the station.";
     const readers = owner(chat.personId);
     const source = await added(incidental, readers);
-    const own = personalBrainOf(
-      inJurisdiction(env, env.BRAIN_STORE),
-      chat.personId
+    const own = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${chat.personId}`
     );
     await meantAs(own, source, 1, question);
     const subject = word();

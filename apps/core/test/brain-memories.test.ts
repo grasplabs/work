@@ -12,7 +12,7 @@ import {
 } from "../src/brain/index.ts";
 import { forgetFor, rememberFor } from "../src/brain/memory-actions.ts";
 import type { MemoryCaller } from "../src/brain/memory-actions.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { loseBrainReply } from "./brain-lost-reply.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";

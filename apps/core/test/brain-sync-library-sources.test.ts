@@ -1,4 +1,4 @@
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import {
@@ -11,8 +11,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { personOf } from "../src/connections.ts";
-import { pickSyncPlaces } from "../src/sync-picks.ts";
+import { pickSyncPlaces } from "../src/brain/sync-picks.ts";
+import { personOf } from "../src/connections/person.ts";
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {
@@ -54,7 +54,7 @@ import { connectDb } from "./test-env.ts";
 mockIdpWith(idp);
 
 // Where connect's index of a library and what the Brain keeps of it
-// could part (brain/sync.ts, the threat model of the Brain's declared
+// could part (brain/sync/pages.ts, the threat model of the Brain's declared
 // syncs): core erasing a place while connect still reads it from an index
 // that remembers what it sent; connect reading a place again from nothing
 // while core keeps what it had; a save of picks core never learned of; a

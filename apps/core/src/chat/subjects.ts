@@ -1,11 +1,11 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 
-import type { Person } from "../app-access.ts";
-import { draftOf } from "../app-drafted.ts";
-import { appFor, editableApp } from "../apps.ts";
+import type { Person } from "../apps/access.ts";
+import { appFor, editableApp } from "../apps/apps.ts";
+import { draftOf } from "../apps/drafts/drafted.ts";
 import type { Acting } from "../auth/identity.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import { requireWorkflowRole } from "../workflows/resources.ts";
 import type { QuestionSubject } from "./assistant/agent.ts";
 
 // An App or a workflow a chat's question has to do with, by the name core

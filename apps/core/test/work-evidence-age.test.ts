@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { embedderModel } from "../src/embedder.ts";
+import { embedderModel } from "../src/models/embedder.ts";
 import { settleOnboardingBrain } from "../src/onboarding/brain-bridge.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   personalChatsOf,
@@ -54,6 +54,7 @@ import {
   zendeskSaid,
 } from "./onboarding-team.ts";
 import type { Ids, PartJudge } from "./onboarding-team.ts";
+import { recallFrom } from "./recall-from.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // How old what a piece of work rests on is (packages/shared/src/
@@ -1963,7 +1964,7 @@ describe(
         const recovered = await drawing();
         expect(recovered?.source).not.toBe(original.source);
         await expect(brain.keyState(key)).resolves.toBe("erased");
-        const pack = await brain.recall({
+        const pack = await recallFrom(brain, {
           reader,
           question: "Xenocobalt",
           budget: { tokens: 4000 },

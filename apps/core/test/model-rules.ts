@@ -3,8 +3,8 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { beforeEach } from "vite-plus/test";
 
-import { models } from "../src/models.ts";
-import type { ModelCall } from "../src/models.ts";
+import { models } from "../src/models/models.ts";
+import type { ModelCall } from "../src/models/models.ts";
 import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
 import { fakeProviderFor } from "./model-provider.ts";

@@ -10,7 +10,7 @@ import { recallPassagesAs } from "../src/brain/index.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { brainUploads, teamMembers, users } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   chatOf,

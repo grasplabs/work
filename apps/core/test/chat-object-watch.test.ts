@@ -15,8 +15,8 @@ import {
 import { maxQueuedChat } from "../src/chat/rpc.ts";
 import { ChatTranscript, frameBytes } from "../src/chat/transcript.ts";
 import { ChatWorkRecord } from "../src/chat/work.ts";
-import { chatSession } from "../src/durable-objects.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
+import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import {
   askIn,
   model,
@@ -30,8 +30,8 @@ import {
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
-import { steppedDb } from "./racing-db.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // A page's follow of a chat on the chat's own object (chat/sockets.ts):

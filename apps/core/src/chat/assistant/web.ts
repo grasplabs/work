@@ -16,17 +16,17 @@ import {
   webQueryMaxLength,
   webUrlMaxLength,
 } from "@grasp-os/shared/capability";
-import {
-  webSourceExcerptMaxLength,
-  webSourceSchema,
-} from "@grasp-os/shared/chat";
-import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { goalOf } from "@grasp-os/shared/routines";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
+import {
+  webSourceExcerptMaxLength,
+  webSourceSchema,
+} from "@grasp-os/shared/web-sources";
+import type { WebSource } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
-import { personalWorkspaceId } from "../../personal-workspace.ts";
+import { personalWorkspaceId } from "../../platform/personal-workspace.ts";
 import { firstPagesIn } from "../addresses.ts";
 import { ProfileEntry, questionKind } from "../entries.ts";
 import type { ChatOwn, TurnRequest } from "../harness.ts";

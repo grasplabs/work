@@ -1,4 +1,4 @@
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/chat/assistant/scope.ts";

@@ -1,8 +1,8 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { z } from "zod";
 
-import { chatSession } from "../../durable-objects.ts";
-import { isChannelWorkspace } from "../../personal-workspace.ts";
+import { chatSession } from "../../platform/durable-objects.ts";
+import { isChannelWorkspace } from "../../platform/personal-workspace.ts";
 import { auditRefusal, auditToolCall, requireOpenRun } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
 

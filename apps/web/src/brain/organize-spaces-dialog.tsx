@@ -562,7 +562,7 @@ export const OrganizeSpacesDialog = ({
         <DialogHeader>
           <DialogTitle>{t`Organize Brain spaces`}</DialogTitle>
           <DialogDescription>
-            {t`Rename spaces, change their order, or move teams into the space that fits how your organization works.`}
+            {t`Rename spaces, change their order, or move teams into the space that fits how your company works.`}
           </DialogDescription>
         </DialogHeader>
         <SpacesEditor

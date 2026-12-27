@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { clientInternals, GraspClient } from "../src/app/client-core.ts";
-import { clientError, GraspError } from "../src/app/client-error.ts";
+import { clientInternals, GraspClient } from "../src/app/client/client-core.ts";
+import { clientError, GraspError } from "../src/app/client/client-error.ts";
 import type {
   FileTransport,
   TransferProgress,
-} from "../src/app/file-transport.ts";
-import { UploadTransfer } from "../src/app/upload-transfer.ts";
+} from "../src/app/client/file-transport.ts";
+import { UploadTransfer } from "../src/app/react/upload-transfer.ts";
 
 // One `useUpload` hook's transfer (spec 10.7.5), against the file
 // transport, which these tests play: what it answers (progress, a published file, a cancellation

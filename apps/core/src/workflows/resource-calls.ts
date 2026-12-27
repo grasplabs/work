@@ -27,11 +27,10 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { requireStepKey, runStubCall } from "../bindings.ts";
-import { captureConsentOf, captureRunRead } from "../connection-capture.ts";
+import { requireStepKey, runStubCall } from "../bindings/bindings.ts";
+import { captureRunRead } from "../connections/captures/capture.ts";
 import { permissions } from "../db/core/schema.ts";
-import { models } from "../models.ts";
-import { resolveCatalogKeys } from "../workflow-catalog.ts";
+import { models } from "../models/models.ts";
 import { writeJson } from "./bounded-json.ts";
 import {
   callBrain,
@@ -45,6 +44,7 @@ import {
   callReceipt,
   receiptKept,
 } from "./call-receipts.ts";
+import { resolveCatalogKeys } from "./catalog.ts";
 import { schemaOfDescriptor, takesExactly } from "./exact-values.ts";
 import { runFileTypeShown } from "./office-files.ts";
 import {
@@ -89,7 +89,7 @@ import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 //   own grant; for a connector, once more just before the call goes to
 //   connect, with nothing but the attempt's lease after it. Then the
 //   permission itself, as every call of the platform: connect's capability
-//   (`authorize`, bindings.ts).
+//   (`authorize`, bindings/bindings.ts).
 // - An effect repeated by a retry or a replay. A replay never calls: the
 //   step answers what it recorded. Each effect has its own idempotency
 //   key, its step's (`Effect.key`, the run and the task, so the same in
@@ -116,8 +116,8 @@ import { callTeammate, candidateTeammateAnswer } from "./teammate-calls.ts";
 //   record, the bytes go beside the input and are checked against its
 //   digests by connect and again by the connector, and none is kept
 //   (a held write keeps the digests only; its release reads the files
-//   again, pending-actions.ts). The call's receipts list each file's ID,
-//   type, size and digest, never its name or content.
+//   again, connections/held-actions/pending-actions.ts). The call's receipts
+//   list each file's ID, type, size and digest, never its name or content.
 // - Sensitive values in what a run records. A binding argument (a
 //   sensitive parameter's value, put in by the host) is sent to connect
 //   only, and a connector's answer that echoes one is refused
@@ -231,14 +231,6 @@ const kindOf = {
   "grasp.files": "files",
 } as const;
 
-/**
- * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
- * it exactly as it is (exact-values.ts): a contract checks what crosses
- * it, never fills in or changes it (`workflow.call_invalid`, naming
- * `what`, never the value). Written once by the bounded writer first, so
- * a value past what a step records, or nested deeper than a value may,
- * is refused before anything walks it.
- */
 /** `value` as JSON, as much as a step records, or `workflow.call_invalid`. */
 export const boundedAnswer = (value: unknown, what: string): Json => {
   const written = writeJson(value, {
@@ -260,6 +252,14 @@ export const boundedAnswer = (value: unknown, what: string): Json => {
   return parsed.data;
 };
 
+/**
+ * Refuses `value` unless the schema of `descriptor` (its JSON text) takes
+ * it exactly as it is (exact-values.ts): a contract checks what crosses
+ * it, never fills in or changes it (`workflow.call_invalid`, naming
+ * `what`, never the value). Written once by the bounded writer first, so
+ * a value past what a step records, or nested deeper than a value may,
+ * is refused before anything walks it.
+ */
 export const requireShape = (
   descriptor: string | undefined,
   value: unknown,
@@ -656,14 +656,8 @@ const callConnector = async (
   const connectionId = connectionIdSchema.parse(row.objectId);
   // Whatever it answers is a third party's: the run is marked before it
   // is asked, so it hands the Brain only how it ended (run-evidence.ts),
-  // kept or not, read or write. Beside it, the consent of the connection,
-  // before the call is sent: what a call under way across its item's
-  // choice to keep it again read is never kept (connection-capture.ts
-  // `Read`). That never fails it.
-  const [, seen] = await Promise.all([
-    markOutsideData(env, run.runId),
-    captureConsentOf(env, connectionId, call.operation),
-  ]);
+  // kept or not, read or write.
+  await markOutsideData(env, run.runId);
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.
@@ -698,7 +692,7 @@ const callConnector = async (
     {
       // A write that attaches files names the files use they come from,
       // so a held one's release decides that use's authority again
-      // (pending-actions.ts).
+      // (connections/held-actions/pending-actions.ts).
       context: runContext(run, call.from),
       permissionId: permissionIdSchema.parse(target.permissionId),
       connection: {
@@ -711,7 +705,7 @@ const callConnector = async (
     attached.files
   );
   // When the tool answered, before anything else is awaited: the Brain
-  // keeps the read made last (connection-capture.ts `Read`).
+  // keeps the read made last (connections/captures/capture.ts `Read`).
   const readAt = new Date();
   if (result.pending !== undefined) {
     // Connect never holds a workflow run's side effect: a held answer is
@@ -753,7 +747,7 @@ const callConnector = async (
     connectionId,
     call.operation,
     input,
-    { result, seen, readAt }
+    { result, readAt }
   );
   if (content === undefined) {
     return { output: answer, detail: {} };

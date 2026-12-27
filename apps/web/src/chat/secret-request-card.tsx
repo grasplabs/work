@@ -1,4 +1,4 @@
-import type { ChatSecretRequest } from "@grasp-os/shared/chat";
+import type { ChatSecretRequest } from "@grasp-os/shared/chat-asks";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";

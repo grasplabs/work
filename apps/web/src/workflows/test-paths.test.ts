@@ -1,11 +1,11 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import type { SampleDraft, SampleWords } from "./sample-values.ts";
 import { branchOf, otherWay, showingSteps } from "./test-paths.ts";
 import { fittedDrafts, testPartsOf, usedParts } from "./test-samples.ts";
 import type { TestDrafts } from "./test-samples.ts";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // The next way worth seeing after a draft's test: read from the draft's own
 // rules, so what it changes is what sends the run the other way.

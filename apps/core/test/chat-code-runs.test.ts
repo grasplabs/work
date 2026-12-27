@@ -10,7 +10,7 @@ import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import { endedRunsKept } from "../src/chat/assistant/chat-code-runs.ts";
 import { connectionRead } from "../src/chat/assistant/scope.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   chatOf,
   conversationIn,

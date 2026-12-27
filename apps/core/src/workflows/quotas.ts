@@ -127,7 +127,7 @@ import { busyRetryAfterSeconds, slotFree } from "./admission.ts";
  * calls one run makes (`maxModelCalls`), the host calls its attempts make,
  * the attempts running at once in the client and of one App
  * (admission.ts), how long one step waits for load, and the independent
- * workflows and live triggers one person creates (workflow-resources.ts,
+ * workflows and live triggers one person creates (resources.ts,
  * trigger-resources.ts).
  */
 const quotaLimitNames = [
@@ -528,7 +528,7 @@ export interface QuotaAttempt {
   generation: number;
   /**
    * How long its step has waited for load since its last admission, if it
-   * has: its rounds' waits added up, not the time between them (host.ts).
+   * has: its rounds' waits added up, not the time between them (step-waits.ts).
    */
   waitedMs?: number;
   /** When the engine gives up on it (ms since the epoch). */

@@ -207,7 +207,7 @@ export const isLongDocument = (source: BrainEvalSource): boolean =>
   passagesOf([source]).length > 1;
 
 /**
- * What decides a question's groups in a report (scripts/
+ * What decides a question's groups in a report (scripts/evals/
  * brain-eval-scoring.ts `groups`): its language and its source's, what it
  * expects and how its source is found, whether its source is a long
  * document, and whether its answer has a look-alike. The scripts that read

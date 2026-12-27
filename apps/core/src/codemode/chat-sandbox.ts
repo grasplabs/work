@@ -7,7 +7,7 @@ import type {
   RemoteCodemodeSandboxOptions,
 } from "@earendil-works/pi-codemode/portable";
 
-import type { CodeRunStatus } from "../code-run-statuses.ts";
+import type { CodeRunStatus } from "../platform/code-run-statuses.ts";
 import { scriptCall } from "./sandbox-host.ts";
 
 /**

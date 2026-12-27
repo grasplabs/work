@@ -5,10 +5,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { platformAi } from "../src/models/platform-ai.ts";
+import { keepLine, storedKeyOf } from "../src/models/voice/speech-cache.ts";
+import { speechModel } from "../src/models/voice/speech.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform-ai.ts";
-import { keepLine, storedKeyOf } from "../src/speech-cache.ts";
-import { speechModel } from "../src/speech.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   platformElevenLabsKey,

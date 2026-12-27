@@ -86,7 +86,7 @@ const slow = (
  * Settings, on `start`, beside the app's pages: Profile and Security,
  * sections that show at once; Teams and Apps, which read before they show
  * until their gate opens, each with its skeleton (`data-skeleton`);
- * Workspace, whose read fails; Billing, which leads on to Profile.
+ * Company, whose read fails; Billing, which leads on to Profile.
  */
 const settingsOn = async (start: string) => {
   const gates = {
@@ -132,8 +132,8 @@ const settingsOn = async (start: string) => {
             loader: () => {
               throw new Error("The workspace couldn't be read");
             },
-            errorComponent: () => <p data-failed="Workspace">Not loaded</p>,
-            component: () => <p data-page="Workspace">Workspace</p>,
+            errorComponent: () => <p data-failed="Company">Not loaded</p>,
+            component: () => <p data-page="Company">Company</p>,
           }),
           createRoute({
             getParentRoute: () => settings,
@@ -238,7 +238,7 @@ describe("Settings' header", () => {
     await untilShown('[data-page="Profile"]');
     const ledOn = named();
     await go("/settings/workspace");
-    await untilShown('[data-failed="Workspace"]');
+    await untilShown('[data-failed="Company"]');
     const failed = named();
     // Teams, then Security before Teams came.
     const first = go("/settings/teams");
@@ -253,7 +253,7 @@ describe("Settings' header", () => {
 
     expect({ ledOn, failed, twoInARow: named() }).toStrictEqual({
       ledOn: { header: "Profile" },
-      failed: { header: "Workspace" },
+      failed: { header: "Company" },
       twoInARow: { header: "Security" },
     });
   });

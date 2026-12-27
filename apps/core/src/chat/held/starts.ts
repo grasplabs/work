@@ -28,25 +28,25 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../../audit/outbox.ts";
 import type { Member } from "../../auth/identity.ts";
-import type { Swept } from "../../cleanup.ts";
+import type { Swept } from "../../clock/cleanup.ts";
 import {
   agentHeldStarts,
   workflowResources,
   workflowStartReceipts,
 } from "../../db/core/schema.ts";
-import { chatSession } from "../../durable-objects.ts";
-import { requireWorkflowRole } from "../../workflow-resources.ts";
+import { chatSession } from "../../platform/durable-objects.ts";
+import { startResourceRun } from "../../workflows/resource-runs.ts";
+import { requireWorkflowRole } from "../../workflows/resources.ts";
 import {
   decideWorkflowStart,
   isStaleRefusal,
   refusedForNow,
   receiptOf,
   startWorkflow,
-} from "../../workflow-starts.ts";
-import type { StartInvoker } from "../../workflow-starts.ts";
-import { startResourceRun } from "../../workflows/resource-runs.ts";
+} from "../../workflows/starts.ts";
+import type { StartInvoker } from "../../workflows/starts.ts";
 import { chatAuthority, chatContext } from "../assistant/scope.ts";
 import type { AgentScope } from "../assistant/scope.ts";
 import { requireWorkContext } from "../assistant/work-contexts.ts";
@@ -86,7 +86,7 @@ import { chatRefOf, ofChat } from "../ref.ts";
 //   retention, workflows/retention.ts); the clock empties a lapsed one's
 //   (`sweepHeldStartInputs`); and the rows go with their chat
 //   (`dropHeldStarts`, chat/workspace.ts) and their person's erasure
-//   (person-erasure.ts).
+//   (organization/erasure/person-erasure.ts).
 // - A start whose input came from what its chat can no longer read: once
 //   the chat finds something it read erased (chat/assistant/conversation.ts
 //   `withholdErased`), its open held starts are withdrawn

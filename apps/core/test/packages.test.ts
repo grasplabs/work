@@ -32,12 +32,12 @@ import {
   tookTooLong,
   tooLargeToBuild,
 } from "../../../packages/builder/src/settings.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
-import { removeApp } from "../src/app-removal.ts";
-import { setArchived } from "../src/app-status.ts";
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
+import { removeApp } from "../src/apps/removal.ts";
+import { setArchived } from "../src/apps/status.ts";
+import { cacheKeyOf } from "../src/apps/versions/build-cache.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { cacheKeyOf } from "../src/build-cache.ts";
 import { dependencyRequests } from "../src/db/core/schema.ts";
 import { boundParametersMax } from "../src/db/d1.ts";
 import { appPackageModules } from "../src/packages/build.ts";
@@ -66,7 +66,7 @@ import {
   rescanPackages,
 } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import {

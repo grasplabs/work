@@ -390,7 +390,7 @@ const lines = {
   },
   /**
    * A read held because it would send its request to a website outside
-   * Grasp (connect's call.ts `visitsOf`), by the hosts it would visit.
+   * Grasp (connect's calls/call.ts `visitsOf`), by the hosts it would visit.
    */
   heldVisit: {
     en: "Let {connection} visit {hosts}?",

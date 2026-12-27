@@ -6,8 +6,11 @@ import {
   chatFileTypes,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
-} from "@grasp-os/shared/chat";
-import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
+import type {
+  ChatFileType,
+  ChatPictureType,
+} from "@grasp-os/shared/chat-files";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { imageEnded, imageHeaderOf } from "@grasp-os/shared/image-header";
 import type { ImageHeader } from "@grasp-os/shared/image-header";

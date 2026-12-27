@@ -27,7 +27,7 @@ import { idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 /**
  * Whom a shared skill is for: every member (`company`), or one team's
- * members (`team`). Stored by core (skill-shares.ts) as the Brain's own
+ * members (`team`). Stored by core (skills/shares.ts) as the Brain's own
  * name of that group (`audienceKeyOf`), and read back only through
  * `audienceOf`, which never takes a missing or malformed one for the
  * company.
@@ -81,7 +81,7 @@ const sharedSkillOf = (audience: SkillAudience, name: string): Skill =>
 
 /**
  * Core's own reader of `audience`'s skills, live and retired, for the
- * reconciler (skill-shares.ts): the release's person, which no member is,
+ * reconciler (skills/shares.ts): the release's person, which no member is,
  * so it acts for nobody; it reads versions alone, never answering text.
  */
 const decisionsReaderOf = (audience: SkillAudience): Reader => ({
@@ -124,7 +124,7 @@ export const sharedChangeVersion = async (
   });
 
 /**
- * Writes `audience`'s skill `name` as a decision says (skill-shares.ts):
+ * Writes `audience`'s skill `name` as a decision says (skills/shares.ts):
  * `text` as its next version, readable by the audience's members (every
  * member, or the team's), or `retired`, readable by no one (its versions
  * stay as history). Under `change`, the decision's own, so a retry writes
@@ -174,7 +174,7 @@ export const writeSharedSkill = async (
  * `text` as a person's own skill takes it (`addOwnSkill`): a skill in the
  * Agent Skills format whose card names it, what it needs readable, at
  * most an instruction file's length; `skills.invalid` otherwise. What
- * shows a skill a person may add (skill-proposals.ts) asks the same.
+ * shows a skill a person may add (skills/proposals.ts) asks the same.
  */
 export const ownSkillTextOf = (text: unknown): string => {
   const name = skillCardOf(
@@ -285,7 +285,7 @@ export const eraseOwnSkill = async (
 // Skill proposals (GRA-1756): a draft of a person's own skill, which the
 // Brain's model writes in their own store from sources of theirs that keep
 // ending the same way (@grasp-os/brain skill-proposals.ts). Core
-// decides when and from which (skill-proposals.ts); here they are named
+// decides when and from which (skills/proposals.ts); here they are named
 // for the store, each call for the member core verified alone, in their
 // own store alone.
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
+import { connectionAudienceSchema } from "./connection-audience.ts";
+import { connectionPersonSchema } from "./connection-person.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema } from "./ids.ts";
 import {

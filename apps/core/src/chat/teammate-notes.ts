@@ -10,10 +10,10 @@ import {
 } from "@grasp-os/shared/teammates";
 import type { Key, NoteProposal } from "@grasp-os/shared/teammates";
 
-import { unfoundedIn } from "../draft-facts.ts";
-import { teammateObject } from "../durable-objects.ts";
-import { live } from "../teammate-access.ts";
-import { toldTo } from "../teammate-lessons.ts";
+import { teammateObject } from "../platform/durable-objects.ts";
+import { requireTeammate } from "../teammates/access.ts";
+import { unfoundedIn } from "../teammates/draft-facts.ts";
+import { toldTo } from "../teammates/lessons.ts";
 import { resultLimits } from "./assistant/code-mode.ts";
 import { proposeNoteName } from "./assistant/messages.ts";
 import { isTheirWords } from "./assistant/remember.ts";
@@ -21,7 +21,7 @@ import type { Said } from "./assistant/remember.ts";
 
 // What a Soul's reviewer tells it in its chat, kept for its replies: how it
 // writes from now on, a line of its playbook, or something about the one
-// person it writes to, kept beside the replies to them (src/teammate.ts
+// person it writes to, kept beside the replies to them (teammates/teammate.ts
 // `tell`). The model only proposes. What can go wrong, and what holds it:
 //
 // - A mail the chat read has it keep something. A call keeps nothing: only
@@ -110,7 +110,7 @@ export const proposeNoteTool = (
       const key = { teammateId };
       // A rule is its owner's to give. What is about one person is told, and
       // forgotten, by whoever checks the replies to them.
-      const { name } = await live(
+      const { name } = await requireTeammate(
         env,
         userId,
         key,
@@ -169,7 +169,7 @@ export const proposeNoteTool = (
           {
             type: "text" as const,
             // Words taken away, or back again, can put what waits out of date
-            // (src/teammate.ts `tell`).
+            // (teammates/teammate.ts `tell`).
             text: `Shown on a card. Nothing changes before they press there, so never say it is done.${data.says === null ? "" : " Replies that wait for a check stay as they are, also after their yes, unless your playbook said this before: look for those that go against it, and name them by subject and reader, to be written again."}`,
           },
         ],

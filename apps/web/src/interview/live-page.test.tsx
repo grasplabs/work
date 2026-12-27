@@ -61,7 +61,7 @@ import { coreFailing, reachFakeInterview } from "./test-interview.ts";
 //   meanwhile counting as a turn the same way.
 //
 // Stephen's check-ins (loop.ts `checkInAfterTurn`,
-// @grasp-os/shared/interview-check-in), where the interview stands against
+// check-in.ts), where the interview stands against
 // his checklist, told as a turn lands. The ways they can fail, tried here:
 //
 // - A check-in told twice, on a render or when the conversation drops and

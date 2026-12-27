@@ -11,12 +11,12 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   eraseOwedKickoffs,
   settleOnboardingBrain,
 } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { allEvents } from "./audit-events.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";

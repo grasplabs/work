@@ -12,15 +12,15 @@ import {
   permissions,
   stoppedConnections,
 } from "../db/core/schema.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 
 // What a connection's kept events are for (event-waits.ts), and deleting
 // the personal connections' ones that lost their use, with their
 // payloads in their owners' Workspace objects: by the act that ended
 // their use, in its own batch (an approval revoked or replaced:
-// binding-approvals.ts; a grant revoked: permissions.ts), which reach
-// here without the routing and its imports.
+// bindings/approvals.ts; a grant revoked: permissions/permissions.ts), which
+// reach here without the routing and its imports.
 
 /** What a connection's origin starts with (event-waits.ts `connectionOriginOf`). */
 export const connectionPrefix = "connection:";
@@ -52,7 +52,7 @@ export const keptPerStatement = 100;
  * (`unusedKeptDeleted`, in the batch that publishes a later version, and
  * the sweep). A new approval (another connection, another declaration,
  * one replacing it) has none. Today consent is given only by the owner
- * approving the binding themself (binding-approvals.ts); an owner who
+ * approving the binding themself (bindings/approvals.ts); an owner who
  * isn't an admin consenting in the web app, and revoking it there, comes
  * with GRA-2473.
  */

@@ -34,7 +34,7 @@ import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 // deployer binds it to the gateway's `Builder`, its props naming the
 // organization, which hands each request to a container of its own
 // (apps/gateway); on-prem to the builder the sandbox supervisor serves
-// on a socket of its own (scripts/workerd-sandbox.ts); in local dev, the
+// on a socket of its own (packages/sandbox); in local dev, the
 // end-to-end tests and core's tests to the same program as a Node
 // process. What could go wrong, and what stops it:
 //

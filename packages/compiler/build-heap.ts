@@ -9,7 +9,7 @@
  *   of each blueprint in the folders `<blueprints>`, with the modules
  *   the host generates for it
  *   (`server/_generated/`), as core's save does
- *   (apps/core/src/draft-references.ts), and those of `hello` grown to
+ *   (apps/core/src/apps/drafts/references.ts), and those of `hello` grown to
  *   the App's limits (app-at-limits.ts, {@link atLimits}).
  *   It loads the SDK and the App's code, so it runs without the cap.
  * - `node --max-heap-size=<MB> build-heap.ts build <release> <files.json>

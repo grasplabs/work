@@ -1,4 +1,4 @@
-import type { ChatMake } from "@grasp-os/shared/chat";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { useSyncExternalStore } from "react";
 
 import { storeOverStills } from "../souls/kept-stills.ts";

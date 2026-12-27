@@ -1,12 +1,12 @@
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { accessTokenFor, grantedScopesOf } from "../src/credentials/tokens.ts";
 import { connectionTokens } from "../src/db/schema.ts";
-import { accessTokenFor, grantedScopesOf } from "../src/tokens.ts";
 import { attach, bytesOf } from "./attachments.ts";
 import {
   agentFor,

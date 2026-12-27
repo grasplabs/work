@@ -4,12 +4,12 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import { RpcPromise } from "capnweb";
 
-import { membersOnly, openToGuests } from "./guest-access.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { staffAudited } from "./staff-audit.ts";
-import type { WaitingRpc } from "./waiting-rpc.ts";
+import { staffAudited } from "./audit/staff-audit.ts";
+import type { WaitingRpc } from "./decisions/waiting-rpc.ts";
+import { membersOnly, openToGuests } from "./organization/guest-access.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 /**
  * `build`, made at its first call: every call, the first's at once
@@ -40,7 +40,7 @@ const once = <T>(
   };
 };
 
-/** What every area is: a target a browser may call, bounded (rpc-target.ts). */
+/** What every area is: a target a browser may call, bounded (rpc/target.ts). */
 type Bounded = InstanceType<typeof CoreRpcTarget>;
 
 /**
@@ -117,14 +117,14 @@ export const sessionAreas = (
   ended: AbortSignal = closed
 ) => {
   // Every view and action of Grasp's staff, in every area, is in the
-  // client's audit log (staff-audit.ts): the one check they all ask.
+  // client's audit log (audit/staff-audit.ts): the one check they all ask.
   const audited = staffAudited(env, connectionCheck);
   // A guest's connection is answered as nobody's everywhere but where
-  // guest-access.ts opens it to them (`openToGuests`).
+  // organization/guest-access.ts opens it to them (`openToGuests`).
   const check = membersOnly(audited);
   const areas = {
     sessions: once(ended, async () => {
-      const { SessionsRpc } = await import("./own-sessions.ts");
+      const { SessionsRpc } = await import("./organization/own-sessions.ts");
       return new SessionsRpc(env, check, sessionId);
     }),
     channelAccounts: once(ended, async () => {
@@ -132,7 +132,8 @@ export const sessionAreas = (
       return new ChannelAccountsRpc(env, check);
     }),
     notifications: once(ended, async () => {
-      const { NotificationsRpc } = await import("./notifications.ts");
+      const { NotificationsRpc } =
+        await import("./organization/notifications.ts");
       return new NotificationsRpc(env, check);
     }),
     heldStarts: once(ended, async () => {
@@ -148,7 +149,7 @@ export const sessionAreas = (
       return new ChatsRpc(env, check, closed);
     }),
     apps: once(ended, async () => {
-      const { AppsRpc } = await import("./apps-rpc.ts");
+      const { AppsRpc } = await import("./apps/rpc.ts");
       return new AppsRpc(env, check, sessionId);
     }),
     brain: once(ended, async () => {
@@ -160,7 +161,7 @@ export const sessionAreas = (
       return new BrainSourcesRpc(env, check);
     }),
     skills: once(ended, async () => {
-      const { SkillsRpc } = await import("./skills-rpc.ts");
+      const { SkillsRpc } = await import("./skills/rpc.ts");
       return new SkillsRpc(env, check);
     }),
     brainMemories: once(ended, async () => {
@@ -168,37 +169,37 @@ export const sessionAreas = (
       return new BrainMemoriesRpc(env, check);
     }),
     opportunities: once(ended, async () => {
-      const { OpportunitiesRpc } = await import("./opportunities-rpc.ts");
+      const { OpportunitiesRpc } = await import("./opportunities/rpc.ts");
       return new OpportunitiesRpc(env, check);
     }),
     instructions: once(ended, async () => {
-      const { InstructionsRpc } = await import("./instructions-rpc.ts");
+      const { InstructionsRpc } = await import("./skills/instructions-rpc.ts");
       return new InstructionsRpc(env, check);
     }),
     permissions: once(ended, async () => {
-      const { PermissionsRpc } = await import("./permissions-rpc.ts");
+      const { PermissionsRpc } = await import("./permissions/rpc.ts");
       return new PermissionsRpc(env, check);
     }),
     bindingApprovals: once(ended, async () => {
       const { BindingApprovalsRpc } =
-        await import("./binding-approvals-rpc.ts");
+        await import("./bindings/approvals-rpc.ts");
       return new BindingApprovalsRpc(env, check);
     }),
     connections: once(ended, async () => {
-      const { ConnectionsRpc } = await import("./connections.ts");
+      const { ConnectionsRpc } = await import("./connections/connections.ts");
       return new ConnectionsRpc(env, check);
     }),
     drafts: once(ended, async () => {
-      const { DraftsRpc } = await import("./drafts-rpc.ts");
+      const { DraftsRpc } = await import("./apps/drafts/rpc.ts");
       return new DraftsRpc(env, check, closed);
     }),
     clientConnectors: once(ended, async () => {
       const { ClientConnectorsRpc } =
-        await import("./client-connectors-rpc.ts");
+        await import("./connections/client-connectors-rpc.ts");
       return new ClientConnectorsRpc(env, check);
     }),
     versions: once(ended, async () => {
-      const { VersionsRpc } = await import("./versions-rpc.ts");
+      const { VersionsRpc } = await import("./versions/rpc.ts");
       return new VersionsRpc(env, check);
     }),
     workflows: once(ended, async () => {
@@ -207,7 +208,7 @@ export const sessionAreas = (
     }),
     workflowResources: once(ended, async () => {
       const { WorkflowResourcesRpc } =
-        await import("./workflow-resources-rpc.ts");
+        await import("./workflows/resources-rpc.ts");
       return new WorkflowResourcesRpc(env, check, closed);
     }),
     decisions: once(ended, async () => {
@@ -219,7 +220,7 @@ export const sessionAreas = (
       return new DependenciesRpc(env, check);
     }),
     pages: once(ended, async () => {
-      const { PagesRpc } = await import("./pages-rpc.ts");
+      const { PagesRpc } = await import("./apps/pages/rpc.ts");
       return new PagesRpc(
         env,
         check,
@@ -228,52 +229,56 @@ export const sessionAreas = (
       );
     }),
     members: once(ended, async () => {
-      const { MembersRpc } = await import("./members.ts");
+      const { MembersRpc } = await import("./organization/members.ts");
       return new MembersRpc(env, check);
     }),
     directoryGroups: once(ended, async () => {
-      const { DirectoryGroupsRpc } = await import("./directory-groups.ts");
+      const { DirectoryGroupsRpc } = await import("./directory/groups.ts");
       return new DirectoryGroupsRpc(env, check);
     }),
     organization: once(ended, async () => {
-      const { OrganizationRpc } = await import("./organization.ts");
+      const { OrganizationRpc } =
+        await import("./organization/organization.ts");
       return new OrganizationRpc(env, check);
     }),
     orgSettings: once(ended, async () => {
-      const { OrgSettingsRpc } = await import("./org-settings.ts");
+      const { OrgSettingsRpc } = await import("./organization/settings.ts");
       return new OrgSettingsRpc(env, check);
     }),
     stephenRequests: once(ended, async () => {
-      const { StephenRequestsRpc } = await import("./stephen-requests.ts");
+      const { StephenRequestsRpc } =
+        await import("./channels/stephen-report.ts");
       return new StephenRequestsRpc(env, check);
     }),
     audit: once(ended, async () => {
-      const { AuditRpc } = await import("./audit-rpc.ts");
+      const { AuditRpc } = await import("./audit/rpc.ts");
       return new AuditRpc(env, check);
     }),
     models: once(ended, async () => {
-      const { ModelsRpc } = await import("./models-rpc.ts");
+      const { ModelsRpc } = await import("./models/rpc.ts");
       return new ModelsRpc(env, check);
     }),
     aiProviders: once(ended, async () => {
-      const { AiProvidersRpc } = await import("./ai-providers.ts");
+      const { AiProvidersRpc } = await import("./models/ai-providers.ts");
       return new AiProvidersRpc(env, check);
     }),
     personalAi: once(ended, async () => {
-      const { PersonalAiRpc } = await import("./personal-ai-rpc.ts");
+      const { PersonalAiRpc } = await import("./models/personal-ai-rpc.ts");
       return new PersonalAiRpc(env, check);
     }),
     pendingActions: once(ended, async () => {
-      const { PendingActionsRpc } = await import("./pending-actions.ts");
+      const { PendingActionsRpc } =
+        await import("./connections/held-actions/pending-actions.ts");
       return new PendingActionsRpc(env, check);
     }),
     unknownOutcomes: once(ended, async () => {
-      const { UnknownOutcomesRpc } = await import("./unknown-outcomes.ts");
+      const { UnknownOutcomesRpc } =
+        await import("./connections/held-actions/unknown-outcomes.ts");
       return new UnknownOutcomesRpc(env, check);
     }),
     // Read from and acting through the areas above, with their checks.
     teammates: once(ended, async () => {
-      const { TeammatesRpc } = await import("./teammates-rpc.ts");
+      const { TeammatesRpc } = await import("./teammates/rpc.ts");
       return new TeammatesRpc(env, check);
     }),
     waiting: once(ended, async (): Promise<WaitingRpc> => {
@@ -291,8 +296,8 @@ export const sessionAreas = (
         bindings,
         skills,
       ] = await Promise.all([
-        import("./waiting-rpc.ts"),
-        import("./pending-actions.ts"),
+        import("./decisions/waiting-rpc.ts"),
+        import("./connections/held-actions/pending-actions.ts"),
         areas.pendingActions(),
         areas.unknownOutcomes(),
         areas.permissions(),
@@ -320,7 +325,7 @@ export const sessionAreas = (
     }),
     // The person's own Home: what they chose it shows and reads.
     home: once(ended, async () => {
-      const { HomeRpc } = await import("./home-rpc.ts");
+      const { HomeRpc } = await import("./home/rpc.ts");
       return new HomeRpc(env, check);
     }),
   } satisfies Record<SessionAreaName, () => Promise<Bounded>>;
@@ -335,15 +340,20 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
   ReturnType<SessionAreas[K]>
 >;
 
+/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
+type SessionAreaGetters = {
+  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
+};
+
 /**
  * What a signed-in person reaches over `/rpc`. Every API here has the same
  * form: an RpcTarget built once per session with core's env and a session
  * check, holding no identity. Each method runs through `withPerson`, which
  * checks the session first and hands over the identity that check returned,
  * so a method can't reach the person without the check, or use one kept
- * from an earlier call. There's no base class: an RpcTarget's methods,
- * protected ones too, can be called over RPC, so each keeps its env and
- * check in private fields.
+ * from an earlier call. No base class holds them for the areas: an RpcTarget's
+ * methods, protected ones too, can be called over RPC, so each keeps its env
+ * and check in private fields.
  *
  * Each area's code loads at the first call into it, by `await import()`,
  * as core loads each Durable Object's code at its first use (index.ts): a
@@ -355,11 +365,6 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
  * (https://github.com/cloudflare/capnweb#constructing-rpcpromise-from-a-promise),
  * to the same object every time, with the same checks.
  */
-/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
-type SessionAreaGetters = {
-  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
-};
-
 export class SessionRpc
   extends CoreRpcTarget
   implements SessionApi, SessionAreaGetters
@@ -471,7 +476,7 @@ export class SessionRpc
       if (person.staff) {
         throw roleErrors.create("role.forbidden");
       }
-      const { setOwnName } = await import("./own-name.ts");
+      const { setOwnName } = await import("./organization/own-name.ts");
       await setOwnName(this.#env, person, name);
     });
     // The connection's reading of who they are holds their old name: the
@@ -481,7 +486,7 @@ export class SessionRpc
 
   async backdrop(): Promise<BackdropKind> {
     return await withPerson(this.#check, async (person) => {
-      const { ownBackdrop } = await import("./own-backdrop.ts");
+      const { ownBackdrop } = await import("./organization/own-backdrop.ts");
       return await ownBackdrop(this.#env, person);
     });
   }
@@ -490,7 +495,7 @@ export class SessionRpc
     // Anyone signed in, Grasp's staff too, for themselves: how their own
     // page looks. Never a guest, whose connection reaches neither.
     await withPerson(this.#check, async (person) => {
-      const { setOwnBackdrop } = await import("./own-backdrop.ts");
+      const { setOwnBackdrop } = await import("./organization/own-backdrop.ts");
       await setOwnBackdrop(this.#env, person, backdrop);
     });
   }

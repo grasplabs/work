@@ -1,15 +1,11 @@
 import { z } from "zod";
 
 import type { PendingBindings } from "./binding-approvals.ts";
-import type {
-  CatalogSource,
-  ListedConnection,
-  PendingAction,
-  UnknownOutcome,
-} from "./connect.ts";
-import { unknownOutcomeKeySchema } from "./connect.ts";
+import type { ListedConnection } from "./connections.ts";
+import type { CatalogSource } from "./connector-catalog.ts";
 import type { DecisionView } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
+import type { PendingAction } from "./held-actions.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type { HomeBriefEntry, HomePrepared } from "./home-preferences.ts";
 import { identifierMaxLength, identifierSchema } from "./ids.ts";
@@ -29,9 +25,11 @@ import type { Permission } from "./permissions.ts";
 import type { ChatOutcome, RoutineNews } from "./routines.ts";
 import type { SkillShare } from "./skills.ts";
 import type { Card, Decision, Public } from "./teammates.ts";
+import type { UnknownOutcome } from "./unknown-outcomes.ts";
+import { unknownOutcomeKeySchema } from "./unknown-outcomes.ts";
 
-// What waits on a person (core's waiting-rpc.ts): one feed of everything
-// that stops until they decide or do something, each item of a kind,
+// What waits on a person (core's decisions/waiting-rpc.ts): one feed of
+// everything that stops until they decide or do something, each item of a kind,
 // with the verdicts it takes there and then. Core reads every kind
 // through its own API, as the person may read it, so the feed shows
 // nobody anything they couldn't see already, and a verdict acts through
@@ -221,7 +219,7 @@ export interface SkillShareItem extends ItemBase {
  * One item from the person's own Home brief: a meeting today or tomorrow,
  * or a mail thread that waits for their reply. Its content lives only in
  * the person's own Workspace object; its `id` is a per-person HMAC-SHA256
- * of `entry.key` derived in `Workspace` (`chat/workspace.ts`), which is the
+ * of `entry.key` derived in `Workspace` (`workspace.ts`), which is the
  * only identifier stored in D1 `home_item_state`.
  */
 export interface BriefItem extends ItemBase {

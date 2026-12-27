@@ -19,7 +19,7 @@ import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 
-// The kickoff brought in from Grasp's admin (src/admin-kickoff.ts,
+// The kickoff brought in from Grasp's admin (src/staff/kickoff.ts,
 // GRA-1099). The ways it can fail, tried first:
 //
 // - Anyone but the admin bringing a transcript in, unsigned: refused

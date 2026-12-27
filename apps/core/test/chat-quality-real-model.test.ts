@@ -7,18 +7,21 @@ import {
   pairWinner,
   scoreAnswer,
   summarize,
-} from "../../../scripts/chat-eval-scoring.ts";
-import type { Observation, Trial } from "../../../scripts/chat-eval-scoring.ts";
+} from "../../../scripts/evals/chat-eval-scoring.ts";
+import type {
+  Observation,
+  Trial,
+} from "../../../scripts/evals/chat-eval-scoring.ts";
 import { addSource } from "../src/brain/index.ts";
 import {
   chatAgentId,
   chatAuthority,
   chatContext,
 } from "../src/chat/assistant/scope.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { parseModelRef } from "../src/model-catalog.ts";
-import { models } from "../src/models.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { parseModelRef } from "../src/models/catalog.ts";
+import { models } from "../src/models/models.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { askIn, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";

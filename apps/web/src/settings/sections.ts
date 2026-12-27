@@ -75,7 +75,7 @@ const settingsGroups: readonly SettingsGroup[] = [
   },
   {
     id: "workspace",
-    title: msg({ message: "Workspace", context: "settings group" }),
+    title: msg({ message: "Company", context: "settings group" }),
   },
 ];
 
@@ -123,7 +123,7 @@ const settingsSections: readonly SettingsSection[] = [
   },
   {
     id: "workspace",
-    label: msg`Workspace`,
+    label: msg`Company`,
     href: "/settings/workspace",
     group: "workspace",
     icon: BuildingIcon,

@@ -10,7 +10,7 @@
 // - The deployer's own checks of a core (the smoke check and probe before
 //   the hostname is in the router's map, drift): its script in the
 //   clients' dispatch namespace, through the deployer's own binding of it
-//   (`DISPATCHER`, the namespace the router binds, `coreAddressOf`), with
+//   (`CLIENT_DISPATCHER`, the namespace the router binds, `coreAddressOf`), with
 //   the router secret it derives.
 //
 // On-prem cores aren't reached this way: an install calls out to Grasp

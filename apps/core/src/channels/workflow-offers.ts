@@ -1,16 +1,16 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
-import { shownVisibly } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { readableWorkflows } from "../app-provenance.ts";
+import { readableWorkflows } from "../apps/provenance.ts";
 import type { Member } from "../auth/identity.ts";
 import { memberOf } from "../auth/identity.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
@@ -26,9 +26,8 @@ import { requireWorkContext } from "../chat/assistant/work-contexts.ts";
 import { chatRefOf, ofChat } from "../chat/ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
-import { conversation } from "../durable-objects.ts";
-import { actsAsItRuns, requireActs } from "../stephen-reach.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import { conversation } from "../platform/durable-objects.ts";
+import { requireWorkflowRole } from "../workflows/resources.ts";
 import {
   acceptedInput,
   decidedAgain,
@@ -37,10 +36,11 @@ import {
   refusalWriter,
   refusedForNow,
   startWorkflow,
-} from "../workflow-starts.ts";
+} from "../workflows/starts.ts";
 import { startOfferCard } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
 import type { Conversation } from "./poster.ts";
+import { actsAsItRuns, requireActs } from "./stephen-reach.ts";
 import { keepCardsOf, pressedStart } from "./stephen-requests.ts";
 import type { ChannelLocale, LineName } from "./words.ts";
 
@@ -57,7 +57,7 @@ import type { ChannelLocale, LineName } from "./words.ts";
 //   again is refused in the statement that admits the start (`stillAskable`).
 // - The agent starting something on its own: it only offers. Nothing
 //   starts until the person it acts for presses Start, and the start is
-//   theirs, admitted as any start of theirs is (workflow-starts.ts): their
+//   theirs, admitted as any start of theirs is (workflows/starts.ts): their
 //   role in the workflow, read then, the live version's contract, its
 //   bindings.
 // - A chat app where Settings › Chat apps has him only answer: nothing is

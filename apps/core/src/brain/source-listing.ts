@@ -279,7 +279,7 @@ export interface AboutWanted {
 
 /**
  * The member's own synced items, for one task that reads many of them
- * (the Home brief, home-brief.ts). Every read asks their own store alone,
+ * (the Home brief, home/brief.ts). Every read asks their own store alone,
  * under its own reader rule (in its SQL) and its erasure checks, as the
  * reader `ownSyncedReaderAs` resolved.
  */
@@ -322,7 +322,7 @@ const syncPrefixOf = (connectionId: string): string =>
  * read is listed or read. Refused once they are no longer a member. A
  * change of their membership after this is resolved isn't seen by its
  * reads, as a `...As` read under way doesn't see it either: whoever keeps
- * what was read checks them again where it keeps it (home-rpc.ts). Their
+ * what was read checks them again where it keeps it (home/rpc.ts). Their
  * erasure is: their store refuses every read once it began.
  */
 export const ownSyncedReaderAs = async (

@@ -8,28 +8,31 @@ import { maxFailedStarts } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
 import {
   createWorkflowResource,
   getWorkflowResource,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
   startWorkflow,
-} from "../src/workflow-starts.ts";
-import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+} from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// An independent workflow's pause (workflow-pause.ts), from its
+// An independent workflow's pause (workflows/pause.ts), from its
 // threat model: a paused workflow starts nothing, from people or
 // triggers, a start decided before the pause included, and its schedules
 // skip without stopping; users change nothing. Each test

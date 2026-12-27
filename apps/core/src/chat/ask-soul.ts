@@ -11,14 +11,15 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
-import { doublingMs } from "../backoff.ts";
-import { conversation, workspace } from "../durable-objects.ts";
-import { noUsage } from "../models.ts";
-import { soulsOf } from "../teammate-access.ts";
+import { noUsage } from "../models/models.ts";
+import { doublingMs } from "../platform/backoff.ts";
+import { conversation, workspace } from "../platform/durable-objects.ts";
+import { soulsOf } from "../teammates/access.ts";
 import type { CodeTurn, SoulNamed } from "./assistant/agent.ts";
-import { describeRun, resultLimits } from "./assistant/code-mode.ts";
+import { resultLimits } from "./assistant/code-mode.ts";
 import { readableSources } from "./assistant/history-access.ts";
 import { askSoulName } from "./assistant/messages.ts";
+import { describeRun } from "./assistant/run-result.ts";
 import {
   auditAgentCall,
   chatAuthority,

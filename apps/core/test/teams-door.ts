@@ -19,15 +19,18 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { channelThreadOf } from "../src/channel-threads.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import type {
+  ChannelHandoff,
+  ChannelPlace,
+} from "../src/channels/door-steps.ts";
 import { channelResponse } from "../src/channels/door.ts";
-import type { ChannelHandoff, ChannelPlace } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
+import { channelThreadOf } from "../src/channels/threads.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
 import { keepAudience } from "../src/chat/audiences.ts";
-import { channelConversation } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
+import { channelConversation } from "../src/platform/durable-objects.ts";
 import {
   botConnectorFailOnceUrl,
   botConnectorHoldUrl,
@@ -305,7 +308,7 @@ export const failsOnce = async (
  * until `letGo` is called, or the test ends. Core never learns Teams' `retryAfter` (the Chat
  * SDK's Teams adapter reads none off Microsoft's SDK): it tries a
  * throttled post again after its own pause, a second or two at first, on
- * the real clock (channel-conversation.ts `#later`). A post throttled once
+ * the real clock (channels/conversation.ts `#later`). A post throttled once
  * (`failsOnce`) may be posted by the time a test looks; one throttled so
  * still waits.
  */
@@ -448,7 +451,7 @@ const stoppedLines = channelLocales.flatMap((locale) => [
 /**
  * Until each of the messages whose requests are `requestIds`
  * (`<platform>:<message id>`) is as far as it goes without its person: its
- * request settled (stephen-requests.ts, the last thing a turn does), or,
+ * request settled (channels/stephen-requests.ts, the last thing a turn does), or,
  * while its step waits, the card of what it holds (or a line that it
  * stopped) in what the platform was sent since (`shownSince`). One no
  * conversation took makes no request, and waits for nothing. Bounded by
@@ -571,7 +574,7 @@ export const turnIn = async (
 /**
  * `personId`'s conversation in Teams' `conversation` (their direct message,
  * the one a person has with the bot, or at `place` a new chat others
- * share), as its first message makes it (channel-threads.ts): its ref, and
+ * share), as its first message makes it (channels/threads.ts): its ref, and
  * its object.
  */
 export const teamsConversationOf = async (
@@ -736,7 +739,7 @@ export const post = async (
 
 /**
  * Runs `object`'s alarm with core's clock past any pause it waits after
- * Teams throttled a post (a minute at most, channel-conversation.ts
+ * Teams throttled a post (a minute at most, channels/conversation.ts
  * `#later`), as waiting it out would, until `done` holds; then the clock
  * is real again, as connect's is (a capability core signs ahead of it is
  * refused there).

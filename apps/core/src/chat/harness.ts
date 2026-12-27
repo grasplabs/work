@@ -50,14 +50,13 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type {
   ChatWaitingOf,
-  ChatFile,
-  KeptChatMake,
   ChatPartial,
   ChatReading,
-  ChatPictureType,
   ChatQueued,
   ChatStop,
 } from "@grasp-os/shared/chat";
+import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -76,21 +75,21 @@ import type { ChatSubject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { memberOf } from "../auth/identity.ts";
-import { readThinkingBrain } from "../brain/rpc.ts";
-import type { CodeRunStatus } from "../code-run-statuses.ts";
-import { allInOrder } from "../in-order.ts";
-import {
-  modelCredentialSchema,
-  sameCredential,
-} from "../model-transport-connect.ts";
+import { readThinkingBrain } from "../brain/workspace.ts";
 import {
   failurePasses,
   inputTokens,
   modelFailureOf,
   models,
-} from "../models.ts";
-import type { AdmittedSession, AgentModel } from "../models.ts";
-import { isChannelWorkspace } from "../personal-workspace.ts";
+} from "../models/models.ts";
+import type { AdmittedSession, AgentModel } from "../models/models.ts";
+import {
+  modelCredentialSchema,
+  sameCredential,
+} from "../models/transport-connect.ts";
+import type { CodeRunStatus } from "../platform/code-run-statuses.ts";
+import { allInOrder } from "../platform/in-order.ts";
+import { isChannelWorkspace } from "../platform/personal-workspace.ts";
 import { unquoted } from "./addresses.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./ask-soul.ts";
 import type { Hears } from "./ask-soul.ts";
@@ -125,8 +124,7 @@ import type {
   ChatCodeRuns,
   CodeRunOpening,
 } from "./assistant/chat-code-runs.ts";
-import { codeTimeoutMs, describeRun } from "./assistant/code-mode.ts";
-import type { OutsideRead } from "./assistant/code-mode.ts";
+import { codeTimeoutMs } from "./assistant/code-mode.ts";
 import {
   declineInConnect,
   heldCallOf,
@@ -141,6 +139,8 @@ import {
 } from "./assistant/messages.ts";
 import { readAlone } from "./assistant/read-alone.ts";
 import { rememberTool } from "./assistant/remember.ts";
+import { describeRun } from "./assistant/run-result.ts";
+import type { OutsideRead } from "./assistant/run-result.ts";
 import type { AgentScope } from "./assistant/scope.ts";
 import { showThinking } from "./assistant/thinking.ts";
 import { recallForTurn } from "./assistant/turn-recall.ts";
@@ -378,7 +378,10 @@ export interface TurnShown {
   stopped: ChatStop | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
-  /** Whether what cut it off passes by itself (models.ts `failurePasses`). */
+  /**
+   * Whether what cut it off passes by itself (models/models.ts
+   * `failurePasses`).
+   */
   passes: boolean;
 }
 
@@ -759,7 +762,7 @@ interface TurnRecord extends JsonObject {
  * turn's record (`#recordOf`): when its first model request went out,
  * its first token came, and its first text reached the chat's
  * Workspace; what each request used as the gateway charged it, its
- * summaries' too, cancelled ones included (models.ts `chargedAnswer`);
+ * summaries' too, cancelled ones included (models/models.ts `chargedAnswer`);
  * and what the gateway told it of fallbacks and rate limits
  * (`ModelWait`). Only in memory: after a restart, only what came since.
  */
@@ -842,8 +845,9 @@ const settledStop = (
 
 /**
  * Why a turn that ended as `end` failed, for its record: what stopped it
- * (`TurnStop`), restarts, or the gateway's code for its failure (models.ts
- * `modelFailureOf`). None for a turn that answered or was cancelled.
+ * (`TurnStop`), restarts, or the gateway's code for its failure
+ * (models/models.ts `modelFailureOf`). None for a turn that answered or was
+ * cancelled.
  */
 const failureCodeOf = (end: TurnEnd): string | null => {
   if (end.stopped !== undefined) {
@@ -1538,7 +1542,7 @@ const decidedLead =
 /**
  * What the chat's agent is told once it is known what became of the
  * write its code step held (`ChatHarness.#react`): its answer, as data,
- * in the shape a step's result gives held calls (chat/assistant/code-mode.ts
+ * in the shape a step's result gives held calls (chat/assistant/run-result.ts
  * `describeRun`), redacted. An answer that rests on a read is a run of
  * its own (`ran`, chat/assistant/chat-agent.ts `runPart`), which rests on all
  * its step's run read too, with what it read from outside: withheld from the
@@ -2777,7 +2781,7 @@ export class ChatHarness {
     // said first. A continue asks nothing new: its question's recall is in the
     // context. Nor is anything recalled for a mail pasted to a teammate, unless
     // something else is asked beside it: whoever writes its reply looks up
-    // what it needs itself (teammate-writing.ts).
+    // what it needs itself (teammates/writing.ts).
     const [, recall] = await allInOrder([
       settingUp,
       continues ||
@@ -4537,8 +4541,8 @@ export class ChatHarness {
       }
     };
     // Each request is admitted again, by the rules as they stand then
-    // (models.ts `relay`), and carries everything the chat has read from,
-    // as of its guard: the rules judge it by all of it.
+    // (models/models.ts `relay`), and carries everything the chat has read
+    // from, as of its guard: the rules judge it by all of it.
     const admitted = models(env).loopOf(asked, () => this.#sources, onWait);
     // The write the turn's code held, while it waits on its person.
     // A turn stopped waits on nothing: it ends, and its end declines.
@@ -5128,7 +5132,10 @@ export class ChatHarness {
     }
   }
 
-  /** Whether what cut the last turn off passes by itself (models.ts `failurePasses`). */
+  /**
+   * Whether what cut the last turn off passes by itself (models/models.ts
+   * `failurePasses`).
+   */
   async passes(): Promise<boolean> {
     const live = await this.#harness.snapshot(
       LiveDoc,

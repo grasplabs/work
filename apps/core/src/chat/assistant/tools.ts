@@ -4,16 +4,17 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
-import { definitionToolNames } from "@grasp-os/shared/chat";
+import { definitionToolNames } from "@grasp-os/shared/chat-tools";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { z } from "zod";
 
-import type { CodeRunStatus } from "../../code-run-statuses.ts";
+import type { CodeRunStatus } from "../../platform/code-run-statuses.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
 import { fileKey } from "./builds.ts";
 import { callableBy, checkedInput, runCapability } from "./capabilities.ts";
 import type { Capability, CapabilityCall, Know } from "./capabilities.ts";
-import { describeRun, describeText, resultLimits } from "./code-mode.ts";
+import { resultLimits } from "./code-mode.ts";
+import { describeRun, describeText } from "./run-result.ts";
 import { runRefusal } from "./scope.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
 
@@ -112,7 +113,7 @@ export const callAs = async (
   }
   const { status: ended, readFrom } = end;
   // Text it read nothing from outside for, a file's lines, as itself; the
-  // rest as one JSON object (code-mode.ts has the rule).
+  // rest as one JSON object (run-result.ts has the rule).
   const text =
     ended === "completed" && readFrom.length === 0 && typeof value === "string"
       ? describeText(value)

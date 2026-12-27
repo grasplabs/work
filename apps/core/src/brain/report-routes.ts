@@ -22,18 +22,18 @@ import { log } from "@grasp-os/shared/log";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
-import { organizationId } from "../auth/auth.ts";
-import { adminAsked } from "../console-signed.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { personErasureAreas } from "../db/core/schema.ts";
-import { brainErasureAreas } from "../person-erasure-inventory.ts";
+import { adminAsked } from "../http/console-signed.ts";
+import { brainErasureAreas } from "../organization/erasure/person-erasure-inventory.ts";
 import {
   actOnBrainForStaff,
   brainErasureForStaff,
   brainStaffReport,
 } from "./index.ts";
 import { answer } from "./responses.ts";
-import { syncForStaff } from "./sync.ts";
+import { syncForStaff } from "./sync/staff-view.ts";
 
 // How this client's Brain is doing, for Grasp's staff through the admin
 // (GRA-1733; `@grasp-os/shared/brain-report` says what the report holds).
@@ -41,7 +41,7 @@ import { syncForStaff } from "./sync.ts";
 //
 // - Anyone but the admin reading it or acting: only a request signed for
 //   its own purpose (a read's, an action's) with this client's key gets
-//   in (console-signed.ts), so a session, a link or the admin's key for
+//   in (http/console-signed.ts), so a session, a link or the admin's key for
 //   anything else, a read's included for an action, opens nothing.
 // - A read the company can't see: `admin.brain.read` is written before
 //   the overview is even read; a log that can't take it reads nothing.
@@ -57,7 +57,7 @@ import { syncForStaff } from "./sync.ts";
 //   the store's overview (`brainStaffReport`), leaving out
 //   what names anything, and parsed here by the schema, which names
 //   nothing else. Brain sync's connections come from its sources' rows
-//   (brain/sync.ts `syncForStaff`): codes, times and counts, each
+//   (brain/sync/staff-view.ts `syncForStaff`): codes, times and counts, each
 //   connection by a hash of its ID, never whose it is or its account.
 //
 // - A lookup of an erasure (`brainErasureResponse`) the company can't see,
@@ -69,7 +69,7 @@ import { syncForStaff } from "./sync.ts";
 //   answer is the state and, once erased, when: what was never erased
 //   answers as what never existed (the store reads its ledger alone).
 //
-// Not gated by the company's staff access switch (staff-access.ts),
+// Not gated by the company's staff access switch (auth/staff-access.ts),
 // unlike the snapshot: the report names nobody, and it is how Grasp runs
 // the platform it operates.
 
@@ -188,11 +188,11 @@ export const brainActionResponse = async (
  * files included) and `brain_shared` (what the new Brain derived about them
  * where others may read it). In the areas' own states: `pending` while any
  * is, else `complete` (none of the three is ever recorded `skipped`,
- * person-erasure.ts); null when no erasure of them was asked for. With it,
- * when any area last changed: once `complete`, when the last of them
- * completed. The areas alone, for Grasp's staff asking whether a person was
- * erased: one statement, whoever is named, so a person never erased reads
- * as one who never existed.
+ * organization/erasure/person-erasure.ts); null when no erasure of them was
+ * asked for. With it, when any area last changed: once `complete`, when the
+ * last of them completed. The areas alone, for Grasp's staff asking whether a
+ * person was erased: one statement, whoever is named, so a person never erased
+ * reads as one who never existed.
  */
 const brainErasureStateOf = async (
   env: Env,

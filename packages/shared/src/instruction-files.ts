@@ -2,7 +2,7 @@ import { defineErrorFamily } from "./errors.ts";
 
 // Instruction files: what people write for every chat to start with (the
 // company's, their own, an App's, an agent's), kept in the Brain and
-// loaded whole (core's instruction-files.ts).
+// loaded whole (core's skills/instruction-files.ts).
 
 /**
  * Most UTF-16 units (`.length`) of an instruction file's text: about 2000

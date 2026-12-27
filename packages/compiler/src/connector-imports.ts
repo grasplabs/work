@@ -3,8 +3,8 @@
 // as it runs, read without building it. Apart from the `connector` target
 // (connector.ts), so core can name the entries for a connector's type
 // check (connector-check.ts), and connect can check a client's connector
-// before it loads it (connect's src/client-connectors.ts), without the
-// bundler.
+// before it loads it (connect's src/connectors/client-connectors.ts), without
+// the bundler.
 import { parse } from "es-module-lexer/js";
 
 /** What a connector is written with. */

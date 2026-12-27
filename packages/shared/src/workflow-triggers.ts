@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ConnectionEvent } from "./connect.ts";
+import type { ConnectionEvent } from "./connector-events.ts";
 import {
   connectionIdSchema,
   identifierSchema,
@@ -17,7 +17,7 @@ import { eventTypeSchema } from "./workflows.ts";
 // the session's `workflowResources.triggers` serves them: each a resource
 // of its own that starts one workflow on its own, at the version live as
 // it starts, acting for the person who created it. Who may do what, and why, is in
-// core's trigger-resources.ts.
+// core's workflows/trigger-resources.ts.
 
 /** The kinds of trigger: what each is started by. */
 export const triggerKinds = [

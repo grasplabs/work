@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { chatStoredBytesMax } from "../src/chat/assistant/conversation.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
