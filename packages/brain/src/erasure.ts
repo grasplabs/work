@@ -557,18 +557,10 @@ const dropUnusedReaderSet = (sql: SqlStorage, readerSet: number): void => {
   const [used] = sql
     .exec<{ used: number }>(
       `SELECT EXISTS (SELECT 1 FROM source_versions WHERE reader_set = ?1)
-        OR EXISTS (SELECT 1 FROM vector_models
-          JOIN vector_codes ON vector_codes.model = vector_models.id
-            AND vector_codes.reader_set = ?1)
-        OR EXISTS (SELECT 1 FROM vector_models
-          JOIN vector_blocks ON vector_blocks.model = vector_models.id
-            AND vector_blocks.reader_set = ?1)
-        OR EXISTS (SELECT 1 FROM vector_models
-          JOIN memory_vector_codes ON memory_vector_codes.model = vector_models.id
-            AND memory_vector_codes.reader_set = ?1)
-        OR EXISTS (SELECT 1 FROM vector_models
-          JOIN memory_vector_blocks ON memory_vector_blocks.model = vector_models.id
-            AND memory_vector_blocks.reader_set = ?1)
+        OR EXISTS (SELECT 1 FROM vector_codes WHERE reader_set = ?1)
+        OR EXISTS (SELECT 1 FROM vector_blocks WHERE reader_set = ?1)
+        OR EXISTS (SELECT 1 FROM memory_vector_codes WHERE reader_set = ?1)
+        OR EXISTS (SELECT 1 FROM memory_vector_blocks WHERE reader_set = ?1)
         OR EXISTS (SELECT 1 FROM memories
           WHERE readers = (SELECT key FROM reader_sets WHERE id = ?1))
         OR EXISTS (SELECT 1 FROM memory_extractions
@@ -1896,7 +1888,7 @@ export const replayStep = async ({
   return stepEnded(storage, stopped, page.truncated);
 };
 
-// A person's own store, erased whole (store.ts): when the person is
+// A person's own store, erased whole (whole-erasure.ts): when the person is
 // erased, their store is deleted, not searched for what is theirs, since
 // all of it is. The record of it is one object in the store's own part of
 // the bucket, `erased`, outside the ledger's listing and never deleted:

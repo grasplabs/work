@@ -16,14 +16,6 @@
  */
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import {
-  STANDINGS,
-  workflowListOf,
-} from "@grasp-os/shared/admin/admin-workflows";
-import type {
-  WorkflowStanding,
-  WorkflowRow,
-} from "@grasp-os/shared/admin/admin-workflows";
-import {
   SETTLERS,
   STARTING_ORG_RULES,
 } from "@grasp-os/shared/admin/onboarding-admin";
@@ -85,6 +77,8 @@ import { useState } from "react";
 
 import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
+import { STANDINGS, workflowListOf } from "./admin-workflows.ts";
+import type { WorkflowRow, WorkflowStanding } from "./admin-workflows.ts";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";

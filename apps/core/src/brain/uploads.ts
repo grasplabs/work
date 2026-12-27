@@ -39,10 +39,13 @@ import {
   outboxedIfChanged,
   uuidFromHash,
 } from "../audit-outbox.ts";
-import { currentMembership } from "../auth/auth.ts";
 import { isStaffUser, memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
-import { activeMember, organizationId } from "../auth/membership-sql.ts";
+import {
+  activeMember,
+  currentMembership,
+  organizationId,
+} from "../auth/membership-sql.ts";
 import {
   brainUploads,
   members,

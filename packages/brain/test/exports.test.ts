@@ -42,6 +42,7 @@ import { called, shared } from "./entity-helpers.ts";
 import type { Store } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, kill, restore as putBack } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -1016,7 +1017,7 @@ describe("exports and restores", () => {
         sources: [kept, erased],
         reader,
       });
-      const recalled = await shared().recall({
+      const recalled = await recallFrom(shared(), {
         question: "kept second erased",
         budget: { tokens: 2000 },
         reader,
@@ -2514,7 +2515,7 @@ describe("exports and restores", () => {
       question: "Quartz",
       budget: { tokens: packItemTokens(citation) },
     };
-    await expect(shared().recall(request)).resolves.toMatchObject({
+    await expect(recallFrom(shared(), request)).resolves.toMatchObject({
       items: [
         { ...citation, evidenceWeek: refreshed.evidenceWeek, whole: true },
       ],
@@ -2525,7 +2526,7 @@ describe("exports and restores", () => {
       change: unique(),
       evidenceWeek: null,
     });
-    const cleared = await shared().recall(request);
+    const cleared = await recallFrom(shared(), request);
     expect(cleared.items).toMatchObject([{ ...citation, whole: true }]);
     expect(cleared.items[0]?.evidenceWeek).toBeUndefined();
   });
@@ -2636,7 +2637,7 @@ describe("exports and restores", () => {
         memories: [writtenBy(unique(), "Vacation policy")],
       });
       await embed();
-      const before = await shared().recall(query);
+      const before = await recallFrom(shared(), query);
       expect(before.memories).toMatchObject([{ memory, found: "meaning" }]);
       const { id } = await shared().startExport("test");
       await settled(shared(), id);
@@ -2648,7 +2649,7 @@ describe("exports and restores", () => {
       const restored = await shared().find(query);
       expect(restored.memories.meaning).toStrictEqual([]);
       await embed();
-      await expect(shared().recall(query)).resolves.toStrictEqual(before);
+      await expect(recallFrom(shared(), query)).resolves.toStrictEqual(before);
     });
 
     // GRA-1807: what a chat showed of a memory is replaced only for what
@@ -2897,7 +2898,7 @@ describe("exports and restores", () => {
           reader: as,
           identifier: { type: "email", value: "buy@acme.test" },
         });
-        const recalled = await shared().recall({
+        const recalled = await recallFrom(shared(), {
           question: `Acme renews ${word}`,
           budget: { tokens: 2000 },
           reader: as,

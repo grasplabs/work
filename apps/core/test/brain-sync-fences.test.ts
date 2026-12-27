@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
 import {
   pick,
   pickedLibrary,
@@ -19,7 +19,7 @@ import {
   setUpTime,
   takeKeysStatement,
 } from "./brain-sync-world.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdpWith } from "./idp.ts";
 
 mockIdpWith(idp);

@@ -2,7 +2,7 @@
  * What an isolate on the on-prem sandbox host may print: nothing.
  *
  * On plain workerd, a Loader isolate's console goes to its process's
- * stdout and stderr, which the supervisor (scripts/workerd-sandbox.ts)
+ * stdout and stderr, which the supervisor (packages/sandbox)
  * shares with the deployment's logs: whatever App code logs (a record, a
  * caller's input, another owner's data handed to it) would land there,
  * unbounded and read by whoever reads those logs. On Cloudflare the same
@@ -43,7 +43,7 @@
  * that sets out to print, or to reach the runtime's own context, isn't
  * stopped. Without
  * `--verbose` none of it is printed. The supervisor refuses `--verbose`
- * (scripts/workerd-sandbox.ts); core loading isolates itself under
+ * (packages/sandbox); core loading isolates itself under
  * `SANDBOX_IN_PROCESS=unbounded` can't tell how its process was served, so
  * there not serving it `--verbose` is the operator's rule (GRA-939).
  */

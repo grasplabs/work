@@ -21,7 +21,7 @@ import type { PackageFiles, ServerPackage } from "./server-packages.ts";
 //   `sandbox.limits.cpuMs`. Plain workerd enforces no CPU limit and runs a
 //   process's requests on one thread, so there the loop would hold all of
 //   core: on-prem binds `SANDBOX_HOST`, a supervisor
-//   (scripts/workerd-sandbox.ts) serving the sandbox host
+//   (packages/sandbox) serving the sandbox host
 //   (on-prem/sandbox-host.ts) in a pool of workerd processes of its own. It
 //   kills the process whose call runs past {@link sandboxDeadlineMs}, uses
 //   too much memory or crashes, and answers so: a refusal of the App's code.
@@ -175,7 +175,7 @@ const answerOf = (body: unknown): unknown => {
 };
 
 // An App's package files on-prem: the sandbox supervisor
-// (scripts/workerd-sandbox.ts) keeps them by SHA-256, checking each as it
+// (packages/sandbox) keeps them by SHA-256, checking each as it
 // is written. Core asks which of a call's files it lacks and sends only
 // those, as their bytes, never decoded; the call then names its files
 // (`{ name, sha256 }`), which the supervisor links into the folder of the

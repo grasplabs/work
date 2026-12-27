@@ -26,10 +26,11 @@ import type { ReactNode, Ref } from "react";
 import { ErrorText } from "../error-text.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { stepTitle } from "./canvas/step-words.ts";
+import { firstPathOf } from "./choice-paths.ts";
+import { documentOf, stepRecordsOf } from "./draft-document.ts";
 import { pressOver } from "./press.ts";
 import { holdsUnfinished } from "./typed-number.ts";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
-import { documentOf, stepRecordsOf, firstPathOf } from "./workflow-edit.ts";
 
 // How a panel of the canvas keeps what is typed in it: one way for every
 // panel. It saves by itself, as a field is left, on Enter, as a choice is

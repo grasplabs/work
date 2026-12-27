@@ -14,7 +14,6 @@
  */
 import { fewPeople } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
-import { brainOf, healthOf } from "@grasp-os/shared/admin/admin-health";
 import { historyOf } from "@grasp-os/shared/admin/admin-view";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { dateOn, listenDays } from "@grasp-os/shared/admin/onboarding-admin";
@@ -72,6 +71,7 @@ import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import { Suspense, use, useEffect, useRef } from "react";
 
 import type { ClientSummary } from "../clients/summary.ts";
+import { brainOf, healthOf } from "./admin-health.ts";
 import { LoadingLines } from "./failure.tsx";
 import { LoadingFigure, MissingFigure } from "./figures.tsx";
 import { NextRow, WaitsOn } from "./next-row.tsx";
