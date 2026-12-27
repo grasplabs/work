@@ -3,28 +3,28 @@ import { appMaxFunctions } from "@grasp-os/shared/function-limits";
 import { describe, expect, test } from "vite-plus/test";
 
 import { AppDefinitionError } from "../src/app/app-definition-error.ts";
-import { isWorkflowBinding } from "../src/app/binding-checks.ts";
-import { binding } from "../src/app/binding.ts";
+import { isWorkflowBinding } from "../src/app/bindings/binding-checks.ts";
+import { binding } from "../src/app/bindings/binding.ts";
 import {
   definitionManifest,
   readDefinition,
-} from "../src/app/definition-app.ts";
-import { evaluateExpression } from "../src/app/definition-expression.ts";
-import { definitionText } from "../src/app/definition-json.ts";
+} from "../src/app/definition/definition-app.ts";
+import { evaluateExpression } from "../src/app/definition/definition-expression.ts";
+import { definitionText } from "../src/app/definition/definition-json.ts";
 import {
   applyOperation,
   withExportedFunctions,
-} from "../src/app/definition-operations.ts";
-import type { DefinitionOperation } from "../src/app/definition-operations.ts";
+} from "../src/app/definition/definition-operations.ts";
+import type { DefinitionOperation } from "../src/app/definition/definition-operations.ts";
 import {
   definitionSources,
   validatorSource,
-} from "../src/app/definition-source.ts";
+} from "../src/app/definition/definition-source.ts";
 import {
   emptyDefinition,
   generatedFiles,
-} from "../src/app/definition-types.ts";
-import type { AppDefinition } from "../src/app/definition-types.ts";
+} from "../src/app/definition/definition-types.ts";
+import type { AppDefinition } from "../src/app/definition/definition-types.ts";
 import { expressionMaxDepth } from "../src/common/oxc-parse.ts";
 import { schemaLimits } from "../src/common/schema-limits.ts";
 import { descriptorOf } from "../src/common/sealed-descriptors.ts";

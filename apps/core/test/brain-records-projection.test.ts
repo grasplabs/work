@@ -36,10 +36,10 @@ import {
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";
 import { conversationSearch } from "./conversation-search.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { teamsMade } from "./members-teams.ts";
-import { steppedDb } from "./racing-db.ts";
 import { openRpc, signedInApi, unique } from "./sign-in.ts";
 
 // A source and its statements can name different audiences. No title,

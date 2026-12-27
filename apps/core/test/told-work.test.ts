@@ -10,7 +10,7 @@ import { compilations } from "./regexp-compilations.ts";
 // What the team already told about a piece of work
 // (src/onboarding/told-work.ts): pure logic, so tested on its own. What an
 // interview still misses is tested with the check-in that tells it
-// (@grasp-os/shared's test/interview-check-in.test.ts). The ways they can
+// (apps/web/src/interview/check-in.node.test.ts). The ways they can
 // fail, tried here:
 //
 // - A colleague's name reaching someone else's interviewer: in a line a
@@ -226,39 +226,24 @@ describe("a statement the Brain keeps, in the company's languages", () => {
     ]);
   });
 
-  it("takes out all main's rule took out but a name's small word in its middle: each capitalised part alone, and the whole name", () => {
-    const names = [
-      "Jan van Dijk",
-      "Anne ter Horst",
-      "Sofie Van den Broeck",
-      "Linh Le",
-      "Van Nguyen",
-      "María de la Cruz",
-      "Liam O'Brien",
-      "Bo Li",
-    ];
-    // Main's rule: every part of two letters or more, as written.
-    const caught = names.flatMap((name) => {
-      const parts = name.split(" ");
-      return [
-        name,
-        ...parts.filter(
-          (part, at) =>
-            part.length >= 2 &&
-            part !== part.toLowerCase() &&
-            !(
-              at > 0 &&
-              at < parts.length - 1 &&
-              /^(?:van|de|den|la)$/iu.test(part)
-            )
-        ),
-      ];
-    });
-    const cleaned = withoutNames(names);
+  it("takes out the whole name, and each capitalised part of it alone but a small word in its middle", () => {
+    const names: Record<string, readonly string[]> = {
+      "Jan van Dijk": ["Jan", "Dijk"],
+      "Anne ter Horst": ["Anne", "Horst"],
+      "Sofie Van den Broeck": ["Sofie", "Broeck"],
+      "Linh Le": ["Linh", "Le"],
+      "Van Nguyen": ["Van", "Nguyen"],
+      "María de la Cruz": ["María", "Cruz"],
+      "Liam O'Brien": ["Liam", "O'Brien"],
+      "Bo Li": ["Bo", "Li"],
+    };
+    const cleaned = withoutNames(Object.keys(names));
     expect(
-      caught.filter(
-        (words) => cleaned(`Ask ${words} today.`) !== "Ask someone today."
-      )
+      Object.entries(names)
+        .flatMap(([name, parts]) => [name, ...parts])
+        .filter(
+          (words) => cleaned(`Ask ${words} today.`) !== "Ask someone today."
+        )
     ).toStrictEqual([]);
   });
 

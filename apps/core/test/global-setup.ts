@@ -32,7 +32,7 @@ const frameBootstrap = path.join(
  */
 const builder = path.join(
   import.meta.dirname,
-  "../../../scripts/build-core-test-prebuilt.ts"
+  "../../../scripts/test-runs/build-core-test-prebuilt.ts"
 );
 
 const prepare = async (): Promise<void> => {

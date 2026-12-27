@@ -10,11 +10,11 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { webhookPost } from "../src/webhooks.ts";
+import { webhookPost } from "../src/network/webhooks.ts";
 import { asFetchAnswers } from "./redirects.ts";
 
-// Sending an App's events to a company's webhook (src/webhooks.ts), from
-// its threat model: core passing on anything but a delivery, a URL inside
+// Sending an App's events to a company's webhook (src/network/webhooks.ts),
+// from its threat model: core passing on anything but a delivery, a URL inside
 // a network, a redirect followed. Core's app-webhooks.test.ts sends them
 // the whole way, from an App's event to the receiver.
 

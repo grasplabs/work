@@ -6,13 +6,17 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { exchangeCode } from "../src/credentials/oauth-client.ts";
+import type { TokenSet } from "../src/credentials/oauth-client.ts";
+import { startConnection } from "../src/credentials/oauth.ts";
+import { holdsClassRights } from "../src/credentials/provider-rights.ts";
+import {
+  appProvider,
+  grantedAsAsked,
+  providerFor,
+} from "../src/credentials/providers.ts";
+import type { OAuthProviderConfig } from "../src/credentials/providers.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { exchangeCode } from "../src/oauth-client.ts";
-import type { TokenSet } from "../src/oauth-client.ts";
-import { startConnection } from "../src/oauth.ts";
-import { holdsClassRights } from "../src/provider-rights.ts";
-import { appProvider, grantedAsAsked, providerFor } from "../src/providers.ts";
-import type { OAuthProviderConfig } from "../src/providers.ts";
 import {
   auditEvents,
   classesNow,

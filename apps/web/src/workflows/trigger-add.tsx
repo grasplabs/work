@@ -94,7 +94,7 @@ import type { EventValue, FixedInput, Sources } from "./trigger-inputs.ts";
 // (trigger-input-fields.tsx). The same form changes one there is, but for
 // what its approval was given for: a connection and its event stay.
 
-/** In a step's panel (step-inspector.tsx), whose body scrolls to its very edges. */
+/** In a panel (panel-frame.tsx), whose body scrolls to its very edges. */
 const IN_PANEL = ":is([data-slot='panel-body'] *)";
 
 const styles = stylex.create({
@@ -569,7 +569,7 @@ const AddressNotes = ({ inbox }: { inbox: string | null }) => {
   return (
     <Text color="muted" size="sm">
       {inbox === null
-        ? t`Incoming email isn't set up for this organization yet, so no email reaches it.`
+        ? t`Incoming email isn't set up for this company yet, so no email reaches it.`
         : t`Anyone who has the address can send to it. Automatic messages, such as out-of-office replies, start nothing.`}
     </Text>
   );

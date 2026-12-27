@@ -1,7 +1,7 @@
 import { createContext, createElement, use } from "react";
 import type { ReactNode } from "react";
 
-import type { GraspClient } from "../client-core.ts";
+import type { GraspClient } from "../client/client-core.ts";
 
 const ClientContext = createContext<GraspClient | null>(null);
 

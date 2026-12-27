@@ -219,7 +219,7 @@ import type { PackageLoad } from "./server-packages.ts";
 // lands on it, and the process goes rather than serve another call once a
 // call on it crashed, passed a bound or was given up on, after so many
 // calls, once idle, or once it uses CPU time or memory while idle
-// (scripts/workerd-sandbox.ts). A child session (an App function a Code
+// (packages/sandbox). A child session (an App function a Code
 // Mode run calls) runs on a fresh process, and a function nested in a call
 // in an isolate of its own in its caller's process, as before.
 

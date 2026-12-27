@@ -4,7 +4,7 @@
 // gateway's builder; locally Wrangler can't bind a service to an address,
 // so this Worker passes each request on to the builder run as a Node
 // process (packages/builder/src/serve.ts) at `BUILDER_URL`. `vp run dev`
-// starts that process on this port (scripts/dev.ts); the e2e stack writes
+// starts that process on this port (scripts/dev/dev.ts); the e2e stack writes
 // a copy of this config with its own (e2e/builder-config.ts).
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",

@@ -55,11 +55,9 @@ import type {
   StorePlace,
 } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import {
-  memoriesAs as memoriesRpcAs,
-  sourcesAs as sourcesRpcAs,
-  textOf,
-} from "./brain-surfaces.ts";
+import { memoriesAs as memoriesRpcAs } from "./brain-surfaces/memories-rpc.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import { sourcesAs as sourcesRpcAs } from "./brain-surfaces/sources.ts";
 import { noProducers } from "./no-producers.ts";
 
 /** A word nothing else holds. */

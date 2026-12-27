@@ -22,8 +22,8 @@ import {
   runsWithReadableSources,
 } from "../src/app-provenance.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -63,7 +63,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { sourcesAs } from "./brain-surfaces.ts";
+import { sourcesAs } from "./brain-surfaces/sources.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";

@@ -27,7 +27,7 @@ import { exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { ConnectionBinding } from "./connection-binding.ts";
-import { requireOfferedUse } from "./connections.ts";
+import { requireOfferedUse } from "./offered-connections.ts";
 import { authorize, grantedPermissions } from "./permissions.ts";
 import { mailboxesFor } from "./shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "./tool-classes.ts";
@@ -155,7 +155,7 @@ const capabilityFor = async (
         : { toolClass: classed.toolClass }),
       // For every caller: a refusal marks a connection for reconnecting
       // only for a right of a class on, which connecting again gives
-      // (connect's tokens.ts `markIfGrantLacks`).
+      // (connect's credentials/tokens.ts `markIfGrantLacks`).
       classesOn: await classesOn(env),
     }
   );

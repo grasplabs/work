@@ -1,6 +1,6 @@
 /**
  * Grasp's admin as an MCP server, for Grasp's staff only (GRA-656): the
- * read-only tools of `@grasp-os/shared/admin/admin-tools`, served at
+ * read-only tools of `admin-tools.ts`, served at
  * `POST /mcp` so Claude, ChatGPT or a bot can ask what the admin's pages
  * show. Threat model, and how each is closed:
  *
@@ -54,7 +54,7 @@
  *   names only as data in its structured content, and no person's name
  *   at all (`callAdminTool`, decision D5 on GRA-656).
  *   The apps asked for name each app by an id nobody at a company wrote
- *   (`appsAsked`); the app's name as a company asked for it is data in
+ *   (`askedAppsForTools`); the app's name as a company asked for it is data in
  *   the structured content.
  * - Audit. Each call is recorded as `admin.mcp.call` by the staff member,
  *   before anything is read: the tool and the identifiers it was asked
@@ -65,14 +65,6 @@ import "@tanstack/react-start/server-only";
 import { Validator } from "@cfworker/json-schema";
 import type { Schema } from "@cfworker/json-schema";
 import type { Staff } from "@grasp-os/shared/access-token";
-import type { AskedApp } from "@grasp-os/shared/admin/admin-integrations";
-import {
-  ADMIN_MCP_INSTRUCTIONS,
-  ADMIN_TOOLS,
-  callAdminTool,
-  severalFit,
-} from "@grasp-os/shared/admin/admin-tools";
-import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { log } from "@grasp-os/shared/log";
@@ -91,7 +83,15 @@ import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
 import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
-import { appsAsked } from "./integrations-asked.ts";
+import type { AskedApp } from "./admin-integrations.ts";
+import {
+  ADMIN_MCP_INSTRUCTIONS,
+  ADMIN_TOOLS,
+  callAdminTool,
+  severalFit,
+} from "./admin-tools.ts";
+import type { AdminToolAnswer } from "./admin-tools.ts";
+import { askedAppsForTools } from "./apps-asked.ts";
 import { pipelineRead } from "./pipeline-read.ts";
 import { organizationsOf, unansweredNote } from "./views.ts";
 import { plural } from "./words.ts";
@@ -210,7 +210,7 @@ const viewsNow = async (
   );
   return {
     views,
-    apps: appsAsked(admins),
+    apps: askedAppsForTools(admins),
     unanswered: organizations.length - views.length,
   };
 };

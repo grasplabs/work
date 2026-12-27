@@ -37,7 +37,7 @@
   // The clients' dispatch namespace: the gateway reaches only the script
   // each binding's props name in it.
   "dispatch_namespaces": [
-    { "binding": "CLIENTS", "namespace": "grasp-clients" },
+    { "binding": "CLIENT_DISPATCHER", "namespace": "grasp-clients" },
   ],
   // Cloudflare's Email Sending, from the stage's one sender alone
   // (@grasp-os/shared/names, `platformMailSender`), its sending domain
@@ -133,7 +133,10 @@
       },
       "vars": { "STAGE": "staging" },
       "dispatch_namespaces": [
-        { "binding": "CLIENTS", "namespace": "grasp-clients-staging" },
+        {
+          "binding": "CLIENT_DISPATCHER",
+          "namespace": "grasp-clients-staging",
+        },
       ],
       "send_email": [
         {

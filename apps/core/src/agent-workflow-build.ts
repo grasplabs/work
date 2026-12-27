@@ -141,7 +141,7 @@ import {
 // - A turn that runs away. It creates nothing: a workflow is made only by
 //   Build it, once, from a plan the person saw. Test runs have their own
 //   limits per person; the rest is bounded by the calls a code run may
-//   make and the runs a turn may make (code-mode.ts).
+//   make (code-mode.ts).
 // - Two editors at once. An edit names the revision it read and is
 //   refused if anyone, the person in Grasp included, saved since
 //   (`draft.conflict`): nobody's edit is overwritten.

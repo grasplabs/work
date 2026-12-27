@@ -213,7 +213,8 @@ const directoryAccount = (
 /**
  * Connects the directory of `provider` for `admin`, granted `granted`.
  * What connecting sent (the first read a new connection makes before it
- * replaces an earlier one, oauth.ts) is none of what a test reads after.
+ * replaces an earlier one, credentials/oauth.ts) is none of what a test reads
+ * after.
  */
 const connectDirectory = async (
   admin: ConnectionPerson,

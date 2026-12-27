@@ -11,7 +11,7 @@ type RouterSecretCheck =
  * Local development runs without the router. Core's `dev` script passes this
  * flag with `wrangler dev --var`; it is never set in wrangler.jsonc. Even when
  * set, it only applies to requests addressed to this machine, its Apps'
- * addresses below `localhost` among them (scripts/dev.ts). Read only
+ * addresses below `localhost` among them (scripts/dev/dev.ts). Read only
  * behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
  * holds neither this nor its callers (dev-shortcuts.bundle.node.test.ts).
  */

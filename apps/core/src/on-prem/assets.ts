@@ -7,7 +7,7 @@
  * frontend, and the compiler, SDK, kit and extractor files a seal, a build
  * and a workflow run read. On-prem, the workerd config binds `ASSETS` to
  * this Worker, and this Worker's `FILES` to a workerd disk service over the
- * same folder (scripts/workerd-assets.ts writes that config). The disk
+ * same folder (scripts/workerd/workerd-assets.ts writes that config). The disk
  * service answers a file's bytes alone, typed `application/octet-stream`,
  * and a folder as a JSON listing of it; this Worker answers as Workers'
  * assets do where core relies on it:

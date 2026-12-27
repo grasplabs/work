@@ -1,6 +1,6 @@
 /**
  * Core's bundle as it ships: what the release uploads (scripts/release/
- * build-release.ts), the on-prem smoke run serves (scripts/workerd-smoke.ts)
+ * build-release.ts), the on-prem smoke run serves (scripts/workerd/workerd-smoke.ts)
  * and the bundle tests read. Bundled as `wrangler deploy` bundles a Worker,
  * with the esbuild, unenv preset and settings of core's wrangler.jsonc
  * Wrangler uses, but split: `index.js` holds what the Worker imports as it

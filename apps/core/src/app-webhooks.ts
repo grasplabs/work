@@ -69,9 +69,9 @@ import type { SessionCheck } from "./session-check.ts";
 // it, which Grasp POSTs the App's events to (`form_sent`, `published`,
 // `changed`). Core keeps them, queues each delivery in its outbox,
 // `app_webhook_deliveries`, in the batch of the change it reports where
-// it can, signs it, and asks connect to send it (connect's webhooks.ts);
-// the cron trigger drains it every minute. Threat model, and how each is
-// closed:
+// it can, signs it, and asks connect to send it (connect's
+// network/webhooks.ts); the cron trigger drains it every minute. Threat model,
+// and how each is closed:
 //
 // - Core reaching the internet itself: it never does. Every delivery is
 //   connect's `webhookPost`, which checks the URL again and sends it.
@@ -79,7 +79,7 @@ import type { SessionCheck } from "./session-check.ts";
 //   it is one a link could open, under its own origin (`webhookTargetOf`:
 //   https only, no userinfo, no IP address, no private network name),
 //   checked here as it is added and by connect as each delivery goes; a
-//   redirect is a failure, never followed (connect's webhooks.ts).
+//   redirect is a failure, never followed (connect's network/webhooks.ts).
 // - A forged delivery: each is signed, HMAC-SHA256 of its timestamp and
 //   body (`signedTextOf`) with the webhook's secret. The secret is made
 //   from the webhook's ID and a key of core's own (`webhookSecretOf`,
@@ -415,8 +415,8 @@ const payloadOf = (
 
 /**
  * How many deliveries one drain sends, at most: one takes three queries
- * (claim, webhook, settle), so three tenths of those D1 runs for one
- * invocation, which every task of the clock's shares.
+ * (claim, webhook, settle), so three tenths of those one invocation may
+ * make (`queriesPerInvocationMax`), which every task of the clock's shares.
  */
 const deliveriesPerDrain = queriesPerInvocationMax / 10;
 

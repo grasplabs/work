@@ -60,8 +60,8 @@ import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 // owner stored for each tool, Never, Read or Write (`toolChoiceGate`,
 // GRA-2383). The class switches no longer gate a chat's call for its person: for Google
 // Workspace and Microsoft 365 they still say which rights Grasp asks for
-// (`classesOn`, connect's provider-rights.ts), so a suite's tool whose
-// class is off for everyone is refused. Only theirs: any other native
+// (`classesOn`, connect's credentials/provider-rights.ts), so a suite's tool
+// whose class is off for everyone is refused. Only theirs: any other native
 // app's tools rest on their choices alone, as a connector's do.
 //
 // It binds the chat's agent only, wherever it works (the web chat, a chat
@@ -213,14 +213,14 @@ const storedSetting = (
 
 /**
  * The classes on for anyone in the company now: what a suite's consent
- * asks the rights of (connect's provider-rights.ts).
+ * asks the rights of (connect's credentials/provider-rights.ts).
  */
 export const classesOn = async (env: Env): Promise<CompanyToolClass[]> =>
   classesOnIn(await readToolClasses(env));
 
 /**
  * Takes back the Reads connecting started `connected` with (connect's
- * tool-choices.ts `readsAllowedAtFirst`) of each class among `sent`, the
+ * calls/tool-choices.ts `readsAllowedAtFirst`) of each class among `sent`, the
  * classes on that core sent connect, whose setting changed since `before`
  * (`readToolClasses`, read before the classes were): connect stores the
  * connection after outside calls, and an admin may turn a class off
@@ -490,7 +490,7 @@ export const checkedClassOf = (
  * What the chat's agent may do with one tool of a connection to a
  * connector (made from a URL, or a vendor's MCP built-in) or to a native
  * suite (Google Workspace, Microsoft 365), as its admin or owner chose
- * (connect's tool-choices.ts, GRA-2383): the gate after the connection's
+ * (connect's calls/tool-choices.ts, GRA-2383): the gate after the connection's
  * audience, which is checked where the connection is reached
  * (ungranted-reads.ts, `connectionGrants`). Neither the company's class
  * switches for the person, a pointer, nor an app's narrowing is asked.
@@ -504,8 +504,8 @@ export const checkedClassOf = (
  * offers it (`offeredClassOf`: not blocked on its connector, not one
  * Grasp never runs). A suite's tool only while the class carrying its
  * right is on for anyone (`on`): the class switches still say which
- * rights Grasp asks the suite for (connect's provider-rights.ts), and a
- * grant without the right would fail at the provider.
+ * rights Grasp asks the suite for (connect's credentials/provider-rights.ts),
+ * and a grant without the right would fail at the provider.
  */
 const toolChoiceGate = (
   owner: ClassedOwner,

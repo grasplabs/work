@@ -247,7 +247,7 @@ export const appSeen = async (suite: StephenSuite) => {
 /**
  * What Entra grants the eval's connections: every class's rights, and a
  * shared mailbox's, so turning a class on later asks no one to connect
- * again (connect's provider-rights.ts).
+ * again (connect's credentials/provider-rights.ts).
  */
 const everyRight =
   "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send Mail.Send.Shared Calendars.ReadWrite Calendars.Read.Shared Files.ReadWrite.All Sites.ReadWrite.All Tasks.ReadWrite Notes.ReadWrite";

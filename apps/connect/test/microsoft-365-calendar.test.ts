@@ -578,7 +578,7 @@ describe("the Microsoft 365 connector's calendar writes, when something goes wro
 
   it("report a connection granted without the right to write calendars for reconnecting, in place, and go through once it is", async () => {
     // Connected while Change own was off; a call of its class comes after
-    // (turned on, its connections are asked again: class-rights.ts).
+    // (turned on, its connections are asked again: calls/class-rights.ts).
     const connection = await connectedWith(
       readOnlyCalendars,
       readOnlyCalendarClasses

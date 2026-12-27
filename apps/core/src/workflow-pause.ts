@@ -6,12 +6,15 @@ import { drizzle } from "drizzle-orm/d1";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceLifecycles } from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import {
   getWorkflowResource,
   nextGeneration,
   previousChanged,
+  requireStillBuilds,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 
 // Whether an independent workflow is paused (GRA-512), as its
 // `WorkflowResource.paused` says: as an App is archived. Which version runs
@@ -64,32 +67,36 @@ const setPaused = async (
     revision: sql`${workflowResourceLifecycles.revision} + 1`,
     updatedAt,
   };
-  const written = paused
-    ? db
-        .insert(workflowResourceLifecycles)
-        .values({
+  const stillBuilds = stillBuildsWorkflow(env, by.userId, workflow.id);
+  const change = paused
+    ? insertWhere(
+        db,
+        workflowResourceLifecycles,
+        {
           workflowResourceId: workflow.id,
           revision: 1,
           updatedAt,
           pausedAt: updatedAt,
           pausedBy: by.userId,
-        })
-        .onConflictDoUpdate({
-          target: workflowResourceLifecycles.workflowResourceId,
-          set: { ...moved, pausedAt: updatedAt, pausedBy: by.userId },
-          setWhere: isNull(workflowResourceLifecycles.pausedAt),
-        })
+        },
+        stillBuilds
+      ).onConflictDoUpdate({
+        target: workflowResourceLifecycles.workflowResourceId,
+        set: { ...moved, pausedAt: updatedAt, pausedBy: by.userId },
+        setWhere: isNull(workflowResourceLifecycles.pausedAt),
+      })
     : db
         .update(workflowResourceLifecycles)
         .set({ ...moved, pausedAt: null, pausedBy: null })
         .where(
           and(
             eq(workflowResourceLifecycles.workflowResourceId, workflow.id),
-            isNotNull(workflowResourceLifecycles.pausedAt)
+            isNotNull(workflowResourceLifecycles.pausedAt),
+            stillBuilds
           )
         );
-  await auditedBatch(env, db, [
-    written,
+  const [written] = await auditedBatch(env, db, [
+    change,
     ...(paused ? [nextGeneration(db, workflow.id, previousChanged)] : []),
     outboxedIfChanged(db, {
       actor: by.actor ?? actorOf(by),
@@ -98,6 +105,9 @@ const setPaused = async (
       detail: {},
     }),
   ]);
+  if (written.meta.changes === 0) {
+    await requireStillBuilds(env, by, workflow.id);
+  }
   return await getWorkflowResource(env, by, workflow.id);
 };
 

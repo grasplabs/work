@@ -529,7 +529,7 @@ describe("Home's mail", () => {
   it.each([
     [
       "model.grasp_limit_reached",
-      "This request could exceed your organization’s monthly Grasp AI limit. Try again later.",
+      "This request could exceed your company’s monthly Grasp AI limit. Try again later.",
     ],
     [
       "model.provider_unavailable",

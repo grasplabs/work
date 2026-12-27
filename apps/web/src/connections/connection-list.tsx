@@ -35,7 +35,7 @@ import { Fragment, useState } from "react";
 import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
-import { RowAlert, SettingsRows } from "./app/rows.tsx";
+import { RowAlert } from "../settings/section.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
@@ -202,7 +202,7 @@ const ranOutText = (
     );
   }
   return i18n._(
-    msg`Its access ran out. An admin of your organization can reconnect it.`
+    msg`Its access ran out. An admin of your company can reconnect it.`
   );
 };
 
@@ -547,16 +547,14 @@ export const ConnectionsAccess = ({
         title={several ? label : t`Access`}
       >
         {stuck ? (
-          <SettingsRows>
-            <RowAlert variant="warning">
-              {ranOutText(
-                signsInAgainHere(connection, integration),
-                integration.offered,
-                mayDisconnect(connection, identity) &&
-                  canConnect(integration, identity)
-              )}
-            </RowAlert>
-          </SettingsRows>
+          <RowAlert variant="warning">
+            {ranOutText(
+              signsInAgainHere(connection, integration),
+              integration.offered,
+              mayDisconnect(connection, identity) &&
+                canConnect(integration, identity)
+            )}
+          </RowAlert>
         ) : null}
         {chooses ? (
           <AudienceChoice

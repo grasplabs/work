@@ -41,7 +41,7 @@ import { deltaTokenOf, odataString, tokenGoneCodes } from "./graph.ts";
 // of its own. The window is one year back and one year ahead of when the
 // listing began, kept in the checkpoint. Connect's daily relist lists the
 // window around its own start, but its end never moves the changes'
-// checkpoint (connect's sync-index.ts, `[relist]`): the changes go on in
+// checkpoint (connect's sync/sync-index.ts, `[relist]`): the changes go on in
 // the window of the listing they came from, so a checkpoint of changes
 // whose listing began more than a year ago, its window's end now past,
 // lists again. Graph's next and delta links are never

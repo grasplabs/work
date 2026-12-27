@@ -45,7 +45,7 @@ import type { BrainEvalTurn } from "./fixtures/brain-eval/turns.ts";
 import { mockIdp } from "./idp.ts";
 import { recallDecision } from "./model-provider.ts";
 
-// The Brain evaluation (GRA-1726), on request only: scripts/brain-eval.ts
+// The Brain evaluation (GRA-1726), on request only: scripts/evals/brain-eval.ts
 // runs it and reports (`vp run brain:eval`). It puts the evaluation's
 // company (fixtures/brain-eval/) into a fresh core (brain-eval-company.ts):
 // its people as members, its teams, and each source through core's own

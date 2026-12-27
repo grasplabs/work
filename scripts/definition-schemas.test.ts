@@ -30,7 +30,7 @@ import {
   publicInventoryErrors,
   schemasDir,
 } from "./definition-schemas.ts";
-import { definitionOf } from "./package-definition-fixtures.ts";
+import { definitionOf } from "./package-definition/package-definition-fixtures.ts";
 
 /** The committed schema of `url`. */
 const committed = (url: string): Schema =>

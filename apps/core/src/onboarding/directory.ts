@@ -21,7 +21,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { tenantOf } from "../connections.ts";
+import { tenantOf } from "../provider-tenant.ts";
 import { startOnboardingConnection, workingFirst } from "./connections.ts";
 
 // Who works where, from the organization's directory (GRA-369): the admin
@@ -256,7 +256,7 @@ export const connectOtherDirectory = async (
   let tenant = tenantId;
   if (!byId && parsedDomain.success) {
     // At Microsoft, the tenant Microsoft's discovery names for the domain,
-    // asked through connect (its src/tenant-discovery.ts), as every call to
+    // asked through connect (its src/directory/tenant-discovery.ts), as every call to
     // the outside is.
     tenant =
       parsedSuite.data === "microsoft"

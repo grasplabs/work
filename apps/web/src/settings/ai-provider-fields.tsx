@@ -97,12 +97,12 @@ export const OutputLimitField = ({
   );
 };
 
-/** Staff turned Organization AI off: what an admin can do now, switching only where Grasp AI is there to switch to. */
+/** Staff turned Company AI off: what an admin can do now, switching only where Grasp AI is there to switch to. */
 export const useOrganizationAiDisabled = (graspAvailable: boolean): string => {
   const { t } = useLingui();
   return graspAvailable
-    ? t`Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it.`
-    : t`Organization AI is disabled. Contact Grasp support to restore it.`;
+    ? t`Company AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it.`
+    : t`Company AI is disabled. Contact Grasp support to restore it.`;
 };
 
 /**

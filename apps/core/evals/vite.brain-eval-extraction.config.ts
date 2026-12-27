@@ -4,7 +4,7 @@ import { budgetOf, keyOf } from "./guards.ts";
 // The evaluation of extraction against a real model (GRA-1992), on
 // request only: it costs money, so it is in no project the root runs, and
 // CI never runs it. Run it with `vp run brain:eval:extraction`
-// (scripts/brain-eval-extraction.ts), which says first what it would send
+// (scripts/evals/brain-eval-extraction.ts), which says first what it would send
 // and about what it costs, and runs this project only with a key and a
 // budget. The model is `BRAIN_MODEL`, as the gateway names it, the one the
 // run's organization chooses, reached through core's model gateway and

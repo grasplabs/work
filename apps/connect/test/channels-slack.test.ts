@@ -1,5 +1,5 @@
 /**
- * Sending as a client's own Slack app (src/channels.ts): core's Slack
+ * Sending as a client's own Slack app (src/network/channels.ts): core's Slack
  * adapter hands connect each Web API request, built with the placeholder
  * token, and connect sends it on with the app's bot token, or refuses it.
  *

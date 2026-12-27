@@ -80,8 +80,12 @@ import {
 import type { OrgSection, Origin } from "./sections.ts";
 import { Ago, useSettled, useSettledNow } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
-import { standingOfView, standingTones, standingWords } from "./standing.ts";
-import type { Standing } from "./standing.ts";
+import {
+  orgStandingOfView,
+  orgStandingTones,
+  orgStandingWords,
+} from "./standing.ts";
+import type { OrgStanding } from "./standing.ts";
 import { organizationOf, unreadWhy, whyUnread } from "./views.ts";
 import { capitalized, plural } from "./words.ts";
 
@@ -418,7 +422,7 @@ const StatusLine = ({
     client.release === null
       ? null
       : `${client.release} on ${channelWords[client.channel]}`;
-  let standing: Standing = "unreachable";
+  let standing: OrgStanding = "unreachable";
   let facts: ReactNode[] = [];
   // Taken back, its page says so, where the lists of every organization
   // count it with those being set up.
@@ -427,7 +431,7 @@ const StatusLine = ({
     if (view === null) {
       return null;
     }
-    standing = standingOfView(view, admin.snapshot.gate.open);
+    standing = orgStandingOfView(view, admin.snapshot.gate.open);
     const members = admin.snapshot.members.length;
     facts = [
       standingTime(standing, view, admin.snapshot),
@@ -450,10 +454,10 @@ const StatusLine = ({
   const shown = facts.filter((fact) => fact !== null);
   return (
     <span {...stylex.props(styles.status)}>
-      <Badge variant={standingTones[standing]}>
+      <Badge variant={orgStandingTones[standing]}>
         {standing === "not_deployed" && returning
           ? "Being taken back"
-          : standingWords[standing]}
+          : orgStandingWords[standing]}
       </Badge>
       <Text as="span" color="muted" size="sm">
         {shown.map((fact, index) => (

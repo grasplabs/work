@@ -1,7 +1,7 @@
 import { needsSplit, workflowState } from "@grasp-os/shared/admin/interviews";
 import type {
   WorkflowEvidence,
-  WorkflowState,
+  KnownState,
 } from "@grasp-os/shared/admin/interviews";
 import {
   factsSaid,
@@ -11,7 +11,6 @@ import {
 import type { OrgRules } from "@grasp-os/shared/admin/onboarding-admin";
 import { heardAnswers } from "@grasp-os/shared/admin/org-record";
 import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
-import type { SettleChoice } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
 import { modelSettings, defaultModelOf, models } from "../models.ts";
@@ -546,28 +545,14 @@ const heardOf = (drawn: DrawnWork | null, talked: readonly string[]) => {
 };
 
 /**
- * Whether a step is told two ways, and whether why is known, once the
- * admin settled it (`holds`): both ways kept are explained, and one way
- * holding leaves one way.
- */
-const settledOf = (
-  drawn: DrawnWork | null,
-  ways: ReadonlySet<boolean>,
-  holds: SettleChoice | null
-): { differs: boolean; explained: boolean } => ({
-  differs: ways.size === 2 && (holds === null || holds === "both"),
-  explained: drawn?.differs?.why !== "conflict" || holds === "both",
-});
-
-/**
  * Where a piece of work stands with what Grasp counted as known by hand:
  * that holds, unless people tell a step two ways and nobody can say why.
  */
 const withHand = (
-  byRules: WorkflowState,
+  byRules: KnownState,
   variants: number,
   counted: boolean
-): { state: WorkflowState; byHand: boolean } => {
+): { state: KnownState; byHand: boolean } => {
   const byHand =
     counted &&
     byRules !== "complete" &&
@@ -581,7 +566,7 @@ const withHand = (
 
 /** How far a piece of work is known, under the organization's rules. */
 export interface WorkKnown extends WorkflowEvidence {
-  state: WorkflowState;
+  state: KnownState;
   /** Everyone who does it has told it: nobody is left to ask. */
   everyone: boolean;
   /** So many interviews without settling that it is better split in two. */
@@ -599,9 +584,7 @@ export interface WorkKnown extends WorkflowEvidence {
  * blocks it; and more than the most interviews without settling means two
  * pieces of work in one. `told` is who it was drawn from, in the order
  * they agreed; `doers` who does it, away people left out; `lead` the
- * team's lead, whose overview alone never makes it known; `holds` how the
- * admin settled a difference nobody could explain: both ways kept makes
- * them variants, and one way holding leaves no difference at all.
+ * team's lead, whose overview alone never makes it known.
  * `counted`: Grasp counts it as known by hand, which holds unless people
  * tell a step two ways and nobody can say why.
  */
@@ -613,7 +596,6 @@ export const knownOf = (
     told,
     doers,
     lead,
-    holds = null,
     counted = false,
   }: {
     id: string;
@@ -621,7 +603,6 @@ export const knownOf = (
     told: readonly string[];
     doers: readonly string[];
     lead: string | null;
-    holds?: SettleChoice | null;
     counted?: boolean;
   },
   rules: OrgRules = STARTING_ORG_RULES
@@ -635,7 +616,8 @@ export const knownOf = (
   const { described, ways, added } = heardOf(drawn, talked);
   const recent = added.slice(-own.run);
   const said = recent.reduce((sum, { all }) => sum + all, 0);
-  const { differs, explained } = settledOf(drawn, ways, holds);
+  const differs = ways.size === 2;
+  const explained = drawn?.differs?.why !== "conflict";
   const everyone =
     doers.length > 0 &&
     doers.every((person) => talked.includes(person)) &&
@@ -657,7 +639,7 @@ export const knownOf = (
     unexplained: differs && !explained ? 1 : 0,
   };
   // With nobody left to ask, more interviews can't add facts: it is as known as it gets. Without a step drawn it isn't known at all.
-  let byRules: WorkflowState = "mapping";
+  let byRules: KnownState = "mapping";
   if (steps.length > 0) {
     byRules = workflowState(
       everyone ? { ...evidence, lastNew: 0 } : evidence,

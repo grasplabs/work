@@ -9,7 +9,7 @@ import { coreProject } from "../vite.config.ts";
 
 // The Brain evaluation (GRA-1726), on request only: it is in no project the
 // root runs, so neither `vp test` nor CI runs it. Run it from the
-// repository root with `vp run brain:eval` (scripts/brain-eval.ts), which
+// repository root with `vp run brain:eval` (scripts/evals/brain-eval.ts), which
 // runs this project, scores what it printed and keeps the result.
 //
 // By default it runs the shipped model from the local cache. To compare

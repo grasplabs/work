@@ -544,7 +544,7 @@ const endingSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
  * it, which then ends it as it would have. A build's process is never
  * left running without its server. The sandbox supervisor, which has a
  * way of its own for its pool, adds the builder to it instead
- * (scripts/workerd-sandbox.ts).
+ * (packages/sandbox).
  */
 export const killOnExit = (kill: () => void): void => {
   process.on("exit", kill);

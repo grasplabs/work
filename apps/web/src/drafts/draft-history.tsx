@@ -1,7 +1,11 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppRelease, FileDiff } from "@grasp-os/shared/apps";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
-import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
+import type {
+  Draft,
+  DraftCheckpoint,
+  SubjectVersion,
+} from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -116,14 +120,14 @@ const checkpointsShown = 5;
 const namedFiles = 3;
 
 /** What a version is called: its label, or, never live, that it wasn't. */
-const VersionName = ({ version }: { version: Version }) =>
+const VersionName = ({ version }: { version: SubjectVersion }) =>
   version.label ?? <Trans>Not shared yet</Trans>;
 
 /**
  * The version `version` was made from, to compare it with: an App's
  * parent, or a workflow's version before it; none for a first.
  */
-const parentOf = (version: Version): number | null => {
+const parentOf = (version: SubjectVersion): number | null => {
   if (version.kind === "app") {
     return version.parent;
   }
@@ -661,7 +665,7 @@ const VersionChanges = ({
   onClose,
 }: {
   subject: Subject;
-  version: Version;
+  version: SubjectVersion;
   onClose: () => void;
 }) => {
   const core = useCore();
@@ -747,7 +751,7 @@ const VersionMenu = ({
   items,
 }: {
   subject: Subject;
-  version: Version;
+  version: SubjectVersion;
   builds: boolean;
   /** Its kind's own items, after Restore. */
   items: ReactNode;
@@ -820,7 +824,7 @@ const VersionItem = ({
   details,
   menu,
 }: {
-  version: Version;
+  version: SubjectVersion;
   live: boolean;
   release: AppRelease | undefined;
   /** Who published it, as the list names them. */
@@ -872,9 +876,9 @@ interface VersionsOf {
   builds: boolean;
   identity: Pick<Identity, "userId" | "role">;
   /** What its kind says of a version besides, under its line. */
-  renderDetails?: ((version: Version) => ReactNode) | undefined;
+  renderDetails?: ((version: SubjectVersion) => ReactNode) | undefined;
   /** What its kind does with a version besides, in its menu: a workflow's source. */
-  renderMenuItems?: ((version: Version) => ReactNode) | undefined;
+  renderMenuItems?: ((version: SubjectVersion) => ReactNode) | undefined;
 }
 
 /**
@@ -897,7 +901,7 @@ const VersionsView = ({
   onMore,
   onRelease,
 }: VersionsOf & {
-  versions: readonly Version[];
+  versions: readonly SubjectVersion[];
   /** Each sealed version's release, by version: read for admins only. */
   releases: ReadonlyMap<number, AppRelease>;
   /** People's names, by ID. */
@@ -923,7 +927,7 @@ const VersionsView = ({
   /** A version to restore as the draft, over the draft's revision then. */
   const [restoring, setRestoring] = useState<Asked>();
   const [asked, setAsked] = useState<ReleaseAction | null>(null);
-  const [showing, setShowing] = useState<Version>();
+  const [showing, setShowing] = useState<SubjectVersion>();
   // An App's admins revoke and hold its releases from the menu too.
   const acts = builds || (subject.kind === "app" && decidesRequests(identity));
   const askRestore = (version: number): void => {
@@ -1062,7 +1066,7 @@ const Published = (of: VersionsOf) => {
   const { subject, live, identity } = of;
   const { kind, id } = subject;
   const core = useCore();
-  const [pages, setPages] = useState<Loaded<Version[]>[]>([]);
+  const [pages, setPages] = useState<Loaded<SubjectVersion[]>[]>([]);
   const [people, setPeople] = useState<ReadonlyMap<string, string>>(new Map());
   // The releases' reads, a page at a time, kept to show one that failed.
   const [releaseReads, setReleaseReads] = useState<Loaded<AppRelease[]>[]>([]);

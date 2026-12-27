@@ -46,7 +46,7 @@ export type NotStarted =
  * is under way), or `gone` for one the engine doesn't have after that
  * (its retention passed, or its creation failed).
  */
-export type RunStatus =
+export type HostingRunStatus =
   | "starting"
   | "queued"
   | "running"
@@ -133,7 +133,7 @@ export interface ClientHostingView {
    * (apps/deployer/src/provision/queries.ts). Null under another kind of runner,
    * or with nothing running.
    */
-  run: RunStatus | null;
+  run: HostingRunStatus | null;
   /** Whether that attempt is still going, so the page follows it. */
   going: boolean;
 }

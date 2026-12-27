@@ -27,7 +27,10 @@ export type PlatformNeed =
 const failedForStaff = ({ lastDeploy, rollout }: GridRow): boolean =>
   lastDeploy?.status === "failed" && rollout.retried !== lastDeploy.releaseId;
 
-export const needsOf = (row: GridRow, live?: LiveStatus): PlatformNeed[] => {
+export const platformNeedsOf = (
+  row: GridRow,
+  live?: LiveStatus
+): PlatformNeed[] => {
   if (row.status === "offboarded") {
     return [];
   }
@@ -60,7 +63,7 @@ export const needsOf = (row: GridRow, live?: LiveStatus): PlatformNeed[] => {
  * needs a look, but it wasn't read (yet, or the read failed or timed
  * out), so whether it drifted isn't known; never called healthy unread.
  */
-export type Standing =
+export type PlatformStanding =
   | "attention"
   | "setup"
   | "unread"
@@ -75,14 +78,14 @@ export type Standing =
 const wasRead = (live: LiveStatus | undefined): boolean =>
   live !== undefined && live.drift !== "unknown";
 
-export const standingOf = (
+export const platformStandingOf = (
   row: GridRow,
   live: LiveStatus | undefined
-): Standing => {
+): PlatformStanding => {
   if (row.status === "offboarded") {
     return "offboarded";
   }
-  if (needsOf(row, live).length > 0) {
+  if (platformNeedsOf(row, live).length > 0) {
     return "attention";
   }
   if (row.state.setup !== null) {
@@ -91,7 +94,7 @@ export const standingOf = (
   return wasRead(live) ? "healthy" : "unread";
 };
 
-const standingOrder: Record<Standing, number> = {
+const standingOrder: Record<PlatformStanding, number> = {
   attention: 0,
   setup: 1,
   unread: 2,
@@ -103,12 +106,12 @@ const standingOrder: Record<Standing, number> = {
 export const companiesOf = (
   rows: readonly GridRow[],
   live: Readonly<Record<string, LiveStatus>>
-): { row: GridRow; standing: Standing; needs: PlatformNeed[] }[] =>
+): { row: GridRow; standing: PlatformStanding; needs: PlatformNeed[] }[] =>
   rows
     .map((row) => ({
       row,
-      standing: standingOf(row, live[row.id]),
-      needs: needsOf(row, live[row.id]),
+      standing: platformStandingOf(row, live[row.id]),
+      needs: platformNeedsOf(row, live[row.id]),
     }))
     .toSorted(
       (a, b) =>
@@ -127,5 +130,5 @@ export interface PlatformCounts {
 }
 
 export const platformCounts = (rows: readonly GridRow[]): PlatformCounts => ({
-  needLook: rows.filter((row) => needsOf(row).length > 0).length,
+  needLook: rows.filter((row) => platformNeedsOf(row).length > 0).length,
 });

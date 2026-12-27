@@ -66,8 +66,8 @@ import { nearLimit } from "./platform-spend-sums.ts";
 import { matches } from "./search-words.ts";
 import {
   phaseOf,
-  standingTones,
-  standingWords,
+  orgStandingTones,
+  orgStandingWords,
   whereWords,
 } from "./standing.ts";
 import { plural } from "./words.ts";
@@ -144,8 +144,8 @@ const unreadLines: Readonly<
 /** How it stands: a toned dot and its word, over where it is within it. */
 const State = ({ row }: { row: Row }) => (
   <span {...stylex.props(styles.cell, styles.status)}>
-    <Badge dot variant={standingTones[row.standing]}>
-      {standingWords[row.standing]}
+    <Badge dot variant={orgStandingTones[row.standing]}>
+      {orgStandingWords[row.standing]}
     </Badge>
     <span {...stylex.props(styles.quiet)}>
       {row.entry.state === "answered"
@@ -383,7 +383,7 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
     head: "Health",
     cell: (row) => <Health row={row} />,
     fact: (row) =>
-      row.health.words === standingWords[row.standing]
+      row.health.words === orgStandingWords[row.standing]
         ? null
         : row.health.words,
   },

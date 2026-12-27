@@ -6,7 +6,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections } from "../src/db/schema.ts";
-import { failedLimit, inactiveWaitMs, pollIntervalMs } from "../src/events.ts";
+import { inactiveWaitMs, pollIntervalMs } from "../src/events/event-polling.ts";
+import { failedLimit } from "../src/events/event-sources.ts";
 import {
   auditEvents,
   classesNow,
@@ -23,9 +24,9 @@ import { fakeProviders } from "./oauth-provider.ts";
 // A declared poll the vendor refuses for the connection's access: a
 // sync's page, or a declared event's poll (its prime first). It marks the
 // connection for connecting again by the rule a refused call of its read
-// action is weighed by (tokens.ts `markIfGrantLacks`), with the classes
-// core says are on. `sample-suite-deals` is the sample CRM's connector run
-// on Microsoft's connections (test/global-setup.ts), whose rights are
+// action is weighed by (credentials/tokens.ts `markIfGrantLacks`), with the
+// classes core says are on. `sample-suite-deals` is the sample CRM's connector
+// run on Microsoft's connections (test/global-setup.ts), whose rights are
 // asked for by class: its reads are Read company's. The ways it can go
 // wrong first: marking a connection whose grant holds the rights, which
 // connecting again can't help; marking for a class that is off, which

@@ -118,7 +118,7 @@ const concurrentReads = 5;
 /**
  * How long after it starts a page takes no more messages, in ms, once it
  * has said one: connect gives a page's poll ten seconds, the isolate and
- * its requests together (declared-events.ts `pollTimeoutMs`), and a
+ * its requests together (events/declared-events.ts `pollTimeoutMs`), and a
  * page past that stages nothing and is read again from the same place.
  * The rest is for loading the isolate, the profile and Gmail's page
  * before, the reads under way, and the answer.

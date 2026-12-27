@@ -7,7 +7,7 @@ import { isIpLiteral } from "@grasp-os/shared/private-hosts";
 import type { AgentScope } from "./agent-scope.ts";
 import { conversation } from "./durable-objects.ts";
 
-// The web addresses a chat's call may visit unasked (connect's call.ts
+// The web addresses a chat's call may visit unasked (connect's calls/call.ts
 // `visitsOf`): connect holds a read of a remote server whose input names
 // any other for the chat's person, in every chat, marked or not, as the
 // address decides who gets what the call sends. Core tells it, with the

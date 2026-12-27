@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { connections } from "../src/db/schema.ts";
-import { pickSyncPlaces } from "../src/sync.ts";
+import { pickSyncPlaces } from "../src/sync/sync.ts";
 import {
   addConnection,
   auditEvents,
@@ -20,7 +20,7 @@ import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
-// A declared sync's places (src/sync.ts), as a release's connector says
+// A declared sync's places (src/sync/sync.ts), as a release's connector says
 // how they are found (runtime/connector's event.ts `sync`, `places` and
 // `choices`): `folders` of `sample-places` (test/fixtures), which it lists
 // of the connection's own account, and `sites`, which an admin picks from

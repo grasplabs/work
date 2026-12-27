@@ -9,14 +9,14 @@
  * Nothing secret leaves here: a secret is named, never its value, and an
  * API failure is its code.
  */
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type {
   Readiness,
   ReadinessCheck,
 } from "@grasp-os/shared/deployer/platform";
 import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import {
-  clientDomain as stageDomain,
+  clientDomain,
   clientsNamespace,
   platformAccountId,
   stageNamed,
@@ -69,9 +69,9 @@ const stageCheck = (envOf: Env): ReadinessCheck => {
 };
 
 const domainCheck = (envOf: Env): ReadinessCheck => {
-  const domain = clientDomain(envOf);
+  const domain = configuredClientDomain(envOf);
   const stage = stageNamed(envOf.STAGE);
-  const expected = stage === undefined ? null : stageDomain(stage);
+  const expected = stage === undefined ? null : clientDomain(stage);
   if (domain === null) {
     return {
       id: "client_domain",

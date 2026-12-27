@@ -54,6 +54,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { appKey } from "./apps-asked.ts";
 import { Choice } from "./choice.tsx";
 import {
   accessOf,
@@ -64,7 +65,6 @@ import {
   neededApps,
 } from "./connections.tsx";
 import { findFrom, FindBar, NoneFound } from "./connector-find.tsx";
-import { appKey } from "./integrations-asked.ts";
 import { useOrganization } from "./organization.tsx";
 import { matches } from "./search-words.ts";
 import { formatDate, formatList, plural } from "./words.ts";

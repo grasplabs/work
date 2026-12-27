@@ -191,8 +191,9 @@ interface ShippedWorkflow {
 /**
  * Deletes the workflows made for a copy that was refused, before or at
  * its batch, which nothing binds and nothing may start: best-effort, as
- * the creator may delete one left behind themselves. Each still counts toward their quota,
- * as any deleted workflow does.
+ * its creator, or an admin where they no longer build it, may delete one
+ * left behind. Each still counts toward their quota, as any deleted
+ * workflow does.
  */
 const discardShipped = async (
   env: Env,
@@ -253,7 +254,7 @@ const createShippedWorkflows = async (
   }
   const created: ShippedWorkflow[] = [];
   // Every workflow made so far, published or not: deleted if a later one
-  // fails, so a refused copy leaves none behind.
+  // fails (`discardShipped`).
   const made: { workflowId: string }[] = [];
   try {
     for (const { alias, binding, name, definition } of named) {

@@ -1,6 +1,6 @@
 /**
  * A Worker of its own that `workerd test` runs, bundled and minified as
- * core is (scripts/workerd-minified-checks.ts): a real RPC target's method
+ * core is (scripts/workerd/workerd-minified-checks.ts): a real RPC target's method
  * is called as a staff member's session would call it, and the view its
  * session check would audit (`staffViewOf`, src/staff-audit.ts) must name
  * the target's surface by its class (`namespaceOf`) and the ID its

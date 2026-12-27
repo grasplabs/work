@@ -38,7 +38,7 @@ export const dispatchScriptPattern = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/u;
  * `routerHostKey` gives it), written by the deployer. `generation` counts
  * the client's router secrets: raising it rotates the secret. `script` is
  * its core's user Worker in the dispatch namespace the router binds
- * (`DISPATCHER`, Workers for Platforms), reached through that binding
+ * (`CLIENT_DISPATCHER`, Workers for Platforms), reached through that binding
  * alone, never over the internet (GRA-283); core checks the router secret
  * too. Strict: an entry naming anything else, such as a core's own
  * address, routes nowhere.
