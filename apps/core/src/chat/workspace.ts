@@ -74,6 +74,7 @@ import type { AutoRefreshOutcome } from "../home/auto-refresh.ts";
 import { HomeStore } from "../home/store.ts";
 import { packagesDecidedNote } from "../packages/requests.ts";
 import { doublingMs } from "../platform/backoff.ts";
+import { hmacOf } from "../platform/derived-keys.ts";
 import {
   callObject,
   chatSession,
@@ -1516,15 +1517,8 @@ export class Workspace extends CoreObject {
       false,
       ["sign"]
     );
-    const encoder = new TextEncoder();
     return await Promise.all(
-      values.map(async (value) =>
-        toHex(
-          new Uint8Array(
-            await crypto.subtle.sign("HMAC", key, encoder.encode(value))
-          )
-        )
-      )
+      values.map(async (value) => toHex(await hmacOf(key, value)))
     );
   }
 
