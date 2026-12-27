@@ -779,7 +779,7 @@ describe("a mutation's ctx.notifyPeople", () => {
         await runInDurableObject(
           env.DATA_STORES.getByName(fx.store.id),
           async (_instance, state) => {
-            await new StoreHost(state, env).drainOutbox(
+            await new StoreHost(state, env).outbox.drain(
               storeOutboxConsumers(runEnv),
               { now }
             );

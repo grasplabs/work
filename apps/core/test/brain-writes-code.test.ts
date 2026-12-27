@@ -1188,7 +1188,7 @@ const freed = async (app: App): Promise<void> => {
     .bind(storeOf(app))
     .run();
   await inHost(storeOf(app), async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+    await host.receipts.sweep(new Date(Date.now() + 31 * 24 * 3_600_000));
   });
 };
 
@@ -1891,7 +1891,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     const kept = await heldBy(`app:${app.app}`);
     await sweepReleases(env, new Date());
     await inHost(storeOf(app), async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+      await host.receipts.sweep(new Date(Date.now() + 31 * 24 * 3_600_000));
     });
     await erase();
     await erase();

@@ -642,7 +642,7 @@ const drainWith = async (
   options: DrainOptions = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await new StoreHost(state, env).drainOutbox(
+    await new StoreHost(state, env).outbox.drain(
       { "workflow.start": consumer },
       { now: new Date(at), ...options }
     );

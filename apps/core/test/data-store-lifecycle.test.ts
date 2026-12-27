@@ -100,7 +100,7 @@ const storeOf = async (by: Acting): Promise<OpenStore> => {
 /** Expires every receipt of store `id`, as the sweep does past retention. */
 const expireReceipts = async (id: string): Promise<void> => {
   await inHost(id, async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + 31 * dayMs));
+    await host.receipts.sweep(new Date(Date.now() + 31 * dayMs));
   });
 };
 

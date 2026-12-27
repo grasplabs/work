@@ -555,9 +555,9 @@ const typeRules: readonly {
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
   // A store's cascade job deleting, after their commit, the records a
-  // deletion reached past one commit's bound (core's src/data-stores/host.ts):
-  // started with the commit, each batch, its end, and a job set aside
-  // after its batches kept failing.
+  // deletion reached past one commit's bound (core's
+  // src/data-stores/cascades.ts): started with the commit, each batch, its
+  // end, and a job set aside after its batches kept failing.
   { action: "store.cascade_started", type: "action" },
   { action: "store.cascade_batch", type: "action" },
   { action: "store.cascade_finished", type: "action" },

@@ -16,14 +16,9 @@ import type {
 } from "@grasp-os/runtime/host";
 import { appDataImportLimits } from "@grasp-os/shared/app-data";
 import type { RecordChangePage } from "@grasp-os/shared/app-data";
-import {
-  actorOf,
-  auditActorSchema,
-  auditEventSchema,
-  auditProvenanceMaxItems,
-} from "@grasp-os/shared/audit";
-import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { auditActorSchema } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
+import { toHex } from "@grasp-os/shared/encoding";
 import {
   appIdSchema,
   identifierSchema,
@@ -33,7 +28,6 @@ import type { StoreId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  cascadeJobMaxRecords,
   schemaAnswersMax,
   stableIdPattern,
   storeMaxTables,
@@ -47,14 +41,11 @@ import type { QueryRequest, ReadRequest } from "@grasp-os/shared/store-reads";
 import {
   claimSchema,
   commitSchema,
-  commitMaxCascade,
-  committedSchema,
   dataErrors,
   documentMaxBytes,
   migrationErrors,
   recordIdSchema,
   stagedWritesSchema,
-  storeIntentSchema,
   schemaAnswerSchema,
   storedFieldsSchema,
   tableNameSchema,
@@ -65,17 +56,12 @@ import type {
   Claimed,
   Commit,
   Committed,
-  Held,
   StagedWrites,
   StoreFields,
   StoredRecord,
   WriterRoles,
 } from "@grasp-os/shared/stores";
-import {
-  submissionErrors,
-  submissionRetentionDays,
-  submissionTombstoneDays,
-} from "@grasp-os/shared/submissions";
+import { submissionErrors } from "@grasp-os/shared/submissions";
 import {
   and,
   asc,
@@ -84,9 +70,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lte,
-  min,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -96,13 +79,9 @@ import { z } from "zod";
 
 import { eraseResetMemories } from "../brain/app-erasure.ts";
 import {
-  cascadeJobs,
-  cascadeMembers,
-  fileEvents,
   files,
   importRows,
   migrationRows,
-  outbox,
   receipts,
   recordChanges,
   recordRefs,
@@ -110,22 +89,11 @@ import {
   store,
   tables,
 } from "../db/data-store/schema.ts";
-import {
-  assertTimeout,
-  attemptsExhausted,
-  backoffMs,
-  consumerFor,
-  defaultBudgetMs,
-  defaultMaxAttempts,
-  UnconfirmedDeliveryError,
-  defaultTimeoutMs,
-  handOver,
-} from "../platform/outbox-delivery.ts";
-import type {
-  DrainOptions,
-  OutboxConsumers,
-} from "../platform/outbox-delivery.ts";
-import { liveRuns } from "../workflows/live-runs.ts";
+import { consumerFor } from "../platform/outbox-delivery.ts";
+import type { OutboxConsumers } from "../platform/outbox-delivery.ts";
+import { Cascades } from "./cascades.ts";
+import type { CascadePlan } from "./cascades.ts";
+import { ChangeOutbox } from "./change-outbox.ts";
 import {
   historyDueAt,
   admittedHistoryOf,
@@ -133,7 +101,6 @@ import {
   pruneHistory,
   recordChangesIn,
   renameHistoryFields,
-  storedActorOf,
 } from "./changes.ts";
 import type { ChangeInput } from "./changes.ts";
 import { decodeCursor, encodeCursor } from "./cursors.ts";
@@ -144,6 +111,8 @@ import type { Fragment } from "./expressions.ts";
 import { FileHost } from "./file-host.ts";
 import type { FileHolder, FileReader } from "./file-host.ts";
 import { dropIndexes, installIndexes, planIndexes } from "./indexes.ts";
+import { MutationReceipts, receiptIdOf } from "./mutation-receipts.ts";
+import type { SweepOptions } from "./mutation-receipts.ts";
 import {
   pagePlans,
   planQuery,
@@ -178,6 +147,9 @@ import {
   planSearches,
   searchObjectsLeft,
 } from "./search.ts";
+import { fieldsOf, keyOf, storedText } from "./staged-records.ts";
+import type { Staged } from "./staged-records.ts";
+import { keepStoreEvent } from "./store-events.ts";
 
 // The host of a business store (data-store.ts is its Durable Object): one
 // object per store, named by the store's ID (data-stores.ts), with a
@@ -193,6 +165,11 @@ import {
 // version is published (`applySchema`, schema-changes.ts): every read and
 // write runs under it, and one pinned to any other is refused
 // (`migration.not_current`).
+//
+// Parts of it with state of their own are classes this one makes: its files
+// (file-host.ts), the deletions that follow a commit's own (cascades.ts),
+// its outbox (change-outbox.ts, with how an entry is never lost) and its
+// receipts (mutation-receipts.ts).
 //
 // Only core holds this object's stub (`DATA_STORES` is one of core's own
 // bindings, which App and workflow code never get), and core reaches it
@@ -243,18 +220,6 @@ import {
 // - A receipt expires under a commit: the commit keeps it a retention
 //   from the commit; a receipt whose outbox still owes an entry, or whose
 //   run is live, is never expired.
-// - An outbox entry is lost or handed over twice: it commits with its
-//   records, stays until settled, is leased before each hand-over and
-//   settled only by the lease holder, and keeps one ID however often it is
-//   handed over: a drain that dies mid-way, or stalls past its lease (a
-//   starved isolate, a slow write), leaves the lease to run out, and the
-//   entry is handed over again under that ID, while the drain that lost the
-//   lease settles nothing. A kind nothing takes can't be staged; one whose
-//   consumer is gone fails its attempts like any hand-over, so a rollback
-//   doesn't drop it, and is settled as `outbox.no_consumer` once they run
-//   out unless a saved outcome still needs reconciliation. Every commit gives its
-//   entries IDs of their own (its number in the store's order), so a key
-//   that commits again after its tombstone went never reuses one.
 // - A live query misses a write: every write that moves a table's
 //   generation (a commit, a schema change that rewrote records) tells
 //   `onTablesMoved` once its transaction is over; a write the object
@@ -323,50 +288,6 @@ export interface ReadResult {
   sensitive: Record<string, number>;
 }
 
-/** A store's record, as staged in a commit. */
-interface Staged {
-  /** Its table's name, for what a refusal says. */
-  table: string;
-  tableId: string;
-  recordId: string;
-  /** The row as committed before this commit; none for a record it inserted. */
-  base: typeof records.$inferSelect | undefined;
-  /** Its fields as staged so far; null once the commit deleted it. */
-  fields: StoreFields | null;
-  /** Whether a cascade deleted it (`#cascade`), not one of the commit's writes. */
-  cascaded?: true;
-}
-
-/** A record a cascade job deletes. */
-interface CascadeMember {
-  readonly tableId: string;
-  readonly recordId: string;
-}
-
-/** A cascade past one commit's bound, as its commit plans it (`#cascade`). */
-interface CascadePlan {
-  /** The first record the commit itself deleted. */
-  readonly root: CascadeMember;
-  /** Every record it deletes, the commit's own deletions included, by key. */
-  readonly members: ReadonlyMap<string, CascadeMember>;
-}
-
-/** Who starts a cascade job, from which commit, and when. */
-interface CascadeStart {
-  readonly receiptId: string;
-  readonly principal: string;
-  /**
-   * The resource the commit came through, as its receipt's scope names it:
-   * the App whose release committed, or the consumer that called.
-   */
-  readonly resourceId: string | null;
-  /** The workflow run the commit was made in, if any. */
-  readonly runId: string | null;
-  /** Who made the commit: whom its deletions' change history names. */
-  readonly actor: AuditActor;
-  readonly now: number;
-}
-
 /**
  * `admits`, asked once for each distinct value of the fields `table`'s
  * read rules read: the states a history is rebuilt through mostly share
@@ -391,41 +312,6 @@ const admittedOnce = (
   };
 };
 
-/** Where a staged record is kept: its table and ID, which can't collide. */
-const keyOf = (tableId: string, recordId: string): string =>
-  JSON.stringify([tableId, recordId]);
-
-/**
- * The records whose deletion follows that of record `target` (each refers
- * to it through fields that all say `onDelete: "cascade"`), past `after`
- * in the order of their IDs. Read from an index alone.
- */
-export const cascadingInto = (
-  db: DrizzleSqliteDODatabase,
-  target: { tableId: string; recordId: string },
-  after?: { tableId: string; recordId: string }
-) =>
-  db
-    .select({ tableId: recordRefs.tableId, recordId: recordRefs.recordId })
-    .from(recordRefs)
-    .where(
-      and(
-        eq(recordRefs.toTableId, target.tableId),
-        eq(recordRefs.toRecordId, target.recordId),
-        eq(recordRefs.cascade, true),
-        after === undefined
-          ? undefined
-          : sql`(${recordRefs.tableId}, ${recordRefs.recordId}) > (${after.tableId}, ${after.recordId})`
-      )
-    );
-
-/** A record's fields as stored: canonical, so equal fields store equal text. */
-const storedText = (fields: StoreFields): string => canonicalJson(fields);
-
-/** The fields a row stores. Its JSON is an object, as SQLite checks. */
-const fieldsOf = (row: { valueJson: string }): StoreFields =>
-  storedFieldsSchema.parse(JSON.parse(row.valueJson));
-
 const toStored = (row: typeof records.$inferSelect): StoredRecord => ({
   id: row.recordId,
   ownerId: row.ownerId,
@@ -437,23 +323,6 @@ const toStored = (row: typeof records.$inferSelect): StoredRecord => ({
 });
 
 const encoder = new TextEncoder();
-
-const dayMs = 24 * 60 * 60 * 1000;
-
-/** How long a receipt is kept from its commit. */
-const retentionMs = submissionRetentionDays * dayMs;
-
-/** How long a tombstone is kept, so a key reused late is refused as expired. */
-const tombstoneMs = submissionTombstoneDays * dayMs;
-
-/** How much later a receipt kept for its live run is looked at again. */
-const liveRunRecheckMs = dayMs;
-
-/** Most receipts, tombstones or outbox entries one pass reads at a time. */
-const page = 100;
-
-/** A cascade job's row. */
-type CascadeJob = typeof cascadeJobs.$inferSelect;
 
 /** Whether `manifest` declares its table `table` sensitive. */
 const declaredSensitive = (
@@ -512,79 +381,6 @@ const importApplySchema = z.strictObject({
   }),
 });
 export type ImportApply = Omit<z.input<typeof importApplySchema>, "storeId">;
-
-/** A member of a cascade batch, with its record's owner; null once gone. */
-interface CascadeBatchMember extends Record<string, SqlStorageValue> {
-  tableId: string;
-  recordId: string;
-  ownerId: string | null;
-}
-
-/**
- * Whether another record refers to cascade member `m`, as SQL: a member
- * that is no leaf yet (`#cascadeBatchOf`).
- */
-const referredSql = `EXISTS (SELECT 1 FROM sdk_record_refs r
-  WHERE r.to_table_id = m.table_id AND r.to_record_id = m.record_id
-    AND NOT (r.table_id = m.table_id AND r.record_id = m.record_id))`;
-
-/**
- * The fewest leaves a cascade batch takes alone: below it, the batch is
- * filled up by cutting cycles and chains (`#cascadeBatchOf`).
- */
-const cascadeLeavesAtLeast = 25;
-
-/**
- * The stored record a cascade batch deletes, as far as a deletion reads
- * it (`#flush`, `FileHost.index`): that it is there, and whose it is. Its
- * document is never loaded, and a deletion never reads it.
- */
-const deletedBase = (
-  tableId: string,
-  recordId: string,
-  ownerId: string
-): typeof records.$inferSelect => ({
-  tableId,
-  recordId,
-  ownerId,
-  revision: 1,
-  createdAt: 0,
-  updatedAt: 0,
-  valueJson: "{}",
-  schemaHash: "",
-});
-
-/**
- * A committed receipt's outcome, which `commit` wrote from a `Committed`:
- * one kept by a release before in another form (pre-launch, no
- * compatibility) can't tell what the change did, as an expired one can't
- * (`submission.expired`), never read as though it hadn't been made.
- */
-const outcomeOf = (stored: string): Committed => {
-  const outcome = committedSchema.safeParse(JSON.parse(stored));
-  if (!outcome.success) {
-    throw submissionErrors.create("submission.expired");
-  }
-  return outcome.data;
-};
-
-/**
- * A receipt's ID: the hash of its store, its whole scope and its key, so
- * the same key under another store or scope is another receipt.
- */
-const receiptIdOf = async (
-  storeId: StoreId,
-  { scope, key }: Pick<Held, "scope" | "key">
-): Promise<string> =>
-  await sha256Hex(
-    canonicalJson({ storeId, scope: { ...scope }, key: [...key] })
-  );
-
-/** Whether a receipt's outbox owes no entry, which the sweep requires. */
-const nothingOwed = sql`NOT EXISTS (SELECT 1 FROM ${outbox} WHERE ${outbox.receiptId} = ${receipts.receiptId} AND ${outbox.settledAt} IS NULL)`;
-
-/** How long a sweep goes on taking pages, at most. */
-const sweepBudgetMs = 20_000;
 
 /** Most records a deleted store's purge removes in one transaction. */
 const purgePage = 1000;
@@ -649,56 +445,6 @@ const resetTables = [
   "sdk_tables",
 ] as const;
 
-/**
- * A form's intent without what the form sent (`app.form_sent`, core's
- * apps/webhook-queue.ts): its values are kept only to hand them to the
- * App's webhooks, and may hold fields no record keeps.
- */
-const formValuesCleared = sql`json_set(${outbox.intent}, '$.data.values', json('null'))`;
-
-/**
- * A send to people without what it said (`app.notify`, core's
- * apps/notifications.ts): its title and body are kept only to tell them,
- * and the notifications they got hold them from then on.
- */
-const notificationCleared = sql`json_set(${outbox.intent}, '$.data.notification', json('null'))`;
-
-/**
- * An entry's intent once it is settled: a form's without its values, and
- * a send to people without what it said, as nothing hands either over
- * again; any other's as it was.
- */
-const settledIntent = sql`CASE ${outbox.kind}
-  WHEN 'app.form_sent' THEN ${formValuesCleared}
-  WHEN 'app.notify' THEN ${notificationCleared}
-  ELSE ${outbox.intent} END`;
-
-/** How long one alarm goes on deleting cascade jobs' batches. */
-const cascadeBudgetMs = 5000;
-
-/**
- * The most cascade batches one alarm deletes: the alarm comes again at
- * once for the rest, so other work (the outbox, the sweeps) is never held
- * up for long.
- */
-const cascadeBatchesPerAlarm = 10;
-
-/**
- * How often in a row a cascade job's batch may fail before the job fails:
- * audited (`store.cascade_failed`), set aside while the store's other jobs
- * go on, and tried again `cascadeFailedRetryMs` later (never, for a job
- * whose commit's actor no longer reads: `#cascadeFailed`). Its records stay
- * deleting meanwhile: a batch may have cut references among them
- * (`#cascadeBatchOf`), which only finishing the job makes whole again.
- */
-const cascadeJobMaxAttempts = 3;
-
-/** Most referring records a cascade job's plan reads at a time. */
-const cascadePlanPage = 1000;
-
-/** How long a failed cascade job is set aside before it is tried again. */
-const cascadeFailedRetryMs = dayMs;
-
 /** The most refused changes a refusal lists. */
 const refusalsListed = 50;
 
@@ -707,27 +453,6 @@ const alarmGapMs = 1000;
 
 /** The wait before the alarm tries again after its work failed. */
 const alarmRetryMs = 30_000;
-
-/**
- * Whom a cascade job's events name: the person its commit was made for,
- * one of Grasp's staff named so, as the commit's `actor` named them. A
- * teammate acts in its own name, never its owner's, who did nothing.
- */
-const cascadeActorOf = (principal: string, actor: AuditActor): AuditActor =>
-  actor.type === "teammate"
-    ? actor
-    : actorOf({ userId: principal, staff: actor.type === "staff" });
-
-/** A stored intent, or undefined if it no longer reads as one. */
-const intentOf = (stored: string) => {
-  let json: unknown = null;
-  try {
-    json = JSON.parse(stored);
-  } catch {
-    // Not JSON: unreadable, as below.
-  }
-  return storeIntentSchema.safeParse(json).data;
-};
 
 /** A deleted store's mark, as its row holds it. */
 const markOf = (row: {
@@ -790,14 +515,6 @@ export interface PurgeOptions {
   page?: number;
   /** How long one alarm goes on purging. */
   budgetMs?: number;
-}
-
-/** What a sweep depends on, which tests choose. */
-export interface SweepOptions {
-  /** How long it goes on taking pages; the next alarm continues. */
-  budgetMs?: number;
-  /** Which runs of those named are live. */
-  live?: (runIds: readonly string[]) => Promise<Set<string>>;
 }
 
 /** A schema hash: SHA-256, lower-case hex. */
@@ -1261,6 +978,12 @@ export class StoreHost {
   #heldNow: HeldNow | undefined;
   /** The store's files (file-host.ts). */
   readonly files: FileHost;
+  /** The deletions that follow its commits' own (cascades.ts). */
+  readonly #cascades: Cascades;
+  /** What its commits start or send (change-outbox.ts). */
+  readonly outbox: ChangeOutbox;
+  /** What its commits are made under (mutation-receipts.ts). */
+  readonly receipts: MutationReceipts;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -1273,6 +996,36 @@ export class StoreHost {
       readable: async (reader, holders) =>
         await this.#readableHolder(reader, holders),
     });
+    this.#cascades = new Cascades(ctx.storage, this.#db, {
+      storeId: () => this.#storeId(),
+      tableName: (tableId) => this.#tableName(tableId),
+      deleteRecords: (deleted, principal) => {
+        this.#deleteRecords(deleted, principal);
+      },
+    });
+    this.outbox = new ChangeOutbox(this.#db);
+    this.receipts = new MutationReceipts(ctx.storage, env, this.#db);
+  }
+
+  /**
+   * Deletes `deleted`, a cascade job's batch, for `principal` as a commit
+   * deletes (call it inside a transaction): the records, their tables'
+   * generations and the live queries told; their references; their files.
+   */
+  #deleteRecords(deleted: readonly Staged[], principal: string): void {
+    this.#moved(this.#flush(deleted, principal, "", Date.now()).changed);
+    for (const { tableId, recordId } of deleted) {
+      this.#db
+        .delete(recordRefs)
+        .where(
+          and(
+            eq(recordRefs.tableId, tableId),
+            eq(recordRefs.recordId, recordId)
+          )
+        )
+        .run();
+    }
+    this.files.index(deleted, principal, this.#storedFields(), [], () => false);
   }
 
   /**
@@ -1554,7 +1307,7 @@ export class StoreHost {
       action: string,
       detail: Record<string, string | number | null>
     ): void => {
-      this.#keepEvent(actor, action, {
+      keepStoreEvent(this.#db, actor, action, {
         target: { type: "app", id: version.app },
         detail: { ...detail, version: version.number },
       });
@@ -1986,7 +1739,7 @@ export class StoreHost {
       }
       // In the transaction that resets it: in the audit log exactly when
       // the data is gone.
-      this.#keepEvent(by, "store.reset", {
+      keepStoreEvent(this.#db, by, "store.reset", {
         target: { type: "store", id: storeId },
         detail: {
           app: appId,
@@ -1998,7 +1751,7 @@ export class StoreHost {
         },
       });
       for (const { name, records: taken } of held) {
-        this.#keepEvent(by, "app.data.erased", {
+        keepStoreEvent(this.#db, by, "app.data.erased", {
           target: { type: "app", id: appId },
           detail: { store: storeId, table: name, records: taken },
         });
@@ -2085,7 +1838,7 @@ export class StoreHost {
         })
         .run();
       this.#heldNow = undefined;
-      this.#keepEvent(actor, "app.schema.cleared", {
+      keepStoreEvent(this.#db, actor, "app.schema.cleared", {
         target: { type: "app", id: version.app },
         detail: {
           store: storeId,
@@ -2527,7 +2280,7 @@ export class StoreHost {
             true
           );
           // Refused as its commit would be: a record a job is deleting.
-          this.#requireNotDeleting(staged);
+          this.#cascades.requireNotDeleting(staged);
           // Rolled back below: no watch is told of it (`#moved`).
           this.#flush(
             staged,
@@ -2726,16 +2479,7 @@ export class StoreHost {
       if (bound.storeId !== id) {
         throw new Error("This object holds another store");
       }
-      this.#db
-        .update(outbox)
-        .set({ intent: formValuesCleared })
-        .where(
-          and(
-            eq(outbox.kind, "app.form_sent"),
-            sql`json_extract(${outbox.intent}, '$.data.userId') = ${person}`
-          )
-        )
-        .run();
+      this.outbox.forgetForms(person);
       // The values of the changes made for them, whoever acted (they, an
       // agent, a workflow run or another App), and of those they made for
       // anyone: what was written may be about them. Who acted and which
@@ -3170,7 +2914,7 @@ export class StoreHost {
         fields: storedFieldsSchema.parse(JSON.parse(row.valueJson)),
       }));
       const { staged: written } = this.#apply(pinned, principal, roles, writes);
-      this.#requireNotDeleting(written);
+      this.#cascades.requireNotDeleting(written);
       this.#moved(this.#flush(written, principal, schemaHash, now).changed);
       this.#indexReferences(pinned, written, principal, roles);
       // An import may newly hold no file: none of the App's files
@@ -3199,7 +2943,7 @@ export class StoreHost {
       );
       // In the transaction that lands it: an import is in the audit log
       // exactly when its rows are in the store.
-      this.#keepEvent(actor, "app.data.imported", {
+      keepStoreEvent(this.#db, actor, "app.data.imported", {
         target: { type: "app", id: audit.app },
         detail: {
           table: audit.table,
@@ -3326,7 +3070,7 @@ export class StoreHost {
     // A store nothing used yet is bound, once; after that a claim writes
     // nothing at all.
     this.#bind(storeId);
-    const outcome = this.#committedAs(receiptId, held.inputHash);
+    const outcome = this.receipts.outcome(receiptId, held.inputHash);
     return outcome === undefined
       ? {
           held,
@@ -3334,30 +3078,6 @@ export class StoreHost {
           seed: toHex(crypto.getRandomValues(new Uint8Array(32))),
         }
       : { outcome };
-  }
-
-  /**
-   * What a mutation committed under `receiptId` with input `inputHash`
-   * answered (call it inside a transaction for a commit): none when
-   * nothing committed; `submission.expired` when its receipt expired, and
-   * `submission.key_conflict` when it is another input's.
-   */
-  #committedAs(receiptId: string, inputHash: string): Committed | undefined {
-    const receipt = this.#db
-      .select()
-      .from(receipts)
-      .where(eq(receipts.receiptId, receiptId))
-      .get();
-    if (receipt === undefined) {
-      return undefined;
-    }
-    if (receipt.expiredAt !== null) {
-      throw submissionErrors.create("submission.expired");
-    }
-    if (receipt.inputHash !== inputHash) {
-      throw submissionErrors.create("submission.key_conflict");
-    }
-    return receipt.outcome === null ? undefined : outcomeOf(receipt.outcome);
   }
 
   /**
@@ -3402,7 +3122,7 @@ export class StoreHost {
       this.#bind(storeId);
       const now = Date.now();
       // Another attempt of the submission committed first.
-      const before = this.#committedAs(receiptId, held.inputHash);
+      const before = this.receipts.outcome(receiptId, held.inputHash);
       if (before !== undefined) {
         return before;
       }
@@ -3436,7 +3156,7 @@ export class StoreHost {
           }
         }
       );
-      this.#requireNotDeleting(staged);
+      this.#cascades.requireNotDeleting(staged);
       // Only of the tables the writer may read: another's generation,
       // which moves with every write to it, would tell its activity
       // (queries.ts `relatedTables`).
@@ -3460,7 +3180,7 @@ export class StoreHost {
         cascadeJob === undefined
           ? undefined
           : {
-              job: this.#startCascadeJob(cascadeJob, {
+              job: this.#cascades.start(cascadeJob, {
                 receiptId,
                 principal: principal.userId,
                 resourceId: held.scope.resource,
@@ -3471,7 +3191,7 @@ export class StoreHost {
               members: cascadeJob.members.size,
             };
       if (cascadePending !== undefined) {
-        this.#requireCascadeClosed(cascadePending.job);
+        this.#cascades.requireClosed(cascadePending.job);
       }
       // The files they hold, by the same fields as references.
       // Records already holding a file, as the writer reads them now: the
@@ -3544,37 +3264,8 @@ export class StoreHost {
         ...(cascaded.length === 0 ? {} : { cascaded }),
         ...(cascadePending === undefined ? {} : { cascadePending }),
       };
-      this.#db
-        .insert(receipts)
-        .values({
-          receiptId,
-          scope: canonicalJson({ ...held.scope }),
-          principal: principal.userId,
-          runId: held.runId,
-          inputHash: held.inputHash,
-          createdAt: now,
-          retainUntil: now + retentionMs,
-          outcome: JSON.stringify(outcome),
-          commit: counted.commits,
-        })
-        .run();
-      for (const [position, intent] of intents.entries()) {
-        this.#db
-          .insert(outbox)
-          .values({
-            // The commit's number makes it unique: a key whose tombstone
-            // went can commit again under the same receipt ID, and its
-            // entries must not pass for the ones a consumer already took.
-            id: `${receiptId}:${counted.commits}:${position}`,
-            receiptId,
-            position,
-            kind: intent.kind,
-            intent: JSON.stringify(intent),
-            createdAt: now,
-            nextAttemptAt: now,
-          })
-          .run();
-      }
+      this.receipts.add(receiptId, held, outcome, now);
+      this.outbox.add(receiptId, counted.commits, intents, now);
       return outcome;
     });
     await this.schedule();
@@ -3762,669 +3453,12 @@ export class StoreHost {
       }
       keepsInReach(entry);
     }
-    const cascadeJob = this.#cascade(staged, stage, preview);
+    const cascadeJob = this.#cascades.cascade(staged, stage, preview);
     return {
       staged: [...staged.values()],
       inserted,
       ...(cascadeJob === undefined ? {} : { cascadeJob }),
     };
-  }
-
-  /**
-   * Deletes, with the records `staged` deletes, every record that refers to
-   * one of them through fields that all say `onDelete: "cascade"`, and so
-   * on from those, as the schema each was written under declared it
-   * (`sdk_record_refs`). The policy is the schema's, declared by the App's
-   * builders: it deletes a referring record whatever the writer could
-   * write, as the record it refers to is gone. A referring record this
-   * commit writes itself is left to its write: if it still refers to a
-   * deleted record, the commit is refused as restrict refuses it
-   * (`#indexReferences`).
-   *
-   * At most `commitMaxCascade` records in the commit itself. Past that,
-   * the commit deletes nothing: its deletions, and everything they reach,
-   * are planned as a cascade job instead (`#planCascadeJob`), which the
-   * store's alarm deletes after the commit, in batches. Answers the plan,
-   * if there is one. A `preview` plans none: past the bound, its
-   * deletions are left pending, as its commit leaves them at once.
-   */
-  #cascade(
-    staged: Map<string, Staged>,
-    stage: (table: string, tableId: string, recordId: string) => Staged,
-    preview: boolean
-  ): CascadePlan | undefined {
-    const pending = [...staged.values()].filter(
-      ({ base, fields }) => base !== undefined && fields === null
-    );
-    const added: string[] = [];
-    let cascaded = 0;
-    for (let gone = pending.pop(); gone !== undefined; gone = pending.pop()) {
-      // One more than the bound has room for is enough to plan a job: no
-      // more is read here. (Records already staged are among them, but
-      // are never more than the commit's own writes and what it cascaded.)
-      const referring = cascadingInto(this.#db, gone)
-        .limit(commitMaxCascade - cascaded + staged.size + 1)
-        .all();
-      for (const { tableId, recordId } of referring) {
-        const key = keyOf(tableId, recordId);
-        if (staged.has(key)) {
-          continue;
-        }
-        cascaded += 1;
-        if (cascaded > commitMaxCascade) {
-          // What this commit cascaded so far is the job's now.
-          for (const staging of added) {
-            staged.delete(staging);
-          }
-          if (preview) {
-            // A preview plans no job: it shows what its commit leaves at
-            // once, the deletions pending, their records as they are. A
-            // record a job is deleting already is refused, as its commit's
-            // plan refuses it (`#planCascadeJob`).
-            const deletions = [...staged.values()].filter(
-              (entry) => entry.base !== undefined && entry.fields === null
-            );
-            this.#requireNotDeleting(deletions);
-            for (const entry of deletions) {
-              if (entry.base !== undefined) {
-                entry.fields = fieldsOf(entry.base);
-              }
-            }
-            return undefined;
-          }
-          return this.#planCascadeJob(staged);
-        }
-        const entry = stage(this.#tableName(tableId), tableId, recordId);
-        entry.fields = null;
-        entry.cascaded = true;
-        added.push(key);
-        pending.push(entry);
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * The cascade job of a commit whose deletions reach more than one
-   * commit may delete (`#cascade`): those deletions (taken back from the
-   * commit, which leaves them where they are), and every record they
-   * reach through cascading references, at every level, read in this
-   * transaction. Past `cascadeJobMaxRecords` in all, refused
-   * (`data.cascade_limit`); a record another job is deleting already,
-   * refused too (`data.deleting`). A referring record the commit writes
-   * itself is no member: if it still refers to one once written, the
-   * commit is refused (`#requireCascadeClosed`). Nothing is written here.
-   */
-  #planCascadeJob(staged: Map<string, Staged>): CascadePlan {
-    const members = new Map<string, CascadeMember>();
-    const pending: CascadeMember[] = [];
-    const add = (member: CascadeMember): void => {
-      const key = keyOf(member.tableId, member.recordId);
-      if (members.has(key)) {
-        return;
-      }
-      if (this.#isDeleting(member.tableId, member.recordId)) {
-        throw dataErrors.create("data.deleting");
-      }
-      members.set(key, member);
-      if (members.size > cascadeJobMaxRecords) {
-        throw dataErrors.create("data.cascade_limit", {
-          limit: cascadeJobMaxRecords,
-        });
-      }
-      pending.push(member);
-    };
-    let root: CascadeMember | undefined;
-    for (const entry of staged.values()) {
-      if (entry.base !== undefined && entry.fields === null) {
-        // Deleted by the job instead, after the commit: the commit leaves
-        // the record as it was.
-        entry.fields = fieldsOf(entry.base);
-        const member = { tableId: entry.tableId, recordId: entry.recordId };
-        root ??= member;
-        add(member);
-      }
-    }
-    if (root === undefined) {
-      throw new Error("A cascade job planned without a deletion");
-    }
-    for (let gone = pending.pop(); gone !== undefined; gone = pending.pop()) {
-      // Every record referring to it, a page at a time in the order of
-      // their IDs: records the job has already are skipped, never counted
-      // against a page, so none it still needs is missed. Past the bound,
-      // `add` refuses at once.
-      let after: { tableId: string; recordId: string } | undefined;
-      for (;;) {
-        const referring = cascadingInto(this.#db, gone, after)
-          .orderBy(asc(recordRefs.tableId), asc(recordRefs.recordId))
-          .limit(cascadePlanPage)
-          .all();
-        for (const { tableId, recordId } of referring) {
-          // Left to the commit's own write (`#requireCascadeClosed`).
-          const written = staged.get(keyOf(tableId, recordId));
-          if (written !== undefined && written.fields !== null) {
-            continue;
-          }
-          add({ tableId, recordId });
-        }
-        after = referring.at(-1);
-        if (referring.length < cascadePlanPage) {
-          break;
-        }
-      }
-    }
-    return { root, members };
-  }
-
-  /**
-   * Refuses (`data.referenced`, naming nothing, as a cascaded restrict is)
-   * the cascade job `jobId` if a record outside it refers to any of its
-   * members, after the commit's own writes (call it inside the commit's
-   * transaction, after `#indexReferences` and `#startCascadeJob`, whose
-   * writes the refusal rolls back): a restricting reference, or a
-   * cascading one the commit's own write kept. So the job never meets a
-   * reference it can't delete, and nothing is deleted at all.
-   */
-  #requireCascadeClosed(jobId: string): void {
-    // The first reference into the job from a record outside it, if any:
-    // at most one row read, whatever the job's size.
-    const outsider = this.ctx.storage.sql
-      .exec(
-        `SELECT 1 FROM sdk_cascade_members m
-         JOIN sdk_record_refs r
-           ON r.to_table_id = m.table_id AND r.to_record_id = m.record_id
-         WHERE m.job_id = ?
-           AND NOT EXISTS (SELECT 1 FROM sdk_cascade_members o
-             WHERE o.job_id = m.job_id
-               AND o.table_id = r.table_id AND o.record_id = r.record_id)
-         LIMIT 1`,
-        jobId
-      )
-      .toArray();
-    if (outsider.length > 0) {
-      throw dataErrors.create("data.referenced");
-    }
-  }
-
-  /**
-   * Records `plan` as a cascade job of the commit holding receipt
-   * `receiptId` (call it inside the commit's transaction): the job, every
-   * member, and its `store.cascade_started` event. Answers the job's ID.
-   * The alarm deletes its members after the commit (`#runCascadeJobs`).
-   */
-  #startCascadeJob(
-    plan: CascadePlan,
-    { receiptId, principal, resourceId, runId, actor, now }: CascadeStart
-  ): string {
-    const jobId = crypto.randomUUID();
-    this.#db
-      .insert(cascadeJobs)
-      .values({
-        jobId,
-        receiptId,
-        principal,
-        resourceId,
-        runId,
-        actor: JSON.stringify(actor),
-        rootTableId: plan.root.tableId,
-        rootRecordId: plan.root.recordId,
-        planned: plan.members.size,
-        createdAt: now,
-      })
-      .run();
-    for (const { tableId, recordId } of plan.members.values()) {
-      this.#db
-        .insert(cascadeMembers)
-        .values({ tableId, recordId, jobId })
-        .run();
-    }
-    this.#cascadeEvent(
-      "store.cascade_started",
-      cascadeActorOf(principal, actor),
-      {
-        job: jobId,
-        table: this.#tableName(plan.root.tableId),
-        id: plan.root.recordId,
-        members: plan.members.size,
-        app: resourceId,
-        run: runId,
-      }
-    );
-    return jobId;
-  }
-
-  /**
-   * Records a cascade job's audit event, `action` by `by`
-   * (`cascadeActorOf`), in the transaction the caller runs: handed to core
-   * with the store's other events (`FileHost.flushEvents`). Identifiers
-   * and counts only.
-   */
-  #cascadeEvent(
-    action: string,
-    by: AuditActor,
-    detail: Record<string, string | number | null>,
-    provenance: readonly string[] = []
-  ): void {
-    this.#keepEvent(by, action, {
-      target: { type: "store", id: this.#storeId() },
-      detail,
-      provenance,
-    });
-  }
-
-  /**
-   * Keeps an audit event, `action` by `actor`, in the transaction the
-   * caller runs: handed to core with the store's other events
-   * (`FileHost.flushEvents`), so it is recorded exactly when what it
-   * records commits. Identifiers and counts only.
-   */
-  #keepEvent(
-    actor: AuditActor,
-    action: string,
-    {
-      target,
-      detail,
-      provenance = [],
-    }: {
-      target: { type: string; id: string };
-      detail: Record<string, string | number | null>;
-      provenance?: readonly string[];
-    }
-  ): void {
-    const now = Date.now();
-    const event: AuditEvent = auditEventSchema.parse({
-      id: crypto.randomUUID(),
-      at: new Date(now).toISOString(),
-      source: "core",
-      actor,
-      action,
-      target,
-      provenance,
-      detail,
-    });
-    this.#db
-      .insert(fileEvents)
-      .values({ id: event.id, event: JSON.stringify(event), createdAt: now })
-      .run();
-  }
-
-  /**
-   * The cascade job whose batch is next: unfinished, and not failed (or
-   * set aside long enough, `cascadeFailedRetryMs`), the
-   * one whose batches failed least first, then the oldest; none of
-   * `skipped`. So a job whose batches keep failing goes behind the others,
-   * which go on.
-   */
-  #nextCascadeJob(skipped: ReadonlySet<string>): CascadeJob | undefined {
-    return this.#db
-      .select()
-      .from(cascadeJobs)
-      .where(
-        and(
-          isNull(cascadeJobs.finishedAt),
-          or(
-            isNull(cascadeJobs.failedAt),
-            lte(cascadeJobs.failedAt, Date.now() - cascadeFailedRetryMs)
-          ),
-          notInArray(cascadeJobs.jobId, [...skipped])
-        )
-      )
-      .orderBy(asc(cascadeJobs.attempts), asc(cascadeJobs.createdAt))
-      .limit(1)
-      .get();
-  }
-
-  /**
-   * The next members of `job` to delete, at most `commitMaxCascade`: those
-   * no remaining record refers to, so the records referring to a member go
-   * before it, the root last, and a reader never meets a reference to a
-   * record that's gone. Only their IDs and owners are read.
-   *
-   * Members that refer to each other in a cycle are never such leaves, and
-   * a long chain has one at a time. So when fewer than
-   * `cascadeLeavesAtLeast` are found, the batch is filled up with other
-   * members, picked at random, and the references other members of the
-   * job hold to them are dropped, so they are leaves too: a cycle or chain
-   * of any length is cut into many, each ending in a leaf, and goes a
-   * batch at a time. Nothing outside the job refers to a member
-   * (`#requireCascadeClosed`, and new references to one are refused), so
-   * only members still due for deletion can meet a reference to a record
-   * that's gone: records already deleting (`data.deleting`), deleted in a
-   * later batch.
-   */
-  #cascadeBatchOf(job: CascadeJob): {
-    members: CascadeBatchMember[];
-    cut: number;
-  } {
-    const leaves = this.ctx.storage.sql
-      .exec<CascadeBatchMember>(
-        `SELECT m.table_id AS tableId, m.record_id AS recordId,
-           rec.owner_id AS ownerId
-         FROM sdk_cascade_members m
-         LEFT JOIN sdk_records rec
-           ON rec.table_id = m.table_id AND rec.record_id = m.record_id
-         WHERE m.job_id = ? AND NOT ${referredSql}
-         LIMIT ?`,
-        job.jobId,
-        commitMaxCascade
-      )
-      .toArray();
-    if (leaves.length >= cascadeLeavesAtLeast) {
-      return { members: leaves, cut: 0 };
-    }
-    const cut = this.ctx.storage.sql
-      .exec<CascadeBatchMember>(
-        `SELECT m.table_id AS tableId, m.record_id AS recordId,
-           rec.owner_id AS ownerId
-         FROM sdk_cascade_members m
-         LEFT JOIN sdk_records rec
-           ON rec.table_id = m.table_id AND rec.record_id = m.record_id
-         WHERE m.job_id = ? AND ${referredSql}
-         ORDER BY random()
-         LIMIT ?`,
-        job.jobId,
-        commitMaxCascade - leaves.length
-      )
-      .toArray();
-    for (const { tableId, recordId } of cut) {
-      this.ctx.storage.sql.exec(
-        `DELETE FROM sdk_record_refs
-         WHERE to_table_id = ? AND to_record_id = ?
-           AND EXISTS (SELECT 1 FROM sdk_cascade_members o
-             WHERE o.job_id = ?
-               AND o.table_id = sdk_record_refs.table_id
-               AND o.record_id = sdk_record_refs.record_id)`,
-        tableId,
-        recordId,
-        job.jobId
-      );
-    }
-    // The cut first: the batch deletes all of them, whatever its deadline.
-    return { members: [...cut, ...leaves], cut: cut.length };
-  }
-
-  /**
-   * Deletes the next batch of cascade job `job` (`#cascadeBatchOf`), in
-   * one transaction, stopping early once `deadline` passes with some of it
-   * deleted. Each record goes as a commit's deletion goes (`#flush`, its
-   * references, its files), its member row with it; `store.cascade_batch`
-   * events name them, per table and owner, at most
-   * `auditProvenanceMaxItems` an event. The job finishes with its last
-   * member; a batch done clears its failures. A throw changes nothing: the
-   * transaction rolls back. A job whose commit's actor this release can't
-   * read (`storedActorOf`) is refused before anything is read or written: its
-   * deletions would name nobody, or somebody else, in the history.
-   */
-  #deleteCascadeBatch(job: CascadeJob, deadline: number): void {
-    const actor = storedActorOf(job.actor);
-    if (actor === undefined) {
-      throw new Error("A cascade job's actor is in a format no longer read");
-    }
-    const by = cascadeActorOf(job.principal, actor);
-    this.ctx.storage.transactionSync((): void => {
-      const deleted: Staged[] = [];
-      const batch = this.#cascadeBatchOf(job);
-      for (const [
-        at,
-        { tableId, recordId, ownerId },
-      ] of batch.members.entries()) {
-        // Never before the cut members are gone: what refers to them no
-        // longer says so in the index (`#cascadeBatchOf`).
-        if (at >= batch.cut && deleted.length > 0 && Date.now() >= deadline) {
-          break;
-        }
-        if (ownerId !== null) {
-          deleted.push({
-            table: this.#tableName(tableId),
-            tableId,
-            recordId,
-            // A deletion reads no more of the record than that it is there
-            // and whose it is: its document is never loaded.
-            base: deletedBase(tableId, recordId, ownerId),
-            fields: null,
-            cascaded: true,
-          });
-        }
-        this.#db
-          .delete(cascadeMembers)
-          .where(
-            and(
-              eq(cascadeMembers.tableId, tableId),
-              eq(cascadeMembers.recordId, recordId)
-            )
-          )
-          .run();
-      }
-      // As a commit's deletion: the records, their tables' generations
-      // and the live queries told; their references; their files.
-      this.#moved(this.#flush(deleted, job.principal, "", Date.now()).changed);
-      for (const { tableId, recordId } of deleted) {
-        this.#db
-          .delete(recordRefs)
-          .where(
-            and(
-              eq(recordRefs.tableId, tableId),
-              eq(recordRefs.recordId, recordId)
-            )
-          )
-          .run();
-      }
-      this.files.index(
-        deleted,
-        job.principal,
-        this.#storedFields(),
-        [],
-        () => false
-      );
-      this.#cascadeBatchEvents(job, by, deleted);
-      // In the history too, as the commit's actor's: a deletion that never
-      // read the record's fields keeps none of them.
-      recordChangesIn(
-        this.#db,
-        deleted.map(({ tableId, table, recordId }): ChangeInput => ({
-          tableId,
-          tableName: table,
-          recordId,
-          before: {},
-          after: null,
-          unread: true,
-          sensitive: false,
-        })),
-        {
-          source: "cascade",
-          actor,
-          principal: job.principal,
-          commit: null,
-        },
-        Date.now()
-      );
-      const done = job.deleted + deleted.length;
-      const left = this.#db
-        .select({ one: sql`1` })
-        .from(cascadeMembers)
-        .where(eq(cascadeMembers.jobId, job.jobId))
-        .get();
-      this.#db
-        .update(cascadeJobs)
-        .set({
-          deleted: done,
-          attempts: 0,
-          failedAt: null,
-          ...(left === undefined ? { finishedAt: Date.now() } : {}),
-        })
-        .where(eq(cascadeJobs.jobId, job.jobId))
-        .run();
-      if (left === undefined) {
-        this.#cascadeEvent("store.cascade_finished", by, {
-          job: job.jobId,
-          deleted: done,
-          app: job.resourceId,
-          run: job.runId,
-        });
-      }
-    });
-  }
-
-  /**
-   * The `store.cascade_batch` events of `deleted`, a batch of `job`: one
-   * per table and owner, each naming at most `auditProvenanceMaxItems`
-   * records.
-   */
-  #cascadeBatchEvents(
-    job: CascadeJob,
-    by: AuditActor,
-    deleted: readonly Staged[]
-  ): void {
-    const groups = new Map<
-      string,
-      { table: string; owner: string; ids: string[] }
-    >();
-    for (const { table, recordId, base } of deleted) {
-      const owner = base?.ownerId ?? "";
-      const key = `${table}\u0000${owner}`;
-      const group = groups.get(key) ?? { table, owner, ids: [] };
-      group.ids.push(recordId);
-      groups.set(key, group);
-    }
-    for (const { table, owner, ids } of groups.values()) {
-      for (let at = 0; at < ids.length; at += auditProvenanceMaxItems) {
-        const named = ids.slice(at, at + auditProvenanceMaxItems);
-        this.#cascadeEvent(
-          "store.cascade_batch",
-          by,
-          {
-            job: job.jobId,
-            table,
-            owner,
-            count: named.length,
-            app: job.resourceId,
-            run: job.runId,
-          },
-          named
-        );
-      }
-    }
-  }
-
-  /**
-   * Counts a failed batch of `job`, in a transaction of its own (the
-   * batch's rolled back). Its `cascadeJobMaxAttempts`th in a row fails the
-   * job, audited (`store.cascade_failed`, with how far it got): set aside,
-   * its records still deleting, and tried again `cascadeFailedRetryMs`
-   * later. Its members are never released: references among them may have
-   * been cut (`#cascadeBatchOf`), and records written again would then
-   * disagree with the index.
-   *
-   * A job whose commit's actor this release can't read (`storedActorOf`)
-   * fails every batch alike, as no later try changes: it is set aside for
-   * good (`finishedAt`, with `stopped` in its event), and by the platform,
-   * as its event says, naming no one the commit may not have been. Its
-   * records stay deleting until a person decides whose deletion finishes
-   * them, or the store is deleted.
-   */
-  #cascadeFailed(job: CascadeJob): void {
-    const actor = storedActorOf(job.actor);
-    const by: AuditActor =
-      actor === undefined
-        ? { type: "system" }
-        : cascadeActorOf(job.principal, actor);
-    this.ctx.storage.transactionSync(() => {
-      const attempts = job.attempts + 1;
-      const failing = attempts >= cascadeJobMaxAttempts;
-      const stopped = failing && actor === undefined;
-      const now = Date.now();
-      this.#db
-        .update(cascadeJobs)
-        .set({
-          attempts,
-          ...(failing ? { failedAt: now } : {}),
-          ...(stopped ? { finishedAt: now } : {}),
-        })
-        .where(eq(cascadeJobs.jobId, job.jobId))
-        .run();
-      if (!failing) {
-        return;
-      }
-      const left = this.#db
-        .select({ count: count() })
-        .from(cascadeMembers)
-        .where(eq(cascadeMembers.jobId, job.jobId))
-        .get();
-      this.#cascadeEvent("store.cascade_failed", by, {
-        job: job.jobId,
-        table: this.#tableName(job.rootTableId),
-        id: job.rootRecordId,
-        deleted: job.deleted,
-        left: left?.count ?? 0,
-        app: job.resourceId,
-        run: job.runId,
-        ...(stopped ? { stopped: "actor_unreadable" } : {}),
-      });
-    });
-  }
-
-  /**
-   * The alarm's turn at the store's cascade jobs: batch after batch
-   * (`#deleteCascadeBatch`), each its own transaction, until none is left,
-   * `cascadeBatchesPerAlarm` are done or `cascadeBudgetMs` is spent; the
-   * next alarm, due at once (`schedule`), goes on from there. A batch that
-   * fails is counted against its job (`#cascadeFailed`), which this alarm
-   * then leaves: the next batch is another job's, if there is one.
-   */
-  #runCascadeJobs(): void {
-    const deadline = Date.now() + cascadeBudgetMs;
-    const failed = new Set<string>();
-    for (
-      let batches = 0;
-      batches < cascadeBatchesPerAlarm && Date.now() < deadline;
-      batches += 1
-    ) {
-      const job = this.#nextCascadeJob(failed);
-      if (job === undefined) {
-        return;
-      }
-      try {
-        this.#deleteCascadeBatch(job, deadline);
-      } catch (error) {
-        log.error("store.cascade_batch_failed", {
-          job: job.jobId,
-          ...errorFields(error),
-        });
-        this.#cascadeFailed(job);
-        failed.add(job.jobId);
-      }
-    }
-  }
-
-  /**
-   * Refuses (`data.deleting`) a commit that changes or deletes a record a
-   * cascade job is deleting: it is left as it is until the job deletes it.
-   */
-  #requireNotDeleting(staged: readonly Staged[]): void {
-    for (const { tableId, recordId, base, fields } of staged) {
-      const changes =
-        base !== undefined &&
-        (fields === null || storedText(fields) !== base.valueJson);
-      if (changes && this.#isDeleting(tableId, recordId)) {
-        throw dataErrors.create("data.deleting");
-      }
-    }
-  }
-
-  /** Whether a cascade job is deleting record `recordId` of `tableId`. */
-  #isDeleting(tableId: string, recordId: string): boolean {
-    return (
-      this.#db
-        .select({ jobId: cascadeMembers.jobId })
-        .from(cascadeMembers)
-        .where(
-          and(
-            eq(cascadeMembers.tableId, tableId),
-            eq(cascadeMembers.recordId, recordId)
-          )
-        )
-        .get() !== undefined
-    );
   }
 
   /** The name of the store's table `tableId`, for what a refusal says. */
@@ -4482,7 +3516,7 @@ export class StoreHost {
       // A record the commit only read (a guard) or wrote unchanged keeps
       // its references as they are: they are read again only for what a
       // commit changes. One a cascade job is deleting may name a record
-      // the job has deleted already (`#cascadeBatchOf`), which must never
+      // the job has deleted already (cascades.ts), which must never
       // refuse a commit that writes elsewhere.
       if (
         base !== undefined &&
@@ -4531,7 +3565,7 @@ export class StoreHost {
           if (
             admitted &&
             !held.has(keyOf(toTableId, reference.id)) &&
-            this.#isDeleting(toTableId, reference.id)
+            this.#cascades.isDeleting(toTableId, reference.id)
           ) {
             throw dataErrors.create("data.deleting");
           }
@@ -4792,297 +3826,6 @@ export class StoreHost {
   }
 
   /**
-   * Hands the outbox's due entries over to `consumers`, oldest first, one
-   * at a time, until none are due or the drain's budget is spent (checked
-   * before each entry but the first). Each is leased at the drain's time
-   * when its turn comes, and settled, or put back for later when the
-   * hand-over failed (settled as `outbox.attempts_exhausted` past
-   * `maxAttempts`), only while the drain still holds that lease. An entry
-   * whose kind nothing takes any more (its consumer went in a later
-   * release, or not yet in one rolling out) fails its attempt, and is
-   * settled as `outbox.no_consumer` once its attempts run out. A saved
-   * outcome still needs reconciliation, so it waits for its consumer.
-   * Run by the alarm.
-   */
-  async drainOutbox(
-    consumers: OutboxConsumers,
-    {
-      now = new Date(),
-      timeoutMs = defaultTimeoutMs,
-      budgetMs = defaultBudgetMs,
-      maxAttempts = defaultMaxAttempts,
-    }: DrainOptions = {}
-  ): Promise<void> {
-    assertTimeout(timeoutMs);
-    const started = Date.now();
-    const clock = () => now.getTime() + (Date.now() - started);
-    const handed = new Set<string>();
-    for (;;) {
-      const due = this.#db
-        .select({ id: outbox.id })
-        .from(outbox)
-        .where(
-          and(isNull(outbox.settledAt), lte(outbox.nextAttemptAt, clock()))
-        )
-        .orderBy(asc(sql`rowid`))
-        .limit(page)
-        .all()
-        .filter(({ id }) => !handed.has(id));
-      if (due.length === 0) {
-        return;
-      }
-      for (const { id } of due) {
-        if (handed.size > 0 && Date.now() - started >= budgetMs) {
-          return;
-        }
-        handed.add(id);
-        // One after the other: in the order they were committed.
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await this.#handOne(id, consumers, clock, timeoutMs, maxAttempts);
-      }
-    }
-  }
-
-  /** Leases, hands over and settles entry `id`, if it is still due. */
-  async #handOne(
-    id: string,
-    consumers: OutboxConsumers,
-    clock: () => number,
-    timeoutMs: number,
-    maxAttempts: number
-  ): Promise<void> {
-    const leasedAt = clock();
-    // The lease outlasts the hand-over, with room for the writes around it.
-    const until = leasedAt + timeoutMs * 2;
-    const leased = this.#db
-      .update(outbox)
-      .set({ nextAttemptAt: until })
-      .where(
-        and(
-          eq(outbox.id, id),
-          isNull(outbox.settledAt),
-          lte(outbox.nextAttemptAt, leasedAt)
-        )
-      )
-      .returning({
-        kind: outbox.kind,
-        intent: outbox.intent,
-        attempts: outbox.attempts,
-        createdAt: outbox.createdAt,
-        pendingRefusal: outbox.undeliverable,
-      })
-      .get();
-    if (leased === undefined) {
-      return;
-    }
-    const held = and(
-      eq(outbox.id, id),
-      isNull(outbox.settledAt),
-      eq(outbox.nextAttemptAt, until)
-    );
-    /** Settles the entry, nobody to hand it to, while this drain holds it. */
-    const settleUndeliverable = (code: string): void => {
-      this.#db
-        .update(outbox)
-        .set({ settledAt: clock(), intent: settledIntent, undeliverable: code })
-        .where(held)
-        .run();
-    };
-    // An entry a later release can't read is settled, not left to stop
-    // every drain behind it: no retry would make it readable.
-    const intent = intentOf(leased.intent);
-    if (intent === undefined) {
-      log.warn("outbox.unreadable", { id, kind: leased.kind });
-      settleUndeliverable("outbox.unreadable");
-      return;
-    }
-    const { attempts } = leased;
-    // No consumer for its kind (a rollback, or a release rolling out) is
-    // a failed attempt like any other: the entry waits for one to come
-    // back. A missing consumer cannot settle a saved outcome.
-    const consumer = consumerFor(consumers, leased.kind);
-    const result =
-      consumer === undefined
-        ? { failed: new Error("Nothing takes this kind of entry") }
-        : await handOver(
-            consumer,
-            {
-              id,
-              intent,
-              createdAt: leased.createdAt,
-              attempts,
-              maxAttempts,
-              pendingRefusal: leased.pendingRefusal ?? undefined,
-              rememberRefusal: (code) => {
-                const saved = this.#db
-                  .update(outbox)
-                  .set({ undeliverable: code })
-                  .where(held)
-                  .returning({ id: outbox.id })
-                  .get();
-                if (saved === undefined) {
-                  throw new UnconfirmedDeliveryError("Outbox lease lost");
-                }
-              },
-            },
-            timeoutMs
-          );
-    const handedAt = clock();
-    if ("settled" in result) {
-      this.#db
-        .update(outbox)
-        .set({
-          settledAt: handedAt,
-          intent: settledIntent,
-          undeliverable:
-            result.settled === "delivered"
-              ? null
-              : result.settled.undeliverable,
-        })
-        .where(held)
-        .run();
-      return;
-    }
-    log.warn("outbox.delivery_failed", {
-      id,
-      kind: leased.kind,
-      ...errorFields(result.failed),
-    });
-    const failed = attempts + 1;
-    this.#db
-      .update(outbox)
-      .set(
-        failed >= maxAttempts &&
-          leased.pendingRefusal === null &&
-          !(result.failed instanceof UnconfirmedDeliveryError)
-          ? {
-              attempts: failed,
-              settledAt: handedAt,
-              intent: settledIntent,
-              undeliverable:
-                consumer === undefined
-                  ? "outbox.no_consumer"
-                  : attemptsExhausted,
-            }
-          : {
-              attempts: failed,
-              nextAttemptAt: handedAt + backoffMs(failed),
-              // Provisional until settledAt is set. A receipt clears it.
-              undeliverable:
-                result.failed instanceof UnconfirmedDeliveryError
-                  ? (result.failed.pendingRefusal ?? leased.pendingRefusal)
-                  : leased.pendingRefusal,
-            }
-      )
-      .where(held)
-      .run();
-  }
-
-  /**
-   * Expires the receipts kept long enough by `now`, and deletes the
-   * tombstones kept long enough. A receipt whose outbox still owes an
-   * entry is not due; one whose run is live is looked at again a day
-   * later; the others lose their outcome and settled entries and stay as
-   * tombstones. Each page's transaction checks again that each receipt is
-   * still due, so a commit landing while the runs were looked up
-   * keeps its receipt. Goes on a page at a time until nothing is due or
-   * its budget is spent; the next alarm continues. Run by the alarm.
-   */
-  async sweepReceipts(
-    now: Date,
-    {
-      budgetMs = sweepBudgetMs,
-      live: liveOf = async (runIds) => await liveRuns(this.env, runIds),
-    }: SweepOptions = {}
-  ): Promise<void> {
-    const started = Date.now();
-    const spent = () => Date.now() - started >= budgetMs;
-    const at = now.getTime();
-    const stillDue = (ids: readonly string[]) =>
-      and(
-        inArray(receipts.receiptId, [...ids]),
-        isNull(receipts.expiredAt),
-        lte(receipts.retainUntil, at),
-        nothingOwed
-      );
-    for (;;) {
-      const due = this.#db
-        .select({ receiptId: receipts.receiptId, runId: receipts.runId })
-        .from(receipts)
-        .where(
-          and(
-            isNull(receipts.expiredAt),
-            lte(receipts.retainUntil, at),
-            nothingOwed
-          )
-        )
-        .orderBy(asc(receipts.retainUntil), asc(receipts.receiptId))
-        .limit(page)
-        .all();
-      if (due.length === 0) {
-        break;
-      }
-      // One page after the other: each reads what the last left.
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const live = await liveOf(
-        due.flatMap(({ runId }) => (runId === null ? [] : [runId]))
-      );
-      const isKept = ({ runId }: { runId: string | null }) =>
-        runId !== null && live.has(runId);
-      const kept = due.filter(isKept).map(({ receiptId }) => receiptId);
-      const expiring = due
-        .filter((receipt) => !isKept(receipt))
-        .map(({ receiptId }) => receiptId);
-      this.ctx.storage.transactionSync(() => {
-        if (kept.length > 0) {
-          this.#db
-            .update(receipts)
-            .set({ retainUntil: at + liveRunRecheckMs })
-            .where(stillDue(kept))
-            .run();
-        }
-        if (expiring.length === 0) {
-          return;
-        }
-        const expired = this.#db
-          .update(receipts)
-          .set({
-            expiredAt: at,
-            outcome: null,
-            commit: null,
-          })
-          .where(stillDue(expiring))
-          .returning({ receiptId: receipts.receiptId })
-          .all()
-          .map(({ receiptId }) => receiptId);
-        if (expired.length > 0) {
-          this.#db
-            .delete(outbox)
-            .where(inArray(outbox.receiptId, expired))
-            .run();
-        }
-      });
-      if (spent()) {
-        return;
-      }
-      if (due.length < page) {
-        break;
-      }
-    }
-    // Tombstones old enough, a page at a time.
-    while (!spent()) {
-      const gone = this.ctx.storage.sql.exec(
-        "DELETE FROM sdk_mutation_receipts WHERE rowid IN (SELECT rowid FROM sdk_mutation_receipts WHERE expired_at IS NOT NULL AND expired_at <= ? LIMIT ?)",
-        at - tombstoneMs,
-        page
-      ).rowsWritten;
-      if (gone < page) {
-        return;
-      }
-    }
-  }
-
-  /**
    * The alarm's work: hands the outbox over to `consumers` and sweeps the
    * receipts, then sets the alarm again. Either failing (D1 out, say) is
    * logged and retried a while later, never left without an alarm.
@@ -5106,13 +3849,13 @@ export class StoreHost {
     }
     let failed = false;
     try {
-      await this.drainOutbox(consumers);
+      await this.outbox.drain(consumers);
     } catch (error) {
       failed = true;
       log.error("store.drain_failed", errorFields(error));
     }
     try {
-      await this.sweepReceipts(new Date(), sweep);
+      await this.receipts.sweep(new Date(), sweep);
     } catch (error) {
       failed = true;
       log.error("store.sweep_failed", errorFields(error));
@@ -5120,7 +3863,7 @@ export class StoreHost {
     // Before the files' sweep, which hands the batches' audit events to
     // core with the files' own.
     try {
-      this.#runCascadeJobs();
+      this.#cascades.run();
     } catch (error) {
       failed = true;
       log.error("store.cascade_failed", errorFields(error));
@@ -5164,35 +3907,6 @@ export class StoreHost {
       }
       return;
     }
-    const [entry] = this.#db
-      .select({ at: min(outbox.nextAttemptAt) })
-      .from(outbox)
-      .where(isNull(outbox.settledAt))
-      .all();
-    const [receipt] = this.#db
-      .select({ at: min(receipts.retainUntil) })
-      .from(receipts)
-      .where(and(isNull(receipts.expiredAt), nothingOwed))
-      .all();
-    const [tombstone] = this.#db
-      .select({ at: min(receipts.expiredAt) })
-      .from(receipts)
-      .where(isNotNull(receipts.expiredAt))
-      .all();
-    // A cascade job with members left: its next batch is due now.
-    const cascading = this.#db
-      .select({ jobId: cascadeJobs.jobId })
-      .from(cascadeJobs)
-      .where(and(isNull(cascadeJobs.finishedAt), isNull(cascadeJobs.failedAt)))
-      .get();
-    // A failed one, tried again once it has been set aside long enough.
-    const failedJob = this.#db
-      .select({ at: min(cascadeJobs.failedAt) })
-      .from(cascadeJobs)
-      .where(
-        and(isNull(cascadeJobs.finishedAt), isNotNull(cascadeJobs.failedAt))
-      )
-      .get();
     // Retention: the history's next due, and an import's staged rows
     // never landed.
     // The oldest by its index: a seek, never a scan.
@@ -5205,15 +3919,11 @@ export class StoreHost {
     const times = [
       historyDueAt(this.#db, Date.now()),
       typeof staged?.at === "number" ? staged.at + importStagedMs : null,
-      cascading === undefined ? null : Date.now(),
-      typeof failedJob?.at === "number"
-        ? failedJob.at + cascadeFailedRetryMs
-        : null,
-      entry?.at,
-      receipt?.at,
+      this.#cascades.nextDue(),
+      this.outbox.nextDue(),
+      this.receipts.nextDue(),
       // A file expiring, or a deleted file's bytes due for purging.
       this.files.nextDue(),
-      typeof tombstone?.at === "number" ? tombstone.at + tombstoneMs : null,
     ].filter((time): time is number => typeof time === "number");
     if (times.length === 0) {
       return;
