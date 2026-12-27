@@ -27,7 +27,7 @@ import {
   syncPositionOf,
 } from "../src/declared-syncs.ts";
 import { requestBudget } from "../src/event-kinds.ts";
-import { requestsPerSync } from "../src/events.ts";
+import { requestsPerSync } from "../src/event-polling.ts";
 import { McpError } from "../src/mcp.ts";
 import { rightsFor } from "../src/provider-rights.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
@@ -495,7 +495,7 @@ const restarted = { code: "restart", retryAfterSeconds: undefined };
 
 /**
  * Drops `id` from `items` as the Brain drops an item said gone: with the
- * parts it holds of it (`partOf`, core's brain/sync.ts `unnamedParts`).
+ * parts it holds of it (`partOf`, core's brain/sync/items.ts `unnamedParts`).
  */
 const dropped = <Item extends object>(
   items: Map<string, Item>,

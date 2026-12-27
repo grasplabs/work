@@ -13,7 +13,7 @@ import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
 import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
-// An App's functions on plain workerd (scripts/workerd-sandbox-functions.test.ts):
+// An App's functions on plain workerd (packages/sandbox/test/functions.test.ts):
 // a call goes through core's function host as any does, to the runner core
 // runs a sealed release's functions with, with `SANDBOX_HOST` bound to the
 // sandbox supervisor as on-prem binds it.

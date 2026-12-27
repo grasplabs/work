@@ -29,7 +29,8 @@ import {
   rememberAs,
   removeSource,
 } from "../src/brain/index.ts";
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
+import { daysAround } from "../src/company-day.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
@@ -41,10 +42,10 @@ import {
   homeBriefMailWindowMs,
 } from "../src/home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
-import { daysAround, makeHomeBrief } from "../src/home-brief.ts";
+import { makeHomeBrief } from "../src/home-brief.ts";
 import type { MadeHomeBrief } from "../src/home-brief.ts";
+import { homeBriefClaimMs } from "../src/home-store.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { outbox, pageEvent } from "./brain-sync-outbox.ts";
@@ -57,7 +58,7 @@ import { openRpc, outcome, signedIn, signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 import { connectDb } from "./test-env.ts";
 
-// A person's Home brief (home-brief.ts, home-rpc.ts, workspace.ts
+// A person's Home brief (home-brief.ts, home-rpc.ts, home-store.ts
 // `claimHomeBrief`), made when they press for one from the facts their own
 // mail and calendar syncs keep, and kept in their own Workspace object.
 // The ways it can fail, attacks included, first:
@@ -146,7 +147,7 @@ const worksIn = async (timeZone: string): Promise<void> => {
 
 /**
  * Keeps an item a personal sync of `connectionId` read for `personId`, with
- * the facts it read with it, as brain/sync.ts adds one: in their own store,
+ * the facts it read with it, as brain/sync/ adds one: in their own store,
  * in the connection's group. Its key.
  */
 const synced = async (

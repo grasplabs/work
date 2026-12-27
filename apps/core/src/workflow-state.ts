@@ -14,14 +14,14 @@ import type {
   WorkflowStateEntry,
 } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { mayReadWorkflowData, readableWorkflows } from "./app-provenance.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   runChatSources,
@@ -33,7 +33,11 @@ import {
 } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import {
+  requireStillBuilds,
+  requireWorkflowRole,
+} from "./workflow-resources.ts";
+import { stillBuildsWorkflow } from "./workflow-roles.ts";
 import { workflowSourcesHold } from "./workflow-source-access.ts";
 import { copiesEvidence } from "./workflows/resource-reads.ts";
 import type { EvidenceState } from "./workflows/resource-reads.ts";
@@ -445,15 +449,26 @@ export const resetWorkflowState = async (
 ): Promise<WorkflowState> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const stillBuilds = stillBuildsWorkflow(env, by.userId, workflow.id);
+  // Audited whatever it kept, nothing included: only by whether `by` may.
+  const [, recorded] = await auditedBatch(env, db, [
     db
       .delete(workflowState)
-      .where(eq(workflowState.workflowResourceId, workflow.id)),
-    outboxed(db, {
-      actor: by.actor ?? actorOf(by),
-      action: "workflow.state.reset",
-      target: { type: "workflow_resource", id: workflow.id },
-    }),
+      .where(
+        and(eq(workflowState.workflowResourceId, workflow.id), stillBuilds)
+      ),
+    outboxedWhere(
+      db,
+      {
+        actor: by.actor ?? actorOf(by),
+        action: "workflow.state.reset",
+        target: { type: "workflow_resource", id: workflow.id },
+      },
+      stillBuilds
+    ),
   ]);
+  if (recorded.meta.changes === 0) {
+    await requireStillBuilds(env, by, workflow.id);
+  }
   return stateOf([]);
 };

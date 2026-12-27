@@ -3206,8 +3206,8 @@ const brainSyncProgressSchema = z.strictObject({
  * disconnect), and the release syncs of Brain items it takes, each by its
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
- * (its events.ts): a sync core no longer names stops as one the release no
- * longer declares as the Brain's does. And the places core dropped and
+ * (its brain-sources.ts): a sync core no longer names stops as one the release
+ * no longer declares as the Brain's does. And the places core dropped and
  * hasn't erased yet (`dropped`): connect reads none of them at this call,
  * picked again or not, and stops its source there, its index erased, so
  * core erases a place only once connect reads it no more, and a place
@@ -4123,7 +4123,7 @@ export interface ConnectApi
   /**
    * Where each source of the Brain's stands, in one call
    * (`BrainSyncState`): of every connection, for the staff's view of the
-   * Brain (core's brain/sync.ts `syncForStaff`), or of `connections`
+   * Brain (core's brain/sync/staff-view.ts `syncForStaff`), or of `connections`
    * alone, for their owner's Home. Never a workflow's source, nor one of
    * a disconnected connection.
    */
@@ -4195,7 +4195,7 @@ export const connectionErrors = defineErrorFamily({
    * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
    * sign-in lists its rights by class, less than the classes on as the
    * consent came back need. Also a consent stored while a class was turned
-   * on, which then waits to be given again (core's connections.ts), and a
+   * on, which then waits to be given again (core's connection-callback.ts), and a
    * connection already there, which stays as it was. Mostly a right left
    * unticked on the provider's consent screen, which the person can fix
    * by consenting again; where their company's policy at the provider

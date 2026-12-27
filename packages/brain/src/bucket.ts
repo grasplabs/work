@@ -98,7 +98,7 @@ const forgottenStore =
  * for it: what a caller that stopped waiting (a call's deadline, a queue
  * handler past its time) left on its way is still counted, as the wait
  * here is the put's own. The store's one count of what it may still write
- * (store.ts `#eraseWhole`). Only puts: a delete can't leave an object
+ * (whole-erasure.ts). Only puts: a delete can't leave an object
  * behind, and counting one would take an erasure's own delete for a write
  * that may never answer.
  *

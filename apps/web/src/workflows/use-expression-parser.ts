@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import {
   expressionParserLoaded,
   loadExpressionParser,
-} from "./workflow-edit.ts";
+} from "./expression-reads.ts";
 
 /**
  * The format's expression parser where the page needs it (`wanted`): loaded

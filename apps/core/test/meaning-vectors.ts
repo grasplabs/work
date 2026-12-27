@@ -1,14 +1,10 @@
 import { vectorModelNameOf } from "@grasp-os/brain/contract";
-import type { Brain, VectorsToPut } from "@grasp-os/brain/contract";
+import type { Brain } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { embedderModel, questionVectorOf } from "../src/embedder.ts";
-
-/** A store that keeps vectors: the shared one or a person's own, as a stub or through the contract. */
-interface VectorStore {
-  putVectors: (request: VectorsToPut) => Promise<unknown>;
-}
 
 // Vectors a test chooses for passages. Core's tests run the embed
 // package's untrained test model, whose scores mean nothing: which
@@ -37,12 +33,12 @@ export const questionVectorIn = async (question: string): Promise<number[]> => {
  * finds it by meaning as that vector says.
  */
 export const putVector = async (
-  store: VectorStore,
+  store: DurableObjectStub,
   { producer, id }: SourceRef,
   version: number,
   vector: readonly number[]
 ): Promise<void> => {
-  await store.putVectors({
+  await putVectorsIn(store, {
     model: {
       name: vectorModelNameOf(await embedderModel()),
       centre: vector.map(() => 0),
@@ -61,7 +57,7 @@ export const putVector = async (
  * means is exactly what the question means, the nearest there is.
  */
 export const meantAs = async (
-  store: VectorStore,
+  store: DurableObjectStub,
   source: SourceRef,
   version: number,
   question: string

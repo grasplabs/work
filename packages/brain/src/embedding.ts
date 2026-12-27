@@ -10,12 +10,7 @@ import {
   vectorModelNameOf,
   versionSchema,
 } from "./contract.ts";
-import type {
-  EmbedModel,
-  EmbeddingOverview,
-  SourceId,
-  VectorsToPut,
-} from "./contract.ts";
+import type { EmbedModel, EmbeddingOverview, SourceId } from "./contract.ts";
 import { fileKeyOf } from "./files.ts";
 import {
   statementsFor,
@@ -33,6 +28,7 @@ import {
   replacedModels,
   reuseCodes,
 } from "./vectors.ts";
+import type { VectorsToPut } from "./vectors.ts";
 import { defineWork, enqueueWork, WorkError } from "./work.ts";
 import type { WorkContext } from "./work.ts";
 

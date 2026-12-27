@@ -15,7 +15,7 @@ import { heldCallOf } from "../agent-connections.ts";
 import { chatAgentId } from "../agent-scope.ts";
 import { channelThreadFound } from "../channel-threads.ts";
 import type { HeldAppCallEnd } from "../chat-held-calls.ts";
-import { memberOf } from "../connections.ts";
+import { memberOf } from "../connection-person.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
@@ -182,7 +182,7 @@ type StillHeld = { view: HeldWriteView; at: number } & (
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
  * was made in, as the door keeps it (channel-threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
- * direct message's, which is its channel (door.ts `slackThreadOf`).
+ * direct message's, which is its channel (slack-door.ts `slackThreadOf`).
  */
 const pressedIn = async (
   env: Env,

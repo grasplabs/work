@@ -18,26 +18,20 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
+import type { Seen } from "./after-approval.ts";
+import { branchOnAnswer, partNoReply } from "./answer-branch.ts";
 import { KeepUnsaved } from "./autosave.tsx";
+import { firstPathOf } from "./choice-paths.ts";
+import { documentOf, stepRecordAt } from "./draft-document.ts";
+import { EndInspector } from "./end-inspector.tsx";
+import type { EndFields } from "./end-inspector.tsx";
+import { loadExpressionParser } from "./expression-reads.ts";
 import type { Soul } from "./souls.ts";
-import {
-  EndInspector,
-  StepInspector,
-  TriggerInspector,
-} from "./step-inspector.tsx";
-import type { EndFields } from "./step-inspector.tsx";
+import { StepInspector } from "./step-inspector.tsx";
+import { TriggerInspector } from "./trigger-inspector.tsx";
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
-import {
-  branchOnAnswer,
-  documentOf,
-  firstPathOf,
-  loadExpressionParser,
-  partNoReply,
-  stepRecordAt,
-  updateStep,
-} from "./workflow-edit.ts";
-import type { Seen } from "./workflow-edit.ts";
+import { updateStep } from "./workflow-edit.ts";
 
 // The panels of the canvas, every one built alike: a quiet head with the
 // kind and its title; what defines it up front; the rest in one row, More
