@@ -2729,13 +2729,14 @@ export class Onboarding extends CoreObject {
           keeping.person === "completed" &&
           this.#openWithoutMap(person.id, keeping, roster, now);
         const forgetting = this.#keepErased(person.id, erasing, now);
-        return { work, next, forgetting, lost, changed, opened };
+        const removed = erasing.lines > 0;
+        return { work, next, forgetting, lost, changed, opened, removed };
       })
     );
     if ("ok" in result) {
       return result;
     }
-    const { work, next, forgetting, lost, changed, opened } = result;
+    const { work, next, forgetting, lost, changed, opened, removed } = result;
     // The lines it queued go from the cache before it answers, so the
     // voice serves none of what they erased once they see it gone; what
     // the cache doesn't take waits for the alarm. Only its own: after a
@@ -2747,9 +2748,10 @@ export class Onboarding extends CoreObject {
       // now, or from the alarm until it does.
       this.ctx.waitUntil(this.#afterForget([]));
     }
-    // One alarm, as an approval sets it: what they agreed to is drawn, and
-    // a team their save opened gets its links, from it.
-    if (opened || (!lost && changed)) {
+    // One alarm, as an approval sets it: what they agreed to is drawn, a
+    // team their save opened gets its links, and a review a line removed
+    // took (`#keepErased`) is written again, from it.
+    if (opened || removed || (!lost && changed)) {
       await this.#alarmBy(Date.parse(now) + drawAfterMs);
     }
     return acted(work, answered({ saved: true, version: next }));

@@ -299,20 +299,21 @@ export class OnboardingReviews {
       });
       const after =
         wait === undefined ? givenUpAt : new Date(clock() + wait).toISOString();
-      this.#storage.transactionSync(() => {
-        // Only while that interview stands: one gone meanwhile took its
-        // row with it, and a new start begins its tries afresh.
-        if (this.#mark(person) === mark) {
-          this.#db
-            .insert(drawFailures)
-            .values({ item, tries, after })
-            .onConflictDoUpdate({
-              target: drawFailures.item,
-              set: { tries, after },
-            })
-            .run();
-        }
-      });
+      // Only on this run's own claim, in the one statement: an interview
+      // gone or begun anew meanwhile took its row with it (`forget`), and
+      // a later run, once this one's claim ran out, claimed it anew or
+      // wrote its review and took the row.
+      this.#db
+        .update(drawFailures)
+        .set({ after })
+        .where(
+          and(
+            eq(drawFailures.item, item),
+            eq(drawFailures.tries, tries),
+            eq(drawFailures.after, claimed)
+          )
+        )
+        .run();
     }
     return person;
   }

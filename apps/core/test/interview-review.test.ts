@@ -270,6 +270,66 @@ const heldModel = () => {
   };
 };
 
+/** How long after a save the store's alarm comes, at most, when it sets one (store.ts `drawAfterMs`). */
+const drawAfterMs = 15_000;
+
+/** When the store's alarm is set for, or null. */
+const alarmOf = async (): Promise<number | null> =>
+  await runInDurableObject(
+    onboardingStore(env),
+    async (_instance, state) => await state.storage.getAlarm()
+  );
+
+/** Deletes the store's alarm, so a test sees whether what it does sets one. */
+const noAlarm = async (): Promise<void> => {
+  await runInDurableObject(onboardingStore(env), async (_instance, state) => {
+    await state.storage.deleteAlarm();
+  });
+};
+
+/**
+ * A model that holds every call until the test answers it, by the order
+ * asked: with a reply, or with none, which fails the call. `start` begins
+ * a run and waits until it asks or ends without asking; `failRest` fails
+ * every call still held.
+ */
+const answeredInTurn = () => {
+  const answers: ((answer?: ProviderReply) => void)[] = [];
+  let asking = Promise.withResolvers<null>();
+  return {
+    respond: async (): Promise<ProviderReply | undefined> => {
+      const answer = Promise.withResolvers<ProviderReply | undefined>();
+      answers.push((given?: ProviderReply) => {
+        answer.resolve(given);
+      });
+      asking.resolve(null);
+      return await answer.promise;
+    },
+    start: async <T>(
+      run: () => Promise<T>
+    ): Promise<{ asked: boolean; running: Promise<T> }> => {
+      asking = Promise.withResolvers<null>();
+      const running = run();
+      const asked = await Promise.race([
+        asking.promise.then(() => true),
+        running.then(() => false),
+      ]);
+      return { asked, running };
+    },
+    answer: (call: number, answer: ProviderReply): void => {
+      answers[call]?.(answer);
+    },
+    fail: (call: number): void => {
+      answers[call]?.();
+    },
+    failRest: (): void => {
+      for (const answer of answers) {
+        answer();
+      }
+    },
+  };
+};
+
 /** Whose reviews, and tries at one, the store holds of `people`. */
 const keptOf = async (people: string[]) =>
   await runInDurableObject(onboardingStore(env), (_instance, state) => {
@@ -581,7 +641,10 @@ describe("an interview's review", () => {
     const withoutLine = lines.map((line, at) =>
       at === 1 ? removedLine(line) : line
     );
+    await noAlarm();
     await saveAgreed(ids.mia, facts, mia, withoutLine);
+    const removedBy = Date.now();
+    const miaAlarm = await alarmOf();
     const miaAfterRemoving = await storedReviewOf(ids.mia);
     const forMia = await reviewedWith(review);
     // Mo's was reviewed; then he edits the fact he approved, which stops
@@ -619,6 +682,8 @@ describe("an interview's review", () => {
       },
       mia: {
         afterRemoving: miaAfterRemoving,
+        // Written again from the alarm soon after, not at its hourly look.
+        alarmSoon: miaAlarm !== null && miaAlarm <= removedBy + drawAfterMs,
         asked: forMia.requests.length,
         readTheLine: askedIn(forMia.requests).includes(told.customer),
         review: await storedReviewOf(ids.mia),
@@ -635,7 +700,13 @@ describe("an interview's review", () => {
       },
     }).toStrictEqual({
       max: { asked: 0, review: null },
-      mia: { afterRemoving: null, asked: 1, readTheLine: false, review },
+      mia: {
+        afterRemoving: null,
+        alarmSoon: true,
+        asked: 1,
+        readTheLine: false,
+        review,
+      },
       mo: { afterEditing: null, asked: 0, review: null },
       noor: { whileWritten: null, readTheLine: false, review },
     });
@@ -705,6 +776,64 @@ describe("an interview's review", () => {
       readTheLine: false,
       noor: review,
       kept: { reviews: [ids.noor], tries: [] },
+    });
+  });
+
+  it("leaves a later run's review, or its claim, standing when a run held past its claim fails", async () => {
+    const store = onboardingStore(env);
+    const ids = await teamReviewed();
+    await agree(ids.max, facts, 0, lines);
+    await agree(ids.mia, facts, 0, lines);
+    const model = answeredInTurn();
+    const now = Date.now();
+    const { result } = await answeringWith(model.respond, async () => {
+      // Max's first run asks and is held past its claim; a run a day on
+      // claims his interview anew and writes its review; then the first
+      // fails.
+      const firstForMax = await model.start(
+        async () => await store.reviewNext(now)
+      );
+      const secondForMax = await model.start(
+        async () => await store.reviewNext(now + dayMs)
+      );
+      model.answer(1, reply(review));
+      await secondForMax.running;
+      model.fail(0);
+      await firstForMax.running;
+      const max = await keptOf([ids.max]);
+      // Mia's the same, but the first fails while the later run is still
+      // asking: its claim stands, and a run after it asks nothing.
+      const firstForMia = await model.start(
+        async () => await store.reviewNext(now)
+      );
+      const secondForMia = await model.start(
+        async () => await store.reviewNext(now + dayMs)
+      );
+      model.fail(2);
+      await firstForMia.running;
+      const third = await model.start(
+        async () => await store.reviewNext(now + dayMs + 60_000)
+      );
+      model.answer(3, reply(review));
+      model.failRest();
+      await Promise.all([secondForMia.running, third.running]);
+      return {
+        asked: [firstForMax, secondForMax, firstForMia, secondForMia].map(
+          ({ asked }) => asked
+        ),
+        max,
+        thirdAsked: third.asked,
+      };
+    });
+
+    expect({
+      ...result,
+      kept: await keptOf([ids.max, ids.mia]),
+    }).toStrictEqual({
+      asked: [true, true, true, true],
+      max: { reviews: [ids.max], tries: [] },
+      thirdAsked: false,
+      kept: { reviews: [ids.max, ids.mia], tries: [] },
     });
   });
 
