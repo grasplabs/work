@@ -25,7 +25,7 @@ import {
 } from "../src/apps/apps.ts";
 import { draftOf } from "../src/apps/drafts/drafted.ts";
 import { filesOf } from "../src/apps/drafts/drafts.ts";
-import { defineDraft, writeAppDraft } from "../src/apps/drafts/review.ts";
+import { defineDraft, writeAppDraft } from "../src/apps/drafts/writes.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
