@@ -207,7 +207,7 @@ export const objectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
  * The object that hosts an App's server code (apps/app.ts), named by the App's
  * ID.
  */
-export const appHost = (
+export const appObject = (
   env: Pick<Env, "APPS" | "DURABLE_OBJECT_JURISDICTION">,
   app: AppId
 ) => inJurisdiction(env, env.APPS).getByName(app);

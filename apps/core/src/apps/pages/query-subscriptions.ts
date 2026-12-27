@@ -20,7 +20,7 @@ import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { storeToldSchema, storeWatchUrl } from "../../data-stores/watches.ts";
-import { appHost, inJurisdiction } from "../../platform/durable-objects.ts";
+import { appObject, inJurisdiction } from "../../platform/durable-objects.ts";
 import type { SessionCheck } from "../../rpc/session-check.ts";
 import { Subscription } from "../../rpc/subscription.ts";
 import { followObject } from "../../rpc/upstream.ts";
@@ -92,8 +92,8 @@ import type { FrameBuild, FrameRun } from "./delivery.ts";
 // - A snapshot stays on screen after access is lost, because nothing
 //   commits to what it read (spec 11.4): every write that can take a role
 //   in an App away, or its data from code (its release revoked), tells
-//   the App's host once it committed (permissions/access-revocations.ts), and
-//   the host tells every connection of those people that follows the App
+//   the App's object once it committed (permissions/access-revocations.ts), and
+//   the object tells every connection of those people that follows the App
 //   (`#follow`), on every tab and isolate. The connection reads the session
 //   again now (`forget`), then passes each of the App's queries through the
 //   gate: a refusal ends it as above, clearing the page; roles that changed
@@ -101,12 +101,12 @@ import type { FrameBuild, FrameRun } from "./delivery.ts";
 //   - An event that names someone else, arrives twice or late, or that
 //     anyone forged closes nothing: it only makes the connection look,
 //     and its own session and the database decide. Only core reaches an
-//     App's host, and the person a connection follows for is its
+//     App's object, and the person a connection follows for is its
 //     session's, never the page's word.
-//   - An event missed while the host restarted: its sockets close with
+//   - An event missed while the object restarted: its sockets close with
 //     it, and each connection opens its socket again and looks once as
 //     it opens, at every kind of event, so an event sent in between is
-//     found by that look. A connection the host won't take stops its
+//     found by that look. A connection the object won't take stops its
 //     queries of the App, as when its store can't be watched.
 //   - A query followed just before the event lands, or right after it on
 //     a session read before it: nothing of the App is read on a
@@ -163,7 +163,7 @@ import type { FrameBuild, FrameRun } from "./delivery.ts";
 //   the store. So one list holds up to about `perPerson` pages, each kept
 //   near its size by splitting (data-stores/queries.ts, `readPage`). Reads a
 //   write causes are charged to the person's `liveReads` budget of the App,
-//   held by the App's host across tabs; past it a read waits and gathers every
+//   held by the App's object across tabs; past it a read waits and gathers every
 //   change meanwhile; each page a paginated list follows is one live query,
 //   charged as one. A connection runs `concurrentReads` reads at once, the rest
 //   queued, each gathering its query's changes while it waits. A query is never
@@ -443,7 +443,7 @@ interface StoreWatch {
 const maxQueuedTellings = 64 * 1024;
 
 /**
- * This connection's following of an App's host (apps/followers.ts): its
+ * This connection's following of an App's object (apps/followers.ts): its
  * socket, once open, and the wait for it to be open, or to fail to,
  * which every read of the App waits for first: a socket closed and opening
  * again waits anew.
@@ -458,16 +458,16 @@ interface Following {
 }
 
 /**
- * How long a connection waits for its socket to an App's host to open
+ * How long a connection waits for its socket to an App's object to open
  * (again) before it gives up and lets go of the App's queries and
  * callbacks, which their pages follow again later: as long as the longest
- * pause between two tries to open it (rpc/upstream.ts), so a host that is
+ * pause between two tries to open it (rpc/upstream.ts), so an object that is
  * away for good never leaves a page waiting on it.
  */
 export const appFollowWaitMs = 15_000;
 
 /**
- * The most a connection holds of an App host's tellings waiting to be
+ * The most a connection holds of an App's object's tellings waiting to be
  * taken, in UTF-16 code units: each a few dozen.
  */
 const maxQueuedAppTellings = 16 * 1024;
@@ -694,7 +694,7 @@ export const pageReads = (
       : await releaseAccess(env, by, app, run?.build),
   // A guest's access is read before every push (GRA-2235).
   uncached: (by) => by.guest === true,
-  admit: async (by, app) => await appHost(env, app).admitLiveRead(by.userId),
+  admit: async (by, app) => await appObject(env, app).admitLiveRead(by.userId),
   revocable: true,
   forget: () => {
     check.forget?.();
@@ -1218,7 +1218,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
           continue;
         }
         if (this.#following.get(next.app)?.open === false) {
-          // Waits for the App's host outside the reads under way, so one
+          // Waits for the App's object outside the reads under way, so one
           // App's wait never holds up another's.
           this.#whenFollowed(next);
           continue;
@@ -1888,7 +1888,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
 
   /**
    * Once the connection follows `app`'s revocations, or can't: waits until
-   * its socket to the host is open, again if it closed meanwhile, so a
+   * its socket to the object is open, again if it closed meanwhile, so a
    * read never runs while a revocation could go untold.
    */
   async #followed(app: AppId): Promise<void> {
@@ -1929,10 +1929,10 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * when refused, so what it last pushed doesn't stay on screen until its next
    * push. When the App's revocations can't be followed, `lose` lets go of it,
    * as the App's queries are then (`#lose`); its own check before each push
-   * stays. `versioned`, if given, is called each time the App's host says
+   * stays. `versioned`, if given, is called each time the App's object says
    * another of its versions was made current (`versionChanged`): a page
    * following the App's version (rpc.ts, `watchVersion`). An event missed
-   * while the host restarted is made up for as the connection's socket to
+   * while the object restarted is made up for as the connection's socket to
    * it opens again (`#follow`).
    */
   follow(
@@ -1976,15 +1976,15 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * Has `app`'s host tell this connection, over a socket that hibernates
-   * with the host (apps/followers.ts), when `userId`'s role in it may have
+   * Has `app`'s object tell this connection, over a socket that hibernates
+   * with the object (apps/followers.ts), when `userId`'s role in it may have
    * dropped, another of its versions was made current, or its runs or
    * their decisions changed, until the connection follows no query of it
    * (`#unfollow`). As the socket first opens it looks at the person's
    * access once, so whatever changed before it followed is seen; as it
-   * closes (the host reset) it looks again at once, for a revocation whose
+   * closes (the object reset) it looks again at once, for a revocation whose
    * telling the reset lost, and reads nothing more of the App until it
-   * opens again, when it looks at every kind of change once. When the host
+   * opens again, when it looks at every kind of change once. When the object
    * won't take it (past the person's bound), ends it, or it hasn't opened
    * within `appFollowWaitMs`, the App's queries stop, as when a store
    * can't be watched, and the pages follow again later.
@@ -2034,7 +2034,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       try {
         const socket = await followObject({
           open: async () =>
-            await appHost(this.#env, app).fetch(appFollowUrl(userId), {
+            await appObject(this.#env, app).fetch(appFollowUrl(userId), {
               headers: { Upgrade: "websocket" },
             }),
           parse: (frame) => appToldSchema.parse(frame),
@@ -2072,7 +2072,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
               return;
             }
             // Nothing more of the App is read until it follows again, and
-            // a revocation whose telling the host's reset lost is looked
+            // a revocation whose telling the object's reset lost is looked
             // for now.
             following.open = false;
             opened = Promise.withResolvers<null>();
@@ -2095,7 +2095,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     })();
   }
 
-  /** Looks again at what the App's host told the connection of. */
+  /** Looks again at what the App's object told the connection of. */
   #told(app: AppId, told: AppTold): void {
     if (told.revoked === true) {
       this.#revoked(app);

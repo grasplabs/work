@@ -45,7 +45,7 @@ import {
   openStore,
 } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
-import { appHost, inJurisdiction } from "../src/platform/durable-objects.ts";
+import { appObject, inJurisdiction } from "../src/platform/durable-objects.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -1744,7 +1744,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
 
     // A cut before the Brain answers, then another admin resumes it.
-    const host = appHost(env, app.app);
+    const host = appObject(env, app.app);
     const restore = await setObjectEnv(host, {
       BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter"),
     });
@@ -1778,7 +1778,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     await onPage(app, ada, "remember", fact(`Laterco ${unique()}`));
     await setArchived(env, ada, app.app, true);
     await removeApp(env, ada, app.app);
-    const host = appHost(env, app.app);
+    const host = appObject(env, app.app);
     const restoreDb = await setObjectEnv(host, {
       DB: racingDb(() => {
         throw new Error("Outbox unavailable");

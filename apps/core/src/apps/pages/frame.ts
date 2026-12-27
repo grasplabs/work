@@ -67,7 +67,7 @@ import { artifactKey, generationsOf } from "../versions/sealed-artifacts.ts";
 //
 // The frontend frames it from the App's own address (addresses.ts),
 // an origin of its own apart from Grasp's, at `/_grasp/open?code=…`
-// (hosts.ts), with a one-time code core handed it with the build
+// (address-route.ts), with a one-time code core handed it with the build
 // (rpc.ts, apps/drafts/preview-rpc.ts): the only way to a document. It is
 // served with a policy of its own (`pageFramePolicy`), because a `srcdoc`
 // or `data:` frame inherits the policy of the page around it; only a
@@ -263,7 +263,7 @@ interface KitSource {
 
 // Who may load a build's modules: a person whose frame core opened, on the
 // App's own address, by the cookie its one-time code was turned into
-// (hosts.ts), checked against their Grasp session on every request.
+// (address-route.ts), checked against their Grasp session on every request.
 // The App's address is its own origin, so the cookie is the App's alone,
 // and no secret goes in an address: routers, proxies and traces log
 // paths. A module's address is its content's hash, an immutable cache
@@ -1370,7 +1370,7 @@ const kitFileHeaders = {
   "content-type": "text/javascript; charset=utf-8",
   "cache-control": `public, max-age=${kitFileMaxAge}, immutable`,
   // Kept apart by whose request it answered: an App's address answers a
-  // kit file only to its own frame (hosts.ts `isOwn`), so no shared
+  // kit file only to its own frame (address-route.ts `isOwn`), so no shared
   // cache may answer another site's ask with the copy its own frame got,
   // nor a service worker's script fetch (`Service-Worker: script`) with
   // the copy a module import got.
@@ -1985,7 +1985,7 @@ const moduleHeaders = {
 };
 
 /**
- * Who asks for a module of the App's address (hosts.ts). `ask` is
+ * Who asks for a module of the App's address (address-route.ts). `ask` is
  * asked before anything is read from storage for the asker: `refused`
  * when they may not load the App's modules there, `limited` when they ask
  * more than they may (`App.admitRequest`), else where `from` stands,
@@ -2480,7 +2480,7 @@ const isDraftModuleOrAssetUrl = (url: URL): boolean => {
 
 /**
  * App `app`'s file at `url`, as its frame imports it on the App's own
- * address (hosts.ts), its draft's (`draft`) or its published one, or
+ * address (address-route.ts), its draft's (`draft`) or its published one, or
  * null when the path isn't under the App modules' path.
  *
  * On the draft's address, a preview's build, as core staged it: only bytes
@@ -2605,10 +2605,10 @@ const scriptJson = (value: unknown): string =>
 // updates has the preview's scope, shared by every write of its draft.
 // Only a frame both staged as a preview's build (`preview`, under core's
 // MAC) and opened with a code core made for taking updates
-// (hosts.ts `openFrame`, the draft as it is now alone) is served with a
-// directory other than its own build's; a version opened read-only is
-// staged in a scope of its own (`previewFrame`). The ways it could fail,
-// and what closes each:
+// (address-route.ts `openFrame`, the draft as it is now alone) is served with
+// a directory other than its own build's; a version opened read-only is
+// staged in a scope of its own (`previewFrame`). The ways it could fail, and
+// what closes each:
 //
 // - The production frame's directory holds more than its build: its
 //   scope is its artifact, the hash of exactly its code, and a preview's
@@ -2719,7 +2719,7 @@ const kitOf = (
   };
 };
 
-/** Which build a frame's document runs, for whom, and where (hosts.ts). */
+/** Which build a frame's document runs, for whom, and where (address-route.ts). */
 export interface FrameDocument {
   /** Whose build it is. */
   app: string;
@@ -2737,23 +2737,23 @@ export interface FrameDocument {
   draft: boolean;
   /**
    * Whether the open carried the cookie of the session its code is for:
-   * the frame runs at once, without entering (hosts.ts).
+   * the frame runs at once, without entering (address-route.ts).
    */
   entered: boolean;
   /**
-   * What its open handed it to show as it enters (hosts.ts): its
+   * What its open handed it to show as it enters (address-route.ts): its
    * start-up script's alone. None for an entered open.
    */
   binding?: string;
   /**
-   * This person's session's mark at this address (hosts.ts
+   * This person's session's mark at this address (address-route.ts
    * `tabMarkOf`): what the start-up script keeps in its tab's
    * `sessionStorage` once it forgot what the tab kept there for anyone
    * else, so an entered open forgets it again in a tab the mark isn't in.
    */
   mark: string;
   /**
-   * Core's mark of the build and what its calls run on (hosts.ts
+   * Core's mark of the build and what its calls run on (address-route.ts
    * `frameMarkOf`), which the runtime names with each of them: none for
    * a build that calls nothing.
    */
@@ -2763,7 +2763,7 @@ export interface FrameDocument {
 }
 
 /**
- * The document of an App's address's page that forgets (hosts.ts):
+ * The document of an App's address's page that forgets (address-route.ts):
  * the frame's own start-up script, every lock of it in place before
  * anything else runs, told to forget what the address kept and say so to
  * Grasp's page (`host`), and nothing else: no build, no App code, no

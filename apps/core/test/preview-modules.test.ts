@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { refreshOf, stagedPreview } from "../src/apps/drafts/preview-build.ts";
 import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
+import { moduleCheckMs } from "../src/apps/pages/address-route.ts";
 import {
   deletePreviewBuilds,
   frameKey,
@@ -26,13 +27,12 @@ import {
   stageFrame,
 } from "../src/apps/pages/frame.ts";
 import type { ModuleGate } from "../src/apps/pages/frame.ts";
-import { moduleCheckMs } from "../src/apps/pages/hosts.ts";
 import {
   fileStatusOf,
   fileStatusRead,
 } from "../src/apps/versions/release-in-force.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
-import { appHost } from "../src/platform/durable-objects.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -70,9 +70,9 @@ import {
 } from "./sign-in.ts";
 
 // A page's modules on content-hashed addresses (core's apps/pages/frame.ts), at
-// the App's own address (apps/pages/hosts.ts), from its threat model. A frame
-// asks with the cookie its document set, which holds while its person's
-// session does. The ways it can fail:
+// the App's own address (apps/pages/address-route.ts), from its threat model.
+// A frame asks with the cookie its document set, which holds while its
+// person's session does. The ways it can fail:
 //
 // - A frame reads another App's module, or another chat's draft's, by its
 //   hash.
@@ -112,7 +112,8 @@ const asked = async (
 
 /**
  * A gate that lets anyone in, with where the file stands read as the App's
- * address reads it (apps/pages/hosts.ts): for serving a module without a frame.
+ * address reads it (apps/pages/address-route.ts): for serving a module
+ * without a frame.
  */
 const inForce = ({ app }: { app: string; draft?: boolean }): ModuleGate => ({
   ask: async (from) =>
@@ -1284,7 +1285,8 @@ describe(
       const frame = await framed(await builder.api.apps.preview.open(app));
       const own = modulePartsOf(pageModuleOf(frame));
       // Its start's own checks behind it; the clock stopped from here, so
-      // what a check holds for is exact (apps/pages/hosts.ts `moduleChecks`).
+      // what a check holds for is exact (apps/pages/address-route.ts
+      // `moduleChecks`).
       pastModuleChecks();
       const first = await asked(frame, own);
       // Signed out: a read of who asks would refuse it now.
@@ -1394,7 +1396,7 @@ describe(
       // request token at that timestamp so even a single upfront charge
       // during the 40-request cold burst would return 429.
       pastModuleChecks();
-      const host = appHost(env, appIdSchema.parse(app));
+      const host = appObject(env, appIdSchema.parse(app));
       for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
         // oxlint-disable-next-line no-await-in-loop -- until none is left
         spent = (await host.admitRequest(builder.userId))
@@ -1425,7 +1427,7 @@ describe(
       );
       // Every request the person may make of the App's pages spent, and a
       // read of who asks would refuse them now.
-      const host = appHost(env, appIdSchema.parse(app));
+      const host = appObject(env, appIdSchema.parse(app));
       for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
         // oxlint-disable-next-line no-await-in-loop -- until none is left
         spent = (await host.admitRequest(builder.userId))
@@ -1524,7 +1526,7 @@ describe(
       const { app } = await deskDraft(builder);
       const frame = await framed(await builder.api.apps.preview.open(app));
       pastModuleChecks();
-      const host = appHost(env, appIdSchema.parse(app));
+      const host = appObject(env, appIdSchema.parse(app));
       for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
         // oxlint-disable-next-line no-await-in-loop -- until none is left
         spent = (await host.admitRequest(builder.userId))
@@ -1586,7 +1588,7 @@ describe(
         modulePartsOf(frame.addresses["app~desk"] ?? "")
       );
       // Every request the person may make of the App's pages spent.
-      const host = appHost(env, appIdSchema.parse(app));
+      const host = appObject(env, appIdSchema.parse(app));
       for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
         // oxlint-disable-next-line no-await-in-loop -- until none is left
         spent = (await host.admitRequest(builder.userId))

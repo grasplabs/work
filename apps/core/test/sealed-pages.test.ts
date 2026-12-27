@@ -18,7 +18,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { versionFiles } from "../src/apps/apps.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
-import { moduleCheckMs } from "../src/apps/pages/hosts.ts";
+import { moduleCheckMs } from "../src/apps/pages/address-route.ts";
 import { versionPages } from "../src/apps/versions/builds.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
@@ -31,7 +31,7 @@ import { memberOf } from "../src/auth/identity.ts";
 import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { appHost } from "../src/platform/durable-objects.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {
@@ -610,7 +610,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // Asked for again at once, with nothing kept of who asks or where they
     // stand, and every request the person may make of the App's pages spent.
     pastModuleChecks();
-    const host = appHost(env, appIdSchema.parse(app));
+    const host = appObject(env, appIdSchema.parse(app));
     for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
       // oxlint-disable-next-line no-await-in-loop -- until none is left
       spent = (await host.admitRequest(builder.userId)) ? spent + 1 : Infinity;

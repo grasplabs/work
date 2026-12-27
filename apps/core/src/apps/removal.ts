@@ -29,7 +29,7 @@ import {
 } from "../db/core/schema.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { withdrawApprovals } from "../packages/approvals.ts";
-import { appHost } from "../platform/durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 import {
   stopsUnsettled,
   stopsUnsettledSql,
@@ -162,7 +162,7 @@ const endedWith = (
         )
       ),
     db.delete(appMembers).where(and(eq(appMembers.appId, appId), gone)),
-    // Its addresses answer nothing from now on (apps/pages/hosts.ts).
+    // Its addresses answer nothing from now on (apps/pages/address-route.ts).
     db.delete(appAddresses).where(and(eq(appAddresses.appId, appId), gone)),
     // Nor do the codes handed out to open or enter them.
     db.delete(appFrameCodes).where(and(eq(appFrameCodes.appId, appId), gone)),
@@ -355,7 +355,7 @@ export const eraseRemovedAppData = async (
   if (store !== null && !(await inventoriedDeleted(env, store))) {
     await deleteStore(env, by, store);
   }
-  const accepted = await appHost(env, app.data).eraseRemovedMemories(
+  const accepted = await appObject(env, app.data).eraseRemovedMemories(
     { userId: by.userId, staff: by.staff },
     store
   );

@@ -43,10 +43,10 @@ export type FrameStarted =
  * page has rendered, `unsupported` where its browser can't run a page
  * (core's apps/pages/frame.ts), `no-cookie` where it keeps no cookie of the
  * App's address (@grasp-os/runtime's page-runtime.ts), `not-entered`
- * where the address didn't let it in (core's apps/pages/hosts.ts), `stopped`
- * once `signal` stopped it on the way.
- * A stage past its time rejects with `StageTimeoutError`. The address is
- * remembered for sign-out (app-addresses.ts) before the frame loads it.
+ * where the address didn't let it in (core's apps/pages/address-route.ts),
+ * `stopped` once `signal` stopped it on the way. A stage past its time
+ * rejects with `StageTimeoutError`. The address is remembered for sign-out
+ * (app-addresses.ts) before the frame loads it.
  */
 export const startFrame = async (
   frame: HTMLIFrameElement,
@@ -113,7 +113,8 @@ export const startFrame = async (
     signal
   );
   // To the App's address alone: a frame sent elsewhere gets nothing, the
-  // key it enters the address with least of all (core's apps/pages/hosts.ts).
+  // key it enters the address with least of all (core's
+  // apps/pages/address-route.ts).
   frame.contentWindow?.postMessage(
     { type: pageFrameMessage, ...expected, key },
     address,

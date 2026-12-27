@@ -29,7 +29,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 
 import type { GuestRpc } from "../../organization/guest-access.ts";
-import { appHost } from "../../platform/durable-objects.ts";
+import { appObject } from "../../platform/durable-objects.ts";
 import { isStub } from "../../rpc/page-callbacks.ts";
 import type { PageCallback } from "../../rpc/page-callbacks.ts";
 import { withPerson } from "../../rpc/session-check.ts";
@@ -43,6 +43,7 @@ import {
 } from "../../workflows/page-decisions.ts";
 import { appFor, listApps, usableApp } from "../apps.ts";
 import { sealedPages } from "../versions/releases.ts";
+import { openFrame, renewalFor, saveAddressOf } from "./address-route.ts";
 import {
   deliveryOf,
   deliveryStateOf,
@@ -50,7 +51,6 @@ import {
   withDelivery,
 } from "./delivery.ts";
 import type { FrameBuild } from "./delivery.ts";
-import { openFrame, renewalFor, saveAddressOf } from "./hosts.ts";
 import { pageLink } from "./links.ts";
 import {
   QuerySubscriptions,
@@ -65,9 +65,9 @@ import {
 // and for the App's builders only, its error log (`errors`): its pages'
 // problems. What a frame asks of its App itself (its calls, live queries,
 // streams, files and problems) goes to the App's own address
-// (hosts.ts), never through the page.
+// (address-route.ts), never through the page.
 //
-// What a page may ask is bounded here and in the App's host, never only
+// What a page may ask is bounded here and in the App's object, never only
 // on the page, which a person can change: each person's requests of an
 // App by rate (`countedRequest`). Who is asking is always the session
 // core checked; a page names only its App, and has a role in it or is
@@ -113,13 +113,13 @@ export const countedRequest = async (
   by: Pick<Identity, "userId">,
   app: AppId
 ): Promise<void> => {
-  if (!(await appHost(env, app).admitRequest(by.userId))) {
+  if (!(await appObject(env, app).admitRequest(by.userId))) {
     throw rateLimited();
   }
 };
 
 /**
- * The App `app` names, for the person, once the App's host has counted
+ * The App `app` names, for the person, once the App's object has counted
  * this request of theirs, before anything is read: `page.rate_limited`
  * past what one person's pages of an App may ask
  * (`pageLimits.requests`), `app.not_found` for what names no App.
@@ -193,7 +193,7 @@ const openPage = async (
 
 /**
  * Follows `app`'s current version for `by`'s page (`PagesApi.watchVersion`,
- * spec 11.5), through the connection's way to the App's host
+ * spec 11.5), through the connection's way to the App's object
  * (`QuerySubscriptions.follow`), which tells it when another version was
  * made current and when the person's access may have dropped. Threat
  * model, and how each is closed:
@@ -204,7 +204,7 @@ const openPage = async (
  *   the App (or their session, or it is someone else's) the refusal is
  *   the last push and the page's callback is let go of.
  * - An event that is forged, late or twice: it only makes core read the
- *   version again; only core reaches an App's host.
+ *   version again; only core reaches an App's object.
  * - A missed event: the version is pushed at once, and again on every
  *   look the host's restart or a revocation causes; a page that connects
  *   again follows anew, and gets it at once.
@@ -355,7 +355,7 @@ const errorLog = async (
   app: unknown
 ): Promise<AppErrorLog> => {
   const { id } = await appFor(env, by, app, "builder");
-  return await appHost(env, id).errors();
+  return await appObject(env, id).errors();
 };
 
 /**
@@ -598,7 +598,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
    * The address Grasp's page saves file `file` of the App's files
    * resource `resource` from, for the page's frame running `build`, once
    * the person clicked to save it there: checked as a download of it is,
-   * counted against their requests, and good for 30 s (hosts.ts
+   * counted against their requests, and good for 30 s (address-route.ts
    * `saveAddressOf`).
    */
   async saveFile(

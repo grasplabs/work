@@ -238,19 +238,18 @@ const fileHeldSql = (
 
 /**
  * Where a file of App `app` served as of `from` stands now, as one
- * statement to batch with others (apps/pages/hosts.ts reads it with who asks):
- * `revoked` once its graph is in force for nobody (`bundlesRevoked`), or
- * a published build's file once its page build is (`pagesRevokedSql`);
- * for a file a release keeps, `unheld` unless a release of the App in
- * force (`releaseRevocationSql`) holds it among its artifacts
- * (`sdk_artifact_refs`), `moved` when one does but the artifact is at
- * another generation now (`sdk_artifacts`: its releases' artifacts went,
- * and a later release sealed it again); for a published build's asset,
- * `unheld` unless such a release seals the very page build it is asked
- * for and keeps it at a path of its type, as its manifest names them;
- * else `served`. Decided by `fileStatusOf`. A release's artifacts stay for
- * good, revoked or not, so this, not their presence, ends what a revoked
- * release served.
+ * statement to batch with others (apps/pages/address-route.ts reads it with
+ * who asks): `revoked` once its graph is in force for nobody
+ * (`bundlesRevoked`), or a published build's file once its page build is
+ * (`pagesRevokedSql`); for a file a release keeps, `unheld` unless a release
+ * of the App in force (`releaseRevocationSql`) holds it among its artifacts
+ * (`sdk_artifact_refs`), `moved` when one does but the artifact is at another
+ * generation now (`sdk_artifacts`: its releases' artifacts went, and a later
+ * release sealed it again); for a published build's asset, `unheld` unless
+ * such a release seals the very page build it is asked for and keeps it at a
+ * path of its type, as its manifest names them; else `served`. Decided by
+ * `fileStatusOf`. A release's artifacts stay for good, revoked or not, so
+ * this, not their presence, ends what a revoked release served.
  */
 export const fileStatusRead = (
   db: DrizzleD1Database,

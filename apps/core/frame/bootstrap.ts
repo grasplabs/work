@@ -1449,18 +1449,18 @@ const removeEntry = directory?.removeEntry;
 /**
  * Forgets what this document's origin kept in this browser (its storage
  * of every kind but cookies, which script can't reach here:
- * apps/pages/hosts.ts) and calls `forgot` once it has, each part whether or not
- * the rest could: an App's address before a session not its own runs there
- * (`enter`). By what this script took as it started, arrays read by
- * index, and promises followed by `onSettled`: every part's throw or
+ * apps/pages/address-route.ts) and calls `forgot` once it has, each part
+ * whether or not the rest could: an App's address before a session not its
+ * own runs there (`enter`). By what this script took as it started, arrays
+ * read by index, and promises followed by `onSettled`: every part's throw or
  * rejection settles cleanly without hanging the wait. What a browser's
- * promise resolves with (a list of databases or caches, the storage's
- * root and its iterator's next name) still reads `.then`, so a sibling
- * frame poisoning `Object.prototype.then` can make those promises reject
- * early (skipping those parts), and the iterator's `next` is read as it
- * is made, its prototype having no name at start: such a sibling already
- * has direct access to this address's storage anyway, and the server
- * also sends `Clear-Site-Data: "storage"`.
+ * promise resolves with (a list of databases or caches, the storage's root
+ * and its iterator's next name) still reads `.then`, so a sibling frame
+ * poisoning `Object.prototype.then` can make those promises reject early
+ * (skipping those parts), and the iterator's `next` is read as it is made,
+ * its prototype having no name at start: such a sibling already has direct
+ * access to this address's storage anyway, and the server also sends
+ * `Clear-Site-Data: "storage"`.
  */
 const forgetStorage = (forgot: () => void): void => {
   // The parts not settled yet, this call's own among them till its end.
@@ -1748,9 +1748,9 @@ const runFrame = (bundle: FrameConfig): void => {
     }
   };
   // Enters the App's address with the key the page's start handed over
-  // (core's apps/pages/hosts.ts), unless this document's open was entered
-  // already: core has the browser clear what the address kept and answers
-  // a seal; this script forgets what the address kept itself as well,
+  // (core's apps/pages/address-route.ts), unless this document's open was
+  // entered already: core has the browser clear what the address kept and
+  // answers a seal; this script forgets what the address kept itself as well,
   // before any of the page's code runs, and only then hands the seal back,
   // for the cookie. Then the build's own modules are asked for at once, as
   // the document's links ask for the kit's: only now, with the address's
@@ -2027,9 +2027,9 @@ const runFrame = (bundle: FrameConfig): void => {
   );
 };
 
-// The App's address's page that forgets (apps/pages/hosts.ts): this script, all
-// its locks in place, forgets what the address kept, says so, and runs
-// nothing else.
+// The App's address's page that forgets (apps/pages/address-route.ts): this
+// script, all its locks in place, forgets what the address kept, says so, and
+// runs nothing else.
 if (pageConfig.forget === true) {
   forgetStorage(() => {
     page.postMessage(pageFrameForgotten, pageConfig.host);
