@@ -5,7 +5,8 @@
 // tools stand at neither; and under them one list, in a soft outline: each
 // service on a row with how many tools it has and its mode as a quiet menu
 // (Read & ask, Read only, Off). A press on the row opens it on its tools, those
-// that read, that change something and that cost money apart, each with its switch. An app of one service, or of few tools, lists its tools at once.
+// that read, that change something and that cost money apart, each with its
+// switch. An app of one service, or of few tools, lists its tools at once.
 //
 // The model (permissions-model.ts) works the same over a connection's own choices and the admin's
 // company-wide block list; before the app is connected the section only says what it can do.

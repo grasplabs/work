@@ -11,15 +11,16 @@ import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// An App's settings besides its code: its name and description, who
-// answers for it, whom it is made for, the business process it serves,
-// and the connectors added to it by hand. What could go wrong: someone without the right changes them (a
-// user of the App, someone it isn't shared with); someone answers for it who can't open it, or isn't in the
-// organization; it is made for a team or person who isn't the
-// organization's; naming who answers for it hands over what only its
-// owner holds (its builder role, whom its runs act for); a change goes
-// unrecorded, or overwrites one made meanwhile; and the connectors list
-// lets out whose connection the App holds.
+// An App's settings besides its code: its name and description, who answers
+// for it, whom it is made for, the business process it serves, and the
+// connectors added to it by hand. What could go wrong: someone without the
+// right changes them (a user of the App, someone it isn't shared with);
+// someone answers for it who can't open it, or isn't in the organization;
+// it is made for a team or person who isn't the organization's; naming who
+// answers for it hands over what only its owner holds (its builder role,
+// whom its runs act for); a change goes unrecorded, or overwrites one made
+// meanwhile; and the connectors list lets out whose connection the App
+// holds.
 
 const idp = mockIdp();
 

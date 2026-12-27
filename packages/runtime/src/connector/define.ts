@@ -846,7 +846,7 @@ interface DeclarationBase {
 
 /** How people discover a built-in connector. */
 export interface CatalogDeclaration {
-  /** Primary category in the Integrations filter. */
+  /** Primary category in the Connectors filter. */
   category: CatalogGroup;
   /** Additional terms people can search for. */
   tags?: CatalogTag[];

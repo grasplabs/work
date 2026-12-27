@@ -20,7 +20,7 @@ import { readAccessNames, readAppAccess } from "./app-access.ts";
 import { Read } from "./app-read.tsx";
 import { useAppRead } from "./use-app-read.ts";
 
-// Asking for access for an App's App on its Connectors tab, against
+// Asking for access for an App on its Connectors tab, against
 // core's permissions and connections as the page reaches them over RPC
 // (the boundary from the web app), faked: it keeps the App's requests,
 // each waiting for an admin, and refuses one as core does when asked to.

@@ -52,7 +52,7 @@ import { WithInfo } from "../frame/info-tip.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
 // An App's connectors, on its settings page (grasplabs/prototype
-// `components/apps/app-settings.tsx`, Connectors): those it holds a
+// `components/apps/app-settings.tsx`, Integrations): those it holds a
 // permission on a connection to, which its code asked for, and those its
 // builders added by hand for what it needs besides. Adding one grants and
 // connects nothing (core's `apps.connectors`, audited): it is what the

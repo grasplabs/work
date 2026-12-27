@@ -19,7 +19,7 @@ import {
 import { inList } from "../db/d1.ts";
 
 // Apps people asked Grasp to add, as the catalog doesn't have them: for
-// Grasp to see what the client misses, and for the integrations page to
+// Grasp to see what the client misses, and for the Connectors page to
 // show what was asked for already. Anyone in the organization asks, and
 // sees what everyone asked, with who asked. The same app asked for twice,
 // by its name in any case, is one request: the first, as the first to ask

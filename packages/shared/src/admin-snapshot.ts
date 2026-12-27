@@ -300,8 +300,8 @@ export type AdminIntegrations = z.output<typeof adminIntegrationsSchema>;
 
 /**
  * An app the company asked Grasp to add, as Grasp's catalog doesn't
- * have it (core's connector-requests): the name it was asked by, and when. Never
- * why, its link, or who asked: what someone typed, and a person.
+ * have it (core's connector-requests): the name it was asked by, and
+ * when. Never why, its link, or who asked: what someone typed, and a person.
  */
 export const adminAppAskedSchema = z.object({
   id: z.string(),
