@@ -321,8 +321,7 @@ export class BrainAgentApi extends RunApi {
   }
 
   // The two operations an App reads as `ctx.brain.entities.find` and
-  // `.get`, flat: a chat's code reaches each API one method deep (on-prem,
-  // through code-mode.ts's bridge, by name).
+  // `.get`, flat: a chat's code reaches each API one method deep.
 
   /** A page of the entities the chat may see that match (`entities.find`). */
   async findEntities(input: unknown): Promise<Json> {
