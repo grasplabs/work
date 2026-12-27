@@ -570,7 +570,7 @@ const sealedPagesSchema = z.strictObject({
 });
 
 /** Where a release's sealed SDK modules are among its artifacts. */
-const sealedArtifactDir = "sdk/";
+const sdkArtifactDir = "sdk/";
 
 /**
  * Where a release keeps its tests as its seal built them (`sealedTests`):
@@ -663,8 +663,8 @@ const verifiedRelease = async (
   for (const [path, text] of texts) {
     if (path.startsWith("modules/")) {
       modules[path.slice("modules/".length)] = text;
-    } else if (path.startsWith(sealedArtifactDir)) {
-      sdk[path.slice(sealedArtifactDir.length)] = text;
+    } else if (path.startsWith(sdkArtifactDir)) {
+      sdk[path.slice(sdkArtifactDir.length)] = text;
     }
   }
   // The check's evidence, under the hash the manifest names, recorded
@@ -1734,7 +1734,7 @@ const packageRelease = async (
       ),
       ...Object.entries(sdk.modules).map(
         async ([name, code]) =>
-          await artifactOf(`${sealedArtifactDir}${name}`, code)
+          await artifactOf(`${sdkArtifactDir}${name}`, code)
       ),
       ...(tests === null ? [] : [artifactOf(testsPath, tests.text)]),
       artifactOf(checkEvidencePath, report),
