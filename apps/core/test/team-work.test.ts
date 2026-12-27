@@ -243,7 +243,7 @@ const intakeOf = async (
   throw new Error(`The team wasn't given within ${teamsDueMax} teams due.`);
 };
 
-/** `buildIntake`, then what it noted handed over to the Brain: what reached the provider for the team. */
+/** `intakeOf`, then what it noted handed over to the Brain: what reached the provider for the team. */
 const givenToBrain = async (
   ...args: Parameters<typeof intakeOf>
 ): ReturnType<typeof intakeOf> => {

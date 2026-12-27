@@ -211,7 +211,7 @@ const runEnd = "end";
  * with; in their order. Read together: their rows, receipts, whether the
  * person still holds the workflow or its originating App's binding in
  * one statement, their persons' erasures in one, and what they returned
- * (`resultsOf`) and whether they read anything (`readAnythingOf`) a few
+ * (`readRunResults`) and whether they read anything (`readAnythingOf`) a few
  * statements for all.
  */
 const runsOfIds = async (

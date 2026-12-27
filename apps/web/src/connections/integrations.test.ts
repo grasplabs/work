@@ -378,7 +378,7 @@ describe(parseIntegrationKey, () => {
   });
 });
 
-describe("beyond and nearestApps", () => {
+describe("notYetConnected and nearestApps", () => {
   const listed = integrationsOf(
     [
       entry("microsoft", [], { name: "Microsoft 365" }),
