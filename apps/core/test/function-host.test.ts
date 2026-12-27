@@ -35,7 +35,7 @@ import type {
   HostedApp,
   Invocation,
   Runner,
-} from "../src/apps/functions/host.ts";
+} from "../src/apps/functions/invocation.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";

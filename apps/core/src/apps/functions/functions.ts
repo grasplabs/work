@@ -81,7 +81,7 @@ import {
 } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import { hostFunctionCall } from "./host.ts";
-import type { Invocation, ProgressSink, UseRefusal } from "./host.ts";
+import type { Invocation, ProgressSink, UseRefusal } from "./invocation.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 
 // Calling an App's server functions (spec 6, 8, 16, 32.6): who a call is
@@ -162,7 +162,7 @@ const writeUseRefusal = async (
 /**
  * How a real call of App `app`'s version `version` keeps the evidence of a
  * use its code asked for that its sealed manifest doesn't allow
- * (host.ts, `Invocation.refusedUse`; GRA-279): `app.use.refused`,
+ * (invocation.ts, `Invocation.refusedUse`; GRA-279): `app.use.refused`,
  * naming whose call it was as `UseRefusalContext` says, every field core's
  * own.
  * The write is the request's own work until it is kept: the host waits for

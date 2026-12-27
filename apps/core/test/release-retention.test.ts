@@ -10,7 +10,7 @@ import {
   invocationFor,
 } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { Runner } from "../src/apps/functions/host.ts";
+import type { Runner } from "../src/apps/functions/invocation.ts";
 import { hostedRelease } from "../src/apps/functions/release-runner.ts";
 import { removeApp } from "../src/apps/removal.ts";
 import { setArchived } from "../src/apps/status.ts";

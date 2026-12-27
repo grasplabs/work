@@ -34,7 +34,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { HostedApp, Invocation } from "../src/apps/functions/host.ts";
+import type {
+  HostedApp,
+  Invocation,
+} from "../src/apps/functions/invocation.ts";
 import {
   appPeopleNotifications,
   dispatchAppNotifyIntent,

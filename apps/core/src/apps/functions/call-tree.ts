@@ -1,5 +1,5 @@
 // One caller's call of an App function, as every function it runs shares
-// it (host.ts `Run.call`), and as its runner sees it: on-prem, the
+// it (invocation.ts `Run.call`), and as its runner sees it: on-prem, the
 // sandbox session the function the caller named runs in keeps open until
 // every function nested in it has settled (functions.ts).
 

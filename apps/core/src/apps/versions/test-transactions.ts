@@ -9,7 +9,7 @@ import {
 
 import { refusalOf } from "../functions/functions.ts";
 import { hostFunctionCall } from "../functions/host.ts";
-import type { Invocation, Runner } from "../functions/host.ts";
+import type { Invocation, Runner } from "../functions/invocation.ts";
 
 // A test's own transaction (`t.run`, tests.ts): the test reads and
 // writes the App's tables directly, as convex-test's `t.run` does, for

@@ -39,7 +39,7 @@ import { z } from "zod";
 import { appFor } from "../src/apps/apps.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/invocation.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";

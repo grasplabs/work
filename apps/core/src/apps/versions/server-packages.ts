@@ -114,7 +114,7 @@ export const packageLoadSlots = new LoadSlots(packageLoadsAtOnce);
  * No slot to load package files in before the deadline of the wait for
  * one, or the load's own slot ran out before it was handed over: the
  * App's code never started; its caller, and whoever reads why, is told
- * the App is busy (apps/functions/host.ts).
+ * the App is busy (apps/functions/failures.ts).
  */
 export class PackageTextsBusyError extends SandboxUnavailableError {
   override name = "PackageTextsBusyError";
@@ -302,7 +302,7 @@ export const packageFilesOf = (
 /**
  * What reading a release's package files threw before a call
  * (`failure`): core's own failure, never the App code's, which a call's
- * caller is told as it is (apps/functions/host.ts).
+ * caller is told as it is (apps/functions/failures.ts).
  */
 export class PackageFilesUnreadError extends Error {
   readonly failure: Error;
